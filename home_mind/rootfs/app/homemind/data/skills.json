@@ -1,5 +1,5 @@
 {
-  "version": "1.0.2",
+  "version": "1.1.0",
   "written_by": "Claude Opus 5.5 (large model), Nov 26 2026. First set: general methods, none tied to one task. Learned skills written by the consultant model join these on trial.",
   "about": "Each skill is a method a small model follows for a KIND of task. 'cues' and 'when' decide which skill is shown (one at a time: more hurts small models). 'check' is what code verifies in the final answer: number (every number must come from a tool result or the question), date (the DATE result must be in it), list (it must use items from the question), text (no code check beyond the request's own counts and word limits).",
   "skills": [
@@ -22,9 +22,9 @@
         "split"
       ],
       "steps": [
-        "List every quantity in the question with what it counts.",
-        "Decide the order of steps: which quantities combine first, and with which operation.",
-        "Do every step with CALC, even easy ones. Use earlier RESULTS in later steps.",
+        "List every quantity in the question with what it counts and its unit.",
+        "If the answer is asked in another unit than the one given (cups to liters, minutes to hours), use CONVERT for it; never a factor from memory.",
+        "Do the steps with CALC: put the whole calculation on one line when you can, using earlier RESULTS.",
         "Check the result answers exactly what was asked (what is left, not what was used; each, not total).",
         "ANSWER with the number and its unit."
       ],
@@ -52,7 +52,10 @@
         "increase",
         "decrease",
         "markup",
-        "interest"
+        "interest",
+        "goes up",
+        "goes down",
+        "price"
       ],
       "steps": [
         "Name the base amount the percent is of.",
@@ -91,6 +94,7 @@
       ],
       "steps": [
         "Write the rate as amount per unit of time (or per unit of something else).",
+        "Average speed over several legs is total distance divided by total time (work out each leg's time), not the average of the speeds.",
         "Make the units match first; use CONVERT if they don't.",
         "Amount = rate * time; time = amount / rate; rate = amount / time. Do it with CALC.",
         "If only whole units make sense (whole trips, whole minutes to finish), round up with CALC ceil(x).",
@@ -309,6 +313,36 @@
       "tools": [],
       "examples": [
         "Ann, Ben and Cy each own one pet: a cat, a dog, a fish. Ann is allergic to fur and Ben walks his pet. Who has the cat?"
+      ]
+    },
+    {
+      "id": "free-time",
+      "title": "Find a free time around fixed events",
+      "when": "finding the earliest or a free slot of some length between meetings, classes or other fixed events",
+      "cues": [
+        "free",
+        "earliest",
+        "no overlap",
+        "slot",
+        "available",
+        "fit in",
+        "block",
+        "between meetings",
+        "open time"
+      ],
+      "steps": [
+        "Write the fixed events in time order, each as start to end.",
+        "List the gaps: from the start of the day to the first event, between each event's end and the next start, and from the last end to the end of the day.",
+        "Get each gap's length with DATE: minutes between HH:MM and HH:MM.",
+        "The answer is the first gap at least as long as needed, starting at its beginning (moved to the next allowed start time if the task says on the hour or half hour).",
+        "ANSWER with the start time."
+      ],
+      "check": "text",
+      "tools": [
+        "DATE"
+      ],
+      "examples": [
+        "My meetings are 8:00 to 9:00 and 9:30 to 11:00. What's the earliest I can start a 60-minute block?"
       ]
     },
     {
@@ -610,7 +644,8 @@
       "steps": [
         "Read the passage and mark what the reader most needs (decisions, dates, numbers, asks).",
         "Write the gist in one sentence, then up to 5 short points in the passage's own order.",
-        "Keep every number and name exactly as written; add nothing that isn't there.",
+        "Keep every number, name and day exactly as written (Wednesday, not Wed); add nothing that isn't there, not even today's date.",
+        "Count the words if there is a limit; cut whole details until it fits.",
         "ANSWER."
       ],
       "check": "text",
