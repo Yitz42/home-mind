@@ -147,6 +147,16 @@ k.fn = lambda s, m: '{"project": "Momba shed", "decisions": [{"topic": "roof", "
 name, ch = run(P.update(k, b2, "Momba shed: switch the roof to steel, because tin rusts."))
 check("grounding: a reason the model left out is taken from 'because ...'",
       b2.get("Momba shed")["decisions"][0]["why"] == "tin rusts", b2.get("Momba shed")["decisions"])
+k.fn = lambda s, m: '{"project": "Momba shed", "add_steps": ["paint the trim", "hang the door"], "done_steps": [3, 4]}'
+name, ch = run(P.update(k, b2, "Momba shed: next steps are paint the trim, then hang the door."))
+check("grounding: steps added by a message aren't marked done by it, nor without a word saying something was finished",
+      [x["status"] for x in b2.get("Momba shed")["steps"][2:]] == ["todo", "todo"], b2.get("Momba shed")["steps"])
+k.fn = lambda s, m: '{"project": "Momba shed", "facts": [{"key": "floor", "value": "plywood"}]}'
+run(P.update(k, b2, "Momba shed: floor will be plywood"))
+k.fn = lambda s, m: '{"project": "Momba shed", "facts": [{"key": "floor", "value": "concrete"}]}'
+run(P.update(k, b2, "Momba shed: make the floor concrete, because plywood rots."))
+check("facts: a change keeps its reason too", "Fact floor = concrete because plywood rots [was plywood]" in
+      P.render(b2.get("Momba shed")), P.render(b2.get("Momba shed")))
 k.calls.clear()
 check("update: a message naming no project isn't sent to the model",
       run(P.update(k, b2, "The gym moved the yoga class to 4 pm.")) == (None, []) and not k.calls)

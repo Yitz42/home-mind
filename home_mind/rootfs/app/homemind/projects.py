@@ -131,7 +131,7 @@ def apply_patch(state, patch, t=None):
             continue
         key, value = _clean(f.get("key")), _clean(f.get("value"))
         if key and value:
-            ch = _keyed(state["facts"], "key", key, "value", value, {}, t)
+            ch = _keyed(state["facts"], "key", key, "value", value, {"why": _clean(f.get("why"))}, t)
             if ch:
                 out.append(ch)
     for q in _list(patch.get("open")):
@@ -178,7 +178,8 @@ def render(state):
         lines.append(f"Decision {d['topic']} = {d['choice']}{why}{was}")
     for f in state["facts"]:
         was = ", ".join(h["value"] for h in f.get("history") or [])
-        lines.append(f"Fact {f['key']} = {f['value']}" + (f" [was {was}]" if was else ""))
+        why = f" because {f['why']}" if f.get("why") else ""
+        lines.append(f"Fact {f['key']} = {f['value']}{why}" + (f" [was {was}]" if was else ""))
     if state["open"]:
         lines.append("Still undecided: " + "; ".join(state["open"]))
     return "\n".join(lines)
@@ -269,6 +270,16 @@ GENERIC = set("buy cut sand assemble drill seal book rent pack fill check sketch
               "send order make pick up the a step steps done finished next".split())
 
 
+COMPLETED = re.compile(r"\b(?:done|finished|completed?|wrapped up|did|got|ticked off)\b|\bI(?: just| also)? \w+(?:ed|ought|ilt|ent|ade|ut|ote)\b|"
+                       r"\b(?:is|are|was|were|got) (?:now )?\w+(?:ed|en)\b", re.I)
+
+
+def _because(message):
+    m = re.search(r"\b(?:because|since)\b\s+(.+?)[.!]?$", message or "", re.I) or \
+        re.search(r";\s*(.+?)[.!]?$", message or "")
+    return m.group(1).strip()[:MAX_TEXT] if m else ""
+
+
 def ground(patch, message):
     """Keep only what the message itself says: a step it mentions, a choice or a value it contains, a topic it names.
     A missing reason is taken from the message ("because ...", or the clause after a semicolon)."""
@@ -288,10 +299,7 @@ def ground(patch, message):
             if isinstance(it, dict) and it.get("choice") and said(str(it["choice"])):
                 it = dict(it)
                 if not it.get("why"):
-                    m = re.search(r"\b(?:because|since|as)\b\s+(.+?)[.!]?$", message or "", re.I) or \
-                        re.search(r";\s*(.+?)[.!]?$", message or "")
-                    if m:
-                        it["why"] = m.group(1).strip()
+                    it["why"] = _because(message)
                 keep.append(it)
         out[d] = keep
     keep = []
@@ -300,6 +308,9 @@ def ground(patch, message):
             nums = re.findall(r"\d+(?:\.\d+)?", str(it["value"]))
             if (nums and all(re.search(rf"(?<![\d.]){re.escape(n)}(?![\d.])", ml) for n in nums)) or \
                     (not nums and said(str(it["value"]))):
+                it = dict(it)
+                if not it.get("why"):
+                    it["why"] = _because(message)
                 keep.append(it)
     out["facts"] = keep
     out["open"] = [x for x in _list(patch.get("open")) if isinstance(x, str) and said(x)]
@@ -311,10 +322,15 @@ def ground_steps(state, patch, message):
     """A step is marked done (or dropped) only if the message mentions it; a number pointing at a step the message
     doesn't mention is moved to the one it does."""
     mw = _words(message)
+    if not COMPLETED.search(message or ""):
+        patch["done_steps"] = []        # nothing in the message says anything was finished
+    new = {_clean(x).lower() for x in _list(patch.get("add_steps")) if isinstance(x, str)}
     for field in ("done_steps", "drop_steps"):
         refs, fixed = _list(patch.get(field)), []
         for ref in refs:
             st = _find_step(state, ref)
+            if st and st["text"].lower() in new:
+                continue                # added by this same message: not done by it
             if st and (_words(st["text"]) - GENERIC) & mw:
                 fixed.append(st["id"])
                 continue
