@@ -149,6 +149,8 @@ ROUTES = [
     ("POST", "/api/tests", ["suite", "arm", "model", "seed", "n", "ingest", "keyed", "expand", "order", "notes_first"]),
     ("GET", "/api/think", ["days"]),
     ("POST", "/api/think/skills", ["id", "op"]),
+    ("GET", "/api/think/projects", []),
+    ("POST", "/api/think/projects", ["name", "op"]),
     ("POST", "/api/think/solve", ["question", "model", "speaker"]),
     ("GET", "/api/runs", ["limit", "suite"]),
     ("GET", "/api/runs/{id}", []),

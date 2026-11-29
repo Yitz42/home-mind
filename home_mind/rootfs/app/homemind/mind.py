@@ -2043,9 +2043,13 @@ class Mind:
     # ---- tests --------------------------------------------------------------------------------------------------------
     def start_test(self, suite, arm="brain", model=None, seed=None, n=None, ingest="raw", keyed=False, expand=False,
                    order="default", notes_first=False):
-        if suite == "think" and getattr(self, "thinker", None) is not None:
-            arm = {"brain": "code", "model+brain": "think"}.get(arm, arm)
-            run = self.thinker.start_bench(model, arm, seed, n)
+        if suite in ("think", "think-wide", "project") and getattr(self, "thinker", None) is not None:
+            if suite == "project":
+                arm = {"model": "none", "model+context": "transcript", "model+brain": "state",
+                       "brain": "oracle"}.get(arm, arm)
+            else:
+                arm = {"brain": "code", "model+brain": "think"}.get(arm, arm)
+            run = self.thinker.start_bench(model, arm, seed, n, suite=suite)
             t = self.thinker.bench_jobs.get(run["id"])
             if t is not None:
                 self.jobs[run["id"]] = {"task": t, "run": run}

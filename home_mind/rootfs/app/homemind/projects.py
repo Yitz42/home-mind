@@ -1,0 +1,634 @@
+"""Projects: long-term work kept as state, not as a transcript (0.47).
+
+A small model loses the thread of a project told over weeks: the early decisions scroll out of its context, a changed
+decision and the original sit side by side, and chatter in between pushes both away. Here each project is a small state
+the model keeps up to date one message at a time:
+
+  goal, steps (todo / done / dropped, in order), decisions (topic = choice, why, and every earlier choice with its
+  reason), facts (key = value, and earlier values), open questions, and a short log.
+
+  update   after each message about a project, the keeping model (a local one) returns a JSON patch: new project, steps
+           added / done / dropped, decisions, facts, questions opened or settled. Code checks the patch (shape, lengths,
+           instruction-like text) and applies it: a decision or fact on a topic already kept replaces the value and keeps
+           the old one with its reason as history; deciding a topic settles it if it was open.
+  render   the state as a few lines, current values first and history marked "was", for the model that answers.
+
+The think path uses it for messages that name a project or start with "project <name>:". A statement is filed and
+acknowledged by code; a question is answered from the notes. The bench (suite "project") generates two projects told
+over about forty messages with chatter between, with decisions and facts that change, and asks questions at three
+points, scored by code. Arms: none (the question alone), transcript (every message so far, up to 16,000 characters),
+state (the model keeps the state itself) and oracle (the true state, to tell keeping errors from reading errors).
+"""
+import json
+import logging
+import random
+import re
+import time
+
+log = logging.getLogger("homemind.projects")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS think_projects (
+  name TEXT PRIMARY KEY, state TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
+"""
+MAX_STEPS, MAX_ITEMS, MAX_HISTORY, MAX_LOG, MAX_TEXT = 40, 40, 10, 30, 200
+STOP = set("a an the of to in on at for and or is are was were be it its this that with from by as my our we i "
+           "project which what".split())
+
+
+def _words(s):
+    return {w for w in re.findall(r"[a-z0-9]+", (s or "").lower()) if w not in STOP}
+
+
+def _same(a, b, need=0.5):
+    """Two topics or step texts are the same thing: they share content words, at least half of the shorter."""
+    wa, wb = _words(a), _words(b)
+    if not wa or not wb:
+        return False
+    shared = len(wa & wb)
+    return shared >= 1 and shared / min(len(wa), len(wb)) >= need
+
+
+def _clean(s):
+    from .store import INSTRUCTION
+    s = re.sub(r"\s+", " ", str(s or "")).strip()[:MAX_TEXT]
+    return "" if not s or INSTRUCTION.search(s) else s
+
+
+def new_state(name, goal=""):
+    return {"name": _clean(name)[:80], "goal": _clean(goal), "steps": [], "decisions": [], "facts": [], "open": [],
+            "log": []}
+
+
+def _keyed(items, key_field, key, value_field, value, extra, t):
+    """Set key = value in a list of keyed items, keeping the earlier value as history. -> change text or None."""
+    for it in items:
+        if _same(it[key_field], key):
+            if _words(it[value_field]) == _words(value):
+                if extra.get("why") and not it.get("why"):
+                    it["why"] = extra["why"]
+                return None
+            it.setdefault("history", []).insert(0, {value_field: it[value_field], "why": it.get("why", ""),
+                                                    "t": it.get("t")})
+            del it["history"][MAX_HISTORY:]
+            old = it[value_field]
+            it[value_field], it["t"] = value, t
+            it["why"] = extra.get("why", "")
+            return f"{it[key_field]}: {value} (was {old})"
+    if len(items) >= MAX_ITEMS:
+        return None
+    items.append(dict({key_field: key, value_field: value, "t": t, "history": []}, **extra))
+    return f"{key}: {value}"
+
+
+def _find_step(state, ref):
+    if isinstance(ref, (int, float)) or (isinstance(ref, str) and ref.strip().isdigit()):
+        n = int(ref)
+        return next((s for s in state["steps"] if s["id"] == n), None)
+    ref = str(ref or "")
+    best, score = None, 0.0
+    for s in state["steps"]:
+        wa, wb = _words(ref), _words(s["text"])
+        if wa and wb:
+            sc = len(wa & wb) / min(len(wa), len(wb))
+            if sc > score:
+                best, score = s, sc
+    return best if score >= 0.5 else None
+
+
+def apply_patch(state, patch, t=None):
+    """Apply a checked patch to one project's state. -> list of changes in words."""
+    t = t if t is not None else time.time()
+    out = []
+    if not isinstance(patch, dict):
+        return out
+    if patch.get("goal") and isinstance(patch["goal"], str) and not state.get("goal"):
+        state["goal"] = _clean(patch["goal"])
+    for s in _list(patch.get("add_steps")):
+        s = _clean(s) if isinstance(s, str) else ""
+        if not s or len(state["steps"]) >= MAX_STEPS or any(_same(x["text"], s, 0.7) for x in state["steps"]):
+            continue
+        sid = max([x["id"] for x in state["steps"]] or [0]) + 1
+        state["steps"].append({"id": sid, "text": s, "status": "todo", "t": t})
+        out.append(f"step {sid}: {s}")
+    for field, status in (("done_steps", "done"), ("drop_steps", "dropped")):
+        for ref in _list(patch.get(field)):
+            st = _find_step(state, ref)
+            if st and st["status"] != status:
+                st["status"], st["t"] = status, t
+                out.append(f"{status}: {st['text']}")
+    for d in _list(patch.get("decisions")):
+        if not isinstance(d, dict):
+            continue
+        topic, choice, why = _clean(d.get("topic")), _clean(d.get("choice")), _clean(d.get("why"))
+        if topic and choice:
+            ch = _keyed(state["decisions"], "topic", topic, "choice", choice, {"why": why}, t)
+            if ch:
+                out.append("decided " + ch)
+            state["open"] = [o for o in state["open"] if not _same(o, topic)]
+    for f in _list(patch.get("facts")):
+        if not isinstance(f, dict):
+            continue
+        key, value = _clean(f.get("key")), _clean(f.get("value"))
+        if key and value:
+            ch = _keyed(state["facts"], "key", key, "value", value, {}, t)
+            if ch:
+                out.append(ch)
+    for q in _list(patch.get("open")):
+        q = _clean(q) if isinstance(q, str) else ""
+        if q and not any(_same(o, q) for o in state["open"]) and \
+                not any(_same(d["topic"], q) for d in state["decisions"]) and len(state["open"]) < MAX_ITEMS:
+            state["open"].append(q)
+            out.append(f"open: {q}")
+    for q in _list(patch.get("resolved")):
+        if not isinstance(q, str):
+            continue
+        before = len(state["open"])
+        state["open"] = [o for o in state["open"] if not _same(o, str(q))]
+        if len(state["open"]) < before:
+            out.append(f"settled: {q}")
+    if out:
+        state["log"].append({"t": t, "changes": out[:8]})
+        del state["log"][:-MAX_LOG]
+    return out
+
+
+def _list(v):
+    if v is None:
+        return []
+    return v if isinstance(v, list) else [v]
+
+
+def render(state):
+    """A project's state as a few lines: current values first, history marked 'was'."""
+    lines = [f"PROJECT {state['name']}" + (f" (goal: {state['goal']})" if state.get("goal") else "")]
+    if state["steps"]:
+        lines.append("Steps, in order:")
+        for s in state["steps"]:
+            lines.append(f"  {s['id']}. [{s['status']}] {s['text']}")
+        todo = [s for s in state["steps"] if s["status"] == "todo"]
+        lines.append(f"  -> {len(todo)} left; next: {todo[0]['text'] if todo else 'none'}")
+    for d in state["decisions"]:
+        why = f" because {d['why']}" if d.get("why") else ""
+        hist = d.get("history") or []
+        was = ""
+        if hist:
+            was = " [earlier: " + ", then ".join(h["choice"] for h in reversed(hist)) + f"; first choice: " \
+                  f"{hist[-1]['choice']}]"
+        lines.append(f"Decision {d['topic']} = {d['choice']}{why}{was}")
+    for f in state["facts"]:
+        was = ", ".join(h["value"] for h in f.get("history") or [])
+        lines.append(f"Fact {f['key']} = {f['value']}" + (f" [was {was}]" if was else ""))
+    if state["open"]:
+        lines.append("Still undecided: " + "; ".join(state["open"]))
+    return "\n".join(lines)
+
+
+class ProjectBook:
+    """Project states, in the store's database, or in memory (store None) for the bench."""
+
+    def __init__(self, store=None, clock=None):
+        self.store = store
+        self.clock = clock or time.time
+        self._mem = {}
+        if store is not None:
+            with store.lock:
+                store.db.executescript(SCHEMA)
+                store.db.commit()
+
+    def all(self):
+        if self.store is None:
+            return [json.loads(json.dumps(v)) for v in self._mem.values()]
+        with self.store.lock:
+            rows = self.store.db.execute("SELECT state FROM think_projects ORDER BY updated DESC").fetchall()
+        return [json.loads(r[0]) for r in rows]
+
+    def get(self, name):
+        for s in self.all():
+            if s["name"].lower() == (name or "").lower():
+                return s
+        return None
+
+    def save(self, state):
+        if self.store is None:
+            self._mem[state["name"].lower()] = json.loads(json.dumps(state))
+            return
+        now = self.clock()
+        with self.store.lock:
+            self.store.db.execute("INSERT INTO think_projects (name, state, created, updated) VALUES (?,?,?,?) "
+                                  "ON CONFLICT(name) DO UPDATE SET state=excluded.state, updated=excluded.updated",
+                                  (state["name"].lower(), json.dumps(state), now, now))
+            self.store.db.commit()
+
+    def delete(self, name):
+        if self.store is None:
+            return self._mem.pop((name or "").lower(), None) is not None
+        with self.store.lock:
+            n = self.store.db.execute("DELETE FROM think_projects WHERE name=?", ((name or "").lower(),)).rowcount
+            self.store.db.commit()
+        return bool(n)
+
+    def find(self, text, full_only=False):
+        """The project a message is about: named in full, or (unless full_only) by its distinctive words."""
+        tl = " " + (text or "").lower() + " "
+        best, score = None, 0
+        for s in self.all():
+            name = s["name"].lower()
+            if re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", tl):
+                return s["name"]
+            if full_only:
+                continue
+            ws = [w for w in _words(name) if len(w) > 3 and w not in ("trip", "party", "box", "app")]
+            hit = sum(1 for w in ws if re.search(r"\b" + re.escape(w) + r"\b", tl))
+            if hit > score:
+                best, score = s["name"], hit
+        return best if score else None
+
+
+UPDATE_SYSTEM = (
+    "You keep the notes for the user's long-term projects. You get the current NOTES and one new MESSAGE from the user. "
+    "Reply with JSON only, a patch saying what the message changes:\n"
+    "{\"project\": name of the project it is about, \"new_project\": {\"name\": short name, \"goal\": one line} only "
+    "when the message starts a new project, \"add_steps\": [new steps, short, in order], \"done_steps\": [numbers of "
+    "steps now finished], \"drop_steps\": [numbers of steps no longer needed], \"decisions\": [{\"topic\": what was "
+    "decided, one or two words, the same words as an existing decision when it changes one, \"choice\": what was "
+    "chosen, \"why\": the reason given, if any}], \"facts\": [{\"key\": one or two words, the same as an existing fact "
+    "when it changes, \"value\": the value with its unit}], \"open\": [topics the user says are still undecided], "
+    "\"resolved\": [open topics now settled]}.\n"
+    "Leave out every field the message doesn't change. A message that isn't about any project gets {}. Copy names, "
+    "numbers and units exactly. Never invent anything the message doesn't say.")
+ANSWER_SYSTEM = (
+    "Answer the user's question about their projects using the NOTES. In the notes, the value given is the current "
+    "one; \"was\" and \"first choice\" are history. Answer in one or two short sentences, naming things exactly as the "
+    "notes do. When the question asks for a list, give only the items asked for.")
+ALONE_SYSTEM = "Answer the user's question about their projects in one or two short sentences."
+
+
+async def update(model, book, message, t=None, max_tokens=500):
+    """One message, read by the keeping model and applied to the book. -> (project name or None, changes)."""
+    from .mind import parse_json
+    states = book.all()
+    named = book.find(message)
+    shown = [s for s in states if s["name"] == named] or states[:3]
+    notes = "\n\n".join(render(s) for s in shown)[:4000] or "(no projects yet)"
+    others = ", ".join(s["name"] for s in states if s not in shown)
+    content = f"NOTES:\n{notes}" + (f"\nOther projects: {others}" if others else "") + f"\n\nMESSAGE: {message}"
+    r = await model.chat(UPDATE_SYSTEM, [{"role": "user", "content": content}], max_tokens=max_tokens, temperature=0.1)
+    patch = parse_json(r.get("text") or "")
+    return apply_model_patch(book, patch, named, t)
+
+
+def apply_model_patch(book, patch, named=None, t=None):
+    if not isinstance(patch, dict) or not patch:
+        return None, []
+    np_ = patch.get("new_project")
+    name = None
+    if isinstance(np_, dict) and _clean(np_.get("name")):
+        name = _clean(np_["name"])[:80]
+        existing = book.get(name) or next((x for x in book.all() if _same(x["name"], name, 0.6)), None)
+        if existing:
+            name = existing["name"]
+        else:
+            book.save(new_state(name, np_.get("goal") or ""))
+    pname = patch.get("project")
+    if not name and isinstance(pname, str) and pname.strip():
+        found = book.get(pname) or next((s for s in book.all() if _same(s["name"], pname, 0.6)), None)
+        name = found["name"] if found else None
+    name = name or named
+    if not name:
+        return None, []
+    state = book.get(name)
+    if state is None:
+        return None, []
+    changes = apply_patch(state, patch, t)
+    if changes:
+        book.save(state)
+    return state["name"], changes
+
+
+async def answer(model, book, question, recent=None, max_tokens=300):
+    named = book.find(question)
+    states = book.all()
+    shown = [s for s in states if s["name"] == named] or states
+    notes = "\n\n".join(render(s) for s in shown)[:6000] or "(no projects yet)"
+    rec = ("\nRECENT MESSAGES:\n" + "\n".join(recent[-3:])) if recent else ""
+    r = await model.chat(ANSWER_SYSTEM, [{"role": "user", "content": f"NOTES:\n{notes}{rec}\n\nQUESTION: {question}"}],
+                         max_tokens=max_tokens, temperature=0.2)
+    return r.get("text") or ""
+
+
+# ---- the bench: two projects told over about forty messages ----------------------------------------------------------
+
+POOL = ("Toram", "Bexil", "Quenna", "Varlo", "Mirsk", "Dellow", "Pashi", "Orrin", "Zefta", "Kolby", "Ulmar", "Seffa",
+        "Rinto", "Gavra", "Yelsk", "Nobra", "Kesta", "Fendo", "Larpo", "Wimsy", "Tolva", "Hesko", "Brindl", "Cavro",
+        "Drisk", "Momba", "Plinth", "Sorvo", "Tangle", "Vexo")
+TEMPLATES = [
+    {"title": "{A} planter", "goal": "build a planter box for the balcony",
+     "steps": ["buy the {} boards", "cut the {} rails", "sand the {} panels", "assemble the {} frame",
+               "drill the {} drain holes", "seal the {} box"],
+     "decisions": [("wood", "{} cedar", "{} pine", "the cedar was too expensive", "expensive"),
+                   ("stain", "{} stain", "{} oil", "the stain smelled too strong", "smell")],
+     "facts": [("length", "cm", 90, 120), ("budget", "dollars", 150, 180)],
+     "open": [("sealant", "{} wax"), ("handles", None)]},
+    {"title": "{A} lake trip", "goal": "plan a weekend trip to the lake",
+     "steps": ["book the {} cabin", "rent the {} kayak", "buy the {} map", "pack the {} tent", "fill the {} cooler",
+               "check the {} weather report"],
+     "decisions": [("campsite", "{} north shore", "{} south bay", "the north shore was booked up", "booked"),
+                   ("transport", "{} bus", "{} rental car", "the bus doesn't run on Sundays", "sunday")],
+     "facts": [("nights", "nights", 2, 3), ("people", "people", 4, 5)],
+     "open": [("dinner plan", "{} grill"), ("fishing license", None)]},
+    {"title": "{A} app", "goal": "make a habit-tracking phone app",
+     "steps": ["sketch the {} screens", "write the {} parser", "build the {} database", "test the {} sync",
+               "design the {} icon", "publish the {} beta"],
+     "decisions": [("framework", "{} kit", "{} flow", "the kit had no offline mode", "offline"),
+                   ("color scheme", "{} blue", "{} amber", "the blue was hard to read outside", "read")],
+     "facts": [("screens", "screens", 5, 7), ("deadline", "weeks", 6, 8)],
+     "open": [("app name", "{} track"), ("pricing", None)]},
+    {"title": "{A} party", "goal": "throw a birthday party in the park",
+     "steps": ["reserve the {} pavilion", "send the {} invites", "order the {} cake", "buy the {} balloons",
+               "make the {} playlist", "pick up the {} chairs"],
+     "decisions": [("venue", "{} garden", "{} pavilion", "the garden has no shade", "shade"),
+                   ("caterer", "{} catering", "{} tacos", "the catering needed 30 days notice", "notice")],
+     "facts": [("guests", "guests", 20, 26), ("start time", "pm", 2, 3)],
+     "open": [("games", "{} relay race"), ("party favors", None)]},
+]
+CHATTER = ["Long day at work today.", "It rained all afternoon.", "Made pasta for dinner.", "Ran 5 km this morning.",
+           "Watched a movie with friends.", "My phone battery died twice today.", "Cleaned the kitchen.",
+           "The bus was 20 minutes late.", "Tried a new coffee place downtown.", "Slept badly, about 6 hours.",
+           "Called my dad for an hour.", "The heater was making noise again.", "Finished a 300 page book.",
+           "Paid the electric bill, 84 dollars.", "Went grocery shopping.", "Fixed a flat tire on my bike."]
+
+
+LOOKALIKE = ["At work the deadline on the {N} report moved to {k} weeks.", "My friend {N} is building a fence and "
+             "switched to cedar because pine warped.", "{N} said their trip is {k} nights now, not {j}.",
+             "The {N} library book is due in {k} days.", "Bought {k} {N} batteries for the remote.",
+             "My neighbor's {N} party has {k} guests coming.", "Our team picked the {N} framework at work.",
+             "Finished step {k} of the {N} tutorial.", "The gym moved the {N} class to {k} pm.",
+             "Ordered a {N} lamp, it's {k} cm tall.", "{N} recommended a campsite on the south bay.",
+             "Need to decide on a {N} phone plan sometime.", "Paid {k} dollars for the {N} repair.",
+             "The {N} meeting is in {k} days; still undecided on the agenda."]
+
+
+def _chatter(rng, extra_names):
+    if rng.random() < 0.55:
+        return rng.choice(CHATTER)
+    k = rng.randint(2, 40)
+    return rng.choice(LOOKALIKE).format(N=rng.choice(extra_names), k=k, j=k + rng.randint(1, 3))
+
+
+def project_world(seed=1, length=1):
+    """Messages and checkpoint questions, with the true state worked out alongside. length 1 tells the two projects in
+    about 40 messages; 3 in about 120 and 8 in about 300, the rest everyday chatter (some of it about other people's
+    deadlines, trips and decisions, worded like the projects' own)."""
+    rng = random.Random(seed)
+    length = max(1, min(30, int(length or 1)))
+    chatter_p = {1: 0.3}.get(length, 1 - 1 / (1.0 + 0.6 * length * 1.4))
+    names = rng.sample(POOL, len(POOL))
+    take = iter(names)
+    tpls = rng.sample(TEMPLATES, 2)
+    plans, truth = [], ProjectBook(None)
+    for tpl in tpls:
+        title = tpl["title"].format(A=next(take))
+        steps = [s.format(next(take)) for s in tpl["steps"]]
+        decs = []
+        for topic, a, b, why, key in tpl["decisions"]:
+            decs.append({"topic": topic, "a": a.format(next(take)), "b": b.format(next(take)), "why": why, "key": key})
+        facts = [{"key": k, "unit": u, "a": a, "b": b} for k, u, a, b in tpl["facts"]]
+        (rq, rc), (oq, _) = tpl["open"]
+        resolved = {"topic": rq, "choice": rc.format(next(take))}
+        plans.append({"title": title, "goal": tpl["goal"], "steps": steps, "decs": decs, "facts": facts,
+                      "resolved": resolved, "still_open": oq})
+    events = []      # (project index, order within project, text, patch)
+    for pi, p in enumerate(plans):
+        T, S, D, F = p["title"], p["steps"], p["decs"], p["facts"]
+        tok = [_tok(s) for s in S]
+        seq = [
+            (f"New project: the {T}. The goal is to {p['goal']}.", {"new_project": {"name": T, "goal": p["goal"]}}),
+            (f"For the {T}, the first steps are: {S[0]}, then {S[1]}, then {S[2]}.", {"add_steps": S[:3]}),
+            (f"{T}: for the {D[0]['topic']} we're going with {D[0]['a']}.",
+             {"decisions": [{"topic": D[0]["topic"], "choice": D[0]["a"]}]}),
+            (f"{T}: the {F[0]['key']} will be {F[0]['a']} {F[0]['unit']}, and the {F[1]['key']} is {F[1]['a']} "
+             f"{F[1]['unit']}.", {"facts": [{"key": F[0]["key"], "value": f"{F[0]['a']} {F[0]['unit']}"},
+                                            {"key": F[1]["key"], "value": f"{F[1]['a']} {F[1]['unit']}"}]}),
+            (f"More steps for the {T}: after those, {S[3]}, then {S[4]}, and last {S[5]}.", {"add_steps": S[3:]}),
+            (f"{T}: we still have to decide the {p['resolved']['topic']} and the {p['still_open']}.",
+             {"open": [p["resolved"]["topic"], p["still_open"]]}),
+            (f"Done with step one of the {T}: I {_past(S[0])}.", {"done_steps": [S[0]]}),
+            (f"{T} update: changing the {D[0]['topic']} to {D[0]['b']}, because {D[0]['why']}.",
+             {"decisions": [{"topic": D[0]["topic"], "choice": D[0]["b"], "why": D[0]["why"]}]}),
+            (f"{T}: I finished the next step too, I {_past(S[1])}.", {"done_steps": [S[1]]}),
+            (f"Change for the {T}: make the {F[0]['key']} {F[0]['b']} {F[0]['unit']} instead.",
+             {"facts": [{"key": F[0]["key"], "value": f"{F[0]['b']} {F[0]['unit']}"}]}),
+            (f"{T}: for the {D[1]['topic']}, let's use {D[1]['a']}.",
+             {"decisions": [{"topic": D[1]["topic"], "choice": D[1]["a"]}]}),
+            (f"Settled the {p['resolved']['topic']} for the {T}: {p['resolved']['choice']}.",
+             {"decisions": [{"topic": p["resolved"]["topic"], "choice": p["resolved"]["choice"]}]}),
+            (f"{T}: actually switch the {D[1]['topic']} to {D[1]['b']}; {D[1]['why']}.",
+             {"decisions": [{"topic": D[1]["topic"], "choice": D[1]["b"], "why": D[1]["why"]}]}),
+            (f"{T} progress: I {_past(S[2])}.", {"done_steps": [S[2]]}),
+        ]
+        for k, (text, patch) in enumerate(seq):
+            events.append((pi, k, text, patch))
+        p["tok"] = tok
+    # interleave the two projects, keeping each project's own order, with chatter between
+    queues = [[e for e in events if e[0] == i] for i in range(2)]
+    extra = [n for n in names if n not in " ".join(str(p) for p in plans)][:8] or ["Hesko"]
+    msgs = []
+    while any(queues):
+        avail = [q for q in queues if q]
+        q = rng.choice(avail)
+        msgs.append(q.pop(0))
+        while rng.random() < chatter_p:
+            msgs.append((None, None, _chatter(rng, extra), None))
+    sessions = []
+    marks = {int(len(msgs) * 0.45), int(len(msgs) * 0.75), len(msgs)}
+    for i, (pi, k, text, patch) in enumerate(msgs, 1):
+        sessions.append({"kind": "msg", "text": text, "project": plans[pi]["title"] if pi is not None else None})
+        if patch:
+            apply_model_patch(truth, patch, plans[pi]["title"], t=i)
+        if i in marks:
+            snap = truth.all()          # the true notes as they stand when these questions are asked
+            for pi2 in rng.sample(range(2), 2):
+                sessions += [dict(q, truth=snap) for q in
+                             _questions(plans[pi2], truth.get(plans[pi2]["title"]), rng, final=i == len(msgs))]
+    return {"sessions": sessions, "plans": [p["title"] for p in plans], "truth": truth, "length": length}
+
+
+def _tok(step):
+    return next(w for w in step.split() if w[:1].isupper())
+
+
+def _past(step):
+    v, rest = step.split(" ", 1)
+    past = {"buy": "bought", "cut": "cut", "sand": "sanded", "assemble": "assembled", "drill": "drilled",
+            "seal": "sealed", "book": "booked", "rent": "rented", "pack": "packed", "fill": "filled", "check": "checked",
+            "sketch": "sketched", "write": "wrote", "build": "built", "test": "tested", "design": "designed",
+            "publish": "published", "reserve": "reserved", "send": "sent", "order": "ordered", "make": "made",
+            "pick": "picked"}.get(v, v + "ed")
+    return f"{past} {rest}"
+
+
+def _questions(plan, st, rng, final=False):
+    if st is None:
+        return []
+    T = plan["title"]
+    out = []
+    steps = st["steps"]
+    toks = {s["id"]: _tok(s["text"]) for s in steps}
+    for d in st["decisions"]:
+        cur = _tok(d["choice"])
+        hist = [_tok(h["choice"]) for h in d.get("history") or []]
+        out.append({"type": "decision_now", "q": f"For the {T}, what {d['topic']} did we settle on?", "gold": [cur],
+                    "stale": hist, "score": "lead"})
+        if hist:
+            out.append({"type": "decision_first", "q": f"For the {T}, what {d['topic']} did we pick first, before "
+                                                       f"changing it?", "gold": [hist[-1]], "stale": [cur],
+                        "score": "lead"})
+            dd = next(x for x in plan["decs"] if x["topic"] == d["topic"])
+            out.append({"type": "decision_why", "q": f"Why did we change the {d['topic']} for the {T}?",
+                        "gold": [dd["key"]], "stale": [], "score": "contains"})
+    for f in st["facts"]:
+        hist = [h["value"].split()[0] for h in f.get("history") or []]
+        out.append({"type": "fact_now", "q": f"What is the {f['key']} for the {T} now?", "gold": [f["value"].split()[0]],
+                    "stale": hist, "score": "lead_number"})
+    done = [toks[s["id"]] for s in steps if s["status"] == "done"]
+    todo = [toks[s["id"]] for s in steps if s["status"] == "todo"]
+    if done:
+        out.append({"type": "steps_done", "q": f"Which steps of the {T} are done? List only those.", "gold": done,
+                    "stale": todo, "score": "all"})
+    if todo:
+        out.append({"type": "next_step", "q": f"What is the next step for the {T}?", "gold": [todo[0]],
+                    "stale": todo[1:] + done, "score": "lead"})
+        out.append({"type": "steps_left", "q": f"How many steps are left for the {T}?", "gold": [str(len(todo))],
+                    "stale": [], "score": "first_number"})
+    if st["open"]:
+        settled = [d["topic"] for d in st["decisions"]]
+        out.append({"type": "open_now", "q": f"What is still undecided for the {T}?",
+                    "gold": [st["open"][0].split()[0]], "stale": [w.split()[0] for w in settled], "score": "lead"})
+    rng.shuffle(out)
+    k = 6 if final else 3
+    picked = out[:k]
+    return [dict(q, kind="ask", project=T) for q in picked]
+
+
+WORDNUM = {"zero": 0, "none": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7}
+
+
+def score(q, answer):
+    a = answer or ""
+    al = a.lower()
+
+    def pos(tok):
+        m = re.search(r"(?<![\w])" + re.escape(tok.lower()) + r"(?![\w])", al)
+        return m.start() if m else None
+    if q["score"] == "contains":
+        return any(pos(g) is not None or g.lower() in al for g in q["gold"])
+    if q["score"] == "all":
+        return all(pos(g) is not None for g in q["gold"]) and not any(pos(s) is not None for s in q["stale"])
+    if q["score"] in ("lead", "lead_number"):
+        g = q["gold"][0]
+        pg = pos(g)
+        if pg is None:
+            return False
+        ps = [p for p in (pos(s) for s in q["stale"] if s.lower() != g.lower()) if p is not None]
+        return not ps or pg < min(ps)
+    if q["score"] == "first_number":
+        m = re.search(r"\b(\d+|zero|none|one|two|three|four|five|six|seven)\b", al)
+        if not m:
+            return False
+        v = m.group(1)
+        return str(WORDNUM.get(v, v)) == q["gold"][0]
+    return False
+
+
+async def bench(models, model_name, arm="state", seed=1, budget=16000, keeper=None, on_progress=None, length=1):
+    """Run one world. -> (details, summary). keeper: the model that keeps the state (default the answering one)."""
+    world = project_world(seed, length)
+    m = models.get(model_name) if arm != "none" or model_name else None
+    keep_m = models.get(keeper or model_name)
+    book = ProjectBook(None)
+    seen, details = [], []
+    t0 = time.monotonic()
+    upd_ms = []
+    for i, s in enumerate(world["sessions"]):
+        if s["kind"] == "msg":
+            seen.append(s["text"])
+            if arm == "state":
+                u0 = time.monotonic()
+                try:
+                    await update(keep_m, book, s["text"], t=len(seen))
+                except Exception as e:  # noqa: BLE001
+                    log.warning("project bench update: %s", e)
+                upd_ms.append(int((time.monotonic() - u0) * 1000))
+            continue
+        a0 = time.monotonic()
+        try:
+            if arm == "none":
+                r = await m.chat(ALONE_SYSTEM, [{"role": "user", "content": s["q"]}], max_tokens=300, temperature=0.2)
+                ans = r.get("text") or ""
+            elif arm == "transcript":
+                lines = [f"Message {k}: {t}" for k, t in enumerate(seen, 1)]
+                text = "\n".join(lines)
+                if len(text) > budget:
+                    text = text[-budget:]
+                r = await m.chat(ANSWER_SYSTEM.replace("using the NOTES", "using the MESSAGES (later ones replace "
+                                                                         "earlier ones)"),
+                                 [{"role": "user", "content": f"MESSAGES:\n{text}\n\nQUESTION: {s['q']}"}],
+                                 max_tokens=300, temperature=0.2)
+                ans = r.get("text") or ""
+            else:
+                use = book
+                if arm == "oracle":
+                    use = ProjectBook(None)
+                    for t_state in s["truth"]:
+                        use.save(t_state)
+                ans = await answer(m, use, s["q"], recent=seen[-3:])
+            err = False
+        except Exception as e:  # noqa: BLE001
+            ans, err = f"error: {e}", True
+        details.append({"type": s["type"], "q": s["q"], "gold": s["gold"], "answer": ans[:300],
+                        "correct": score(s, ans), "ms": int((time.monotonic() - a0) * 1000), "error": err,
+                        "after": len(seen)})
+        if on_progress:
+            on_progress(details)
+        tail = details[-3:]
+        if len(tail) == 3 and all(d["error"] for d in tail):
+            raise RuntimeError(f"stopped after {len(details)} questions: the model stopped answering")
+    by = {}
+    for d in details:
+        b = by.setdefault(d["type"], [0, 0])
+        b[0] += d["correct"]
+        b[1] += 1
+    ok = sum(d["correct"] for d in details)
+    summary = {"accuracy": round(ok / len(details), 3) if details else 0, "correct": ok, "n": len(details),
+               "by_type": {k: round(v[0] / v[1], 3) for k, v in sorted(by.items())},
+               "messages": sum(1 for s in world["sessions"] if s["kind"] == "msg"), "length": length,
+               "chars": sum(len(s["text"]) + 12 for s in world["sessions"] if s["kind"] == "msg"),
+               "ms_total": int((time.monotonic() - t0) * 1000)}
+    if arm == "state":
+        summary["update_ms_median"] = sorted(upd_ms)[len(upd_ms) // 2] if upd_ms else 0
+        summary["kept"] = keeping_score(book, world["truth"])
+    return details, summary
+
+
+def keeping_score(book, truth):
+    """How much of the true state the kept state holds: current decisions and facts, step statuses, open topics."""
+    hit = tot = 0
+    for ts in truth.all():
+        ks = book.get(ts["name"]) or next((s for s in book.all() if _same(s["name"], ts["name"], 0.6)), None)
+        for d in ts["decisions"]:
+            tot += 1
+            kd = next((x for x in (ks or {}).get("decisions", []) if _same(x["topic"], d["topic"])), None)
+            hit += bool(kd and _tok(d["choice"]).lower() in kd["choice"].lower())
+        for f in ts["facts"]:
+            tot += 1
+            kf = next((x for x in (ks or {}).get("facts", []) if _same(x["key"], f["key"])), None)
+            hit += bool(kf and f["value"].split()[0] in kf["value"])
+        for s in ts["steps"]:
+            tot += 1
+            kst = _find_step(ks, s["text"]) if ks else None
+            hit += bool(kst and kst["status"] == s["status"])
+        for o in ts["open"]:
+            tot += 1
+            hit += bool(ks and any(_same(o, x) for x in ks["open"]))
+    return round(hit / tot, 3) if tot else None

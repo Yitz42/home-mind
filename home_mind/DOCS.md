@@ -188,6 +188,37 @@ earliest, ordering clues with made-up names). Arms: *brain* = code only, *model*
 the think path, *think, no skills* and *think, no tools* to see what each part adds. Results are saved like the other
 suites, so `/api/trend?suite=think&name=accuracy` shows the trend.
 
+### Long-term projects (0.47)
+A project told over weeks is kept as **notes**, not as a transcript: the goal, the steps in order (todo, done or
+dropped), decisions (topic = choice, the reason, and every earlier choice), facts (key = value, and earlier values) and
+what's still undecided. Start a message with `project <name>:` (or "New project: …"), or name a project you already have
+in full:
+
+- `project Momba shed: we're building a garden shed; first pour the slab, then frame the walls` starts it.
+- `project Momba shed: switching the roof to tin, the shingles were too expensive` changes the roof decision and keeps
+  the old one with why.
+- `what's next for the Momba shed?` or `project Momba shed: what did we pick first for the roof?` is answered from the
+  notes.
+
+A local model keeps the notes: after each message it writes a small patch (steps added or done, decisions, facts,
+questions opened or settled), and code checks it before it changes anything. Statements are acknowledged by code ("Noted
+for the Momba shed: decided roof: tin (was shingles)"). `GET /api/think/projects` shows every project's notes;
+`POST /api/think/projects` with `op: delete` removes one.
+
+The **project** test suite tells two made-up projects over many messages with everyday chatter between, some of it
+worded like the projects (someone else's deadline moved, a friend switched to cedar). `n` sets the length: 1 is about
+40 messages, 8 about 230, 20 about 500. Decisions and facts change, steps get done, and questions come at three points:
+what did we settle on, what did we pick first, why did we change it, what is the value now, which steps are done,
+what's next, how many are left, what's still undecided. Arms: *model* = the question alone, *model + context* = every
+message so far (up to 16,000 characters), *model + brain* = the model keeps the notes itself, *brain* = the true notes
+read by the model (to tell keeping errors from reading errors). Kept runs also report how much of the true notes the
+model's notes hold.
+
+The **think-wide** suite has 12 harder kinds of task: the earliest free slot between meetings, the cheapest pack per
+item, two pumps working together, money left after tax, a due date, cups to liters, names with a given first letter, a
+summary under a word limit, a three-clue logic puzzle, a price up then down by a percent, average speed over two legs,
+and how many sit at the last table.
+
 ## Home: the panel's first page
 **Home** runs the day from one screen; the other pages (Health, Food, Memory, Settings) are for data and fine tuning.
 Top to bottom:
@@ -1302,6 +1333,8 @@ note), 502 (a model failed) or 500.
 | POST | `/api/ask` | read | answer a question (`question`, `model?`, `use_brain`, `voice`, `deadline`, `conversation_id`, `user`/`speaker`) |
 | POST | `/api/think/solve` | read | work a task out on the think path alone (`question`): answer, who solved it, the skill, each tool step |
 | GET | `/api/think` | read | the think path: on or off, which models, stats per day (`days`), every skill with its record |
+| GET | `/api/think/projects` | admin | every long-term project's notes, with the text the model reads |
+| POST | `/api/think/projects` | admin | remove a project's notes (`name`, `op: delete`) |
 | POST | `/api/think/skills` | admin | change a skill (`id`, `op`: retire, restore, trust, or delete for a learned one) |
 | POST | `/api/remember` | write | file a note (`text`, `title?`, `shelf?`, `key?`, `kind?`, `tags?`, `scope?`, `owner?`) |
 | GET | `/api/glance` | read | a watch-sized look at right now: next event, top tasks, the day's check-in, approvals waiting (`lines`, `text`) |
