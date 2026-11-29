@@ -264,23 +264,89 @@ ANSWER_SYSTEM = (
 ALONE_SYSTEM = "Answer the user's question about their projects in one or two short sentences."
 
 
+NEW_PROJECT_RE = re.compile(r"\bnew project\b|\bstart(?:ing)? a (?:new )?project\b", re.I)
+GENERIC = set("buy cut sand assemble drill seal book rent pack fill check sketch write build test design publish reserve "
+              "send order make pick up the a step steps done finished next".split())
+
+
+def ground(patch, message):
+    """Keep only what the message itself says: a step it mentions, a choice or a value it contains, a topic it names.
+    A missing reason is taken from the message ("because ...", or the clause after a semicolon)."""
+    if not isinstance(patch, dict):
+        return patch
+    mw = _words(message)
+    ml = (message or "").lower()
+
+    def said(text, need=1):
+        return len((_words(text) - GENERIC) & mw) >= need
+
+    out = dict(patch)
+    out["add_steps"] = [x for x in _list(patch.get("add_steps")) if isinstance(x, str) and said(x)]
+    for d in ("decisions",):
+        keep = []
+        for it in _list(patch.get(d)):
+            if isinstance(it, dict) and it.get("choice") and said(str(it["choice"])):
+                it = dict(it)
+                if not it.get("why"):
+                    m = re.search(r"\b(?:because|since|as)\b\s+(.+?)[.!]?$", message or "", re.I) or \
+                        re.search(r";\s*(.+?)[.!]?$", message or "")
+                    if m:
+                        it["why"] = m.group(1).strip()
+                keep.append(it)
+        out[d] = keep
+    keep = []
+    for it in _list(patch.get("facts")):
+        if isinstance(it, dict) and it.get("value"):
+            nums = re.findall(r"\d+(?:\.\d+)?", str(it["value"]))
+            if (nums and all(re.search(rf"(?<![\d.]){re.escape(n)}(?![\d.])", ml) for n in nums)) or \
+                    (not nums and said(str(it["value"]))):
+                keep.append(it)
+    out["facts"] = keep
+    out["open"] = [x for x in _list(patch.get("open")) if isinstance(x, str) and said(x)]
+    out["resolved"] = [x for x in _list(patch.get("resolved")) if isinstance(x, str) and said(x)]
+    return out
+
+
+def ground_steps(state, patch, message):
+    """A step is marked done (or dropped) only if the message mentions it; a number pointing at a step the message
+    doesn't mention is moved to the one it does."""
+    mw = _words(message)
+    for field in ("done_steps", "drop_steps"):
+        refs, fixed = _list(patch.get(field)), []
+        for ref in refs:
+            st = _find_step(state, ref)
+            if st and (_words(st["text"]) - GENERIC) & mw:
+                fixed.append(st["id"])
+                continue
+            hit = [x for x in state["steps"] if (_words(x["text"]) - GENERIC) & mw and x["id"] not in fixed]
+            if len(hit) == 1:
+                fixed.append(hit[0]["id"])
+        patch[field] = fixed
+    return patch
+
+
 async def update(model, book, message, t=None, max_tokens=500):
-    """One message, read by the keeping model and applied to the book. -> (project name or None, changes)."""
+    """One message, read by the keeping model and applied to the book. -> (project name or None, changes).
+    A message that names no project and doesn't start one isn't sent to the model at all."""
     from .mind import parse_json
     states = book.all()
     named = book.find(message)
+    if not named and not NEW_PROJECT_RE.search(message or ""):
+        return None, []
     shown = [s for s in states if s["name"] == named] or states[:3]
     notes = "\n\n".join(render(s) for s in shown)[:4000] or "(no projects yet)"
     others = ", ".join(s["name"] for s in states if s not in shown)
     content = f"NOTES:\n{notes}" + (f"\nOther projects: {others}" if others else "") + f"\n\nMESSAGE: {message}"
     r = await model.chat(UPDATE_SYSTEM, [{"role": "user", "content": content}], max_tokens=max_tokens, temperature=0.1)
     patch = parse_json(r.get("text") or "")
-    return apply_model_patch(book, patch, named, t)
+    return apply_model_patch(book, patch, named, t, message=message)
 
 
-def apply_model_patch(book, patch, named=None, t=None):
+def apply_model_patch(book, patch, named=None, t=None, message=None):
     if not isinstance(patch, dict) or not patch:
         return None, []
+    if message is not None:
+        patch = ground(patch, message)
     np_ = patch.get("new_project")
     name = None
     if isinstance(np_, dict) and _clean(np_.get("name")):
@@ -300,6 +366,8 @@ def apply_model_patch(book, patch, named=None, t=None):
     state = book.get(name)
     if state is None:
         return None, []
+    if message is not None:
+        patch = ground_steps(state, patch, message)
     changes = apply_patch(state, patch, t)
     if changes:
         book.save(state)
@@ -445,7 +513,8 @@ def project_world(seed=1, length=1):
     for i, (pi, k, text, patch) in enumerate(msgs, 1):
         sessions.append({"kind": "msg", "text": text, "project": plans[pi]["title"] if pi is not None else None})
         if patch:
-            apply_model_patch(truth, patch, plans[pi]["title"], t=i)
+            _n, _c = apply_model_patch(truth, patch, plans[pi]["title"], t=i, message=text)
+            assert _c or patch.get("new_project"), f"a true patch must survive grounding: {text}"
         if i in marks:
             snap = truth.all()          # the true notes as they stand when these questions are asked
             for pi2 in rng.sample(range(2), 2):
@@ -608,6 +677,8 @@ async def bench(models, model_name, arm="state", seed=1, budget=16000, keeper=No
     if arm == "state":
         summary["update_ms_median"] = sorted(upd_ms)[len(upd_ms) // 2] if upd_ms else 0
         summary["kept"] = keeping_score(book, world["truth"])
+        summary["notes"] = "\n\n".join(render(x) for x in book.all())[:4000]      # what it ended up keeping
+        summary["true_notes"] = "\n\n".join(render(x) for x in world["truth"].all())[:4000]
     return details, summary
 
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.47.1
+- **Project notes grounded in the message (from the first live run, qwen 4b):** a step is marked done only if the message mentions it (a number pointing elsewhere is moved to the step it does mention); a choice, value or topic must appear in the message; a reason the model left out is taken from "because …"; a message that names no project (and doesn't start one) isn't sent to the keeping model at all, so look-alike chatter ("the gym moved the class to 4 pm") can't change a project, and long runs need far fewer model calls.
+- Project bench runs save the notes the model kept and the true notes, side by side.
+
 ## 0.47.0
 - **Long-term projects:** a project told over weeks is kept as notes (goal, steps in order, decisions with every earlier choice and why, facts with earlier values, what's undecided) by a local model writing a patch per message that code checks before applying. `project <name>: …`, "New project: …", or naming a project in full. Statements are acknowledged by code; questions are answered from the notes. `GET/POST /api/think/projects`.
 - **Project test suite:** two made-up projects told over 40 to 500 messages with chatter between (some worded like the projects), decisions and facts that change, questions at three points, scored by code. Arms: the question alone, every message so far, notes the model keeps, the true notes.
