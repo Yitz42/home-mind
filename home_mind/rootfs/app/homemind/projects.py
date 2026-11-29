@@ -256,6 +256,7 @@ UPDATE_SYSTEM = (
     "chosen, \"why\": the reason given, if any}], \"facts\": [{\"key\": one or two words, the same as an existing fact "
     "when it changes, \"value\": the value with its unit}], \"open\": [topics the user says are still undecided], "
     "\"resolved\": [open topics now settled]}.\n"
+    "Settling an open topic with a choice is a decision: put it in decisions with its topic and choice.\n"
     "Leave out every field the message doesn't change. A message that isn't about any project gets {}. Copy names, "
     "numbers and units exactly. Never invent anything the message doesn't say.")
 ANSWER_SYSTEM = (
@@ -315,6 +316,13 @@ def ground(patch, message):
     out["facts"] = keep
     out["open"] = [x for x in _list(patch.get("open")) if isinstance(x, str) and said(x)]
     out["resolved"] = [x for x in _list(patch.get("resolved")) if isinstance(x, str) and said(x)]
+    for topic in out["resolved"]:      # settled with a choice but not written as a decision: the choice after the colon
+        if any(isinstance(d, dict) and _same(str(d.get("topic", "")), topic) for d in out["decisions"]):
+            continue
+        m = re.search(re.escape(topic) + r"\b[^:]{0,60}:\s*(.+?)[.!]?$", message or "", re.I) or \
+            re.search(re.escape(topic) + r"\s+(?:is|will be|=)\s+(.+?)[.!]?$", message or "", re.I)
+        if m and m.group(1).strip():
+            out["decisions"].append({"topic": topic, "choice": m.group(1).strip()[:MAX_TEXT]})
     return out
 
 
@@ -391,6 +399,7 @@ def apply_model_patch(book, patch, named=None, t=None, message=None):
 
 
 async def answer(model, book, question, recent=None, max_tokens=300):
+    recent = [m for m in (recent or []) if book.find(m)]       # chatter stays out of the answer
     named = book.find(question)
     states = book.all()
     shown = [s for s in states if s["name"] == named] or states

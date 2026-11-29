@@ -157,6 +157,13 @@ k.fn = lambda s, m: '{"project": "Momba shed", "facts": [{"key": "floor", "value
 run(P.update(k, b2, "Momba shed: make the floor concrete, because plywood rots."))
 check("facts: a change keeps its reason too", "Fact floor = concrete because plywood rots [was plywood]" in
       P.render(b2.get("Momba shed")), P.render(b2.get("Momba shed")))
+k.fn = lambda s, m: '{"project": "Momba shed", "open": ["door color"]}'
+run(P.update(k, b2, "Momba shed: still need to decide the door color."))
+k.fn = lambda s, m: '{"project": "Momba shed", "resolved": ["door color"]}'
+run(P.update(k, b2, "Settled the door color for the Momba shed: Kesta red."))
+check("grounding: an open topic settled with a choice is kept as a decision even when the model only marks it settled",
+      any(d["topic"] == "door color" and d["choice"] == "Kesta red" for d in b2.get("Momba shed")["decisions"]) and
+      not b2.get("Momba shed")["open"], b2.get("Momba shed")["decisions"])
 k.calls.clear()
 check("update: a message naming no project isn't sent to the model",
       run(P.update(k, b2, "The gym moved the yoga class to 4 pm.")) == (None, []) and not k.calls)
