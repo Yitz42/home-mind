@@ -180,6 +180,14 @@ check("check: the request's own count, word limit and haiku lines",
       "3 lines" in (T.check_answer("write a haiku about frost", "one line only", "text", [], []) or "") and
       T.check_answer("give me 3 ideas", "- a\n- b\n- c", "text", [], []) is None)
 
+check("numbers: -$5.77 is minus 5.77", T.numbers("You are short: -$5.77.") == [-5.77])
+check("check: a unit conversion done without CONVERT is sent back",
+      T.unit_mismatch("A recipe uses 1.5 cups per batch. For 5 batches, how many liters do I need?") == ("cups", "liters")
+      and "CONVERT" in (T.check_answer("1.5 cups per batch, 5 batches, how many liters?", "1.77 liters", "number",
+                                       [("CALC", "1.77")], []) or "")
+      and T.unit_mismatch("I drive 30 km at 40 km/h. How many km/h on average?") is None
+      and T.unit_mismatch("A shelf has 14 boxes. How many boxes?") is None)
+
 # ---- skills ----------------------------------------------------------------------------------------------------------
 th, small, big = make(lambda s, m: "ANSWER: ok", lambda s, m: "ANSWER: ok")
 sk = th.skills
@@ -366,6 +374,19 @@ run(th.solve(ROMAN, why="forced"))
 run(th.settle())
 check("learn: a method that copies the example is refused",
       not [s for s in th.skills.all() if s["source"] == "learned"] and th.stats()["total"].get("learn_rejected") == 1)
+
+# a method with no tools (creative, summaries, logic): one direct answer, no tool protocol
+def small_direct(s, msgs):
+    if "Reply with the answer only" in s:
+        return "Frost on the glass\nbreath hangs in the quiet air\nthe kettle wakes up"
+    return "CALC: 1+1"
+
+
+th, small, big = make(small_direct, no_model)
+r = run(th.solve("Write a haiku about a cold morning.", why="task"))
+check("direct mode: a method without tools gets one direct answer, still checked by code",
+      r and r["answer"].startswith("Frost on the glass") and len(small.calls) == 1 and
+      "Reply with the answer only" in small.calls[0]["system"] and r["think"]["checked"], r)
 
 # privacy: a private question never reaches the cloud consultant with private_to_cloud "never"
 th, small, big = make(lambda s, m: "ANSWER: I don't know.", big_calc)
