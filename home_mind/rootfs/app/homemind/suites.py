@@ -2066,6 +2066,14 @@ SUITES = {"recall": recall, "update": update, "locate": locate, "tasks": tasks, 
           "salience": salience, "drafts": drafts, "people": people, "keys": keys, "lowercase": lowercase, "links": links, "filing": filing,
           "pronouns": pronouns}
 SUITE_INFO = {
+    "think-wide": "harder general tasks, answers worked out by code: a free slot between meetings, cheapest per item, "
+                  "two pumps together, money left after tax, a due date, cups to liters, names with a given first "
+                  "letter, a summary under a word limit, a three-clue logic puzzle, up then down by a percent, average "
+                  "speed, the last table. Arms as in think",
+    "project": "long-term projects: two projects told over many messages with everyday chatter between (n = length: "
+               "1 about 40 messages, 8 about 230, 20 about 500), decisions and facts that change, steps finished, "
+               "questions at three points. Arms: model = the question alone, model + context = every message so far "
+               "(16,000 characters), model + brain = the model keeps the project notes itself, brain = the true notes",
     "think": "general tasks with answers worked out by code (word problems, money, percents, rates, units, dates, "
              "weekdays, clock times, averages, picking from a list, ordering clues). Arms: brain = code only, "
              "model = the model alone, model + brain = the think path (skills, tools, checks)",

@@ -1278,7 +1278,10 @@ class App:
         if th.is_feedback(b.get("question"), b.get("conversation_id")):
             return "feedback"
         from .think import wants
-        return wants(b.get("question") or "")
+        why = wants(b.get("question") or "")
+        if why is None and th.projects.find(b.get("question") or "", full_only=True):
+            why = "project"                 # names a project kept in the notes, in full
+        return why
 
     async def think_answer(self, b, who, why, quick):
         """The think path's answer; the usual path's (quick) when it leaves the question or fails."""
@@ -3092,6 +3095,26 @@ def build(app_state):
         else:
             raise ValueError("op is retire, restore, trust or delete")
         return J(th.skills.get(b["id"]) or {"deleted": b["id"]})
+
+    @r.get("/api/think/projects")
+    async def think_projects(q):
+        th = getattr(A, "thinker", None)
+        if th is None:
+            raise ValueError("the think path isn't running")
+        from .projects import render
+        return J([dict(st, text=render(st)) for st in th.projects.all()])
+
+    @r.post("/api/think/projects")
+    async def think_projects_change(q):
+        b = await read_body(q, name=str, op=str)
+        th = getattr(A, "thinker", None)
+        if th is None:
+            raise ValueError("the think path isn't running")
+        if b.get("op") != "delete":
+            raise ValueError("op is delete")
+        if not th.projects.delete(b.get("name") or ""):
+            raise ValueError(f"no project {b.get('name')!r}")
+        return J({"deleted": b["name"]})
 
     @r.post("/api/think/solve")
     async def think_solve(q):

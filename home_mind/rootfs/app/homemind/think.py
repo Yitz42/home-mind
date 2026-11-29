@@ -42,6 +42,10 @@ SKILLS_FILE = os.path.join(os.path.dirname(__file__), "data", "skills.json")
 TOOLS = ("CALC", "DATE", "CONVERT", "RECALL", "LOOKUP")
 ACTION = re.compile(r"^\s*[*_#>`-]*\s*(THINK|CALC|DATE|CONVERT|RECALL|LOOKUP|ANSWER|FINAL ANSWER)\s*[*_`]*\s*[:：]\s*"
                     r"[*_`]*\s*(.*)$", re.I)
+PROJECT_PREFIX = re.compile(r"^\s*project\s+([^:\n]{2,60}?)\s*:\s*(.+)$", re.I | re.S)
+NEW_PROJECT = re.compile(r"^\s*(?:new|start(?:ing)? a(?: new)?) project\b", re.I)
+QUESTION = re.compile(r"\?\s*$|^\s*(?:what|which|why|how|when|where|who|is|are|do|does|did|can|should|have|has|"
+                      r"list|tell me|remind me what)\b", re.I)
 FORCE = re.compile(r"^\s*(?:/think\b|think\s*:)\s*", re.I)
 DONT_KNOW = re.compile(r"\b(?:i )?(?:don'?t know|do not know|can'?t (?:tell|work (?:that|it) out|answer)|not sure|"
                        r"cannot (?:determine|answer|be determined)|no way to know|unable to)\b", re.I)
@@ -146,6 +150,8 @@ def wants(question):
         return None
     if FORCE.match(q):
         return "forced"
+    if PROJECT_PREFIX.match(q) or NEW_PROJECT.match(q):
+        return "project"
     if MEMORY_Q.search(q):
         return None
     from .router import PRIVATE
@@ -422,6 +428,8 @@ COUNTED = re.compile(r"\b(\d+|two|three|four|five|six|seven|eight|nine|ten)\s+(?
                      r"slogans|items|bullet points|points)\b", re.I)
 MAX_WORDS = re.compile(r"\b(?:under|fewer than|less than|at most|no more than|max(?:imum)?(?: of)?|within)\s+(\d+)\s+words\b",
                        re.I)
+STARTS = re.compile(r"\b(?:each|all|every one)?\s*(?:starting|beginning|that starts?|that begins?) with (?:the letter |an? |"
+                    r"the )?['\"]?([A-Za-z])['\"]?(?:\b|[.,;])", re.I)
 LIST_LINE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+\S", re.M)
 WORDNUM = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 
@@ -496,6 +504,13 @@ def check_answer(task, answer, kind, results, tools_used):
         n = len(re.findall(r"[\w'-]+", a))
         if n > cap:
             return f"The task asks for at most {cap} words; your ANSWER has {n}. Shorten it and ANSWER again."
+    m = STARTS.search(task)
+    if m:
+        letter = m.group(1).upper()
+        items = [re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", ln).strip(" *_\"'") for ln in a.split("\n") if ln.strip()]
+        bad = [x for x in items if x and x[:1].upper() != letter]
+        if len(items) > 1 and bad:
+            return f"Each item must start with the letter {letter}; \"{bad[0][:40]}\" doesn't. ANSWER again."
     if re.search(r"\bhaiku\b", task, re.I) and not re.search(r"\bhaikus\b|\bhaiku about haiku", task, re.I):
         lines = [ln for ln in a.split("\n") if ln.strip()]
         if len(lines) != 3:
@@ -555,6 +570,8 @@ class Thinker:
         self.clock = clock or time.time
         self._today = today
         self.skills = Skills(self.store, clock=self.clock)
+        from .projects import ProjectBook
+        self.projects = ProjectBook(self.store, clock=self.clock)
         self._last = {}
         self._bg = set()
         self.bench_jobs = {}
@@ -747,6 +764,8 @@ class Thinker:
         if not task:
             return None
         t0 = time.monotonic()
+        if why == "project" or (why is None and (PROJECT_PREFIX.match(task) or NEW_PROJECT.match(task))):
+            return await self.solve_project(task, who=who, voice=voice)
         dl = None if deadline is None and not voice else t0 + (deadline or self.VOICE_SECONDS)
         d = TT.direct(task, self.today()) if not only_consultant else None
         if d:
@@ -835,6 +854,48 @@ class Thinker:
         except Exception:  # noqa: BLE001
             pass
         return out
+
+    async def solve_project(self, task, who=None, voice=False):
+        """A message about a long-term project: a statement is filed in the project's notes (projects.py) and
+        acknowledged by code; a question is answered from the notes. Kept by a local model when one is awake."""
+        from . import projects as PR
+        t0 = time.monotonic()
+        m = PROJECT_PREFIX.match(task)
+        text = task
+        if m:
+            name, rest = m.group(1).strip(), m.group(2).strip()
+            known = self.projects.get(name) or next((x for x in self.projects.all() if PR._same(x["name"], name, 0.6)),
+                                                    None)
+            text = f"{known['name'] if known else name}: {rest}" if known else f"New project: {name}. {rest}"
+            task_is_q = bool(QUESTION.search(rest))
+        else:
+            task_is_q = bool(QUESTION.search(task)) and not NEW_PROJECT.match(task)
+        chain = self.chain(private=True, voice=voice)
+        if not chain:
+            return None
+        model = chain[0]
+        m_obj = self.models.get(model)
+        try:
+            if task_is_q:
+                ans = (await PR.answer(m_obj, self.projects, text)).strip()
+                self._count(asked=1, project_q=1)
+                return {"answer": ans or "I don't have notes on that project yet.", "hits": [], "model": model,
+                        "personal": True, "think": {"by": "project", "project": self.projects.find(text),
+                                                     "ms": int((time.monotonic() - t0) * 1000)}}
+            pname, changes = await PR.update(m_obj, self.projects, text, t=self.clock())
+        except Exception as e:  # noqa: BLE001
+            log.warning("project: %s", e)
+            return None
+        self._count(asked=1, project_note=1)
+        if not pname:
+            ans = "I couldn't tell which project that's about. Start it with \"project <name>:\"."
+        elif not changes:
+            ans = f"Nothing new to note for the {pname}."
+        else:
+            ans = f"Noted for the {pname}: " + "; ".join(changes[:5]) + ("; and more." if len(changes) > 5 else ".")
+        return {"answer": ans, "hits": [], "model": model, "personal": True,
+                "think": {"by": "project", "project": pname, "changes": changes,
+                          "ms": int((time.monotonic() - t0) * 1000)}}
 
     def _remember(self, cid, task, answer, skill_id, model, by):
         if not cid:
@@ -929,12 +990,12 @@ class Thinker:
         d.update(answer=short, correct=bench_score(t, ans), ms=int((time.monotonic() - t0) * 1000))
         return d
 
-    async def bench(self, model=None, arm="think", seed=1, n=40, run=None):
+    async def bench(self, model=None, arm="think", seed=1, n=40, run=None, wide=False):
         if arm not in self.ARMS:
             raise ValueError(f"arm is one of {', '.join(self.ARMS)}")
         if arm != "code" and not model:
             raise ValueError(f"arm {arm} needs a model")
-        tasks = bench_tasks(seed, n, self.today())
+        tasks = bench_tasks(seed, n, self.today(), wide=wide)
         details = []
         for t in tasks:
             details.append(await self.bench_one(t, arm, model))
@@ -961,27 +1022,46 @@ class Thinker:
             summary.pop("checked")
         return details, summary
 
-    def start_bench(self, model, arm, seed=None, n=None):
+    PROJECT_ARMS = ("none", "transcript", "state", "oracle")
+
+    def start_bench(self, model, arm, seed=None, n=None, suite="think"):
+        """A bench run in the background, saved like the other suites: think (12 kinds), think-wide (12 harder kinds)
+        or project (long-term projects; n is the length: 1 about 40 messages, 8 about 230, 20 about 500)."""
         import uuid
-        if arm not in self.ARMS:
-            raise ValueError(f"arm for the think suite is one of {', '.join(self.ARMS)}")
-        if arm != "code" and not model:
-            raise ValueError(f"arm {arm} needs a model")
+        if suite == "project":
+            if arm not in self.PROJECT_ARMS:
+                raise ValueError(f"arm for the project suite is one of {', '.join(self.PROJECT_ARMS)}")
+            if not model:
+                raise ValueError("the project suite needs a model")
+        else:
+            if arm not in self.ARMS:
+                raise ValueError(f"arm for the {suite} suite is one of {', '.join(self.ARMS)}")
+            if arm != "code" and not model:
+                raise ValueError(f"arm {arm} needs a model")
         seed = int(seed) if seed is not None else int(time.time()) % 100000
-        n = int(n or 40)
-        run = {"id": uuid.uuid4().hex[:10], "ts": time.time(), "suite": "think", "arm": arm, "model": model,
+        n = int(n or (1 if suite == "project" else 40))
+        run = {"id": uuid.uuid4().hex[:10], "ts": time.time(), "suite": suite, "arm": arm, "model": model,
                "seed": seed, "status": "running", "config": {"n": n}, "summary": {}, "details": []}
         self.store.save_run(run)
 
+        def progress(details):
+            run["details"] = details
+            if len(details) % 4 == 0:
+                self.store.save_run(run)        # a running test shows how far it has got
+
         async def go():
             try:
-                details, summary = await self.bench(model, arm, seed, n, run)
+                if suite == "project":
+                    from . import projects as PR
+                    details, summary = await PR.bench(self.models, model, arm, seed, length=n, on_progress=progress)
+                else:
+                    details, summary = await self.bench(model, arm, seed, n, run, wide=suite == "think-wide")
                 run.update(details=details, summary=summary, status="done")
             except Exception as e:  # noqa: BLE001
                 run["status"] = "error"
                 run["summary"]["error"] = f"{type(e).__name__}: {e}"[:500]
             self.store.save_run(run)
-            self.store.log("test", None, run=run["id"], suite="think", arm=arm, model=model, status=run["status"],
+            self.store.log("test", None, run=run["id"], suite=suite, arm=arm, model=model, status=run["status"],
                            summary=run["summary"])
         t = asyncio.get_running_loop().create_task(go())
         self.bench_jobs[run["id"]] = t
@@ -997,12 +1077,10 @@ BENCH_TYPES = ("arith", "money_split", "percent_off", "percent_change", "rate_ce
                "weekday", "clock", "average", "sort_pick", "order_logic")
 
 
-def bench_tasks(seed=1, n=40, today=None):
+def bench_tasks(seed=1, n=40, today=None, wide=False):
     rng = random.Random(seed)
-    out = []
-    for i in range(n):
-        out.append(_task(BENCH_TYPES[i % len(BENCH_TYPES)], rng))
-    return out
+    kinds = WIDE_TYPES if wide else BENCH_TYPES
+    return [(_wide if wide else _task)(kinds[i % len(kinds)], rng) for i in range(n)]
 
 
 def _task(kind, rng):
@@ -1086,6 +1164,110 @@ def _task(kind, rng):
     raise ValueError(kind)
 
 
+WIDE_TYPES = ("free_slot", "unit_price", "work_rate", "budget_tax", "due_date", "recipe_units", "named_list",
+              "summary_limit", "logic3", "up_down_percent", "avg_speed", "last_table")
+THINGS = ("a recovery app", "a coffee shop", "a robot vacuum", "a hiking club", "a podcast", "a houseplant")
+PETS = ("cat", "dog", "fish", "parrot", "rabbit")
+
+
+def _hm(mins):
+    return f"{mins // 60}:{mins % 60:02d}"
+
+
+def _wide(kind, rng):
+    """Harder task kinds: planning around fixed times, comparing, traps that need care, constrained writing."""
+    if kind == "free_slot":
+        dur = rng.choice([60, 90, 120])
+        while True:
+            starts = sorted(rng.sample(range(16, 32), 3))          # half hours from 8:00 to 15:30
+            busy = [(s * 30, s * 30 + rng.choice([30, 60, 90])) for s in starts]
+            busy[0] = (480, busy[0][1] if busy[0][0] == 480 else 480 + rng.choice([60, 90]))
+            busy = sorted(busy)
+            free = next((m for m in range(480, 17 * 60 - dur + 1, 30)
+                         if all(m + dur <= a or m >= b for a, b in busy)), None)
+            if free and free > 480:
+                break
+        txt = ", ".join(f"{_hm(a)} to {_hm(b)}" for a, b in busy)
+        q = (f"My calendar for Thursday has meetings {txt}. My workday is 8:00 to 17:00. What is the earliest time I "
+             f"can start a {dur}-minute block with no overlap, starting on the hour or half hour?")
+        return {"type": kind, "q": q, "gold": _hm(free), "kind": "clock"}
+    if kind == "unit_price":
+        names = rng.sample(NONCE, 3)
+        while True:
+            packs = [(rng.choice([2, 3, 4, 5, 6, 8]), round(rng.uniform(2.5, 14), 2)) for _ in names]
+            per = [p / c for c, p in packs]
+            srt = sorted(per)
+            if srt[1] / srt[0] > 1.03:
+                break
+        best = names[per.index(srt[0])]
+        txt = "; ".join(f"the {nm} pack has {c} for ${p:.2f}" for nm, (c, p) in zip(names, packs))
+        return {"type": kind, "q": f"Which is cheapest per item: {txt}? Give the pack's name.", "gold": best,
+                "kind": "name", "others": [x for x in names if x != best]}
+    if kind == "work_rate":
+        a, b = rng.sample([2, 3, 4, 5, 6, 8, 10, 12], 2)
+        n1, n2 = rng.sample(NONCE, 2)
+        q = (f"The {n1} pump fills a tank in {a} hours and the {n2} pump fills it in {b} hours. Working together, how "
+             f"many hours do they take? Round to two decimal places.")
+        return {"type": kind, "q": q, "gold": round(1 / (1 / a + 1 / b), 2), "kind": "number", "tol": 0.011}
+    if kind == "budget_tax":
+        bud, lamp, chair, k, tax = rng.choice([150, 200, 250, 300]), round(rng.uniform(20, 60), 2), \
+            rng.choice([18, 24, 31.5, 38, 42]), rng.randint(2, 3), rng.choice([5, 6, 7, 8.25])
+        q = (f"I have ${bud}. I buy a lamp for ${lamp:.2f} and {k} chairs at ${chair} each, and {tax}% sales tax is "
+             f"added to everything. How much money is left?")
+        return {"type": kind, "q": q, "gold": round(bud - (lamp + k * chair) * (1 + tax / 100), 2), "kind": "number",
+                "tol": 0.011}
+    if kind == "due_date":
+        d = date(2027, 1, 1) + timedelta(days=rng.randint(0, 300))
+        k = rng.randint(20, 120)
+        due = d + timedelta(days=k)
+        q = f"A loan starts on {d.strftime('%B')} {d.day}, {d.year} and is due {k} days later. On what date is it due?"
+        return {"type": kind, "q": q, "gold": due.isoformat(), "kind": "date"}
+    if kind == "recipe_units":
+        cups, k = rng.choice([1.5, 2, 2.5, 3, 0.75]), rng.randint(2, 6)
+        q = f"A recipe uses {cups} cups of milk per batch. For {k} batches, how many liters of milk do I need?"
+        return {"type": kind, "q": q, "gold": cups * k * 0.2365882365, "kind": "number", "rel": 0.01}
+    if kind == "named_list":
+        n, letter, thing = rng.randint(3, 6), rng.choice("BDKMPST"), rng.choice(THINGS)
+        q = f"Give exactly {n} names for {thing}, each starting with the letter {letter}. Only the list, one per line."
+        return {"type": kind, "q": q, "gold": n, "letter": letter, "kind": "names"}
+    if kind == "summary_limit":
+        a, b, c = rng.sample(NONCE, 3)
+        old_d, new_d = rng.sample(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], 2)
+        h = rng.randint(1, 5)
+        cap = rng.choice([10, 12, 15])
+        q = (f"Summarize this in at most {cap} words, keeping the new day and time: \"{a} called. The {b} meeting is no "
+             f"longer on {old_d}; it moved to {new_d} at {h} pm, and {c} will bring the slides and the budget sheet.\"")
+        return {"type": kind, "q": q, "gold": [new_d, str(h)], "cap": cap, "kind": "summary"}
+    if kind == "logic3":
+        ppl, pets = rng.sample(NONCE, 3), rng.sample(PETS, 3)
+        owner = dict(zip(ppl, pets))
+        pa, pb, pc = ppl
+        clues = [f"{pa} has the {owner[pa]}.", f"{pb} does not have the {owner[pc]}."]
+        rng.shuffle(clues)
+        q = f"{', '.join(ppl[:2])} and {ppl[2]} each have one pet: a {', a '.join(pets[:2])} and a {pets[2]}. " \
+            f"{' '.join(clues)} Who has the {owner[pc]}?"
+        return {"type": kind, "q": q, "gold": pc, "kind": "name", "others": [pa, pb]}
+    if kind == "up_down_percent":
+        p, u = rng.choice([40, 80, 120, 250, 64]), rng.choice([10, 20, 25, 50])
+        q = f"A price of ${p} goes up {u}%, and then the new price goes down {u}%. What is the final price?"
+        return {"type": kind, "q": q, "gold": round(p * (1 + u / 100) * (1 - u / 100), 2), "kind": "number",
+                "tol": 0.011}
+    if kind == "avg_speed":
+        d1, v1, v2 = rng.choice([30, 60, 90, 120]), rng.choice([20, 30, 40]), rng.choice([60, 80, 90, 120])
+        q = (f"I drive {d1} km at {v1} km/h and then another {d1} km at {v2} km/h. What is my average speed for the "
+             f"whole drive, in km/h? Round to one decimal place.")
+        return {"type": kind, "q": q, "gold": round(2 * d1 / (d1 / v1 + d1 / v2), 1), "kind": "number", "tol": 0.051}
+    if kind == "last_table":
+        k = rng.randint(5, 9)
+        n = rng.randint(30, 90)
+        if n % k == 0:
+            n += 1
+        q = (f"{n} people are seated at tables of {k}, filling each table before starting the next. How many people "
+             f"sit at the last table?")
+        return {"type": kind, "q": q, "gold": n % k, "kind": "number"}
+    raise ValueError(kind)
+
+
 def bench_score(t, answer):
     a = answer or ""
     if t["kind"] == "number":
@@ -1106,6 +1288,19 @@ def bench_score(t, answer):
         if h >= 12:
             pats.append(rf"\b{(h % 12) or 12}:{m:02d}\s*(?:pm|p\.m\.)")
         return any(re.search(p, a, re.I) for p in pats)
+    if t["kind"] == "date":
+        d = date.fromisoformat(t["gold"])
+        if d.isoformat() in a:
+            return True
+        return bool(re.search(rf"\b{d.strftime('%B')}\s+{d.day}\b|\b{d.day}\s+{d.strftime('%B')}\b|"
+                              rf"\b{d.month}/{d.day}/(?:{d.year}|{d.year % 100})\b", a, re.I))
+    if t["kind"] == "names":
+        items = [re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", ln).strip(" *_\"'") for ln in a.split("\n") if ln.strip()]
+        items = [x for x in items if x and len(x) <= 60]
+        return len(items) == t["gold"] and all(x[:1].upper() == t["letter"] for x in items)
+    if t["kind"] == "summary":
+        words = re.findall(r"[\w'-]+", a)
+        return len(words) <= t["cap"] and all(re.search(rf"\b{re.escape(g)}\b", a, re.I) for g in t["gold"])
     if t["kind"] == "name":
         names = [t["gold"]] + list(t.get("others", []))
         lines = [ln for ln in a.split("\n") if any(re.search(rf"\b{re.escape(nm)}\b", ln) for nm in names)]

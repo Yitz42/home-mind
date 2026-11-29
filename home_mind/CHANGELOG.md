@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.47.0
+- **Long-term projects:** a project told over weeks is kept as notes (goal, steps in order, decisions with every earlier choice and why, facts with earlier values, what's undecided) by a local model writing a patch per message that code checks before applying. `project <name>: …`, "New project: …", or naming a project in full. Statements are acknowledged by code; questions are answered from the notes. `GET/POST /api/think/projects`.
+- **Project test suite:** two made-up projects told over 40 to 500 messages with chatter between (some worded like the projects), decisions and facts that change, questions at three points, scored by code. Arms: the question alone, every message so far, notes the model keeps, the true notes.
+- **think-wide test suite:** 12 harder kinds (free slot between meetings, cheapest per item, pumps together, money left after tax, due date, cups to liters, names with a first letter, word-limited summary, three-clue logic, up-then-down percent, average speed, last table).
+- Think checks: "each starting with the letter M" is checked by code.
+
 ## 0.46.3
 - **Science data:** molar masses from formulas now work for compounds like NaCl (an element's symbol is also read from its Wikidata description), and the WebBook's molar mass isn't repeated beside Wikidata's.
 
