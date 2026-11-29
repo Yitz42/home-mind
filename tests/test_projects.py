@@ -134,6 +134,23 @@ check("update: no JSON, or {} for chatter, changes nothing", run(P.update(k, b2,
 k.fn = lambda s, m: '{"project": "Zork castle", "add_steps": ["x"]}'
 check("update: a patch for a project that doesn't exist is dropped", run(P.update(k, b2, "zork stuff")) == (None, []))
 
+k.fn = lambda s, m: '{"project": "Momba shed", "done_steps": [2], "facts": [{"key": "start", "value": "4 pm"}], ' \
+                   '"decisions": [{"topic": "roof", "choice": "copper"}]}'
+k.calls.clear()
+name, ch = run(P.update(k, b2, "Momba shed: the walls are framed."))
+check("grounding: a step number is kept only for the step the message mentions; a choice or value it doesn't contain "
+      "is dropped", b2.get("Momba shed")["steps"][1]["status"] == "done" and ch == ["done: frame the walls"], ch)
+k.fn = lambda s, m: '{"project": "Momba shed", "done_steps": [1, 2]}'
+name, ch = run(P.update(k, b2, "Momba shed: I bought a new hammer."))
+check("grounding: steps the message doesn't mention aren't marked", ch == [], ch)
+k.fn = lambda s, m: '{"project": "Momba shed", "decisions": [{"topic": "roof", "choice": "steel"}]}'
+name, ch = run(P.update(k, b2, "Momba shed: switch the roof to steel, because tin rusts."))
+check("grounding: a reason the model left out is taken from 'because ...'",
+      b2.get("Momba shed")["decisions"][0]["why"] == "tin rusts", b2.get("Momba shed")["decisions"])
+k.calls.clear()
+check("update: a message naming no project isn't sent to the model",
+      run(P.update(k, b2, "The gym moved the yoga class to 4 pm.")) == (None, []) and not k.calls)
+
 # ---- the world and the scorer ---------------------------------------------------------------------------------------
 w1, w2 = P.project_world(4), P.project_world(4)
 check("world: the same seed gives the same messages and questions",
@@ -225,9 +242,9 @@ for sess in _rng_world["sessions"]:
 _captured = []
 
 
-def _spy(book, patch, named=None, t=None):
+def _spy(book, patch, named=None, t=None, message=None):
     _captured.append(patch)
-    return _orig_apply(book, patch, named, t)
+    return _orig_apply(book, patch, named, t, message=message)
 
 
 P.apply_model_patch = _spy
