@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.47.5
+- **Think path, from the second think-wide run:** a method with no tools (creative writing, summaries, logic) gets one direct answer instead of the step protocol, still checked by code (small models were thinking out loud inside their answer); a task that gives one unit and asks for another of the same kind ("1.5 cups … how many liters") is sent back unless CONVERT was used; "-$5.77" reads as minus 5.77.
+- **think-wide bench:** money left is never negative; "2pm" counts as the time in a summary.
+
 ## 0.47.4
 - **Project notes, from the 500-message run:** an open topic settled with a choice ("Settled the dinner plan: Larpo grill") is kept as a decision even when the model only marks it settled; the recent messages shown with a project question are only those naming a project, so chatter ("made pasta for dinner") can't answer for it.
 
