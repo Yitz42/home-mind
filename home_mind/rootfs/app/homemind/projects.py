@@ -349,18 +349,25 @@ def ground_steps(state, patch, message):
     return patch
 
 
+def update_prompt(book, message):
+    """What the keeping model is shown for one message (the same at run time and in its training data)."""
+    states = book.all()
+    named = book.find(message)
+    shown = [x for x in states if x["name"] == named] or states[:3]
+    notes = "\n\n".join(render(x) for x in shown)[:4000] or "(no projects yet)"
+    others = ", ".join(x["name"] for x in states if x not in shown)
+    content = f"NOTES:\n{notes}" + (f"\nOther projects: {others}" if others else "") + f"\n\nMESSAGE: {message}"
+    return content, named
+
+
 async def update(model, book, message, t=None, max_tokens=500):
     """One message, read by the keeping model and applied to the book. -> (project name or None, changes).
     A message that names no project and doesn't start one isn't sent to the model at all."""
     from .mind import parse_json
-    states = book.all()
     named = book.find(message)
     if not named and not NEW_PROJECT_RE.search(message or ""):
         return None, []
-    shown = [s for s in states if s["name"] == named] or states[:3]
-    notes = "\n\n".join(render(s) for s in shown)[:4000] or "(no projects yet)"
-    others = ", ".join(s["name"] for s in states if s not in shown)
-    content = f"NOTES:\n{notes}" + (f"\nOther projects: {others}" if others else "") + f"\n\nMESSAGE: {message}"
+    content, named = update_prompt(book, message)
     r = await model.chat(UPDATE_SYSTEM, [{"role": "user", "content": content}], max_tokens=max_tokens, temperature=0.1)
     patch = parse_json(r.get("text") or "")
     return apply_model_patch(book, patch, named, t, message=message)
@@ -452,6 +459,91 @@ CHATTER = ["Long day at work today.", "It rained all afternoon.", "Made pasta fo
            "Paid the electric bill, 84 dollars.", "Went grocery shopping.", "Fixed a flat tire on my bike."]
 
 
+# How each project event is said: the first wording is the bench's; the others are for training a keeping model, so
+# a trained model is tested on wording it never saw (and on the bench's project kinds, which training doesn't use).
+PHRASES = {
+    "new": ["New project: the {T}. The goal is to {goal}.", "Starting a new project, the {T}: I want to {goal}.",
+            "New project for me: {T}. Plan is to {goal}.", "Kicking off a new project called the {T}, goal: {goal}."],
+    "steps1": ["For the {T}, the first steps are: {S0}, then {S1}, then {S2}.",
+               "{T} plan, first three steps: {S0}, {S1}, {S2}.",
+               "To get the {T} going I need to {S0}, {S1}, and {S2}, in that order.",
+               "{T}: step one is {S0}, step two {S1}, step three {S2}."],
+    "dec0a": ["{T}: for the {D0t} we're going with {D0a}.", "{T} decision: the {D0t} will be {D0a}.",
+              "For the {T} I picked {D0a} for the {D0t}.", "We chose {D0a} as the {D0t} for the {T}."],
+    "facts": ["{T}: the {F0k} will be {F0a} {F0u}, and the {F1k} is {F1a} {F1u}.",
+              "{T} numbers: {F0k} {F0a} {F0u}, {F1k} {F1a} {F1u}.",
+              "For the {T}, plan on {F0a} {F0u} for the {F0k} and {F1a} {F1u} for the {F1k}.",
+              "{T}: {F0k} is set at {F0a} {F0u}, {F1k} at {F1a} {F1u}."],
+    "steps2": ["More steps for the {T}: after those, {S3}, then {S4}, and last {S5}.",
+               "{T}, remaining steps: {S3}, {S4}, {S5}.",
+               "After that, the {T} needs me to {S3}, then {S4}, then finally {S5}.",
+               "Adding to the {T} plan: {S3}, followed by {S4}, and {S5} at the end."],
+    "open": ["{T}: we still have to decide the {RT} and the {OQ}.", "{T}: undecided so far are the {RT} and the {OQ}.",
+             "Haven't picked the {RT} or the {OQ} for the {T} yet.", "Open questions for the {T}: the {RT}, and the {OQ}."],
+    "done0": ["Done with step one of the {T}: I {P0}.", "{T}: I {P0} today.", "Finished the first {T} step, I {P0}.",
+              "Good news on the {T}: I {P0}."],
+    "dec0b": ["{T} update: changing the {D0t} to {D0b}, because {D0w}.", "{T}: switching the {D0t} to {D0b} since {D0w}.",
+              "Changed my mind on the {T} {D0t}: {D0b} now, because {D0w}.", "For the {T}, the {D0t} is now {D0b}; {D0w}."],
+    "done1": ["{T}: I finished the next step too, I {P1}.", "Another {T} step done: I {P1}.",
+              "{T} progress: I {P1} this morning.", "I {P1} for the {T}."],
+    "fact0b": ["Change for the {T}: make the {F0k} {F0b} {F0u} instead.", "{T}: the {F0k} is now {F0b} {F0u}.",
+               "Update the {T} {F0k} to {F0b} {F0u}.", "{T}: bump the {F0k} up to {F0b} {F0u}."],
+    "dec1a": ["{T}: for the {D1t}, let's use {D1a}.", "{T}: going with {D1a} for the {D1t}.",
+              "Picked the {D1t} for the {T}: {D1a}.", "For the {T} {D1t}, I want {D1a}."],
+    "settle": ["Settled the {RT} for the {T}: {RC}.", "{T}: decided the {RT}, it's {RC}.",
+               "Figured out the {RT} for the {T}, going with {RC}.", "The {T} {RT} will be {RC}."],
+    "dec1b": ["{T}: actually switch the {D1t} to {D1b}; {D1w}.", "{T}: the {D1t} changes to {D1b}, because {D1w}.",
+              "Scratch {D1a} for the {T} {D1t}; using {D1b} since {D1w}.", "{T} change: {D1t} is {D1b} now since {D1w}."],
+    "done2": ["{T} progress: I {P2}.", "Checked off another {T} step: I {P2}.", "{T}: I {P2} yesterday.",
+              "Finally, I {P2} for the {T}."],
+}
+NO_CHANGE = ["{T}: no progress today, busy with work.", "Thinking about the {T}, nothing new yet.",
+             "Didn't get to the {T} this week.", "Still mulling over the {T}."]
+# Project kinds used only to train a keeping model (the bench uses TEMPLATES).
+TRAIN_TEMPLATES = [
+    {"title": "{A} garden", "goal": "grow a vegetable garden in the backyard",
+     "steps": ["clear the {} bed", "test the {} soil", "build the {} trellis", "plant the {} seedlings",
+               "install the {} drip line", "mulch the {} rows"],
+     "decisions": [("fence", "{} wire fence", "{} wood fence", "the wire fence let rabbits in", "rabbits"),
+                   ("seed supplier", "{} seeds", "{} nursery", "the seeds came late", "late")],
+     "facts": [("beds", "beds", 3, 4), ("budget", "dollars", 120, 160)],
+     "open": [("compost bin", "{} tumbler"), ("watering schedule", None)]},
+    {"title": "{A} apartment move", "goal": "move to a new apartment across town",
+     "steps": ["pack the {} boxes", "book the {} movers", "transfer the {} internet", "clean the {} oven",
+               "label the {} crates", "return the {} keys"],
+     "decisions": [("moving day", "{} Saturday", "{} Sunday", "the movers were full on Saturday", "full"),
+                   ("storage", "{} storage unit", "{} garage", "the storage unit costs too much", "costs")],
+     "facts": [("boxes", "boxes", 30, 45), ("movers", "movers", 2, 3)],
+     "open": [("couch", "{} donation"), ("parking permit", None)]},
+    {"title": "{A} bike rebuild", "goal": "rebuild an old road bike",
+     "steps": ["strip the {} frame", "replace the {} chain", "true the {} wheels", "wrap the {} handlebars",
+               "adjust the {} brakes", "tune the {} gears"],
+     "decisions": [("tires", "{} slicks", "{} gravel tires", "the slicks slipped on wet roads", "slipped"),
+                   ("saddle", "{} saddle", "{} seat", "the saddle hurt on long rides", "hurt")],
+     "facts": [("gears", "speeds", 8, 11), ("budget", "dollars", 200, 260)],
+     "open": [("paint", "{} matte"), ("lights", None)]},
+    {"title": "{A} exam prep", "goal": "study for the final exam",
+     "steps": ["finish the {} chapters", "make the {} flashcards", "solve the {} problem set", "review the {} notes",
+               "do the {} practice test", "attend the {} study group"],
+     "decisions": [("study spot", "{} library", "{} cafe", "the library closes early", "closes"),
+                   ("method", "{} flashcard app", "{} paper cards", "the app kept crashing", "crashing")],
+     "facts": [("hours", "hours a day", 2, 3), ("chapters", "chapters", 6, 8)],
+     "open": [("tutor", "{} tutoring"), ("exam snacks", None)]},
+    {"title": "{A} podcast", "goal": "launch a weekly podcast",
+     "steps": ["buy the {} microphone", "record the {} intro", "edit the {} pilot", "design the {} cover art",
+               "upload the {} trailer", "email the {} guests"],
+     "decisions": [("host site", "{} cast", "{} pod", "the cast site had ads", "ads"),
+                   ("episode length", "{} half hour", "{} full hour", "half an hour felt rushed", "rushed")],
+     "facts": [("episodes", "episodes", 4, 6), ("budget", "dollars", 80, 110)],
+     "open": [("theme music", "{} jingle"), ("schedule", None)]},
+    {"title": "{A} kitchen refresh", "goal": "repaint and reorganize the kitchen",
+     "steps": ["empty the {} cabinets", "patch the {} wall", "prime the {} doors", "paint the {} trim",
+               "swap the {} knobs", "mount the {} shelves"],
+     "decisions": [("paint color", "{} white", "{} sage", "the white showed every smudge", "smudge"),
+                   ("knob finish", "{} brass", "{} black", "the brass looked dated", "dated")],
+     "facts": [("shelves", "shelves", 2, 3), ("budget", "dollars", 250, 300)],
+     "open": [("backsplash", "{} tile"), ("lighting", None)]},
+]
 LOOKALIKE = ["At work the deadline on the {N} report moved to {k} weeks.", "My friend {N} is building a fence and "
              "switched to cedar because pine warped.", "{N} said their trip is {k} nights now, not {j}.",
              "The {N} library book is due in {k} days.", "Bought {k} {N} batteries for the remote.",
@@ -469,7 +561,7 @@ def _chatter(rng, extra_names):
     return rng.choice(LOOKALIKE).format(N=rng.choice(extra_names), k=k, j=k + rng.randint(1, 3))
 
 
-def project_world(seed=1, length=1):
+def project_world(seed=1, length=1, templates=None, style="bench"):
     """Messages and checkpoint questions, with the true state worked out alongside. length 1 tells the two projects in
     about 40 messages; 3 in about 120 and 8 in about 300, the rest everyday chatter (some of it about other people's
     deadlines, trips and decisions, worded like the projects' own)."""
@@ -478,7 +570,7 @@ def project_world(seed=1, length=1):
     chatter_p = {1: 0.3}.get(length, 1 - 1 / (1.0 + 0.6 * length * 1.4))
     names = rng.sample(POOL, len(POOL))
     take = iter(names)
-    tpls = rng.sample(TEMPLATES, 2)
+    tpls = rng.sample(templates or TEMPLATES, 2)
     plans, truth = [], ProjectBook(None)
     for tpl in tpls:
         title = tpl["title"].format(A=next(take))
@@ -495,30 +587,33 @@ def project_world(seed=1, length=1):
     for pi, p in enumerate(plans):
         T, S, D, F = p["title"], p["steps"], p["decs"], p["facts"]
         tok = [_tok(s) for s in S]
+        kw = {"T": T, "goal": p["goal"], "D0t": D[0]["topic"], "D0a": D[0]["a"], "D0b": D[0]["b"], "D0w": D[0]["why"],
+              "D1t": D[1]["topic"], "D1a": D[1]["a"], "D1b": D[1]["b"], "D1w": D[1]["why"],
+              "F0k": F[0]["key"], "F0a": F[0]["a"], "F0b": F[0]["b"], "F0u": F[0]["unit"],
+              "F1k": F[1]["key"], "F1a": F[1]["a"], "F1u": F[1]["unit"], "RT": p["resolved"]["topic"],
+              "RC": p["resolved"]["choice"], "OQ": p["still_open"]}
+        kw.update({f"S{i}": x for i, x in enumerate(S)})
+        kw.update({f"P{i}": _past(S[i]) for i in range(3)})
+
+        def say(key):
+            opts = PHRASES[key]
+            return (opts[0] if style == "bench" else rng.choice(opts[1:])).format(**kw)
         seq = [
-            (f"New project: the {T}. The goal is to {p['goal']}.", {"new_project": {"name": T, "goal": p["goal"]}}),
-            (f"For the {T}, the first steps are: {S[0]}, then {S[1]}, then {S[2]}.", {"add_steps": S[:3]}),
-            (f"{T}: for the {D[0]['topic']} we're going with {D[0]['a']}.",
-             {"decisions": [{"topic": D[0]["topic"], "choice": D[0]["a"]}]}),
-            (f"{T}: the {F[0]['key']} will be {F[0]['a']} {F[0]['unit']}, and the {F[1]['key']} is {F[1]['a']} "
-             f"{F[1]['unit']}.", {"facts": [{"key": F[0]["key"], "value": f"{F[0]['a']} {F[0]['unit']}"},
-                                            {"key": F[1]["key"], "value": f"{F[1]['a']} {F[1]['unit']}"}]}),
-            (f"More steps for the {T}: after those, {S[3]}, then {S[4]}, and last {S[5]}.", {"add_steps": S[3:]}),
-            (f"{T}: we still have to decide the {p['resolved']['topic']} and the {p['still_open']}.",
-             {"open": [p["resolved"]["topic"], p["still_open"]]}),
-            (f"Done with step one of the {T}: I {_past(S[0])}.", {"done_steps": [S[0]]}),
-            (f"{T} update: changing the {D[0]['topic']} to {D[0]['b']}, because {D[0]['why']}.",
-             {"decisions": [{"topic": D[0]["topic"], "choice": D[0]["b"], "why": D[0]["why"]}]}),
-            (f"{T}: I finished the next step too, I {_past(S[1])}.", {"done_steps": [S[1]]}),
-            (f"Change for the {T}: make the {F[0]['key']} {F[0]['b']} {F[0]['unit']} instead.",
-             {"facts": [{"key": F[0]["key"], "value": f"{F[0]['b']} {F[0]['unit']}"}]}),
-            (f"{T}: for the {D[1]['topic']}, let's use {D[1]['a']}.",
-             {"decisions": [{"topic": D[1]["topic"], "choice": D[1]["a"]}]}),
-            (f"Settled the {p['resolved']['topic']} for the {T}: {p['resolved']['choice']}.",
-             {"decisions": [{"topic": p["resolved"]["topic"], "choice": p["resolved"]["choice"]}]}),
-            (f"{T}: actually switch the {D[1]['topic']} to {D[1]['b']}; {D[1]['why']}.",
-             {"decisions": [{"topic": D[1]["topic"], "choice": D[1]["b"], "why": D[1]["why"]}]}),
-            (f"{T} progress: I {_past(S[2])}.", {"done_steps": [S[2]]}),
+            (say("new"), {"new_project": {"name": T, "goal": p["goal"]}}),
+            (say("steps1"), {"add_steps": S[:3]}),
+            (say("dec0a"), {"decisions": [{"topic": D[0]["topic"], "choice": D[0]["a"]}]}),
+            (say("facts"), {"facts": [{"key": F[0]["key"], "value": f"{F[0]['a']} {F[0]['unit']}"},
+                                      {"key": F[1]["key"], "value": f"{F[1]['a']} {F[1]['unit']}"}]}),
+            (say("steps2"), {"add_steps": S[3:]}),
+            (say("open"), {"open": [p["resolved"]["topic"], p["still_open"]]}),
+            (say("done0"), {"done_steps": [S[0]]}),
+            (say("dec0b"), {"decisions": [{"topic": D[0]["topic"], "choice": D[0]["b"], "why": D[0]["why"]}]}),
+            (say("done1"), {"done_steps": [S[1]]}),
+            (say("fact0b"), {"facts": [{"key": F[0]["key"], "value": f"{F[0]['b']} {F[0]['unit']}"}]}),
+            (say("dec1a"), {"decisions": [{"topic": D[1]["topic"], "choice": D[1]["a"]}]}),
+            (say("settle"), {"decisions": [{"topic": p["resolved"]["topic"], "choice": p["resolved"]["choice"]}]}),
+            (say("dec1b"), {"decisions": [{"topic": D[1]["topic"], "choice": D[1]["b"], "why": D[1]["why"]}]}),
+            (say("done2"), {"done_steps": [S[2]]}),
         ]
         for k, (text, patch) in enumerate(seq):
             events.append((pi, k, text, patch))
@@ -536,7 +631,8 @@ def project_world(seed=1, length=1):
     sessions = []
     marks = {int(len(msgs) * 0.45), int(len(msgs) * 0.75), len(msgs)}
     for i, (pi, k, text, patch) in enumerate(msgs, 1):
-        sessions.append({"kind": "msg", "text": text, "project": plans[pi]["title"] if pi is not None else None})
+        sessions.append({"kind": "msg", "text": text, "project": plans[pi]["title"] if pi is not None else None,
+                         "patch": patch})
         if patch:
             _n, _c = apply_model_patch(truth, patch, plans[pi]["title"], t=i, message=text)
             assert _c or patch.get("new_project"), f"a true patch must survive grounding: {text}"
@@ -558,7 +654,8 @@ def _past(step):
             "seal": "sealed", "book": "booked", "rent": "rented", "pack": "packed", "fill": "filled", "check": "checked",
             "sketch": "sketched", "write": "wrote", "build": "built", "test": "tested", "design": "designed",
             "publish": "published", "reserve": "reserved", "send": "sent", "order": "ordered", "make": "made",
-            "pick": "picked"}.get(v, v + "ed")
+            "pick": "picked", "transfer": "transferred", "strip": "stripped", "wrap": "wrapped", "swap": "swapped",
+            "empty": "emptied", "true": "trued", "do": "did"}.get(v, v + ("d" if v.endswith("e") else "ed"))
     return f"{past} {rest}"
 
 
@@ -728,3 +825,142 @@ def keeping_score(book, truth):
             tot += 1
             hit += bool(ks and any(_same(o, x) for x in ks["open"]))
     return round(hit / tot, 3) if tot else None
+
+
+# ---- training data for a small keeping model ----------------------------------------------------------------------
+
+def _norm(text):
+    return " ".join(sorted(_words(str(text or ""))))
+
+
+def patch_items(patch):
+    """A patch as a set of comparable items (reasons and the 'project' and 'resolved' fields aside), or None when it
+    isn't a patch at all. tools/trainer_worker.py keeps an exact copy for scoring a trained model."""
+    if not isinstance(patch, dict):
+        return None
+    items = set()
+    np_ = patch.get("new_project")
+    if isinstance(np_, dict) and np_.get("name"):
+        items.add(("new", _norm(np_["name"])))
+    for x in _list(patch.get("add_steps")):
+        items.add(("add", _norm(x)))
+    for field, tag in (("done_steps", "done"), ("drop_steps", "drop")):
+        for x in _list(patch.get(field)):
+            items.add((tag, str(x).strip().lower()))
+    for d in _list(patch.get("decisions")):
+        if isinstance(d, dict):
+            items.add(("dec", _norm(d.get("topic")), _norm(d.get("choice"))))
+    for f in _list(patch.get("facts")):
+        if isinstance(f, dict):
+            items.add(("fact", _norm(f.get("key")), _norm(f.get("value"))))
+    for x in _list(patch.get("open")):
+        items.add(("open", _norm(x)))
+    return items
+
+
+def patch_score(expected, got):
+    """(exact, extra): the patch holds exactly the expected items; it holds items that weren't expected."""
+    e, g = patch_items(expected), patch_items(got)
+    if g is None:
+        return False, True
+    return g == e, bool(g - e)
+
+
+def _target(patch, title, state):
+    """The patch the keeping model should write: steps done named by their numbers in the notes it was shown."""
+    if patch.get("new_project"):
+        return dict(patch)
+    out = {"project": title}
+    for k, v in patch.items():
+        if k in ("done_steps", "drop_steps"):
+            ids = []
+            for ref in v:
+                st = _find_step(state, ref) if state else None
+                if st:
+                    ids.append(st["id"])
+            out[k] = ids
+        else:
+            out[k] = v
+    return out
+
+
+def keeper_rows(seed, templates, style, no_change=0.08):
+    """Every project message of one world as a training row: the prompt the keeping model gets at run time and the
+    patch it should write, worked out from the true notes as they stood before that message."""
+    rng = random.Random(seed * 7 + 1)
+    world = project_world(seed, 1, templates=templates, style=style)
+    book = ProjectBook(None)
+    rows = []
+    for s in world["sessions"]:
+        if s["kind"] != "msg" or not s.get("project"):
+            continue
+        title = s["project"]
+        if book.get(title) is not None and rng.random() < no_change:
+            text = rng.choice(NO_CHANGE).format(T=title)
+            content, _n = update_prompt(book, text)
+            rows.append({"messages": [{"role": "system", "content": UPDATE_SYSTEM},
+                                      {"role": "user", "content": content},
+                                      {"role": "assistant", "content": "{}"}], "expected": {}, "kind": "no_change"})
+        content, named = update_prompt(book, s["text"])
+        target = _target(s["patch"], title, book.get(title))
+        rows.append({"messages": [{"role": "system", "content": UPDATE_SYSTEM},
+                                  {"role": "user", "content": content},
+                                  {"role": "assistant", "content": json.dumps(target, ensure_ascii=False)}],
+                     "expected": target, "kind": next(iter(s["patch"]))})
+        apply_model_patch(book, s["patch"], named or title, t=len(rows), message=s["text"])
+    return rows
+
+
+def keeper_dataset(n_train=80, n_test=10, seed0=200000, test_seed0=300000):
+    """Training rows from project kinds and wording the bench never uses; test rows from the bench's own project kinds
+    and wording, on seeds no bench run uses, so a good test score means the job was learned, not the phrasing."""
+    train, test = [], []
+    for i in range(int(n_train)):
+        train += keeper_rows(seed0 + i, TRAIN_TEMPLATES, "train")
+    for i in range(int(n_test)):
+        test += keeper_rows(test_seed0 + i, TEMPLATES, "bench")
+    return {"system": UPDATE_SYSTEM, "train": train, "test": test,
+            "stats": {"train": len(train), "test": len(test), "train_worlds": int(n_train), "test_worlds": int(n_test)}}
+
+
+REWORD_SYSTEM = ("Reword the user's message the way a person might text it to an assistant. Keep every capitalized "
+                 "name, every number with its unit, and every reason exactly as written. Reply with the reworded "
+                 "message only.")
+
+
+async def reword_rows(model, rows, limit=300, seed=11):
+    """Extra training rows: some messages reworded by a bigger model, kept only when every name, number and word the
+    target patch copies is still in the reworded message (and it still names the project)."""
+    rng = random.Random(seed)
+    picks = [r for r in rows if r["kind"] != "no_change"]
+    rng.shuffle(picks)
+    out = []
+    for r in picks[:int(limit)]:
+        content = r["messages"][1]["content"]
+        head, msg = content.rsplit("MESSAGE: ", 1)
+        try:
+            res = await model.chat(REWORD_SYSTEM, [{"role": "user", "content": msg}], max_tokens=200, temperature=0.7)
+        except Exception as e:  # noqa: BLE001
+            log.info("reword: %s", e)
+            continue
+        new = (res.get("text") or "").strip().strip('"').strip()
+        if not new or new == msg or len(new) > 2 * len(msg) + 40 or "\n" in new:
+            continue
+        need = set(re.findall(r"\b[A-Z][a-z]{2,}\b|\d+(?:\.\d+)?", msg))
+        exp = r["expected"]
+        copied = set()
+        for d in _list(exp.get("decisions")) + _list(exp.get("facts")):
+            copied |= _words(" ".join(str(v) for v in d.values()))
+        for x in _list(exp.get("add_steps")) + _list(exp.get("open")):
+            copied |= _words(x)
+        nw = _words(new)
+        if not need <= set(re.findall(r"\b[A-Z][a-z]{2,}\b|\d+(?:\.\d+)?", new)) | {w for w in need if w.lower() in nw}:
+            continue
+        if not copied <= nw:
+            continue
+        if exp.get("done_steps") and not COMPLETED.search(new):
+            continue
+        out.append(dict(r, messages=[r["messages"][0], {"role": "user", "content": head + "MESSAGE: " + new},
+                                     r["messages"][2]], kind=r["kind"] + "_reworded"))
+    return out
+

@@ -928,6 +928,11 @@ class Thinker:
             return None
         model = chain[0]
         m_obj = self.models.get(model)
+        keeper = self.opts.get("project_model")
+        names = set(getattr(self.models, "models", {}) or {})
+        up = getattr(self.models, "up", None)
+        k_name = keeper if keeper in names and not (up and up(keeper) is False) else model
+        k_obj = self.models.get(k_name)
         try:
             if task_is_q:
                 ans = (await PR.answer(m_obj, self.projects, text)).strip()
@@ -935,7 +940,7 @@ class Thinker:
                 return {"answer": ans or "I don't have notes on that project yet.", "hits": [], "model": model,
                         "personal": True, "think": {"by": "project", "project": self.projects.find(text),
                                                      "ms": int((time.monotonic() - t0) * 1000)}}
-            pname, changes = await PR.update(m_obj, self.projects, text, t=self.clock())
+            pname, changes = await PR.update(k_obj, self.projects, text, t=self.clock())
         except Exception as e:  # noqa: BLE001
             log.warning("project: %s", e)
             return None
@@ -946,7 +951,7 @@ class Thinker:
             ans = f"Nothing new to note for the {pname}."
         else:
             ans = f"Noted for the {pname}: " + "; ".join(changes[:5]) + ("; and more." if len(changes) > 5 else ".")
-        return {"answer": ans, "hits": [], "model": model, "personal": True,
+        return {"answer": ans, "hits": [], "model": k_name, "personal": True,
                 "think": {"by": "project", "project": pname, "changes": changes,
                           "ms": int((time.monotonic() - t0) * 1000)}}
 
@@ -1081,11 +1086,18 @@ class Thinker:
         """A bench run in the background, saved like the other suites: think (12 kinds), think-wide (12 harder kinds)
         or project (long-term projects; n is the length: 1 about 40 messages, 8 about 230, 20 about 500)."""
         import uuid
+        keeper = None
         if suite == "project":
             if arm not in self.PROJECT_ARMS:
                 raise ValueError(f"arm for the project suite is one of {', '.join(self.PROJECT_ARMS)}")
             if not model:
                 raise ValueError("the project suite needs a model")
+            if "+" in model:            # "keeper+answerer": one model keeps the notes, the other answers
+                keeper, model = [x.strip() for x in model.split("+", 1)]
+            names = set(getattr(self.models, "models", {}) or {})
+            for nm in (keeper, model):
+                if nm and nm not in names:
+                    raise ValueError(f"no model named {nm}")
         else:
             if arm not in self.ARMS:
                 raise ValueError(f"arm for the {suite} suite is one of {', '.join(self.ARMS)}")
@@ -1094,7 +1106,8 @@ class Thinker:
         seed = int(seed) if seed is not None else int(time.time()) % 100000
         n = int(n or (1 if suite == "project" else 40))
         run = {"id": uuid.uuid4().hex[:10], "ts": time.time(), "suite": suite, "arm": arm, "model": model,
-               "seed": seed, "status": "running", "config": {"n": n}, "summary": {}, "details": []}
+               "seed": seed, "status": "running", "config": {"n": n, **({"keeper": keeper} if keeper else {})},
+               "summary": {}, "details": []}
         self.store.save_run(run)
 
         def progress(details):
@@ -1106,7 +1119,8 @@ class Thinker:
             try:
                 if suite == "project":
                     from . import projects as PR
-                    details, summary = await PR.bench(self.models, model, arm, seed, length=n, on_progress=progress)
+                    details, summary = await PR.bench(self.models, model, arm, seed, length=n, on_progress=progress,
+                                                      keeper=keeper)
                 else:
                     details, summary = await self.bench(model, arm, seed, n, run, wide=suite == "think-wide")
                 run.update(details=details, summary=summary, status="done")

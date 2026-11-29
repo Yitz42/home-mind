@@ -63,9 +63,22 @@ TARGETS = {
         "description": "Fast local [RETRIEVE] router + [INGEST] graph archivist trained on audited corrections (70/30 replay).",
         "default_epochs": 3,
     },
+    "keeper": {
+        "id": "keeper",
+        "name": "Project Keeper",
+        "slot": "project_model",
+        "base_model": "Qwen/Qwen3-0.6B",
+        "ollama_name": "home-mind-keeper",
+        "gguf_name": "home-mind-keeper.gguf",
+        "notebook": "train_project_keeper.ipynb",
+        "colab_url": f"{REPO_BLOB_BASE}/train_project_keeper.ipynb",
+        "filename": "project_keeper_training.json",
+        "description": "Keeps long-term project notes: reads one message and writes the change as a JSON patch (CPU-sized).",
+        "default_epochs": 2,
+    },
 }
 
-TARGET_ORDER = ("control", "persona", "memgraph")
+TARGET_ORDER = ("control", "persona", "memgraph", "keeper")
 
 
 class Trainer:
@@ -123,6 +136,12 @@ class Trainer:
             return {**meta, "ready": True, "examples": 600,
                     "detail": f"600 synthetic practice prompts for {persona_name} (nothing personal)"}
 
+        if target == "keeper":
+            return {**meta, "ready": True, "examples": 2400,
+                    "detail": "about 2,400 made-up project messages with the exact patch for each (six practice "
+                              "project kinds); tested on the bench's four kinds with wording it never sees. Nothing "
+                              "personal"}
+
         # memgraph
         mg = getattr(self.app, "memgraph", None)
         if mg is None:
@@ -142,7 +161,26 @@ class Trainer:
     async def build_dataset(self, target, *, paraphrase=False, n=600, max_examples=500):
         """Build the single-file training bundle for ``target`` ('control' | 'persona' | 'memgraph')."""
         if target not in TARGETS:
-            raise ValueError(f"unknown target '{target}' (use control, persona, or memgraph)")
+            raise ValueError(f"unknown target '{target}' (use control, persona, memgraph or keeper)")
+
+        if target == "keeper":
+            from . import projects as PR
+            worlds = max(4, min(400, int(n // 30) if n and n != 600 else 80))
+            d = PR.keeper_dataset(n_train=worlds, n_test=max(2, worlds // 8))
+            if paraphrase:
+                names = [m for m in self.app.models.models if m not in ("mock", self.opts.get("project_model"))]
+                if names:
+                    model = self.app.models.get("haiku" if "haiku" in names else names[0])
+                    d["train"] += await PR.reword_rows(model, d["train"], limit=300)
+            return {
+                "target": "keeper",
+                "created_at": time.time(),
+                "base_model": TARGETS["keeper"]["base_model"],
+                "system": d["system"],
+                "train": d["train"],
+                "test": d["test"],
+                "stats": {**d["stats"], "train": len(d["train"])},
+            }
 
         if target == "control":
             from . import localctl
@@ -277,7 +315,7 @@ class Trainer:
     async def start(self, target, *, base_model=None, epochs=None, paraphrase=False, ollama_name=None):
         """One-click training trigger: build dataset and push job to the local GPU worker."""
         if target not in TARGETS:
-            raise ValueError(f"unknown target '{target}' (use control, persona, or memgraph)")
+            raise ValueError(f"unknown target '{target}' (use control, persona, memgraph or keeper)")
         if not self.worker_url:
             raise ValueError("trainer_url is not configured — start tools/trainer_worker.py on your GPU PC or use Train in Colab")
         if epochs is not None:

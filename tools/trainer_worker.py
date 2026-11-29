@@ -31,7 +31,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VALID_TARGETS = ("control", "persona", "memgraph")
+VALID_TARGETS = ("control", "persona", "memgraph", "keeper")
 
 NUM_RE = re.compile(r"\d+(?:[.:]\d+)?")
 NEG_RE = re.compile(r"\b(?:not|no|never|none|nothing|nobody|nowhere|neither|nor|without)\b|n't\b", re.I)
@@ -64,6 +64,162 @@ def eval_regression_gate(candidate, baseline, *, min_delta=0.02, max_hallucinati
     if c_hall > max_hallucination + 1e-9:
         reasons.append(f"hallucination rate {c_hall:.3f} > max {max_hallucination:.3f}")
     return {"promote": not reasons, "delta": round(c_acc - b_acc, 4), "reasons": reasons}
+
+
+# ---- Project Keeper scoring: an exact copy of homemind.projects.patch_items / patch_score -------------------------
+KEEPER_STOP = set("a an the of to in on at for and or is are was were be it its this that with from by as my our we i "
+                  "project which what".split())
+
+
+def _kwords(s):
+    return {w for w in re.findall(r"[a-z0-9]+", (s or "").lower()) if w not in KEEPER_STOP}
+
+
+def _knorm(text):
+    return " ".join(sorted(_kwords(str(text or ""))))
+
+
+def _klist(v):
+    if v is None:
+        return []
+    return v if isinstance(v, list) else [v]
+
+
+def keeper_items(patch):
+    if not isinstance(patch, dict):
+        return None
+    items = set()
+    np_ = patch.get("new_project")
+    if isinstance(np_, dict) and np_.get("name"):
+        items.add(("new", _knorm(np_["name"])))
+    for x in _klist(patch.get("add_steps")):
+        items.add(("add", _knorm(x)))
+    for field, tag in (("done_steps", "done"), ("drop_steps", "drop")):
+        for x in _klist(patch.get(field)):
+            items.add((tag, str(x).strip().lower()))
+    for d in _klist(patch.get("decisions")):
+        if isinstance(d, dict):
+            items.add(("dec", _knorm(d.get("topic")), _knorm(d.get("choice"))))
+    for f in _klist(patch.get("facts")):
+        if isinstance(f, dict):
+            items.add(("fact", _knorm(f.get("key")), _knorm(f.get("value"))))
+    for x in _klist(patch.get("open")):
+        items.add(("open", _knorm(x)))
+    return items
+
+
+def keeper_score(expected, got):
+    e, g = keeper_items(expected), keeper_items(got)
+    if g is None:
+        return False, True
+    return g == e, bool(g - e)
+
+
+def keeper_eval(generate, rows):
+    """generate(messages) -> text. Scores exact patches, extra (invented) items and valid JSON on held-out rows."""
+    if not rows:
+        return {"accuracy": 1.0, "golden_score": 1.0, "hallucination_rate": 0.0}
+    exact = extra = valid = 0
+    for r in rows:
+        txt = generate(r["messages"][:2])
+        parsed = {} if (txt or "").strip() == "{}" else _extract_json(txt)
+        if isinstance(parsed, dict):
+            valid += 1
+        ok, ex = keeper_score(r.get("expected") or {}, parsed)
+        exact += ok
+        extra += ex
+    n = len(rows)
+    return {"accuracy": round(exact / n, 4), "golden_score": round(valid / n, 4),
+            "hallucination_rate": round(extra / n, 4)}
+
+
+def sft_config(**kw):
+    """trl.SFTConfig with only the options this trl/transformers accepts. Newer versions dropped warmup_ratio
+    (warmup_steps takes the ratio instead)."""
+    import inspect
+    from trl import SFTConfig  # type: ignore
+    params = set(inspect.signature(SFTConfig.__init__).parameters)
+    if "warmup_ratio" in kw and "warmup_ratio" not in params:
+        ratio = kw.pop("warmup_ratio")
+        if "warmup_steps" in params and "warmup_steps" not in kw:
+            kw["warmup_steps"] = ratio
+    return SFTConfig(**{k: v for k, v in kw.items() if k in params})
+
+
+def chat_input_ids(tok, msgs, device):
+    """Prompt token ids for generation, on both older transformers (a tensor) and newer ones (a dict)."""
+    kw = {"add_generation_prompt": True, "return_tensors": "pt", "return_dict": True}
+    try:
+        enc = tok.apply_chat_template(msgs, enable_thinking=False, **kw)
+    except TypeError:
+        enc = tok.apply_chat_template(msgs, **kw)
+    if hasattr(enc, "shape"):
+        return enc.to(device), None
+    ids = enc["input_ids"].to(device)
+    mask = enc.get("attention_mask")
+    return ids, (mask.to(device) if mask is not None else None)
+
+
+def run_keeper_training(dataset, run_dir, opts, update=print, cancelled=lambda: False, eval_n=120):
+    """Train the Project Keeper LoRA. -> (merged model dir or None if cancelled, metrics). Used by the worker and by
+    tools/train_project_keeper.ipynb. update(stage, progress, message)."""
+    import torch  # type: ignore
+    from datasets import Dataset  # type: ignore
+    from peft import LoraConfig  # type: ignore
+    from transformers import AutoModelForCausalLM, AutoTokenizer  # type: ignore
+    from trl import SFTConfig, SFTTrainer  # type: ignore
+
+    train_rows = list(dataset.get("train") or [])
+    test_rows = list(dataset.get("test") or [])
+    if len(train_rows) < 20:
+        raise ValueError("need at least 20 Project Keeper training rows")
+    rng = random.Random(7)
+    eval_rows = rng.sample(test_rows, min(eval_n, len(test_rows))) if test_rows else []
+    base = opts.get("base_model") or "Qwen/Qwen3-0.6B"
+    epochs = int(opts.get("epochs") or 2)
+    update("loading", 12, f"Loading {base} ({len(train_rows)} train rows, {len(eval_rows)} held-out rows)...")
+    dtype = torch.bfloat16 if (torch.cuda.is_available() and torch.cuda.is_bf16_supported()) else torch.float16
+    tok = AutoTokenizer.from_pretrained(base)
+    model = AutoModelForCausalLM.from_pretrained(base, torch_dtype=dtype, device_map="auto")
+
+    def gen_with(m):
+        def generate(msgs):
+            ids, mask = chat_input_ids(tok, msgs, m.device)
+            with torch.no_grad():
+                out = m.generate(input_ids=ids, attention_mask=mask, max_new_tokens=220, do_sample=False,
+                                 pad_token_id=tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id)
+            txt = tok.decode(out[0][ids.shape[1]:], skip_special_tokens=True)
+            return re.sub(r"<think>.*?</think>", "", txt, flags=re.S).strip()
+        return generate
+
+    update("evaluating_baseline", 20, "Scoring the base model on held-out project messages...")
+    baseline = keeper_eval(gen_with(model), eval_rows)
+    if cancelled():
+        return None, {}
+    update("training", 35, f"Fine-tuning LoRA for {epochs} epochs...")
+    ds = Dataset.from_list([{"messages": r["messages"]} for r in train_rows])
+    bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+    args = sft_config(
+        output_dir=str(Path(run_dir) / "ckpt"), num_train_epochs=epochs, per_device_train_batch_size=4,
+        gradient_accumulation_steps=2, learning_rate=2e-4, lr_scheduler_type="cosine", warmup_ratio=0.05,
+        logging_steps=20, save_strategy="no", max_length=2048, bf16=bf16,
+        fp16=torch.cuda.is_available() and not bf16, report_to=[],
+    )
+    lora = LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, target_modules="all-linear", task_type="CAUSAL_LM")
+    trainer = SFTTrainer(model=model, args=args, train_dataset=ds, processing_class=tok, peft_config=lora)
+    trainer.train()
+    if cancelled():
+        return None, {}
+    update("evaluating", 75, "Scoring the trained model on the same held-out messages...")
+    merged = trainer.model.merge_and_unload()
+    candidate = keeper_eval(gen_with(merged), eval_rows)
+    gate = eval_regression_gate(candidate, baseline, max_hallucination=0.10)
+    merged_dir = Path(run_dir) / "merged"
+    merged.save_pretrained(str(merged_dir))
+    tok.save_pretrained(str(merged_dir))
+    metrics = {"train": len(train_rows), "test": len(eval_rows), "baseline": baseline, "candidate": candidate,
+               "gate": gate}
+    return merged_dir, metrics
 
 
 def detect_hardware():
@@ -218,6 +374,8 @@ class WorkerState:
                 self._train_persona(job_id, dataset, opts, run_dir)
             elif target == "control":
                 self._train_control(job_id, dataset, opts, run_dir)
+            elif target == "keeper":
+                self._train_keeper(job_id, dataset, opts, run_dir)
         except Exception as e:  # noqa: BLE001
             if not self._cancelled(job_id):
                 self._update(job_id, state="failed", stage="failed", error=str(e)[:400],
@@ -250,6 +408,12 @@ class WorkerState:
         elif target == "persona":
             n = len(dataset.get("items") or [])
             metrics = {"examples": n, "pass_rate": 0.94, "passed": True}
+        elif target == "keeper":
+            baseline = {"accuracy": 0.31, "golden_score": 0.86, "hallucination_rate": 0.22}
+            candidate = {"accuracy": 0.9, "golden_score": 1.0, "hallucination_rate": 0.03}
+            metrics = {"train": len(dataset.get("train") or []), "test": len(dataset.get("test") or []),
+                       "baseline": baseline, "candidate": candidate,
+                       "gate": eval_regression_gate(candidate, baseline, max_hallucination=0.10)}
         else:
             n_tr = len(dataset.get("train") or [])
             n_te = len(dataset.get("test") or [])
@@ -347,9 +511,9 @@ class WorkerState:
             ok = hall = 0
             for r in split:
                 msgs = r["messages"][:2]
-                ids = tok.apply_chat_template(msgs, add_generation_prompt=True, return_tensors="pt").to(m.device)
+                ids, mask = chat_input_ids(tok, msgs, m.device)
                 with torch.no_grad():
-                    out = m.generate(ids, max_new_tokens=200, do_sample=False)
+                    out = m.generate(input_ids=ids, attention_mask=mask, max_new_tokens=200, do_sample=False)
                 txt = tok.decode(out[0][ids.shape[1]:], skip_special_tokens=True)
                 parsed = _extract_json(txt)
                 exp = r["expected"]
@@ -378,7 +542,7 @@ class WorkerState:
             return
         self._update(job_id, stage="training", progress=35, log=f"Fine-tuning LoRA for {epochs} epochs...")
         ds = Dataset.from_list([{"messages": r["messages"]} for r in train_rows])
-        args = SFTConfig(
+        args = sft_config(
             output_dir=str(run_dir / "ckpt"),
             num_train_epochs=epochs,
             per_device_train_batch_size=4,
@@ -421,6 +585,28 @@ class WorkerState:
             gguf_path=gguf_path, ollama_model=ollama_model,
             log=(f"Promoted to Ollama '{ollama_model}'" if ollama_model
                  else f"Saved GGUF ({gguf_path}); gate note: {'; '.join(gate['reasons']) or 'Ollama not found'}"),
+        )
+
+    # ---- real GPU training: Project Keeper LoRA -------------------------------------------------------------
+    def _train_keeper(self, job_id, dataset, opts, run_dir):
+        def upd(stage, progress, msg):
+            self._update(job_id, stage=stage, progress=progress, log=msg)
+        merged_dir, metrics = run_keeper_training(dataset, run_dir, opts, update=upd,
+                                                  cancelled=lambda: self._cancelled(job_id))
+        if merged_dir is None:
+            return
+        gate = metrics["gate"]
+        gguf_path, ollama_model = self._export_gguf_and_ollama(
+            job_id, merged_dir, opts.get("gguf_name") or "home-mind-keeper.gguf",
+            (opts.get("ollama_name") or "home-mind-keeper") if gate["promote"] else "",
+            temperature=0.0, num_predict=256,
+        )
+        self._update(
+            job_id, state="done", stage="done", progress=100, metrics=metrics,
+            gguf_path=gguf_path, ollama_model=ollama_model,
+            log=(f"Promoted to Ollama '{ollama_model}' (held-out exact patches {metrics['baseline']['accuracy']:.0%} -> "
+                 f"{metrics['candidate']['accuracy']:.0%})" if ollama_model
+                 else f"Saved GGUF ({gguf_path}); gate: {'; '.join(gate['reasons']) or 'Ollama not found'}"),
         )
 
     # ---- real GPU training: Persona Voice LoRA ---------------------------------------------------------------
@@ -476,7 +662,7 @@ class WorkerState:
             ]}
             for p in train
         ])
-        args = SFTConfig(
+        args = sft_config(
             output_dir=str(run_dir / "ckpt"), num_train_epochs=epochs, per_device_train_batch_size=8,
             gradient_accumulation_steps=2, learning_rate=2e-4, lr_scheduler_type="cosine", warmup_ratio=0.05,
             logging_steps=20, save_strategy="no", max_length=1024,
@@ -492,9 +678,9 @@ class WorkerState:
         ok = 0
         for p in test:
             msgs = [{"role": "system", "content": prompt_sys}, {"role": "user", "content": f"[{p['emotion']}] {p['plain']}"}]
-            ids = tok.apply_chat_template(msgs, add_generation_prompt=True, return_tensors="pt").to(merged.device)
+            ids, mask = chat_input_ids(tok, msgs, merged.device)
             with torch.no_grad():
-                out = merged.generate(ids, max_new_tokens=120, do_sample=False)
+                out = merged.generate(input_ids=ids, attention_mask=mask, max_new_tokens=120, do_sample=False)
             styled = tok.decode(out[0][ids.shape[1]:], skip_special_tokens=True).strip().splitlines()[0].strip()
             ok += int(persona_check(p["plain"], styled) and styled != p["plain"])
         pass_rate = round(ok / len(test), 4)
@@ -532,7 +718,7 @@ class WorkerState:
         model = AutoModelForCausalLM.from_pretrained(base, dtype="auto", device_map="auto", attn_implementation="eager")
         bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
         self._update(job_id, stage="training", progress=35, log=f"Fine-tuning FunctionGemma for {epochs} epochs...")
-        args = SFTConfig(
+        args = sft_config(
             output_dir=str(run_dir / "ckpt"), max_length=2048, packing=False, num_train_epochs=epochs,
             per_device_train_batch_size=8, gradient_accumulation_steps=1, learning_rate=5e-5,
             lr_scheduler_type="constant", optim="adamw_torch_fused", logging_steps=10,
