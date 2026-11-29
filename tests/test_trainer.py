@@ -95,7 +95,7 @@ async def run_all():
     st0 = await tr.status()
     check("unconfigured trainer reports worker.online=False and 3 targets",
           st0["worker"]["configured"] is False and st0["worker"]["online"] is False
-          and [t["id"] for t in st0["targets"]] == ["control", "persona", "memgraph"], st0)
+          and [t["id"] for t in st0["targets"]] == ["control", "persona", "memgraph", "keeper"], st0)
     check("every target includes colab_url and relative dataset_url",
           all(t["colab_url"].startswith("https://colab.research.google.com/") and t["dataset_url"].startswith("api/trainer/dataset/")
               for t in st0["targets"]))
@@ -149,7 +149,7 @@ async def run_all():
                 check(f"rejects {label}", True)
 
         # End-to-end 1-click training for all 3 targets!
-        for target in ("memgraph", "persona", "control"):
+        for target in ("memgraph", "persona", "control", "keeper"):
             job = await tr_ok.start(target)
             check(f"1-click start({target}) accepted", job["target"] == target and job["id"].startswith(f"{target}-"), job)
             final = job

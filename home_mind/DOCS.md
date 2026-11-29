@@ -214,6 +214,17 @@ message so far (up to 16,000 characters), *model + brain* = the model keeps the 
 read by the model (to tell keeping errors from reading errors). Kept runs also report how much of the true notes the
 model's notes hold.
 
+**A small model of your own for keeping the notes (0.48).** Models › Train small models › **Project Keeper** trains a
+Qwen3-0.6B (or 1.7B) on about 2,400 made-up project messages, each with the exact patch it should produce: six practice
+project kinds (a garden, an apartment move, a bike rebuild, exam prep, a podcast, a kitchen refresh), each change worded
+several ways. The before/after score uses the project test suite's own four kinds and wording, which training never
+sees, so a better score means the job was learned rather than the phrasing. It promotes the model only if exact patches
+rise by at least 2 points and changes the message didn't say stay at or under 10%. Train it with one click on a GPU
+computer running `tools/trainer_worker.py`, or in Google Colab (`tools/train_project_keeper.ipynb`). Then add it as a
+model and set `project_model` to its name. Compare it first: run the project suite with model `keeper+qwen4b` (the
+first name keeps the notes, the second answers) against `qwen4b` alone. Every patch it writes still goes through the
+same checks against the message.
+
 The **think-wide** suite has 12 harder kinds of task: the earliest free slot between meetings, the cheapest pack per
 item, two pumps working together, money left after tax, a due date, cups to liters, names with a given first letter, a
 summary under a word limit, a three-clue logic puzzle, a price up then down by a percent, average speed over two legs,
@@ -1123,6 +1134,7 @@ you turn them on are listed after the tables.
 | `think_steps` | 8 | Most tool steps per task (2 to 12) |
 | `think_learn` | on | Let the consultant write a skill for a kind of task none covers (on trial until the small model succeeds with it) |
 | `think_learn_daily` | 5 | Most skills written a day |
+| `project_model` | empty | The model that keeps long-term project notes (e.g. a trained Project Keeper); empty = the first local model that's awake |
 | `shadow_rate` | 0.1 | Share of house requests also planned by a second model in the background (never acts), to compare them; 0 = off |
 | `approval_phone` | empty | The phone that approves locks, garage doors, alarms and heaters (`notify.mobile_app_...`); empty = the first phone with the Home Assistant app |
 | `safety_contact` | empty | Someone told when you describe an emergency, a double dose or a big decline (a notify service); empty = no one |

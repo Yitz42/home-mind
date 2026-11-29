@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.48.0
+- **Project Keeper, a small model of your own for project notes:** a fourth target under Models › Train small models. It trains Qwen3-0.6B (or 1.7B) with LoRA on about 2,400 made-up project messages, each with the exact patch Home Mind's keeper should write, using the same prompt it gets at run time. Training uses six practice project kinds and other wording; the before/after score uses the project suite's own kinds and wording, which training never sees. Promoted only if exact patches rise by 2+ points with at most 10% invented changes. One click on a GPU computer (`tools/trainer_worker.py`) or Colab (`tools/train_project_keeper.ipynb`); optional rewording of 300 messages by a bigger model.
+- **`project_model`:** the model that keeps project notes (empty = the first local model). Every patch still goes through the checks against the message.
+- **Project suite:** model `keeper+answerer` keeps the notes with one model and answers with another, to compare a trained keeper with your current model.
+- **Trainer worker on current libraries:** generation works with newer transformers (chat templates now return a dict) and training with newer trl (no `warmup_ratio`); this also fixes MemGraph and Persona training, which crashed on them. The keeper pipeline was run end to end on CPU with a tiny model.
+
 ## 0.47.5
 - **Think path, from the second think-wide run:** a method with no tools (creative writing, summaries, logic) gets one direct answer instead of the step protocol, still checked by code (small models were thinking out loud inside their answer); a task that gives one unit and asks for another of the same kind ("1.5 cups … how many liters") is sent back unless CONVERT was used; "-$5.77" reads as minus 5.77.
 - **think-wide bench:** money left is never negative; "2pm" counts as the time in a summary.

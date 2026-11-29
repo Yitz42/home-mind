@@ -389,6 +389,105 @@ check("runner: the panel's project and think-wide suites run and are saved (brai
       r1["summary"]["accuracy"] == 1.0 and r2["suite"] == "think-wide" and r2["arm"] == "code" and
       r2["status"] == "done", (r1.get("summary"), r2.get("summary")))
 
+# ---- training data for a small keeping model -------------------------------------------------------------------------
+kd = P.keeper_dataset(6, 2)
+kd2 = P.keeper_dataset(6, 2)
+check("keeper data: the same every time", json.dumps(kd) == json.dumps(kd2))
+train_titles = {json.loads(r["messages"][2]["content"]).get("project") or
+                json.loads(r["messages"][2]["content"]).get("new_project", {}).get("name") for r in kd["train"]
+                if r["kind"] != "no_change"}
+bench_kinds = ("planter", "lake trip", "app", "party")
+check("keeper data: training uses only the practice project kinds, the test only the bench's kinds",
+      not any(k in t for t in train_titles for k in bench_kinds) and
+      all(any(k in (json.loads(r["messages"][2]["content"]).get("project") or
+                    json.loads(r["messages"][2]["content"]).get("new_project", {}).get("name", "")) for k in bench_kinds)
+          for r in kd["test"] if r["kind"] != "no_change"))
+msg_of = lambda r: r["messages"][1]["content"].rsplit("MESSAGE: ", 1)[1]  # noqa: E731
+bench_phr = [v[0].split("{")[0] for v in P.PHRASES.values()]
+check("keeper data: no message is shared, and training never uses the bench's wording",
+      not ({msg_of(r) for r in kd["train"]} & {msg_of(r) for r in kd["test"]}) and
+      sum(1 for r in kd["test"] if r["kind"] != "no_change") > 0)
+check("keeper data: every row is the runtime prompt and a patch that scores as exact against itself",
+      all(r["messages"][0]["content"] == P.UPDATE_SYSTEM and r["messages"][1]["content"].startswith("NOTES:") and
+          P.patch_score(r["expected"], json.loads(r["messages"][2]["content"])) == (True, False)
+          for r in kd["train"] + kd["test"]))
+done_rows = [json.loads(r["messages"][2]["content"]) for r in kd["train"] if r["kind"] == "done_steps"]
+check("keeper data: finished steps are named by their numbers in the notes shown",
+      done_rows and all(isinstance(x, int) for d in done_rows for x in d["done_steps"]))
+check("keeper data: some messages change nothing and must get {}",
+      any(r["kind"] == "no_change" and r["messages"][2]["content"] == "{}" for r in kd["train"]))
+
+
+async def replay(rows):
+    """Feed the targets back through Home Mind's own update path: the notes must come out as the true notes."""
+    b = P.ProjectBook(None)
+    targets = iter(rows)
+
+    async def chat(system, messages, max_tokens=500, temperature=0.1, cache_until=None):
+        r = next(targets)
+        assert messages[0]["content"] == r["messages"][1]["content"], "the prompt differs from the training row"
+        return {"text": r["messages"][2]["content"]}
+    model = types.SimpleNamespace(chat=chat)
+    for r in rows:
+        await P.update(model, b, msg_of(r))
+    return b
+
+
+w0 = P.project_world(200000, 1, templates=P.TRAIN_TEMPLATES, style="train")
+rows0 = P.keeper_rows(200000, P.TRAIN_TEMPLATES, "train")
+b0 = run(replay(rows0))
+check("keeper data: replaying the targets through Home Mind's update and checks gives the true notes exactly",
+      sorted(P.render(x) for x in b0.all()) == sorted(P.render(x) for x in w0["truth"].all()),
+      [P.render(x) for x in b0.all()])
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+import trainer_worker as TW  # noqa: E402
+import random as _rand  # noqa: E402
+rr = _rand.Random(3)
+same = True
+for r in kd["train"][:200]:
+    exp = r["expected"]
+    got = json.loads(json.dumps(exp))
+    if got and rr.random() < 0.5:
+        k = rr.choice(list(got))
+        if isinstance(got[k], list) and got[k]:
+            got[k] = got[k][:-1] if rr.random() < 0.5 else got[k] + [got[k][0] if k != "decisions" else
+                                                                      {"topic": "extra", "choice": "Zzz"}]
+    same &= TW.keeper_score(exp, got) == P.patch_score(exp, got)
+check("worker scoring: an exact copy of Home Mind's (200 patches, half of them changed)", same)
+gen_right = lambda msgs: next(r["messages"][2]["content"] for r in kd["test"] if r["messages"][1] == msgs[1])  # noqa: E731
+m1 = TW.keeper_eval(gen_right, kd["test"][:40])
+m0 = TW.keeper_eval(lambda msgs: "no idea", kd["test"][:40])
+check("worker eval: right patches score 1.0; prose isn't JSON", m1["accuracy"] == 1.0 and m1["golden_score"] == 1.0 and
+      m0["golden_score"] == 0.0 and m0["accuracy"] == 0.0, (m1, m0))
+
+# project_model keeps the notes; keeper+answerer on the bench
+kfake = Fake("kp", lambda s, m: '{"project": "Momba shed", "decisions": [{"topic": "door", "choice": "oak"}]}')
+th.models.models["kp"] = kfake
+th.opts["project_model"] = "kp"
+r = run(th.solve("project Momba shed: the door will be oak"))
+check("project_model: the named model keeps the notes", r["model"] == "kp" and len(kfake.calls) == 1 and
+      "decided door: oak" in r["answer"], r)
+th.opts.pop("project_model")
+
+
+async def kp_bench():
+    th.models.models["keeper"] = keeper
+    run_ = th.start_bench("keeper+reader", "state", seed=SEED, n=1, suite="project")
+    await asyncio.gather(*list(th.bench_jobs.values()))
+    return th.store.get_run(run_["id"]) if hasattr(th.store, "get_run") else run_
+
+
+rk = run(kp_bench())
+check("bench: 'keeper+reader' keeps the notes with one model and answers with the other",
+      rk["config"].get("keeper") == "keeper" and rk["model"] == "reader" and rk["summary"].get("accuracy") == 1.0,
+      (rk.get("config"), rk.get("summary")))
+try:
+    th.start_bench("nobody+reader", "state", seed=1, n=1, suite="project")
+    check("bench: an unknown keeper is refused", False)
+except ValueError:
+    check("bench: an unknown keeper is refused", True)
+
 print()
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

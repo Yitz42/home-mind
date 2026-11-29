@@ -1,5 +1,5 @@
 name: Home Mind
-version: "0.47.5"
+version: "0.48.0"
 slug: home_mind
 description: A brain for small models — memory, model connections, updates and tests
 url: https://github.com/Yitz42/home-mind
@@ -177,6 +177,7 @@ options:
   think_steps: 8
   think_learn: true
   think_learn_daily: 5
+  project_model: ""
   db_snapshots: 7
 schema:
   models:
@@ -352,4 +353,5 @@ schema:
   think_steps: int(2,12)?
   think_learn: bool?
   think_learn_daily: int(0,100)?
+  project_model: str?
   db_snapshots: int(1,60)?

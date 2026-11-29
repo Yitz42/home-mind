@@ -402,6 +402,9 @@ configuration:
   think_learn_daily:
     name: Most methods written a day
     description: Caps the extra consultant calls used to write methods.
+  project_model:
+    name: Model that keeps project notes
+    description: "The model that reads each message about a long-term project and writes the change to its notes (for example a Project Keeper you trained on the Models page). Every change is still checked against the message. Empty = the first local model that's awake."
   db_snapshots:
     name: Database snapshots to keep
     description: One a day. If the database is ever damaged, Home Mind starts from the newest good one, tells you, and keeps the damaged file.
