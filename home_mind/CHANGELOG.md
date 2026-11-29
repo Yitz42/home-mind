@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.47.2
+- **Project notes, from the second live run:** a step is marked done only when the message says something was finished ("done", "I finished", "I bought …", "is poured"), and never by the message that adds it; a fact that changes keeps its reason ("because …") like a decision does.
+
 ## 0.47.1
 - **Project notes grounded in the message (from the first live run, qwen 4b):** a step is marked done only if the message mentions it (a number pointing elsewhere is moved to the step it does mention); a choice, value or topic must appear in the message; a reason the model left out is taken from "because …"; a message that names no project (and doesn't start one) isn't sent to the keeping model at all, so look-alike chatter ("the gym moved the class to 4 pm") can't change a project, and long runs need far fewer model calls.
 - Project bench runs save the notes the model kept and the true notes, side by side.
