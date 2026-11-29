@@ -167,7 +167,7 @@ It is built so a **small local model** can do what a bigger one does:
 - **Checked by code.** Every number in a numeric answer must come from a tool result (or the question, or a note it
   recalled); a date answer must carry what `DATE` worked out; a pick from a list must name an item of it; and the
   request's own limits are counted (5 ideas, under 50 words, a haiku's 3 lines). A failed check is said back once.
-- **Consulting.** If the answer still fails, the model says it doesn't know, it runs out of steps (`think_steps`, 6) or
+- **Consulting.** If the answer still fails, the model says it doesn't know, it runs out of steps (`think_steps`, 8) or
   it errors, the consultant (`think_consultant`, else the first cloud model) gets the same task, method and tools.
   When nothing works, the usual path answers. Private questions follow `private_to_cloud`, private mode keeps
   everything in the house, and by voice only numbers and dates are worked out this way (open tasks need more turns
@@ -1120,7 +1120,7 @@ you turn them on are listed after the tables.
 | `think` | on | The think path for general tasks (math, dates, units, plans, writing, explaining): tools, skills, checks by code |
 | `think_model` | empty | The model that thinks first; empty = the first local model that's awake |
 | `think_consultant` | empty | The model asked when the first one fails a check or doesn't know, and that writes new skills; empty = the first cloud model in `fallback` |
-| `think_steps` | 6 | Most tool steps per task (2 to 12) |
+| `think_steps` | 8 | Most tool steps per task (2 to 12) |
 | `think_learn` | on | Let the consultant write a skill for a kind of task none covers (on trial until the small model succeeds with it) |
 | `think_learn_daily` | 5 | Most skills written a day |
 | `shadow_rate` | 0.1 | Share of house requests also planned by a second model in the background (never acts), to compare them; 0 = off |

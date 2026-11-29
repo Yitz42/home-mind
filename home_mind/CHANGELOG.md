@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.47.3
+- **Think path, from the first think-wide run (qwen 4b alone 94%, think path 81%):** up to 8 steps (was 6) and the model is told to put a whole calculation on one CALC line; a unit boost only when the unit asked for isn't already the task's unit ("in km/h" after "40 km/h" is not a conversion); the "sort and pick" boost needs a real list of options (", or"); a new method for finding a free time around fixed events; the word-problem method converts units with CONVERT, the rates method says how average speed works, and the summary method counts words and keeps days written out; a word limit, count or first-letter rule gets a second reminder; an answer that starts by echoing today's date loses the echo.
+
 ## 0.47.2
 - **Project notes, from the second live run:** a step is marked done only when the message says something was finished ("done", "I finished", "I bought …", "is poured"), and never by the message that adds it; a fact that changes keeps its reason ("because …") like a decision does.
 
