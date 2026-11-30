@@ -1,5 +1,5 @@
 name: Home Mind
-version: "0.48.0"
+version: "0.48.1"
 slug: home_mind
 description: A brain for small models — memory, model connections, updates and tests
 url: https://github.com/Yitz42/home-mind
@@ -193,6 +193,7 @@ schema:
       num_gpu: int(0,999)?
       num_ctx: int(512,131072)?
       num_thread: int(1,128)?
+      think: bool?
       price_in: float?
       price_out: float?
   update_url: str

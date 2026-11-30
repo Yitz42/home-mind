@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.48.1
+- **`think: false` for openai models:** turns a thinking model's reasoning off on llama.cpp server, vLLM or LM Studio (Qwen-style templates), as Ollama models already run. Bonsai 2.5 27B with reasoning on left 6 of 40 think-wide answers empty: the reasoning used up the reply's token budget.
+
 ## 0.48.0
 - **Project Keeper, a small model of your own for project notes:** a fourth target under Models › Train small models. It trains Qwen3-0.6B (or 1.7B) with LoRA on about 2,400 made-up project messages, each with the exact patch Home Mind's keeper should write, using the same prompt it gets at run time. Training uses six practice project kinds and other wording; the before/after score uses the project suite's own kinds and wording, which training never sees. Promoted only if exact patches rise by 2+ points with at most 10% invented changes. One click on a GPU computer (`tools/trainer_worker.py`) or Colab (`tools/train_project_keeper.ipynb`); optional rewording of 300 messages by a bigger model.
 - **`project_model`:** the model that keeps project notes (empty = the first local model). Every patch still goes through the checks against the message.

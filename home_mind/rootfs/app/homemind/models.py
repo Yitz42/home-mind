@@ -246,8 +246,8 @@ class Model:
             url = url + ("/chat/completions" if url.endswith("/v1") else "/v1/chat/completions")
         headers = {"Authorization": f"Bearer {self.cfg['api_key']}"} if self.cfg.get("api_key") else {}
         msgs = ([{"role": "system", "content": system}] if system else []) + messages
-        payload = {"model": self.cfg.get("model", ""), "messages": msgs, "max_tokens": max_tokens,
-                   "temperature": temperature, "stream": True}
+        payload = self._openai_body({"model": self.cfg.get("model", ""), "messages": msgs, "max_tokens": max_tokens,
+                                     "temperature": temperature, "stream": True})
         tin, tout = 0, 0
         async for line in self._post_lines(url, payload, headers):
             if not line.startswith("data:"):
@@ -377,14 +377,22 @@ class Model:
             raise ModelError(self._clean(f"{self.name}: not JSON: {body[:200]}")) from e
 
     # ---- OpenAI-compatible (Ollama /v1, LM Studio, llama.cpp server, vLLM, OpenAI) ------------------------------
+    def _openai_body(self, body):
+        """think: false turns a thinking model's reasoning off (Qwen-style chat templates on llama.cpp server, vLLM,
+        LM Studio), as Ollama models already run: reasoning eats the token budget and a cut-off reply is empty."""
+        if self.cfg.get("think") is False:
+            body["chat_template_kwargs"] = {"enable_thinking": False}
+        return body
+
     async def _chat_openai(self, system, messages, max_tokens, temperature):
         url = (self.cfg.get("url") or "http://localhost:11434/v1").rstrip("/")
         if not url.endswith("/chat/completions"):
             url = url + ("/chat/completions" if url.endswith("/v1") else "/v1/chat/completions")
         headers = {"Authorization": f"Bearer {self.cfg['api_key']}"} if self.cfg.get("api_key") else {}
         msgs = ([{"role": "system", "content": system}] if system else []) + messages
-        j = await self._post(url, {"model": self.cfg.get("model", ""), "messages": msgs, "max_tokens": max_tokens,
-                                   "temperature": temperature, "stream": False}, headers)
+        j = await self._post(url, self._openai_body({"model": self.cfg.get("model", ""), "messages": msgs,
+                                                     "max_tokens": max_tokens, "temperature": temperature,
+                                                     "stream": False}), headers)
         u = j.get("usage") or {}
         return j["choices"][0]["message"].get("content", ""), (u.get("prompt_tokens") or 0, u.get("completion_tokens") or 0)
 
