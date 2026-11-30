@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.48.2
+- **CALC: `56 % 9` is the remainder (2), not 56% of 9.** A % between two numbers, and "mod", now mean remainder; "15%", "15% of 80" and "200 * 15%" are still percent. Bonsai + brain missed 2 of 3 "how many sit at the last table" tasks because of it.
+
 ## 0.48.1
 - **`think: false` for openai models:** turns a thinking model's reasoning off on llama.cpp server, vLLM or LM Studio (Qwen-style templates), as Ollama models already run. Bonsai 2.5 27B with reasoning on left 6 of 40 think-wide answers empty: the reasoning used up the reply's token budget.
 
