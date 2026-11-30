@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.48.3
+- **Project suite from the API:** `POST /api/tests` accepts `keeper+answerer` model pairs (e.g. `qwen06+bonsai`); the name check had rejected them before they reached the suite.
+
 ## 0.48.2
 - **CALC: `56 % 9` is the remainder (2), not 56% of 9.** A % between two numbers, and "mod", now mean remainder; "15%", "15% of 80" and "200 * 15%" are still percent. Bonsai + brain missed 2 of 3 "how many sit at the last table" tasks because of it.
 
