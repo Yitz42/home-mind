@@ -2788,8 +2788,13 @@ def build(app_state):
     def model_ok(b):
         """An unknown model name is the caller's mistake (400), not a model failure."""
         m = b.get("model")
-        if m not in (None, "") and (not isinstance(m, str) or m not in A.models.models):
-            raise ValueError(f"no model named {m!r}; have: {', '.join(A.models.models)}")
+        if m in (None, ""):
+            return b
+        # the project suite takes "keeper+answerer": one model keeps the notes, the other answers
+        names = m.split("+") if isinstance(m, str) and b.get("suite") == "project" else [m]
+        for nm in names:
+            if not isinstance(nm, str) or nm.strip() not in A.models.models:
+                raise ValueError(f"no model named {nm!r}; have: {', '.join(A.models.models)}")
         return b
 
     @r.get("/")
