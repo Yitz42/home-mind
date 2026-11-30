@@ -8,7 +8,8 @@ configuration:
       million tokens) let Home Mind show what each model costs; none are built in because prices change.
       For a computer that sleeps or restarts: its models are checked every 30 seconds and skipped while it's
       away (connect_timeout, default 4 s). Ollama only: num_gpu (0 = on that computer's CPU, leaving the GPU to
-      Voicebox), keep_alive (how long it stays loaded, e.g. 10m, 0, -1), num_ctx, num_thread.
+      Voicebox), keep_alive (how long it stays loaded, e.g. 10m, 0, -1), num_ctx, num_thread. openai only: think
+      (false = turn a thinking model's reasoning off, e.g. Bonsai or Qwen on llama.cpp server).
   update_url:
     name: Update manifest
     description: Where to look for new knowledge packs (procedures written by a large model). Change it only if you host your own packs.

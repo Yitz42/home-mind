@@ -194,6 +194,19 @@ async def thinking():
     m._post = replying("The <think> tag is HTML-like.")
     r = await m.chat("s", [{"role": "user", "content": "q"}])
     check("models: a <think> later in an answer is left alone", r["text"] == "The <think> tag is HTML-like.", r["text"])
+    sent = []
+
+    async def capture(url, payload, headers=None):
+        sent.append(payload)
+        return {"choices": [{"message": {"content": "ok"}}], "usage": {}}
+    m._post = capture
+    await m.chat("s", [{"role": "user", "content": "q"}])
+    m2 = Model({"name": "b", "type": "openai", "url": "http://x/v1", "think": False}, None)
+    m2._post = capture
+    await m2.chat("s", [{"role": "user", "content": "q"}])
+    check("models: think: false asks an openai server to skip reasoning",
+          "chat_template_kwargs" not in sent[0] and sent[1].get("chat_template_kwargs") == {"enable_thinking": False},
+          sent)
 
 
 async def main():
