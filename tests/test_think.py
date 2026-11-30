@@ -48,6 +48,9 @@ check("calc: functions", [TT.calc(e) for e in ("sqrt(144)", "mean(13, 27, 41, 8)
                                                 "median(3, 9, 5)", "factorial(5)")] == ["12", "22.25", "2.68", "38", "5", "120"])
 check("calc: the model's own '= guess' is dropped and redone", TT.calc("14 * 23 = 300") == "322")
 check("calc: floats read as people write them", TT.calc("0.1+0.2") == "0.3" and TT.calc("10/3") == "3.333333333")
+check("calc: % between two numbers is the remainder, % after a number is percent",
+      TT.calc("56 % 9") == "2" and TT.calc("17 mod 5") == "2" and TT.calc("(10+3) % 4") == "1"
+      and TT.calc("15% of 80") == "12" and TT.calc("200 * 15%") == "30" and TT.calc("20% * 50") == "10")
 check("calc: no names, no calls outside the list, no huge powers, no division by zero",
       all(TT.calc(e).startswith("can't") for e in ('__import__("os")', "open('x')", "2**99999", "9**9**9", "1/0",
                                                     "x+1", "[]", "().__class__", "[[1]]")))

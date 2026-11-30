@@ -92,7 +92,8 @@ def _prep(expr):
     for pat, rep in WORD_OPS:
         s = re.sub(pat, rep, s, flags=re.I)
     s = re.sub(r"(\d+(?:\.\d+)?)\s*%\s*of\s+", r"(\1/100)*", s, flags=re.I)   # 15% of 80
-    s = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"(\1/100)", s)                      # 15% alone
+    # 15% alone; a % between two numbers ("56 % 9", "17 mod 5") is the remainder
+    s = re.sub(r"(\d+(?:\.\d+)?)\s*%(?!\s*[\d(.])", r"(\1/100)", s)
     s = re.sub(r"(?<=[\d)])\s*[xX]\s*(?=[\d(])", "*", s)                  # 3 x 4
     s = re.sub(r"(\d)\s*\(", r"\1*(", s)                                   # 2(3+4)
     s = re.sub(r"\)\s*(?=[\d(])", ")*", s)                                 # (2)(3)
