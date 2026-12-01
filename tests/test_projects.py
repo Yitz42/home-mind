@@ -715,6 +715,59 @@ check("check: a stray topic on a 'who' question falls back to reading",
 check("check: 'what's been completed' lists the steps", RQ(cb, {"project": G, "ask": "steps_done_count"},
       "Tell me what's been completed so far on the Gavra lake trip.").startswith("Done:"))
 
+# ---- lookups held to a schema; near misses and order --------------------------------------------------------------------
+sch = P.query_schema(cb)
+check("schema: kinds, projects and topics can only be ones that exist (or 'not in the notes')",
+      "campsite" in sch["properties"]["topic"]["enum"] and P.NOT_IN_NOTES in sch["properties"]["topic"]["enum"] and
+      sch["properties"]["project"]["enum"] == [x["name"] for x in cb.all()] and
+      "which_first" in sch["properties"]["ask"]["enum"])
+check("check: 'not in the notes' is answered as such", P.score({"score": "refuse", "gold": []},
+      RQ(cb, {"project": G, "ask": "fact_now", "topic": P.NOT_IN_NOTES}, "What's the campsite fee for the Gavra lake trip?")))
+check("check: a listed topic in other words is trusted, with that topic's kind", "Vexo south bay" in
+      RQ(cb, {"project": G, "ask": "fact_now", "topic": "campsite"}, "What spot did we go with for the tent on the Gavra lake trip?"))
+ob = P.ProjectBook(None)
+o1, o2 = P.new_state("Gavra lake trip"), P.new_state("Yelsk app")
+P.apply_patch(o1, {"decisions": [{"topic": "campsite", "choice": "Ulmar north shore"}]}, t=3)
+P.apply_patch(o1, {"decisions": [{"topic": "transport", "choice": "Dellow bus"}]}, t=5)
+P.apply_patch(o1, {"decisions": [{"topic": "campsite", "choice": "Vexo south bay"}]}, t=9)
+P.apply_patch(o2, {"facts": [{"key": "screens", "value": "5 screens"}]}, t=4)
+ob.save(o1)
+ob.save(o2)
+check("order: which was decided first goes by when each was first set, not last changed",
+      P.run_query(ob, {"project": G, "ask": "which_first", "topic": "transport", "topic2": "campsite"},
+                  "For the Gavra lake trip, which did we decide first: the transport or the campsite?")
+      == "The campsite was decided first, then the transport.")
+check("check: another project's fact asked of this one is not in these notes", P.score({"score": "refuse", "gold": []},
+      P.run_query(ob, {"project": G, "ask": "fact_now", "topic": "screens"}, "What's the screens for the Gavra lake trip?")))
+check("near miss: 'campsite fee' is not the campsite", P._topic_in("What's the campsite fee for the trip?",
+      [{"topic": "campsite"}], "topic") is None and P._topic_in("Which campsite did we pick?", [{"topic": "campsite"}],
+                                                                 "topic") is not None)
+check("plain notes: decisions in the order first made", P.render_plain(o1).index("campsite: now") <
+      P.render_plain(o1).index("transport:") and "in the order they were first made" in P.render_plain(o1))
+hw = P.project_world(5103, 3, qset="hard")
+hq = [x for x in hw["sessions"] if x["kind"] == "ask"]
+check("hard suite: near misses, another project's facts and order questions, same messages",
+      {"h_near_miss", "h_order"} <= {x["type"] for x in hq} and
+      [x["text"] for x in hw["sessions"] if x["kind"] == "msg"] ==
+      [x["text"] for x in P.project_world(5103, 3)["sessions"] if x["kind"] == "msg"], {x["type"] for x in hq})
+check("hard suite: a near miss never names something the notes hold",
+      all(x["q"][len("What's the "):].split(" for the ")[0] not in P.render(next(t for t in x["truth"]
+          if t["name"] == x["project"])).lower() for x in hq if x["type"] in ("h_near_miss", "h_other_project")))
+from homemind.models import Model as _M  # noqa: E402
+sent_body = []
+
+
+async def _cap(url, body, headers=None):
+    sent_body.append(body)
+    return {"message": {"content": "{}"}, "choices": [{"message": {"content": "{}"}}], "usage": {}}
+for typ, url_ in (("ollama", "http://x:11434"), ("openai", "http://x/v1")):
+    mm = _M({"name": "s" + typ, "type": typ, "url": url_}, None)
+    mm._post = _cap
+    run(mm.chat("s", [{"role": "user", "content": "q"}], schema={"type": "object"}))
+check("models: a schema reaches Ollama as format and llama.cpp as response_format",
+      sent_body[0].get("format") == {"type": "object"} and
+      sent_body[1].get("response_format", {}).get("json_schema", {}).get("schema") == {"type": "object"}, sent_body)
+
 print()
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

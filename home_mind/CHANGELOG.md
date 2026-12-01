@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.53.0
+- **Lookups held to a schema (constrained decoding):** the lookup the model writes must follow a JSON schema built from the notes: the kind, the project and the topic can only be ones that exist, or "not in the notes". Ollama and llama.cpp enforce it while the model writes, so it can't invent a project or a near-miss topic. Any model call can now pass `schema=` (Ollama `format`, llama.cpp `response_format`).
+- **Near misses:** a topic followed by another word ("campsite fee", "caterer's phone", "budget left over") is no longer read as that topic; another project's fact asked of this one is answered as not in these notes.
+- **Which came first:** a new lookup and plain-notes order ("Decisions, in the order they were first made") for "which did we decide first, A or B?", by when each was first set.
+- **project-hard suite:** project-wide plus traps (another project's fact, near neighbours like start date for start time) and which-came-first questions.
+
 ## 0.52.2
 - **Lookup check, two general holes closed** (found on held-out seeds 6011–6020, judged on fresh ones): a topic the model adds to a steps or undecided lookup must be in the question too, so "who is helping me?" no longer comes back as the steps done; the project's own name ("app", "trip") no longer counts as naming a topic. "What's been completed" lists the steps instead of counting them.
 

@@ -2043,8 +2043,9 @@ class Mind:
     # ---- tests --------------------------------------------------------------------------------------------------------
     def start_test(self, suite, arm="brain", model=None, seed=None, n=None, ingest="raw", keyed=False, expand=False,
                    order="default", notes_first=False):
-        if suite in ("think", "think-wide", "project", "project-wide") and getattr(self, "thinker", None) is not None:
-            if suite in ("project", "project-wide"):
+        if suite in ("think", "think-wide", "project", "project-wide", "project-hard") and \
+                getattr(self, "thinker", None) is not None:
+            if suite in ("project", "project-wide", "project-hard"):
                 arm = {"model": "none", "model+context": "transcript", "model+brain": "state",
                        "brain": "oracle"}.get(arm, arm)
             else:

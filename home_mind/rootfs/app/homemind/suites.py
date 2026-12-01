@@ -2066,6 +2066,9 @@ SUITES = {"recall": recall, "update": update, "locate": locate, "tasks": tasks, 
           "salience": salience, "drafts": drafts, "people": people, "keys": keys, "lowercase": lowercase, "links": links, "filing": filing,
           "pronouns": pronouns}
 SUITE_INFO = {
+    "project-hard": "project-wide plus traps: something named like a fact the notes hold but not in them (another "
+                    "project's fact, or a near neighbour such as start date for start time; right answer: the notes "
+                    "don't say), and which of two decisions was made first. Arms as in project-wide",
     "project-wide": "the project suite's messages with harder questions: worded differently, arithmetic and comparisons "
                     "over the notes, whether something was ever considered, and one question per checkpoint the notes "
                     "can't answer (right answer: the notes don't say). Arms as in project, plus state-model and "
