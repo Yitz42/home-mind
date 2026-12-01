@@ -629,7 +629,8 @@ plain = P.render_plain(cb.get("Gavra lake trip"))
 check("plain notes: a changed decision says what was chosen first and what it changed to",
       "campsite: now Vexo south bay because the north shore was full. History: chose Ulmar north shore first, then "
       "changed to Vexo south bay." in plain, plain)
-check("plain notes: counts worked out", "Decisions changed: 1 (campsite)" in plain and "done," in plain and
+check("plain notes: counts worked out", "Decisions changed: 1 (campsite)" in plain and
+      "Steps left: 1. Steps done: 2." in plain and
       "nights: now 3 nights (was 2 nights)." in plain, plain)
 check("keeper prompt: the keeping model still sees the notes as it was trained on them",
       "Decision campsite = Vexo south bay" in P.update_prompt(cb, "Gavra lake trip: more nights")[0])
