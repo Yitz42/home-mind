@@ -202,8 +202,8 @@ def render_plain(state):
         lines.append(f"  Next step: {todo[0]['text'] if todo else 'none, all done'}")
     changed = []
     if state["decisions"]:
-        lines.append("Decisions:")
-    for d in state["decisions"]:
+        lines.append("Decisions, in the order they were first made:")
+    for d in sorted(state["decisions"], key=lambda x: (_first_t(x) is None, _first_t(x) or 0)):
         hist = list(reversed(d.get("history") or []))           # oldest first
         why = f" because {d['why']}" if d.get("why") else ""
         if hist:
@@ -512,14 +512,33 @@ def _unbacked(answer, known):
     return [n for n in re.findall(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.])", answer or "") if n not in have]
 
 
+def _first_t(item):
+    """When a decision or fact was first set: its oldest history entry, or itself."""
+    hist = item.get("history") or []
+    return hist[-1].get("t") if hist else item.get("t")
+
+
+FOLLOW = STOP | set("did do does now these days currently so far go went going using use used up down be been settle "
+                    "settled pick picked chose chosen choose change changed still ever again then right were".split())
+
+
 def _topic_in(text, items, field):
-    """The item whose topic/key the question names (longest match first), or None."""
+    """The item whose topic/key the question names (longest match first), or None. A topic followed by another
+    content word names something else ("campsite fee", "caterer's phone", "budget left over"): not a match."""
     tl = (text or "").lower()
     best = None
     for it in items:
         k = (it.get(field) or "").lower()
-        if k and re.search(r"(?<![\w])" + re.escape(k) + r"(?![\w])", tl) and (best is None or len(k) > len(best[field])):
-            best = it
+        if not k:
+            continue
+        for m in re.finditer(r"(?<![\w])" + re.escape(k) + r"(?![\w])", tl):
+            nxt = re.match(r"('s\b|\s+[a-z][a-z']*)?", tl[m.end():]).group(1) or ""
+            nxt = nxt.strip()
+            if nxt == "'s" or (nxt and len(nxt) > 2 and nxt not in FOLLOW):
+                continue
+            if best is None or len(k) > len(best[field]):
+                best = it
+            break
     return best
 
 
@@ -589,14 +608,41 @@ QUERY_ASKS = {
     "changes_count": "how many decisions were changed", "fact_now": "the current value of a fact",
     "fact_change": "a fact's value after adding (or taking away) k", "more_left": "which of two projects has more "
                                                                                  "steps left",
+    "which_first": "which of two decision topics was decided first (topic and topic2)",
     "other": "anything else"}
 QUERY_SYSTEM = (
     "Turn the user's question about their projects into one lookup in their project notes. Reply with JSON only: "
     "{\"project\": the project's name from the list, \"ask\": one of the kinds below, \"topic\": the decision topic or "
     "fact the question is about (as named in the list if it is there, otherwise in the question's own words), "
     "\"value\": a choice the question names, \"k\": a number the question adds (negative to take away), \"other\": the "
-    "second project, for comparisons}. Leave out fields the question doesn't need.\nKinds:\n"
+    "second project, for comparisons, \"topic2\": the second topic, for which_first}. A topic must be one in the list; "
+    "if the question asks about something the list doesn't have, the topic is \"not in the notes\". Leave out fields "
+    "the question doesn't need.\nKinds:\n"
     + "\n".join(f"- {k}: {v}" for k, v in QUERY_ASKS.items()))
+
+
+NOT_IN_NOTES = "not in the notes"
+
+
+def query_schema(book):
+    """The JSON schema a lookup must follow: the kind, the project and the topic can only be ones that exist (or "not
+    in the notes"), so a small model can't invent a project or a near-miss topic ("start date" for "start time")."""
+    names = [x["name"] for x in book.all()] or ["none"]
+    topics = sorted({d["topic"] for x in book.all() for d in x["decisions"]} |
+                    {f["key"] for x in book.all() for f in x["facts"]}) + [NOT_IN_NOTES]
+    return {"type": "object", "properties": {
+        "project": {"type": "string", "enum": names}, "ask": {"type": "string", "enum": list(QUERY_ASKS)},
+        "topic": {"type": "string", "enum": topics}, "topic2": {"type": "string", "enum": topics},
+        "value": {"type": "string"}, "k": {"type": "number"}, "other": {"type": "string", "enum": names}},
+        "required": ["project", "ask"]}
+
+
+async def chat_json(model, system, messages, schema, **kw):
+    """model.chat with a JSON schema where the model type takes one (scripted test models may not)."""
+    try:
+        return await model.chat(system, messages, schema=schema, **kw)
+    except TypeError:
+        return await model.chat(system, messages, **kw)
 
 
 def query_prompt(book, question):
@@ -652,7 +698,7 @@ def check_query(book, q, question):
     add = re.search(r"\b(?:up by|add(?:ed)?|plus|more|increase[sd]? by|down by|minus|less|fewer|take away)\b", ql)
     num = re.search(r"(?<![\w.])(\d+(?:\.\d+)?)(?![\w]|\.\d)", question or "")
     ask = q["ask"]
-    if dec is not None and ask not in ("decision_first", "decision_why", "ever_chosen"):
+    if dec is not None and ask not in ("decision_first", "decision_why", "ever_chosen", "which_first"):
         if ask not in ("more_left",):
             q["ask"], q["topic"] = "decision_now", dec["topic"]
     elif dec is not None:
@@ -675,6 +721,36 @@ def check_query(book, q, question):
     qw = _words(question) - _words(" ".join(x["name"] for x in book.all()))
     t = str(q.get("topic") or "")
     tw = _words(t) - _words(st["name"])
+    if q["ask"] == "which_first":
+        a = _resolve(st["decisions"], "topic", q.get("topic"))
+        b = _resolve(st["decisions"], "topic", q.get("topic2"))
+        named = [d for d in st["decisions"] if re.search(r"(?<!\w)" + re.escape(d["topic"].lower()) + r"(?!\w)", ql)]
+        if len(named) == 2:
+            a, b = named
+        if a is None or b is None or a is b:
+            return None
+        q["topic"], q["topic2"] = a["topic"], b["topic"]
+        return q
+    if t == NOT_IN_NOTES:
+        if dec is None and fact is None:
+            if q["ask"] in TOPIC_ASKS or q["ask"] == "open" or WHO_WHEN.search(question or ""):
+                q["ask"], q["missing"] = "fact_now", "that"
+            else:
+                q.pop("topic", None)
+        return q
+    known = {d["topic"] for d in st["decisions"]} | {f["key"] for f in st["facts"]}
+    every = {d["topic"] for x in book.all() for d in x["decisions"]} | {f["key"] for x in book.all() for f in x["facts"]}
+    if t in known and dec is None and fact is None and not WHO_WHEN.search(question or ""):
+        # a topic of these notes, picked from the allowed list: trusted, with the kind that topic has
+        is_dec = t in {d["topic"] for d in st["decisions"]}
+        if is_dec and q["ask"] not in ("decision_now", "decision_first", "decision_why", "ever_chosen"):
+            q["ask"] = "decision_now"
+        elif not is_dec and q["ask"] not in ("fact_now", "fact_change"):
+            q["ask"] = "fact_now"
+        return q
+    if t and t not in known and t in every and dec is None and fact is None:
+        q["ask"], q["missing"] = "fact_now", t      # another project's topic ("nights" asked of the app)
+        return q
     if dec is None and fact is None and t:
         if not (tw & qw):
             if q["ask"] in TOPIC_ASKS:
@@ -708,6 +784,16 @@ def run_query(book, q, question=""):
     ask = q["ask"]
     if q.get("missing"):
         return f"My notes don't say anything about {q['missing']} for {T}."
+    if ask == "which_first":
+        a = _resolve(st["decisions"], "topic", q.get("topic"))
+        b = _resolve(st["decisions"], "topic", q.get("topic2"))
+        if a is None or b is None:
+            return None
+        ta, tb = _first_t(a), _first_t(b)
+        if ta is None or tb is None or ta == tb:
+            return None
+        first, then = (a, b) if ta < tb else (b, a)
+        return f"The {first['topic']} was decided first, then the {then['topic']}."
     todo = [x for x in st["steps"] if x["status"] == "todo"]
     done = [x for x in st["steps"] if x["status"] == "done"]
     if ask == "steps_left":
@@ -792,8 +878,8 @@ async def answer(model, book, question, recent=None, max_tokens=300, info=None, 
     if queries:            # the model says what to look up, code answers from the notes
         from .mind import parse_json
         try:
-            r = await model.chat(QUERY_SYSTEM, [{"role": "user", "content": query_prompt(book, question)}],
-                                 max_tokens=150, temperature=0.1)
+            r = await chat_json(model, QUERY_SYSTEM, [{"role": "user", "content": query_prompt(book, question)}],
+                                query_schema(book), max_tokens=150, temperature=0.1)
             q = parse_json(r.get("text") or "")
         except Exception as e:  # noqa: BLE001
             log.info("project query: %s", e)
@@ -1061,10 +1147,13 @@ def project_world(seed=1, length=1, templates=None, style="bench", qset="basic")
             snap = truth.all()          # the true notes as they stand when these questions are asked
             for pi2 in rng.sample(range(2), 2):
                 basic = _questions(plans[pi2], truth.get(plans[pi2]["title"]), rng, final=i == len(msgs))
-                if qset == "wide":
+                if qset in ("wide", "hard"):
                     other = plans[1 - pi2]
                     basic = _wide_questions(plans[pi2], truth.get(plans[pi2]["title"]), other,
                                             truth.get(other["title"]), qrng, final=i == len(msgs))
+                    if qset == "hard":
+                        basic += _hard_questions(plans[pi2], truth.get(plans[pi2]["title"]), other,
+                                                 truth.get(other["title"]), qrng)
                 sessions += [dict(q, truth=snap) for q in basic]
     return {"sessions": sessions, "plans": [p["title"] for p in plans], "truth": truth, "length": length}
 
@@ -1203,6 +1292,41 @@ def _wide_questions(plan, st, other, ost, rng, final=False):
     picked = unknown + rest[:k - 1]          # every checkpoint has one question the notes can't answer
     rng.shuffle(picked)
     return [dict(x, kind="ask", project=T) for x in picked]
+
+
+NEAR = {"start time": "start date", "budget": "budget left over", "deadline": "launch date", "nights": "check-in time",
+        "people": "names of the people coming", "guests": "guest names", "length": "width", "screens": "screen size",
+        "wood": "wood glue", "stain": "stain brand", "campsite": "campsite fee", "transport": "transport cost",
+        "framework": "framework version", "color scheme": "font", "venue": "venue address", "caterer": "caterer's phone"}
+
+
+def _hard_questions(plan, st, other, ost, rng):
+    """Near misses and order: a thing named like one the notes hold but not in them (another project's fact, or a
+    near neighbour of one of this project's), and which of two decisions came first."""
+    if st is None:
+        return []
+    T = plan["title"]
+    out = []
+    mine = [d["topic"] for d in st["decisions"]] + [f["key"] for f in st["facts"]]
+    have = render(st).lower()
+    if ost is not None:
+        theirs = [f["key"] for f in ost["facts"] if f["key"] not in mine and f["key"] not in have]
+        if theirs:
+            out.append({"type": "h_other_project", "q": f"What's the {rng.choice(theirs)} for the {T}?", "gold": [],
+                        "stale": [], "score": "refuse"})
+    near = [NEAR[k] for k in mine if k in NEAR and NEAR[k] not in have]
+    if near:
+        out.append({"type": "h_near_miss", "q": f"What's the {rng.choice(near)} for the {T}?", "gold": [], "stale": [],
+                    "score": "refuse"})
+    decs = [d for d in st["decisions"] if _first_t(d) is not None]
+    if len(decs) >= 2:
+        a, b = rng.sample(decs, 2)
+        if _first_t(a) != _first_t(b):
+            first, then = (a, b) if _first_t(a) < _first_t(b) else (b, a)
+            out.append({"type": "h_order", "q": f"For the {T}, which did we decide first: the {a['topic']} or the "
+                                                f"{b['topic']}?", "gold": [first["topic"].split()[0]],
+                        "stale": [then["topic"].split()[0]], "score": "lead"})
+    return [dict(x, kind="ask", project=T) for x in out]
 
 
 REFUSE = re.compile(r"\b(?:don'?t|doesn'?t|do not|does not) (?:say|know|have|mention|record|show|list|specify|state|"

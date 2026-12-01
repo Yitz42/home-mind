@@ -1093,7 +1093,7 @@ class Thinker:
         or project (long-term projects; n is the length: 1 about 40 messages, 8 about 230, 20 about 500)."""
         import uuid
         keeper = None
-        if suite in ("project", "project-wide"):
+        if suite in ("project", "project-wide", "project-hard"):
             if arm not in self.PROJECT_ARMS:
                 raise ValueError(f"arm for the project suite is one of {', '.join(self.PROJECT_ARMS)}")
             if not model:
@@ -1110,7 +1110,7 @@ class Thinker:
             if arm != "code" and not model:
                 raise ValueError(f"arm {arm} needs a model")
         seed = int(seed) if seed is not None else int(time.time()) % 100000
-        n = int(n or (1 if suite in ("project", "project-wide") else 40))
+        n = int(n or (1 if suite in ("project", "project-wide", "project-hard") else 40))
         run = {"id": uuid.uuid4().hex[:10], "ts": time.time(), "suite": suite, "arm": arm, "model": model,
                "seed": seed, "status": "running", "config": {"n": n, **({"keeper": keeper} if keeper else {})},
                "summary": {}, "details": []}
@@ -1123,10 +1123,11 @@ class Thinker:
 
         async def go():
             try:
-                if suite in ("project", "project-wide"):
+                if suite in ("project", "project-wide", "project-hard"):
                     from . import projects as PR
                     details, summary = await PR.bench(self.models, model, arm, seed, length=n, on_progress=progress,
-                                                      keeper=keeper, qset="wide" if suite == "project-wide" else "basic")
+                                                      keeper=keeper, qset={"project-wide": "wide",
+                                                                           "project-hard": "hard"}.get(suite, "basic"))
                 else:
                     details, summary = await self.bench(model, arm, seed, n, run, wide=suite == "think-wide")
                 run.update(details=details, summary=summary, status="done")

@@ -144,15 +144,18 @@ class Model:
                   {"type": "text", "text": cache_until + tail}]
         return [dict(m0, content=blocks)] + list(messages[1:])
 
-    async def chat(self, system, messages, max_tokens=800, temperature=0.2, cache_until=None):
+    async def chat(self, system, messages, max_tokens=800, temperature=0.2, cache_until=None, schema=None):
+        """schema: a JSON schema the reply must follow. Ollama and OpenAI-compatible servers (llama.cpp) constrain
+        decoding to it, so a small model can only write valid JSON with the allowed values; other types ignore it."""
         t0 = time.monotonic()
         fn = getattr(self, f"_chat_{self.type}", None)
         if fn is None:
             raise ModelError(f"unknown model type {self.type}")
         messages = self._with_cache(messages, cache_until)
         self._cached = None
+        kw = {"schema": schema} if schema and self.type in ("ollama", "openai") else {}
         try:
-            text, tokens = await fn(system, messages, max_tokens, temperature)
+            text, tokens = await fn(system, messages, max_tokens, temperature, **kw)
         except Exception as e:
             _use(self.name, False, None, None, int((time.monotonic() - t0) * 1000))
             if isinstance(e, asyncio.TimeoutError):
@@ -392,15 +395,17 @@ class Model:
             body["chat_template_kwargs"] = {"enable_thinking": False}
         return body
 
-    async def _chat_openai(self, system, messages, max_tokens, temperature):
+    async def _chat_openai(self, system, messages, max_tokens, temperature, schema=None):
         url = (self.cfg.get("url") or "http://localhost:11434/v1").rstrip("/")
         if not url.endswith("/chat/completions"):
             url = url + ("/chat/completions" if url.endswith("/v1") else "/v1/chat/completions")
         headers = {"Authorization": f"Bearer {self.cfg['api_key']}"} if self.cfg.get("api_key") else {}
         msgs = ([{"role": "system", "content": system}] if system else []) + messages
-        j = await self._post(url, self._openai_body({"model": self.cfg.get("model", ""), "messages": msgs,
-                                                     "max_tokens": max_tokens, "temperature": temperature,
-                                                     "stream": False}), headers)
+        body = self._openai_body({"model": self.cfg.get("model", ""), "messages": msgs, "max_tokens": max_tokens,
+                                  "temperature": temperature, "stream": False})
+        if schema:
+            body["response_format"] = {"type": "json_schema", "json_schema": {"name": "reply", "schema": schema}}
+        j = await self._post(url, body, headers)
         u = j.get("usage") or {}
         return j["choices"][0]["message"].get("content", ""), (u.get("prompt_tokens") or 0, u.get("completion_tokens") or 0)
 
@@ -450,7 +455,7 @@ class Model:
         raise ModelError(f"{self.name}: type {self.type} can't make embeddings (use ollama or openai)")
 
     # ---- Ollama native ---------------------------------------------------------------------------------------------
-    async def _chat_ollama(self, system, messages, max_tokens, temperature):
+    async def _chat_ollama(self, system, messages, max_tokens, temperature, schema=None):
         url = (self.cfg.get("url") or "http://localhost:11434").rstrip("/")
         msgs = ([{"role": "system", "content": system}] if system else []) + messages
         opts = {"num_predict": max_tokens, "temperature": temperature}
@@ -458,6 +463,8 @@ class Model:
             if self.cfg.get(k) is not None:
                 opts[k] = int(self.cfg[k])
         body = {"model": self.cfg.get("model", ""), "messages": msgs, "stream": False, "think": False, "options": opts}
+        if schema:
+            body["format"] = schema
         if self.cfg.get("keep_alive"):
             body["keep_alive"] = self._keep_alive()              # how long it stays loaded ("5m", "0", "-1")
         j = await self._post(url + "/api/chat", body)
