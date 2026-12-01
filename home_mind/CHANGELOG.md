@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.49.0
+- **Project answers read by code:** steps left, next step, steps done, what's still undecided, a decision now / first / why it changed, and a fact's value come straight from the notes with no model. An empty section is said plainly instead of guessed; the trained Keeper's 3 misses on the 647-message run were qwen 4b listing unfinished steps as "undecided".
+- **"My notes don't say":** the answering model is told to say so rather than answer with other items.
+- **A small keeper that isn't sure hands off:** a patch the code doubts (not JSON, items the message doesn't say, a message that finishes a step or leaves something undecided with nothing for it in the patch) is redone by the answering model. Live, the fallback is the think path's first model when `project_model` is a different one.
+- **Project bench:** `update_ms_median` counts only messages a model read (it showed 0 because chatter was counted); new `updates`, `escalated` and `answered_by_code`.
+
 ## 0.48.4
 - **`keep_alive: -1` works again with newer Ollama:** a bare number ("-1", "0", "300") is sent as seconds; newer Ollama rejected it as text ("missing unit in duration"), so every call to that model failed.
 
