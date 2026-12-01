@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.51.3
+- **Answer prompt:** a number the notes already give (steps left, done, decisions changed) is copied, not calculated (seed 5305: steps left 0 of 2 with "Steps left: 5." in the notes).
+- **Scoring:** a worked-out number followed by a period counts ("…is 22." was marked wrong).
+- **Project bench details** record the answer's CALC lines and whether it was nudged.
+
 ## 0.51.2
 - **Plain notes:** step counts on their own line after the steps ("Steps left: 4. Steps done: 2."); in a header in brackets qwen 4b misread them (seed 5304: steps left 1 of 4 after 0.51.0, 3 of 4 before).
 
