@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.49.1
+- **Keeper hand-off:** a message that leaves something undecided is doubted unless the patch has an open topic; a small keeper had filed "we still have to decide the app name and pricing" as a decision and lost "pricing" (0.49.0 run: 95.8%, no hand-offs).
+
 ## 0.49.0
 - **Project answers read by code:** steps left, next step, steps done, what's still undecided, a decision now / first / why it changed, and a fact's value come straight from the notes with no model. An empty section is said plainly instead of guessed; the trained Keeper's 3 misses on the 647-message run were qwen 4b listing unfinished steps as "undecided".
 - **"My notes don't say":** the answering model is told to say so rather than answer with other items.

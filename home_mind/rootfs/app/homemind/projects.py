@@ -382,8 +382,7 @@ def doubt(raw, patch, message):
     for f in ("add_steps", "decisions", "facts", "open", "resolved"):
         if len(_list(raw.get(f))) > len(_list(g.get(f))):
             why.append(f"{f}: not in the message")
-    if OPEN_CUE.search(message or "") and not (_list(raw.get("open")) or _list(raw.get("resolved"))
-                                                or _list(raw.get("decisions"))):
+    if OPEN_CUE.search(message or "") and not (_list(raw.get("open")) or _list(raw.get("resolved"))):
         why.append("the message leaves something undecided; the patch has no open topic")
     if COMPLETED.search(message or "") and re.search(r"\b(?:done|finished|completed?|ticked off|checked off)\b",
                                                     message or "", re.I) and not _list(raw.get("done_steps")):

@@ -521,6 +521,8 @@ msg = "Gavra lake trip: we still have to decide the dinner plan and the fishing 
 check("doubt: an undecided topic the patch leaves out", P.doubt({}, {}, msg) != [])
 check("doubt: the same message with its open topics is trusted",
       P.doubt({"project": "Gavra lake trip", "open": ["dinner plan", "fishing license"]}, None, msg) == [])
+check("doubt: an undecided topic filed as a decision instead", P.doubt(
+    {"project": "Gavra lake trip", "decisions": [{"topic": "dinner plan", "choice": "the dinner plan"}]}, None, msg) != [])
 check("doubt: not JSON", P.doubt(None, None, msg) == ["not JSON"])
 check("doubt: an invented step", P.doubt({"add_steps": ["buy a Zorbo grill"]}, None,
                                           "Gavra lake trip: I rented the Rinto kayak.") != [])
