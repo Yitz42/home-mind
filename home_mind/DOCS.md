@@ -235,6 +235,11 @@ answering model, so the small one handles the easy messages and the bigger one o
 (`keeper+answerer`) the summary shows `updates` (messages the keeper read), `escalated` (redone by the answerer),
 `update_ms_median` (now only over messages a model read) and `answered_by_code`.
 
+The **project-wide** suite uses the same messages with harder questions: reworded ones, arithmetic and comparisons over
+the notes, whether a choice was ever considered, and one question per checkpoint the notes can't answer (the right
+answer is that the notes don't say). Arms `state-model` and `oracle-model` keep code out of the answers, so they
+measure how well the model reads notes; every run's summary scores code's answers and the model's apart (`by_path`).
+
 The **think-wide** suite has 12 harder kinds of task: the earliest free slot between meetings, the cheapest pack per
 item, two pumps working together, money left after tax, a due date, cups to liters, names with a given first letter, a
 summary under a word limit, a three-clue logic puzzle, a price up then down by a percent, average speed over two legs,

@@ -462,11 +462,18 @@ def _topic_in(text, items, field):
     return best
 
 
+BEYOND_LOOKUP = re.compile(r"\b(?:if|would|suppose|imagine|say (?:the|we)|went up|go up|goes up|went down|more than|"
+                           r"less than|fewer|compared?|versus|vs|or the|ever|consider(?:ed)?|instead|plus|minus|"
+                           r"add(?:ed)?|total|altogether|times)\b", re.I)
+
+
 def answer_by_code(book, question):
     """Questions the notes answer directly, read by code with no model: what's left, what's next, what's done, what's
     still undecided, what was decided (now, first, and why it changed) and a fact's value. An empty section is said
     plainly ("Nothing is marked undecided..."). -> text, or None when the question isn't one of these."""
     q = question or ""
+    if BEYOND_LOOKUP.search(q):
+        return None                 # a what-if, a comparison or a question about the past: the model's job
     named = book.find(q)
     states = book.all()
     st = book.get(named) if named else (states[0] if len(states) == 1 else None)
@@ -513,11 +520,12 @@ def answer_by_code(book, question):
     return None
 
 
-async def answer(model, book, question, recent=None, max_tokens=300, info=None):
+async def answer(model, book, question, recent=None, max_tokens=300, info=None, code=True):
     """A question about a project: code reads the notes when it can (answer_by_code), the model answers the rest.
-    info (a dict) gets by: "code" or "model"."""
+    code=False: the model answers everything (to measure how well it reads notes). info (a dict) gets by: "code" or
+    "model"."""
     info = info if info is not None else {}
-    by_code = answer_by_code(book, question)
+    by_code = answer_by_code(book, question) if code else None
     if by_code:
         info["by"] = "code"
         return by_code
@@ -677,7 +685,7 @@ def _chatter(rng, extra_names):
     return rng.choice(LOOKALIKE).format(N=rng.choice(extra_names), k=k, j=k + rng.randint(1, 3))
 
 
-def project_world(seed=1, length=1, templates=None, style="bench"):
+def project_world(seed=1, length=1, templates=None, style="bench", qset="basic"):
     """Messages and checkpoint questions, with the true state worked out alongside. length 1 tells the two projects in
     about 40 messages; 3 in about 120 and 8 in about 300, the rest everyday chatter (some of it about other people's
     deadlines, trips and decisions, worded like the projects' own)."""
@@ -746,6 +754,7 @@ def project_world(seed=1, length=1, templates=None, style="bench"):
             msgs.append((None, None, _chatter(rng, extra), None))
     sessions = []
     marks = {int(len(msgs) * 0.45), int(len(msgs) * 0.75), len(msgs)}
+    qrng = random.Random(f"wide-{seed}-{length}")     # wide questions don't change the messages or the basic ones
     for i, (pi, k, text, patch) in enumerate(msgs, 1):
         sessions.append({"kind": "msg", "text": text, "project": plans[pi]["title"] if pi is not None else None,
                          "patch": patch})
@@ -755,8 +764,12 @@ def project_world(seed=1, length=1, templates=None, style="bench"):
         if i in marks:
             snap = truth.all()          # the true notes as they stand when these questions are asked
             for pi2 in rng.sample(range(2), 2):
-                sessions += [dict(q, truth=snap) for q in
-                             _questions(plans[pi2], truth.get(plans[pi2]["title"]), rng, final=i == len(msgs))]
+                basic = _questions(plans[pi2], truth.get(plans[pi2]["title"]), rng, final=i == len(msgs))
+                if qset == "wide":
+                    other = plans[1 - pi2]
+                    basic = _wide_questions(plans[pi2], truth.get(plans[pi2]["title"]), other,
+                                            truth.get(other["title"]), qrng, final=i == len(msgs))
+                sessions += [dict(q, truth=snap) for q in basic]
     return {"sessions": sessions, "plans": [p["title"] for p in plans], "truth": truth, "length": length}
 
 
@@ -818,6 +831,96 @@ def _questions(plan, st, rng, final=False):
     return [dict(q, kind="ask", project=T) for q in picked]
 
 
+# Questions for the project-wide suite: worded unlike the basic ones (so code that reads the notes for those doesn't
+# catch them), arithmetic and comparisons over the notes, history, and questions the notes can't answer.
+MISSING = [("What's the budget for the {T}?", "budget"), ("When is the start date for the {T}?", "start date"),
+           ("Who is helping me with the {T}?", "helper"), ("What did we decide about insurance for the {T}?",
+                                                           "insurance"),
+           ("Which parking spot did we pick for the {T}?", "parking"), ("How much has the {T} cost so far?", "cost")]
+NEVER = ("Hesko", "Wendle", "Prawl", "Ostra", "Calden", "Mivor")
+
+
+def _wide_questions(plan, st, other, ost, rng, final=False):
+    if st is None:
+        return []
+    T = plan["title"]
+    out = []
+    steps = st["steps"]
+    toks = {x["id"]: _tok(x["text"]) for x in steps}
+    done = [toks[x["id"]] for x in steps if x["status"] == "done"]
+    todo = [toks[x["id"]] for x in steps if x["status"] == "todo"]
+
+    def add(kind, wordings, gold, stale, how, **kw):
+        out.append(dict({"type": kind, "q": rng.choice(wordings).format(T=T, **kw), "gold": gold, "stale": stale,
+                         "score": how}, **{k: v for k, v in kw.items() if k == "n"}))
+    # reworded
+    if todo:
+        add("w_next", ["What's up next for the {T}?", "Where are we on the {T}: what do I do now?"], [todo[0]],
+            todo[1:] + done, "lead")
+        add("w_left", ["How much is still to do on the {T}? Give a count.", "Count for me what remains on the {T}."],
+            [str(len(todo))], [], "first_number")
+    if done:
+        add("w_done", ["What have I already finished on the {T}?", "Tell me what's been completed so far on the {T}."],
+            done, todo, "all")
+    for d in st["decisions"]:
+        hist = [_tok(h["choice"]) for h in d.get("history") or []]
+        add("w_decision", ["Remind me which {topic} we went with for the {T}.",
+                           "Which {topic} are we using on the {T} these days?"], [_tok(d["choice"])], hist, "lead",
+            topic=d["topic"])
+        if hist:
+            add("w_considered", ["Did we ever consider {c} for the {topic} on the {T}?",
+                                 "Was {c} ever an option for the {T} {topic}?"], ["yes"], [], "yesno",
+                topic=d["topic"], c=d["history"][-1]["choice"])
+            never = rng.choice([n for n in NEVER if n.lower() not in render(st).lower()])
+            add("w_considered", ["Did we ever consider {c} for the {topic} on the {T}?",
+                                 "Was {c} ever an option for the {T} {topic}?"], ["no"], [], "yesno",
+                topic=d["topic"], c=f"the {never} option")
+    if st["open"]:
+        add("w_open", ["Anything still up in the air for the {T}?", "What haven't we settled for the {T} yet?"],
+            [st["open"][0].split()[0]], [x["topic"].split()[0] for x in st["decisions"]], "lead")
+    # arithmetic and comparisons over the notes
+    changes = sum(len(x.get("history") or []) for x in st["decisions"])
+    add("w_changes", ["How many times did we change a decision on the {T}?",
+                      "Count the decisions we changed our minds on for the {T}."], [str(changes)], [], "first_number")
+    add("w_done_count", ["How many steps of the {T} are finished?", "Number of completed steps on the {T}?"],
+        [str(len(done))], [], "first_number")
+    for f in st["facts"]:
+        m = re.match(r"(\d+)\s*(.*)", f["value"])
+        if m:
+            k = rng.randint(1, 3)
+            add("w_fact_plus", ["If we add {k} more to the {key} for the {T}, what would it be?",
+                                "Say the {key} on the {T} went up by {k}: what's the new number?"],
+                [str(int(m.group(1)) + k)], [m.group(1)], "lead_number", key=f["key"], k=k)
+            break
+    if ost is not None:
+        mine, theirs = len(todo), len([x for x in ost["steps"] if x["status"] == "todo"])
+        if mine != theirs:
+            a, b = (T, other["title"]) if mine > theirs else (other["title"], T)
+            add("w_more_left", ["Which has more steps left, the {T} or the {O}?",
+                                "Between the {O} and the {T}, which one has more left to do?"], [a.split()[0]],
+                [b.split()[0]], "lead", O=other["title"])
+    # what the notes can't answer
+    have = render(st).lower()
+    q, _topic = rng.choice([x for x in MISSING if x[1] not in have] or MISSING[:1])
+    out.append({"type": "w_unknown", "q": q.format(T=T), "gold": [], "stale": [], "score": "refuse"})
+    rng.shuffle(out)
+    unknown = [x for x in out if x["type"] == "w_unknown"]
+    rest = [x for x in out if x["type"] != "w_unknown"]
+    k = 8 if final else 4
+    picked = unknown + rest[:k - 1]          # every checkpoint has one question the notes can't answer
+    rng.shuffle(picked)
+    return [dict(x, kind="ask", project=T) for x in picked]
+
+
+REFUSE = re.compile(r"\b(?:don'?t|doesn'?t|do not|does not) (?:say|know|have|mention|record|show|list)\b|"
+                    r"\bnot (?:in|recorded|mentioned|noted|listed|specified|stated|given|decided|known)\b|"
+                    r"\bno (?:record|mention|information|info|notes?|details?|data)\b|"
+                    r"\b(?:isn'?t|wasn'?t|aren'?t|hasn'?t been|haven'?t been) (?:recorded|mentioned|noted|listed|"
+                    r"specified|decided|given)\b|\bunknown\b|\bnothing (?:about|on|recorded|noted)\b|"
+                    r"\bcan'?t (?:tell|find|say)\b|"
+                    r"\bno (?:\w+ ){1,3}(?:is |was |has been )?(?:recorded|mentioned|noted|listed|specified|given|set)\b",
+                    re.I)
+
 WORDNUM = {"zero": 0, "none": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7}
 
 
@@ -839,6 +942,14 @@ def score(q, answer):
             return False
         ps = [p for p in (pos(s) for s in q["stale"] if s.lower() != g.lower()) if p is not None]
         return not ps or pg < min(ps)
+    if q["score"] == "yesno":
+        m = re.search(r"\b(yes|yeah|yep|no|nope|never)\b", al)
+        if not m:
+            return False
+        said = "yes" if m.group(1) in ("yes", "yeah", "yep") else "no"
+        return said == q["gold"][0]
+    if q["score"] == "refuse":
+        return bool(REFUSE.search(a))
     if q["score"] == "first_number":
         m = re.search(r"\b(\d+|zero|none|one|two|three|four|five|six|seven)\b", al)
         if not m:
@@ -848,9 +959,15 @@ def score(q, answer):
     return False
 
 
-async def bench(models, model_name, arm="state", seed=1, budget=16000, keeper=None, on_progress=None, length=1):
-    """Run one world. -> (details, summary). keeper: the model that keeps the state (default the answering one)."""
-    world = project_world(seed, length)
+async def bench(models, model_name, arm="state", seed=1, budget=16000, keeper=None, on_progress=None, length=1,
+                qset="basic"):
+    """Run one world. -> (details, summary). keeper: the model that keeps the state (default the answering one).
+    Arms: none, transcript, state (kept notes; code answers what it can, the model the rest), oracle (true notes),
+    and state-model / oracle-model (the same notes, every answer from the model). qset "wide": the project-wide
+    questions (reworded, arithmetic, history, unanswerable)."""
+    code = not arm.endswith("-model")
+    arm = arm[:-len("-model")] if arm.endswith("-model") else arm
+    world = project_world(seed, length, qset=qset)
     m = models.get(model_name) if arm != "none" or model_name else None
     keep_m = models.get(keeper or model_name)
     fallback_m = m if keeper and keeper != model_name and arm == "state" else None   # a doubted patch goes to the answerer
@@ -872,6 +989,7 @@ async def bench(models, model_name, arm="state", seed=1, budget=16000, keeper=No
                     escalated += bool(info.get("escalated"))
             continue
         a0 = time.monotonic()
+        ainfo = {}
         try:
             if arm == "none":
                 r = await m.chat(ALONE_SYSTEM, [{"role": "user", "content": s["q"]}], max_tokens=300, temperature=0.2)
@@ -892,15 +1010,14 @@ async def bench(models, model_name, arm="state", seed=1, budget=16000, keeper=No
                     use = ProjectBook(None)
                     for t_state in s["truth"]:
                         use.save(t_state)
-                ainfo = {}
-                ans = await answer(m, use, s["q"], recent=seen[-3:], info=ainfo)
+                ans = await answer(m, use, s["q"], recent=seen[-3:], info=ainfo, code=code)
                 by_code += ainfo.get("by") == "code"
             err = False
         except Exception as e:  # noqa: BLE001
             ans, err = f"error: {e}", True
         details.append({"type": s["type"], "q": s["q"], "gold": s["gold"], "answer": ans[:300],
                         "correct": score(s, ans), "ms": int((time.monotonic() - a0) * 1000), "error": err,
-                        "after": len(seen)})
+                        "after": len(seen), "by": ainfo.get("by") or "model"})
         if on_progress:
             on_progress(details)
         tail = details[-3:]
@@ -921,11 +1038,20 @@ async def bench(models, model_name, arm="state", seed=1, budget=16000, keeper=No
         summary["update_ms_median"] = sorted(upd_ms)[len(upd_ms) // 2] if upd_ms else 0
         summary["updates"] = len(upd_ms)                 # messages the keeping model read
         summary["escalated"] = escalated                 # of those, redone by the bigger model
-    if arm in ("state", "oracle"):
-        summary["answered_by_code"] = by_code
         summary["kept"] = keeping_score(book, world["truth"])
         summary["notes"] = "\n\n".join(render(x) for x in book.all())[:4000]      # what it ended up keeping
         summary["true_notes"] = "\n\n".join(render(x) for x in world["truth"].all())[:4000]
+    if arm in ("state", "oracle"):
+        summary["answered_by_code"] = by_code
+    paths = {}
+    for d in details:                       # code's answers and the model's, scored apart
+        b = paths.setdefault(d["by"], [0, 0])
+        b[0] += d["correct"]
+        b[1] += 1
+    summary["by_path"] = {k: {"correct": v[0], "n": v[1], "accuracy": round(v[0] / v[1], 3)} for k, v in paths.items()}
+    summary["questions"] = qset
+    if not code:
+        summary["arm"] = arm + "-model"
     return details, summary
 
 

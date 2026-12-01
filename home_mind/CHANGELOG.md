@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.50.0
+- **project-wide test suite:** the project suite's messages with harder questions the notes' code reader doesn't cover: reworded ("What's up next…", "Anything still up in the air…"), arithmetic and comparisons over the notes (decisions changed, steps finished, a value plus k, which project has more left), whether a choice was ever considered (yes and no), and at every checkpoint one question the notes can't answer, where "my notes don't say" is the right answer and a guess is wrong.
+- **Model-only arms:** `state-model` and `oracle-model` use the same notes with every answer from the model, to measure how well it reads notes.
+- **Scored apart:** each answer records whether code or the model gave it; the summary has `by_path` (correct / n for each).
+- **Code answers stay plain lookups:** a what-if, a comparison or a question about the past ("if we add 2 more…", "did we ever consider…") goes to the model; code had answered "the screens went up by 2: what's the new number?" with the current value.
+
 ## 0.49.1
 - **Keeper hand-off:** a message that leaves something undecided is doubted unless the patch has an open topic; a small keeper had filed "we still have to decide the app name and pricing" as a decision and lost "pricing" (0.49.0 run: 95.8%, no hand-offs).
 
