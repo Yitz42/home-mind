@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.48.4
+- **`keep_alive: -1` works again with newer Ollama:** a bare number ("-1", "0", "300") is sent as seconds; newer Ollama rejected it as text ("missing unit in duration"), so every call to that model failed.
+
 ## 0.48.3
 - **Project suite from the API:** `POST /api/tests` accepts `keeper+answerer` model pairs (e.g. `qwen06+bonsai`); the name check had rejected them before they reached the suite.
 
