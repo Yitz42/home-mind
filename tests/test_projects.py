@@ -587,6 +587,14 @@ asker = Fake("asker", lambda s_, m_: seen_notes.append(m_[0]["content"]) or "The
 run(P.answer(asker, bk2, "Which has more steps left, the Gavra lake trip or the Yelsk app?", code=False))
 check("answer: a question naming two projects shows the model both", "PROJECT Gavra lake trip" in seen_notes[0] and
       "PROJECT Yelsk app" in seen_notes[0], seen_notes)
+check("score: a worked-out number may show its working", P.score({"score": "result_number", "gold": ["8"]},
+      "Adding 3 to the current 5 gives 8 screens.") and not P.score({"score": "result_number", "gold": ["8"]},
+                                                                    "The screens would be 11, up from 5."))
+check("score: steps done listed, with the next step in its own sentence",
+      P.score({"score": "all_sentence", "gold": ["Vexo", "Yelsk"], "stale": ["Wimsy"]},
+              "Done: the Vexo boards and the Yelsk rails. Next is the Wimsy frame.") and
+      not P.score({"score": "all_sentence", "gold": ["Vexo", "Yelsk"], "stale": ["Wimsy"]},
+                  "Done: Vexo, Yelsk and Wimsy."))
 check("score: yes / no", P.score({"score": "yesno", "gold": ["no"]}, "No, never.") and
       not P.score({"score": "yesno", "gold": ["no"]}, "Yes, we did."))
 check("code answers: a what-if goes to the model",
