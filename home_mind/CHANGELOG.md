@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.52.1
+- **The model's lookup is checked against the question.** 0.52.0 trusted the model's whole lookup and scored worse (126/160 on 5 held-out projects, against 152 for reading): it asked for a decision as a "fact", put the number to add in the wrong field, swapped a choice for the topic, matched "start date" to "start time", and asked "open" for things the notes never had. Now the model is trusted only for the project and the kind of question; code finds the topic, the choice and the number in the question, picks decision or fact by what the notes hold, and says the notes don't say when the question names something they don't. A lookup naming something the question doesn't mention falls back to the model reading the notes.
+
 ## 0.52.0
 - **Project questions answered by lookup:** instead of reading the notes and working the answer out itself, the model turns the question into one lookup (which project, what kind: steps left / done / next, what's undecided, a decision now / first / why / ever chosen, decisions changed, a fact now or plus k, which project has more left) and code answers it from the notes. The model only sees an index (project names, decision topics, fact names), not the values, so it can't misread or miscount them; a topic the notes don't hold is answered "My notes don't say…". Questions no lookup fits are still read by the model. The 0.51 prompt fixes were patches for a 4b model's reading slips; this takes the reading away.
 - **Project bench:** arms `state-read` / `oracle-read` keep the old reading path for comparison; details show the lookup the model chose; summary counts `answered_by_query`.

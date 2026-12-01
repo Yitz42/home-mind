@@ -610,19 +610,84 @@ def query_prompt(book, question):
 
 
 def _resolve(items, field, name):
+    """The item named exactly, or whose words are all in the name ("the gavra trip" isn't "start time" either way)."""
     if not name:
         return None
     n = str(name).lower().strip()
     for it in items:
         if it[field].lower() == n:
             return it
-    return next((it for it in items if _same(it[field], str(name), 0.5)), None)
+    nw = _words(n)
+    hits = [it for it in items if _words(it[field]) and (_words(it[field]) - {"trip", "app", "party"}) <= nw]
+    return hits[0] if len(hits) == 1 else next((it for it in items if _same(it[field], str(name), 0.75)), None)
+
+
+TOPIC_ASKS = ("decision_now", "decision_first", "decision_why", "ever_chosen", "fact_now", "fact_change")
+
+
+def check_query(book, q, question):
+    """The model's lookup, checked against the question by code. The model is trusted for the project and the kind of
+    question; the topic, the value and the number come from the question itself:
+    - a decision topic or fact the question names is found by code, and decides between decision and fact kinds
+      (asking for a decision's "fact" or "steps done", or a fact's "decision", is fixed);
+    - a number the question adds ("up by 3", "add 2 more") makes a fact question a fact_change with that k;
+    - a value for ever_chosen is a choice named in the question;
+    - a topic the model names that the notes don't hold must be in the question; then the answer is that the notes
+      don't say. A topic not in the question at all means the lookup is wrong: None, and the model reads the notes.
+    -> the checked lookup, or None."""
+    if not isinstance(q, dict) or q.get("ask") not in QUERY_ASKS or q.get("ask") == "other":
+        return None
+    q = dict(q)
+    named = book.find_all(question)
+    st = _resolve(book.all(), "name", q.get("project")) or (book.get(named[0]) if len(named) == 1 else None)
+    if st is None:
+        return None
+    if named and st["name"] not in named:
+        st = book.get(named[0])
+    q["project"] = st["name"]
+    ql = (question or "").lower()
+    dec = _topic_in(question, st["decisions"], "topic")
+    fact = _topic_in(question, st["facts"], "key")
+    add = re.search(r"\b(?:up by|add(?:ed)?|plus|more|increase[sd]? by|down by|minus|less|fewer|take away)\b", ql)
+    num = re.search(r"(?<![\w.])(\d+(?:\.\d+)?)(?![\w]|\.\d)", question or "")
+    ask = q["ask"]
+    if dec is not None and ask not in ("decision_first", "decision_why", "ever_chosen"):
+        if ask not in ("more_left",):
+            q["ask"], q["topic"] = "decision_now", dec["topic"]
+    elif dec is not None:
+        q["topic"] = dec["topic"]
+    elif fact is not None and ask not in ("more_left",):
+        q["topic"] = fact["key"]
+        if add and num:
+            k = float(num.group(1))
+            q["ask"], q["k"] = "fact_change", -k if re.search(r"\b(?:down by|minus|less|fewer|take away)\b", ql) else k
+        else:
+            q["ask"] = "fact_now"
+    if q["ask"] == "ever_chosen" and dec is not None:
+        chain = [h["choice"] for h in dec.get("history") or []] + [dec["choice"]]
+        v = next((c for c in chain if c.lower() in ql), None)
+        if v is None:      # a name the question uses that the notes never chose: the words after "pick"/"was"
+            m = re.search(r"\b(?:pick|choose|chose|use|was|consider)\s+(.+?)\s+(?:for|ever|as)\b", question or "", re.I)
+            v = m.group(1) if m else str(q.get("value") or "")
+        q["value"] = v
+    if q["ask"] in TOPIC_ASKS and dec is None and fact is None:
+        t = str(q.get("topic") or "")
+        tw = _words(t) - {"project", "app", "trip", "party"}
+        if not tw or not (tw & _words(question)):
+            return None                     # the model named something the question doesn't ask about
+        q["missing"] = t
+    if q["ask"] == "open" and dec is None and fact is None:
+        t = str(q.get("topic") or "")
+        if t and (_words(t) & _words(question)) and not any(_same(o, t) for o in st["open"]):
+            q["ask"], q["missing"] = "fact_now", t       # "what did we decide about insurance": not in the notes
+    return q
 
 
 def run_query(book, q, question=""):
     """A lookup the model chose, answered by code from the notes. -> text, or None when the lookup isn't one code can
     answer (unknown kind or project): the model then reads the notes itself. A topic or fact the notes don't hold is
     answered as such ("My notes don't say ...")."""
+    q = check_query(book, q, question) if question else q
     if not isinstance(q, dict) or q.get("ask") not in QUERY_ASKS or q.get("ask") == "other":
         return None
     named = book.find_all(question)
@@ -631,6 +696,8 @@ def run_query(book, q, question=""):
         return None
     T = st["name"] if st["name"].lower().startswith("the ") else f"the {st['name']}"
     ask = q["ask"]
+    if q.get("missing"):
+        return f"My notes don't say anything about {q['missing']} for {T}."
     todo = [x for x in st["steps"] if x["status"] == "todo"]
     done = [x for x in st["steps"] if x["status"] == "done"]
     if ask == "steps_left":
