@@ -595,6 +595,8 @@ check("score: steps done listed, with the next step in its own sentence",
               "Done: the Vexo boards and the Yelsk rails. Next is the Wimsy frame.") and
       not P.score({"score": "all_sentence", "gold": ["Vexo", "Yelsk"], "stale": ["Wimsy"]},
                   "Done: Vexo, Yelsk and Wimsy."))
+check("score: 'once' and 'twice' are counts", P.score({"score": "first_number", "gold": ["1"]}, "We changed it once.") and
+      P.score({"score": "first_number", "gold": ["2"]}, "Twice: the campsite and the transport."))
 check("score: yes / no", P.score({"score": "yesno", "gold": ["no"]}, "No, never.") and
       not P.score({"score": "yesno", "gold": ["no"]}, "Yes, we did."))
 check("code answers: a what-if goes to the model",

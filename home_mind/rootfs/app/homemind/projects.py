@@ -1001,7 +1001,8 @@ REFUSE = re.compile(r"\b(?:don'?t|doesn'?t|do not|does not) (?:say|know|have|men
                     r"\bno (?:\w+ ){1,3}(?:is |was |has been )?(?:recorded|mentioned|noted|listed|specified|given|set)\b",
                     re.I)
 
-WORDNUM = {"zero": 0, "none": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7}
+WORDNUM = {"zero": 0, "none": 0, "never": 0, "one": 1, "once": 1, "two": 2, "twice": 2, "three": 3, "thrice": 3,
+           "four": 4, "five": 5, "six": 6, "seven": 7}
 
 
 def score(q, answer):
@@ -1044,7 +1045,7 @@ def score(q, answer):
     if q["score"] == "refuse":
         return bool(REFUSE.search(a))
     if q["score"] == "first_number":
-        m = re.search(r"\b(\d+|zero|none|one|two|three|four|five|six|seven)\b", al)
+        m = re.search(r"\b(\d+|" + "|".join(WORDNUM) + r")\b", al)
         if not m:
             return False
         v = m.group(1)

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.51.1
+- **Project scoring:** "once", "twice" and "never" count as numbers (two right answers to "how many times did we change a decision?" were marked wrong).
+
 ## 0.51.0
 From project-wide seed 5303 (qwen 4b: 84%, every miss a reading error; the Keeper's notes were exact):
 - **Notes in plain words for answering:** a changed decision reads "now Brindl flow because …. History: chose Tolva kit first, then changed to Brindl flow." with "Decisions changed: 2 (framework, color scheme)", steps done/left counted and "Still undecided: nothing" said outright. qwen 4b had read "[earlier: Tolva kit]" as never picked. The keeping model still sees the form it was trained on.
