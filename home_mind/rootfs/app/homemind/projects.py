@@ -262,7 +262,8 @@ UPDATE_SYSTEM = (
 ANSWER_SYSTEM = (
     "Answer the user's question about their projects using the NOTES. In the notes, the value given is the current "
     "one; \"was\" and \"first choice\" are history. Answer in one or two short sentences, naming things exactly as the "
-    "notes do. When the question asks for a list, give only the items asked for.")
+    "notes do. When the question asks for a list, give only the items asked for. If the notes don't hold the answer, "
+    "say \"My notes don't say.\" and nothing else: never answer with other items instead.")
 ALONE_SYSTEM = "Answer the user's question about their projects in one or two short sentences."
 
 
@@ -360,16 +361,62 @@ def update_prompt(book, message):
     return content, named
 
 
-async def update(model, book, message, t=None, max_tokens=500):
+OPEN_CUE = re.compile(r"\bundecided\b|\b(?:still|yet) (?:have|need|got) to (?:decide|pick|choose|figure out)\b|"
+                      r"\bhaven'?t (?:picked|decided|chosen|settled|figured out)\b|\bopen questions?\b|"
+                      r"\bnot (?:sure|decided) (?:about|on|yet)\b|\bto be decided\b|\bTBD\b", re.I)
+
+
+def needs_model(book, message):
+    """Only a message that names a project, or starts one, is read by the keeping model."""
+    return bool(book.find(message) or NEW_PROJECT_RE.search(message or ""))
+
+
+def doubt(raw, patch, message):
+    """Why a keeping model's patch shouldn't be trusted, in words (empty list = trust it): not JSON, items the checks
+    had to drop because the message doesn't say them, or a message that plainly finishes a step or leaves something
+    undecided while the patch has nothing for it. A small keeper's doubtful message goes to a bigger model."""
+    if not isinstance(raw, dict):
+        return ["not JSON"]
+    why = []
+    g = ground(raw, message)
+    for f in ("add_steps", "decisions", "facts", "open", "resolved"):
+        if len(_list(raw.get(f))) > len(_list(g.get(f))):
+            why.append(f"{f}: not in the message")
+    if OPEN_CUE.search(message or "") and not (_list(raw.get("open")) or _list(raw.get("resolved"))
+                                                or _list(raw.get("decisions"))):
+        why.append("the message leaves something undecided; the patch has no open topic")
+    if COMPLETED.search(message or "") and re.search(r"\b(?:done|finished|completed?|ticked off|checked off)\b",
+                                                    message or "", re.I) and not _list(raw.get("done_steps")):
+        why.append("the message finishes a step; the patch marks none done")
+    return why
+
+
+async def update(model, book, message, t=None, max_tokens=500, fallback=None, info=None):
     """One message, read by the keeping model and applied to the book. -> (project name or None, changes).
-    A message that names no project and doesn't start one isn't sent to the model at all."""
+    A message that names no project and doesn't start one isn't sent to the model at all. With a fallback model, a
+    patch the code doubts (see doubt()) is redone by the fallback instead. info (a dict) gets what happened:
+    by, doubt, escalated, ms."""
     from .mind import parse_json
-    named = book.find(message)
-    if not named and not NEW_PROJECT_RE.search(message or ""):
+    info = info if info is not None else {}
+    if not needs_model(book, message):
         return None, []
+    t0 = time.monotonic()
     content, named = update_prompt(book, message)
     r = await model.chat(UPDATE_SYSTEM, [{"role": "user", "content": content}], max_tokens=max_tokens, temperature=0.1)
     patch = parse_json(r.get("text") or "")
+    info.update(by=getattr(model, "name", None), doubt=doubt(patch, patch, message) if fallback else [],
+                escalated=False)
+    if fallback is not None and fallback is not model and info["doubt"]:
+        try:
+            r2 = await fallback.chat(UPDATE_SYSTEM, [{"role": "user", "content": content}], max_tokens=max_tokens,
+                                     temperature=0.1)
+            p2 = parse_json(r2.get("text") or "")
+            if isinstance(p2, dict):
+                patch = p2
+                info.update(by=getattr(fallback, "name", None), escalated=True)
+        except Exception as e:  # noqa: BLE001 - the fallback asleep: keep what the small keeper wrote (still checked)
+            log.info("project keeper fallback: %s", e)
+    info["ms"] = int((time.monotonic() - t0) * 1000)
     return apply_model_patch(book, patch, named, t, message=message)
 
 
@@ -405,7 +452,77 @@ def apply_model_patch(book, patch, named=None, t=None, message=None):
     return state["name"], changes
 
 
-async def answer(model, book, question, recent=None, max_tokens=300):
+def _topic_in(text, items, field):
+    """The item whose topic/key the question names (longest match first), or None."""
+    tl = (text or "").lower()
+    best = None
+    for it in items:
+        k = (it.get(field) or "").lower()
+        if k and re.search(r"(?<![\w])" + re.escape(k) + r"(?![\w])", tl) and (best is None or len(k) > len(best[field])):
+            best = it
+    return best
+
+
+def answer_by_code(book, question):
+    """Questions the notes answer directly, read by code with no model: what's left, what's next, what's done, what's
+    still undecided, what was decided (now, first, and why it changed) and a fact's value. An empty section is said
+    plainly ("Nothing is marked undecided..."). -> text, or None when the question isn't one of these."""
+    q = question or ""
+    named = book.find(q)
+    states = book.all()
+    st = book.get(named) if named else (states[0] if len(states) == 1 else None)
+    if st is None:
+        return None
+    T = f"the {st['name']}" if not st["name"].lower().startswith("the ") else st["name"]
+    todo = [x for x in st["steps"] if x["status"] == "todo"]
+    done = [x for x in st["steps"] if x["status"] == "done"]
+    if re.search(r"\bhow many (?:steps?|things|tasks)\b.*\b(?:left|remain|to go)\b", q, re.I):
+        if not st["steps"]:
+            return f"My notes have no steps for {T}."
+        n = len(todo)
+        return f"{n} step{'s' if n != 1 else ''} left for {T}" + (f"; next: {todo[0]['text']}." if todo else ".")
+    if re.search(r"\bnext step\b|\bwhat(?:'s| is) next\b|\bwhat should I do next\b", q, re.I):
+        if not st["steps"]:
+            return f"My notes have no steps for {T}."
+        return f"The next step for {T} is to {todo[0]['text']}." if todo else f"All the steps for {T} are done."
+    if re.search(r"\b(?:which|what) steps?\b.*\b(?:done|finished|completed?)\b", q, re.I):
+        if not done:
+            return f"No steps of {T} are marked done yet."
+        return "Done: " + "; ".join(x["text"] for x in done) + "."
+    if re.search(r"\bundecided\b|\bstill (?:to|need to|have to) (?:decide|pick|choose)\b|\bopen questions?\b|"
+                 r"\bnot (?:yet )?decided\b", q, re.I):
+        if not st["open"]:
+            return f"Nothing is marked undecided for {T}."
+        return "Still undecided: " + "; ".join(st["open"]) + "."
+    d = _topic_in(q, st["decisions"], "topic")
+    if d is not None:
+        hist = d.get("history") or []
+        if re.search(r"\bwhy\b", q, re.I):
+            if not hist and not d.get("why"):
+                return f"My notes don't say why the {d['topic']} is {d['choice']}."
+            return (f"The {d['topic']} changed to {d['choice']} because {d['why']}." if d.get("why")
+                    else f"My notes don't say why the {d['topic']} changed to {d['choice']}.")
+        if re.search(r"\b(?:first|originally|at first|before (?:changing|switching)|initially)\b", q, re.I):
+            if not hist:
+                return f"The {d['topic']} hasn't changed: it's been {d['choice']} from the start."
+            return f"The first {d['topic']} was {hist[-1]['choice']}, before it changed to {d['choice']}."
+        if re.search(r"\b(?:settle|decide|pick|choose|chose|go(?:ing)? with|use|using)\b|\bwhat(?:'s| is) the\b", q, re.I):
+            return f"The {d['topic']} is {d['choice']}" + (f", because {d['why']}." if d.get("why") else ".")
+    f = _topic_in(q, st["facts"], "key")
+    if f is not None and re.search(r"\bwhat(?:'s| is| are)\b|\bhow (?:many|much|long)\b", q, re.I):
+        return f"The {f['key']} for {T} is {f['value']}."
+    return None
+
+
+async def answer(model, book, question, recent=None, max_tokens=300, info=None):
+    """A question about a project: code reads the notes when it can (answer_by_code), the model answers the rest.
+    info (a dict) gets by: "code" or "model"."""
+    info = info if info is not None else {}
+    by_code = answer_by_code(book, question)
+    if by_code:
+        info["by"] = "code"
+        return by_code
+    info["by"] = "model"
     recent = [m for m in (recent or []) if book.find(m)]       # chatter stays out of the answer
     named = book.find(question)
     states = book.all()
@@ -737,20 +854,23 @@ async def bench(models, model_name, arm="state", seed=1, budget=16000, keeper=No
     world = project_world(seed, length)
     m = models.get(model_name) if arm != "none" or model_name else None
     keep_m = models.get(keeper or model_name)
+    fallback_m = m if keeper and keeper != model_name and arm == "state" else None   # a doubted patch goes to the answerer
     book = ProjectBook(None)
     seen, details = [], []
     t0 = time.monotonic()
-    upd_ms = []
+    upd_ms, escalated, by_code = [], 0, 0
     for i, s in enumerate(world["sessions"]):
         if s["kind"] == "msg":
             seen.append(s["text"])
             if arm == "state":
-                u0 = time.monotonic()
+                info = {}
                 try:
-                    await update(keep_m, book, s["text"], t=len(seen))
+                    await update(keep_m, book, s["text"], t=len(seen), fallback=fallback_m, info=info)
                 except Exception as e:  # noqa: BLE001
                     log.warning("project bench update: %s", e)
-                upd_ms.append(int((time.monotonic() - u0) * 1000))
+                if "ms" in info:                    # the model read it (chatter that names no project doesn't count)
+                    upd_ms.append(info["ms"])
+                    escalated += bool(info.get("escalated"))
             continue
         a0 = time.monotonic()
         try:
@@ -773,7 +893,9 @@ async def bench(models, model_name, arm="state", seed=1, budget=16000, keeper=No
                     use = ProjectBook(None)
                     for t_state in s["truth"]:
                         use.save(t_state)
-                ans = await answer(m, use, s["q"], recent=seen[-3:])
+                ainfo = {}
+                ans = await answer(m, use, s["q"], recent=seen[-3:], info=ainfo)
+                by_code += ainfo.get("by") == "code"
             err = False
         except Exception as e:  # noqa: BLE001
             ans, err = f"error: {e}", True
@@ -798,6 +920,10 @@ async def bench(models, model_name, arm="state", seed=1, budget=16000, keeper=No
                "ms_total": int((time.monotonic() - t0) * 1000)}
     if arm == "state":
         summary["update_ms_median"] = sorted(upd_ms)[len(upd_ms) // 2] if upd_ms else 0
+        summary["updates"] = len(upd_ms)                 # messages the keeping model read
+        summary["escalated"] = escalated                 # of those, redone by the bigger model
+    if arm in ("state", "oracle"):
+        summary["answered_by_code"] = by_code
         summary["kept"] = keeping_score(book, world["truth"])
         summary["notes"] = "\n\n".join(render(x) for x in book.all())[:4000]      # what it ended up keeping
         summary["true_notes"] = "\n\n".join(render(x) for x in world["truth"].all())[:4000]

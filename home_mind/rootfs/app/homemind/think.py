@@ -935,12 +935,18 @@ class Thinker:
         k_obj = self.models.get(k_name)
         try:
             if task_is_q:
-                ans = (await PR.answer(m_obj, self.projects, text)).strip()
+                ainfo = {}
+                ans = (await PR.answer(m_obj, self.projects, text, info=ainfo)).strip()
                 self._count(asked=1, project_q=1)
-                return {"answer": ans or "I don't have notes on that project yet.", "hits": [], "model": model,
+                return {"answer": ans or "I don't have notes on that project yet.", "hits": [],
+                        "model": None if ainfo.get("by") == "code" else model,
                         "personal": True, "think": {"by": "project", "project": self.projects.find(text),
+                                                     "answered_by": ainfo.get("by"),
                                                      "ms": int((time.monotonic() - t0) * 1000)}}
-            pname, changes = await PR.update(k_obj, self.projects, text, t=self.clock())
+            info = {}
+            pname, changes = await PR.update(k_obj, self.projects, text, t=self.clock(),
+                                             fallback=m_obj if k_name != model else None, info=info)
+            k_name = info.get("by") or k_name
         except Exception as e:  # noqa: BLE001
             log.warning("project: %s", e)
             return None

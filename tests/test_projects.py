@@ -336,7 +336,11 @@ r = run(th.solve("project Momba shed: roof will be tin because it's cheaper"))
 check("think: a later statement updates the same project", "decided roof: tin" in r["answer"] and
       th.projects.get("Momba shed")["decisions"][0]["why"] == "cheaper", r)
 r = run(th.solve("project Momba shed: what did we pick for the roof?"))
-check("think: a question is answered from the notes", r["answer"].startswith("The roof will be tin") and
+check("think: a question the notes answer directly is read by code, no model",
+      "tin" in r["answer"] and r["think"]["answered_by"] == "code" and r["model"] is None, r)
+r = run(th.solve("project Momba shed: is tin a good idea for the roof?"))
+check("think: a fuzzier question is answered by the model from the notes", r["answer"].startswith("The roof will be tin")
+      and r["think"]["answered_by"] == "model" and
       "Decision roof = tin because cheaper" in small.calls[-1]["messages"][0]["content"], r)
 from homemind import main as MA  # noqa: E402
 app = types.SimpleNamespace(thinker=th, mind=mind, modes=None)
@@ -487,6 +491,66 @@ try:
     check("bench: an unknown keeper is refused", False)
 except ValueError:
     check("bench: an unknown keeper is refused", True)
+
+
+# ---- answers read by code, and a keeper that says when it isn't sure ---------------------------------------------------
+cb = P.ProjectBook(None)
+st = P.new_state("Gavra lake trip", "a weekend at the lake")
+P.apply_patch(st, {"add_steps": ["book the Pashi cabin", "rent the Rinto kayak", "pack the Cavro tent"],
+                    "facts": [{"key": "nights", "value": "2 nights"}],
+                    "decisions": [{"topic": "campsite", "choice": "Ulmar north shore"}]}, t=1)
+P.apply_patch(st, {"done_steps": [1], "facts": [{"key": "nights", "value": "3 nights"}],
+                    "decisions": [{"topic": "campsite", "choice": "Vexo south bay", "why": "the north shore was full"}]},
+               t=2)
+cb.save(st)
+A = P.answer_by_code
+check("code answer: steps left", A(cb, "How many steps are left for the Gavra lake trip?").startswith("2 steps left"))
+check("code answer: next step", "rent the Rinto kayak" in A(cb, "What is the next step for the Gavra lake trip?"))
+check("code answer: steps done", A(cb, "Which steps of the Gavra lake trip are done?") == "Done: book the Pashi cabin.")
+check("code answer: nothing undecided is said plainly, not guessed",
+      A(cb, "What is still undecided for the Gavra lake trip?") == "Nothing is marked undecided for the Gavra lake trip.")
+check("code answer: current decision", "Vexo south bay" in A(cb, "For the Gavra lake trip, what campsite did we settle on?"))
+check("code answer: first choice", "first campsite was Ulmar north shore" in
+      A(cb, "For the Gavra lake trip, what campsite did we pick first, before changing it?"))
+check("code answer: why it changed", "north shore was full" in A(cb, "Why did we change the campsite for the Gavra lake trip?"))
+check("code answer: a fact now", "3 nights" in A(cb, "What is the nights for the Gavra lake trip now?"))
+check("code answer: anything else is left to the model", A(cb, "Is the Gavra lake trip a good idea in April?") is None)
+check("answer prompt: the model is told to say when the notes don't hold it", "My notes don't say" in P.ANSWER_SYSTEM)
+
+msg = "Gavra lake trip: we still have to decide the dinner plan and the fishing license."
+check("doubt: an undecided topic the patch leaves out", P.doubt({}, {}, msg) != [])
+check("doubt: the same message with its open topics is trusted",
+      P.doubt({"project": "Gavra lake trip", "open": ["dinner plan", "fishing license"]}, None, msg) == [])
+check("doubt: not JSON", P.doubt(None, None, msg) == ["not JSON"])
+check("doubt: an invented step", P.doubt({"add_steps": ["buy a Zorbo grill"]}, None,
+                                          "Gavra lake trip: I rented the Rinto kayak.") != [])
+
+
+class Keeper:
+    def __init__(self, name, reply):
+        self.name, self.reply, self.calls = name, reply, 0
+
+    async def chat(self, system, messages, **k):
+        self.calls += 1
+        return {"text": self.reply}
+
+
+small_k = Keeper("small", "{}")
+big_k = Keeper("big", json.dumps({"project": "Gavra lake trip", "open": ["dinner plan", "fishing license"]}))
+info = {}
+name, ch = asyncio.run(P.update(small_k, cb, msg, t=3, fallback=big_k, info=info))
+check("keeper: a doubted patch is redone by the bigger model", info["escalated"] and info["by"] == "big" and
+      cb.get("Gavra lake trip")["open"] == ["dinner plan", "fishing license"] and small_k.calls == big_k.calls == 1,
+      (info, ch))
+sure = Keeper("small", json.dumps({"project": "Gavra lake trip", "done_steps": [2]}))
+big_k.calls = 0
+info = {}
+asyncio.run(P.update(sure, cb, "Gavra lake trip: done, I rented the Rinto kayak.", t=4, fallback=big_k, info=info))
+check("keeper: a patch the checks trust isn't escalated", not info["escalated"] and big_k.calls == 0 and
+      P._find_step(cb.get("Gavra lake trip"), 2)["status"] == "done", info)
+info = {}
+asyncio.run(P.update(sure, cb, "Long day at work.", fallback=big_k, info=info))
+check("keeper: chatter naming no project reaches no model and isn't timed", info == {} and big_k.calls == 0, info)
 
 print()
 print(f"{len(FAILS)} failed" if FAILS else "all passed")

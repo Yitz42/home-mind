@@ -225,6 +225,16 @@ model and set `project_model` to its name. Compare it first: run the project sui
 first name keeps the notes, the second answers) against `qwen4b` alone. Every patch it writes still goes through the
 same checks against the message.
 
+**Saying when it doesn't know (0.49).** Questions the notes answer directly (how many steps are left, the next step,
+which steps are done, what's still undecided, what was decided now or first, why it changed, a fact's value) are read
+from the notes by code, with no model; an empty section is said plainly ("Nothing is marked undecided for the lake
+trip.") instead of guessed. Other questions go to the model, which is told to say "My notes don't say." rather than
+answer with something else. A small keeper's patch that the code doubts (not JSON, an item the message doesn't say, a
+message that finishes a step or leaves something undecided while the patch has nothing for it) is redone by the
+answering model, so the small one handles the easy messages and the bigger one only the doubtful ones. On the bench
+(`keeper+answerer`) the summary shows `updates` (messages the keeper read), `escalated` (redone by the answerer),
+`update_ms_median` (now only over messages a model read) and `answered_by_code`.
+
 The **think-wide** suite has 12 harder kinds of task: the earliest free slot between meetings, the cheapest pack per
 item, two pumps working together, money left after tax, a due date, cups to liters, names with a given first letter, a
 summary under a word limit, a three-clue logic puzzle, a price up then down by a percent, average speed over two legs,
