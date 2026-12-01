@@ -310,7 +310,8 @@ ANSWER_SYSTEM = (
     "things exactly as the notes do. When the question asks for a list, give only the items asked for. A question that "
     "asks you to work something out from the notes (a count, a sum, a what-if, a comparison) is answered from them; "
     "for any arithmetic, first reply with one line \"CALC: <expression>\" (for example CALC: 120 + 1) and you will get "
-    "the result. Everything we ever chose is in the notes' history (\"chose X first, then changed to Y\"), so a choice "
+    "the result. A number the notes already give (steps left, steps done, decisions changed) is copied, not "
+    "calculated. Everything we ever chose is in the notes' history (\"chose X first, then changed to Y\"), so a choice "
     "named there was picked, and one not named was never picked. If the notes don't hold the answer, say \"My notes "
     "don't say.\" and nothing else: never answer with other items instead.")
 ALONE_SYSTEM = "Answer the user's question about their projects in one or two short sentences."
@@ -1024,7 +1025,7 @@ def score(q, answer):
         ps = [p for p in (pos(s) for s in q["stale"] if s.lower() != g.lower()) if p is not None]
         return not ps or pg < min(ps)
     if q["score"] == "result_number":       # a worked-out number: the result, shown working allowed
-        ns = re.findall(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.])", a)
+        ns = re.findall(r"(?<![\w.])\d+(?:\.\d+)?(?!\w|\.\d)", a)
         return bool(ns) and q["gold"][0] in (ns[0], ns[-1])
     if q["score"] == "all_sentence":        # every item named; a not-done item never in the same sentence as them
         sents = [x for x in re.split(r"(?<=[.!?;])\s+|\n", a) if x.strip()]
@@ -1111,7 +1112,9 @@ async def bench(models, model_name, arm="state", seed=1, budget=16000, keeper=No
             ans, err = f"error: {e}", True
         details.append({"type": s["type"], "q": s["q"], "gold": s["gold"], "answer": ans[:300],
                         "correct": score(s, ans), "ms": int((time.monotonic() - a0) * 1000), "error": err,
-                        "after": len(seen), "by": ainfo.get("by") or "model"})
+                        "after": len(seen), "by": ainfo.get("by") or "model",
+                        **({"calc": ainfo["calc"]} if ainfo.get("calc") else {}),
+                        **({"nudged": True} if ainfo.get("nudged") else {})})
         if on_progress:
             on_progress(details)
         tail = details[-3:]
