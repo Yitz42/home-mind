@@ -869,7 +869,7 @@ def _wide_questions(plan, st, other, ost, rng, final=False):
             [str(len(todo))], [], "first_number")
     if done:
         add("w_done", ["What have I already finished on the {T}?", "Tell me what's been completed so far on the {T}."],
-            done, todo, "all")
+            done, todo, "all_sentence")
     for d in st["decisions"]:
         hist = [_tok(h["choice"]) for h in d.get("history") or []]
         add("w_decision", ["Remind me which {topic} we went with for the {T}.",
@@ -895,7 +895,7 @@ def _wide_questions(plan, st, other, ost, rng, final=False):
             k = rng.randint(1, 3)
             add("w_fact_plus", ["If we add {k} more to the {key} for the {T}, what would it be?",
                                 "Say the {key} on the {T} went up by {k}: what's the new number?"],
-                [str(int(m.group(1)) + k)], [m.group(1)], "lead_number", key=f["key"], k=k)
+                [str(int(m.group(1)) + k)], [m.group(1)], "result_number", key=f["key"], k=k)
             break
     if ost is not None:
         mine, theirs = len(todo), len([x for x in ost["steps"] if x["status"] == "todo"])
@@ -948,6 +948,19 @@ def score(q, answer):
             return False
         ps = [p for p in (pos(s) for s in q["stale"] if s.lower() != g.lower()) if p is not None]
         return not ps or pg < min(ps)
+    if q["score"] == "result_number":       # a worked-out number: the result, shown working allowed
+        ns = re.findall(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.])", a)
+        return bool(ns) and q["gold"][0] in (ns[0], ns[-1])
+    if q["score"] == "all_sentence":        # every item named; a not-done item never in the same sentence as them
+        sents = [x for x in re.split(r"(?<=[.!?;])\s+|\n", a) if x.strip()]
+        if not all(pos(g) is not None for g in q["gold"]):
+            return False
+        for sent in sents:
+            sl = sent.lower()
+            has = [g for g in q["gold"] if re.search(r"(?<![\w])" + re.escape(g.lower()) + r"(?![\w])", sl)]
+            if has and any(re.search(r"(?<![\w])" + re.escape(x.lower()) + r"(?![\w])", sl) for x in q["stale"]):
+                return False
+        return True
     if q["score"] == "yesno":
         m = re.search(r"\b(yes|yeah|yep|no|nope|never)\b", al)
         if not m:

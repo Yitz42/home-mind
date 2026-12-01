@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.50.2
+- **project-wide scoring, fairer:** a worked-out number counts when it's the answer's first or last number (showing "5 + 3 = 8" was marked wrong because 5 came first); finished steps may be followed by the next step in its own sentence.
+
 ## 0.50.1
 From the first project-wide run (qwen 4b reading true notes, seed 5301: 81%):
 - **A question naming two projects shows the model both** (it saw only one, so "which has more left, A or B?" failed every time).
