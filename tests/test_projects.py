@@ -341,7 +341,7 @@ check("think: a question the notes answer directly is read by code, no model",
 r = run(th.solve("project Momba shed: is tin a good idea for the roof?"))
 check("think: a fuzzier question is answered by the model from the notes", r["answer"].startswith("The roof will be tin")
       and r["think"]["answered_by"] == "model" and
-      "Decision roof = tin because cheaper" in small.calls[-1]["messages"][0]["content"], r)
+      "roof: tin because cheaper (never changed)" in small.calls[-1]["messages"][0]["content"], r)
 from homemind import main as MA  # noqa: E402
 app = types.SimpleNamespace(thinker=th, mind=mind, modes=None)
 check("app: a question naming a kept project in full goes there; a passing word doesn't",
@@ -621,6 +621,34 @@ for arm_ in ("oracle", "oracle-model"):
 det, summ = run(P.bench(OneModel(refuser), "refuser", "oracle-model", seed=5103, length=1))
 check("oracle-model: every answer comes from the model, none from code", list(summ["by_path"]) == ["model"] and
       summ.get("answered_by_code") == 0, summ)
+
+# ---- notes in plain words for answering; arithmetic through CALC ----------------------------------------------------------
+plain = P.render_plain(cb.get("Gavra lake trip"))
+check("plain notes: a changed decision says what was chosen first and what it changed to",
+      "campsite: now Vexo south bay because the north shore was full. History: chose Ulmar north shore first, then "
+      "changed to Vexo south bay." in plain, plain)
+check("plain notes: counts worked out", "Decisions changed: 1 (campsite)" in plain and "done," in plain and
+      "nights: now 3 nights (was 2 nights)." in plain, plain)
+check("keeper prompt: the keeping model still sees the notes as it was trained on them",
+      "Decision campsite = Vexo south bay" in P.update_prompt(cb, "Gavra lake trip: more nights")[0])
+
+
+def calc_then_answer(system, messages):
+    last = messages[-1]["content"]
+    return "CALC: 3 + 2" if "RESULT" not in last else "It would be 5 nights."
+
+
+calc_m = Fake("calcm", calc_then_answer)
+ai = {}
+a_ = run(P.answer(calc_m, cb, "If we add 2 more nights to the Gavra lake trip, how many is that?", code=False, info=ai))
+check("answer: arithmetic goes through CALC, then the answer", a_ == "It would be 5 nights." and
+      ai.get("calc") == ["3 + 2 -> 5"] and len(calc_m.calls) == 2, (a_, ai))
+guess = Fake("guess", lambda s_, m_: "It would be 9 nights." if len(m_) == 1 else
+             ("CALC: 3 + 2" if "RESULT" not in m_[-1]["content"] else "5 nights."))
+ai = {}
+a_ = run(P.answer(guess, cb, "If we add 2 more nights to the Gavra lake trip, how many is that?", code=False, info=ai))
+check("answer: a number from nowhere is sent back once to be worked out with CALC", ai.get("nudged") and
+      a_ == "5 nights." and ai.get("calc") == ["3 + 2 -> 5"], (a_, ai))
 
 print()
 print(f"{len(FAILS)} failed" if FAILS else "all passed")

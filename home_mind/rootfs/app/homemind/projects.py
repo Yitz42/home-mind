@@ -185,6 +185,46 @@ def render(state):
     return "\n".join(lines)
 
 
+def render_plain(state):
+    """A project's notes for answering questions: the same facts as render(), with history in plain words ("chose X
+    first, then changed to Y because ...") and the counts a question might ask for worked out. The keeping model keeps
+    seeing render(), the form it was trained on."""
+    lines = [f"PROJECT {state['name']}" + (f" (goal: {state['goal']})" if state.get("goal") else "")]
+    steps = state["steps"]
+    if steps:
+        todo = [x for x in steps if x["status"] == "todo"]
+        done = [x for x in steps if x["status"] == "done"]
+        lines.append(f"Steps, in order ({len(done)} done, {len(todo)} left"
+                     + (f", {len(steps) - len(done) - len(todo)} dropped" if len(steps) > len(done) + len(todo) else "")
+                     + "):")
+        for x in steps:
+            lines.append(f"  {x['id']}. [{x['status']}] {x['text']}")
+        lines.append(f"  Next step: {todo[0]['text'] if todo else 'none, all done'}")
+    changed = []
+    if state["decisions"]:
+        lines.append("Decisions:")
+    for d in state["decisions"]:
+        hist = list(reversed(d.get("history") or []))           # oldest first
+        why = f" because {d['why']}" if d.get("why") else ""
+        if hist:
+            changed.append(d["topic"])
+            chain = [h["choice"] for h in hist] + [d["choice"]]
+            story = f"chose {chain[0]} first, then changed to " + ", then to ".join(chain[1:])
+            lines.append(f"  {d['topic']}: now {d['choice']}{why}. History: {story}.")
+        else:
+            lines.append(f"  {d['topic']}: {d['choice']}{why} (never changed).")
+    if state["decisions"]:
+        lines.append(f"  Decisions changed: {len(changed)}" + (f" ({', '.join(changed)})" if changed else ""))
+    if state["facts"]:
+        lines.append("Facts:")
+    for f in state["facts"]:
+        was = [h["value"] for h in reversed(f.get("history") or [])]
+        why = f" because {f['why']}" if f.get("why") else ""
+        lines.append(f"  {f['key']}: now {f['value']}{why}" + (f" (was {', then '.join(was)})" if was else "") + ".")
+    lines.append("Still undecided: " + ("; ".join(state["open"]) if state["open"] else "nothing"))
+    return "\n".join(lines)
+
+
 class ProjectBook:
     """Project states, in the store's database, or in memory (store None) for the bench."""
 
@@ -266,12 +306,13 @@ UPDATE_SYSTEM = (
     "Leave out every field the message doesn't change. A message that isn't about any project gets {}. Copy names, "
     "numbers and units exactly. Never invent anything the message doesn't say.")
 ANSWER_SYSTEM = (
-    "Answer the user's question about their projects using the NOTES. In the notes, the value given is the current "
-    "one; \"was\" and \"first choice\" are history. Answer in one or two short sentences, naming things exactly as the "
-    "notes do. When the question asks for a list, give only the items asked for. A question that asks you to work "
-    "something out from the notes (a count, a sum, a what-if, a comparison) is answered from them. Every earlier "
-    "choice is listed under \"earlier\", so a choice not listed was never made. If the notes don't hold the answer, "
-    "say \"My notes don't say.\" and nothing else: never answer with other items instead.")
+    "Answer the user's question about their projects using the NOTES. Answer in one or two short sentences, naming "
+    "things exactly as the notes do. When the question asks for a list, give only the items asked for. A question that "
+    "asks you to work something out from the notes (a count, a sum, a what-if, a comparison) is answered from them; "
+    "for any arithmetic, first reply with one line \"CALC: <expression>\" (for example CALC: 120 + 1) and you will get "
+    "the result. Everything we ever chose is in the notes' history (\"chose X first, then changed to Y\"), so a choice "
+    "named there was picked, and one not named was never picked. If the notes don't hold the answer, say \"My notes "
+    "don't say.\" and nothing else: never answer with other items instead.")
 ALONE_SYSTEM = "Answer the user's question about their projects in one or two short sentences."
 
 
@@ -459,6 +500,17 @@ def apply_model_patch(book, patch, named=None, t=None, message=None):
     return state["name"], changes
 
 
+CALC_LINE = re.compile(r"^\s*CALC:\s*(.+?)\s*$", re.M)
+ARITH_Q = re.compile(r"\b(?:if we add|went up|go up|goes up|went down|more|less|fewer|plus|minus|total|"
+                     r"altogether|sum|difference|how many|how much|count)\b", re.I)
+
+
+def _unbacked(answer, known):
+    """Numbers in an answer that appear nowhere in the notes, the question or a CALC result."""
+    have = set(re.findall(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.])", known))
+    return [n for n in re.findall(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.])", answer or "") if n not in have]
+
+
 def _topic_in(text, items, field):
     """The item whose topic/key the question names (longest match first), or None."""
     tl = (text or "").lower()
@@ -542,11 +594,33 @@ async def answer(model, book, question, recent=None, max_tokens=300, info=None, 
     named = book.find_all(question) or [book.find(question)]
     states = book.all()
     shown = [s for s in states if s["name"] in named] or states
-    notes = "\n\n".join(render(s) for s in shown)[:6000] or "(no projects yet)"
+    notes = "\n\n".join(render_plain(s) for s in shown)[:6000] or "(no projects yet)"
     rec = ("\nRECENT MESSAGES:\n" + "\n".join(recent[-3:])) if recent else ""
-    r = await model.chat(ANSWER_SYSTEM, [{"role": "user", "content": f"NOTES:\n{notes}{rec}\n\nQUESTION: {question}"}],
-                         max_tokens=max_tokens, temperature=0.2)
-    return r.get("text") or ""
+    msgs = [{"role": "user", "content": f"NOTES:\n{notes}{rec}\n\nQUESTION: {question}"}]
+    known = notes + " " + (question or "")
+    text = ""
+    for turn in range(3):              # up to two CALC lines, then the answer
+        r = await model.chat(ANSWER_SYSTEM, msgs, max_tokens=max_tokens, temperature=0.2)
+        text = (r.get("text") or "").strip()
+        m = CALC_LINE.search(text)
+        if m and turn < 2:
+            from .thinktools import calc
+            try:
+                res = calc(m.group(1))
+            except Exception as e:  # noqa: BLE001 - a bad expression is said back, like the think path does
+                res = f"error: {e}"
+            info.setdefault("calc", []).append(f"{m.group(1).strip()} -> {res}")
+            known += " " + str(res)
+            msgs += [{"role": "assistant", "content": f"CALC: {m.group(1).strip()}"},
+                     {"role": "user", "content": f"RESULT: {res}\nNow answer the question."}]
+            continue
+        if turn == 0 and _unbacked(text, known) and ARITH_Q.search(question or ""):
+            info["nudged"] = True          # a number worked out in its head: once, ask it to use CALC
+            msgs += [{"role": "assistant", "content": text},
+                     {"role": "user", "content": "Work that number out with one line CALC: <expression> first."}]
+            continue
+        break
+    return CALC_LINE.sub("", text).strip() or text
 
 
 # ---- the bench: two projects told over about forty messages ----------------------------------------------------------
