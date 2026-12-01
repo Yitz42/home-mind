@@ -577,6 +577,16 @@ check("score: 'my notes don't say' is right for an unanswerable question, a made
       P.score({"score": "refuse", "gold": []}, "My notes don't say.") and
       P.score({"score": "refuse", "gold": []}, "There's no budget recorded.") and
       not P.score({"score": "refuse", "gold": []}, "The budget is $500."))
+check("score: 'the notes do not specify' is a refusal",
+      P.score({"score": "refuse", "gold": []}, "The notes do not specify a start date."))
+bk2 = P.ProjectBook(None)
+for nm in ("Gavra lake trip", "Yelsk app"):
+    bk2.save(P.new_state(nm))
+seen_notes = []
+asker = Fake("asker", lambda s_, m_: seen_notes.append(m_[0]["content"]) or "The Yelsk app.")
+run(P.answer(asker, bk2, "Which has more steps left, the Gavra lake trip or the Yelsk app?", code=False))
+check("answer: a question naming two projects shows the model both", "PROJECT Gavra lake trip" in seen_notes[0] and
+      "PROJECT Yelsk app" in seen_notes[0], seen_notes)
 check("score: yes / no", P.score({"score": "yesno", "gold": ["no"]}, "No, never.") and
       not P.score({"score": "yesno", "gold": ["no"]}, "Yes, we did."))
 check("code answers: a what-if goes to the model",

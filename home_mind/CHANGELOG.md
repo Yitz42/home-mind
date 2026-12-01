@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.50.1
+From the first project-wide run (qwen 4b reading true notes, seed 5301: 81%):
+- **A question naming two projects shows the model both** (it saw only one, so "which has more left, A or B?" failed every time).
+- **Answer prompt:** work things out from the notes (counts, sums, what-ifs, comparisons) instead of saying they don't say; a choice not listed under "earlier" was never made.
+- **project-wide:** "ever considered" became "ever picked" (the notes record choices, not everything considered); "the notes do not specify" counts as saying the notes don't say.
+
 ## 0.50.0
 - **project-wide test suite:** the project suite's messages with harder questions the notes' code reader doesn't cover: reworded ("What's up next…", "Anything still up in the air…"), arithmetic and comparisons over the notes (decisions changed, steps finished, a value plus k, which project has more left), whether a choice was ever considered (yes and no), and at every checkpoint one question the notes can't answer, where "my notes don't say" is the right answer and a guess is wrong.
 - **Model-only arms:** `state-model` and `oracle-model` use the same notes with every answer from the model, to measure how well it reads notes.

@@ -245,6 +245,12 @@ class ProjectBook:
                 best, score = s["name"], hit
         return best if score else None
 
+    def find_all(self, text):
+        """Every project the text names in full (a question comparing two names both)."""
+        tl = " " + (text or "").lower() + " "
+        return [s["name"] for s in self.all()
+                if re.search(r"(?<!\w)" + re.escape(s["name"].lower()) + r"(?!\w)", tl)]
+
 
 UPDATE_SYSTEM = (
     "You keep the notes for the user's long-term projects. You get the current NOTES and one new MESSAGE from the user. "
@@ -262,7 +268,9 @@ UPDATE_SYSTEM = (
 ANSWER_SYSTEM = (
     "Answer the user's question about their projects using the NOTES. In the notes, the value given is the current "
     "one; \"was\" and \"first choice\" are history. Answer in one or two short sentences, naming things exactly as the "
-    "notes do. When the question asks for a list, give only the items asked for. If the notes don't hold the answer, "
+    "notes do. When the question asks for a list, give only the items asked for. A question that asks you to work "
+    "something out from the notes (a count, a sum, a what-if, a comparison) is answered from them. Every earlier "
+    "choice is listed under \"earlier\", so a choice not listed was never made. If the notes don't hold the answer, "
     "say \"My notes don't say.\" and nothing else: never answer with other items instead.")
 ALONE_SYSTEM = "Answer the user's question about their projects in one or two short sentences."
 
@@ -531,9 +539,9 @@ async def answer(model, book, question, recent=None, max_tokens=300, info=None, 
         return by_code
     info["by"] = "model"
     recent = [m for m in (recent or []) if book.find(m)]       # chatter stays out of the answer
-    named = book.find(question)
+    named = book.find_all(question) or [book.find(question)]
     states = book.all()
-    shown = [s for s in states if s["name"] == named] or states
+    shown = [s for s in states if s["name"] in named] or states
     notes = "\n\n".join(render(s) for s in shown)[:6000] or "(no projects yet)"
     rec = ("\nRECENT MESSAGES:\n" + "\n".join(recent[-3:])) if recent else ""
     r = await model.chat(ANSWER_SYSTEM, [{"role": "user", "content": f"NOTES:\n{notes}{rec}\n\nQUESTION: {question}"}],
@@ -868,13 +876,10 @@ def _wide_questions(plan, st, other, ost, rng, final=False):
                            "Which {topic} are we using on the {T} these days?"], [_tok(d["choice"])], hist, "lead",
             topic=d["topic"])
         if hist:
-            add("w_considered", ["Did we ever consider {c} for the {topic} on the {T}?",
-                                 "Was {c} ever an option for the {T} {topic}?"], ["yes"], [], "yesno",
-                topic=d["topic"], c=d["history"][-1]["choice"])
+            ever = ["Did we ever pick {c} for the {topic} on the {T}?", "Was {c} ever our choice for the {T} {topic}?"]
+            add("w_considered", ever, ["yes"], [], "yesno", topic=d["topic"], c=d["history"][-1]["choice"])
             never = rng.choice([n for n in NEVER if n.lower() not in render(st).lower()])
-            add("w_considered", ["Did we ever consider {c} for the {topic} on the {T}?",
-                                 "Was {c} ever an option for the {T} {topic}?"], ["no"], [], "yesno",
-                topic=d["topic"], c=f"the {never} option")
+            add("w_considered", ever, ["no"], [], "yesno", topic=d["topic"], c=f"the {never} option")
     if st["open"]:
         add("w_open", ["Anything still up in the air for the {T}?", "What haven't we settled for the {T} yet?"],
             [st["open"][0].split()[0]], [x["topic"].split()[0] for x in st["decisions"]], "lead")
@@ -912,7 +917,8 @@ def _wide_questions(plan, st, other, ost, rng, final=False):
     return [dict(x, kind="ask", project=T) for x in picked]
 
 
-REFUSE = re.compile(r"\b(?:don'?t|doesn'?t|do not|does not) (?:say|know|have|mention|record|show|list)\b|"
+REFUSE = re.compile(r"\b(?:don'?t|doesn'?t|do not|does not) (?:say|know|have|mention|record|show|list|specify|state|"
+                    r"include|contain|give)\b|"
                     r"\bnot (?:in|recorded|mentioned|noted|listed|specified|stated|given|decided|known)\b|"
                     r"\bno (?:record|mention|information|info|notes?|details?|data)\b|"
                     r"\b(?:isn'?t|wasn'?t|aren'?t|hasn'?t been|haven'?t been) (?:recorded|mentioned|noted|listed|"
