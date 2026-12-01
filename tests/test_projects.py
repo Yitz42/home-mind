@@ -688,6 +688,26 @@ a_ = run(P.answer(fb, cb, "Is the Gavra lake trip a good idea in April?", info=a
 check("answer: a question no lookup fits is read by the model", a_ == "It's a lovely trip." and ai["by"] == "model",
       (a_, ai))
 
+# ---- the model's lookup is checked against the question by code -------------------------------------------------------
+cq = "For the Gavra lake trip, which campsite are we using these days?"
+check("check: a decision asked for as a fact is answered as the decision",
+      "Vexo south bay" in RQ(cb, {"project": G, "ask": "fact_now", "topic": "campsite"}, cq))
+check("check: a decision asked for as steps done is answered as the decision",
+      "Vexo south bay" in RQ(cb, {"project": G, "ask": "steps_done", "topic": "campsite"}, cq))
+check("check: the number to add comes from the question, not the model",
+      RQ(cb, {"project": G, "ask": "fact_now", "topic": "nights", "value": 10},
+         "If we add 2 more nights to the Gavra lake trip, what would it be?") == "It would be 5 nights (now 3 nights).")
+check("check: the choice asked about comes from the question", RQ(cb, {"project": G, "ask": "ever_chosen",
+                                                                        "topic": "Ulmar north shore", "value": True},
+      "Did we ever pick Ulmar north shore for the campsite on the Gavra lake trip?").startswith("Yes"))
+check("check: something the notes don't hold, asked as 'open', is said not to be in the notes",
+      P.score({"score": "refuse", "gold": []}, RQ(cb, {"project": G, "ask": "open", "topic": "insurance"},
+                                                  "What did we decide about insurance for the Gavra lake trip?")))
+check("check: a near name isn't taken for another ('start date' isn't 'start time')",
+      P._resolve([{"key": "start time"}], "key", "start date") is None)
+check("check: a topic the question never mentions means the lookup is wrong: the model reads the notes",
+      RQ(cb, {"project": G, "ask": "fact_now", "topic": "nights"}, "Who is helping me with the Gavra lake trip?") is None)
+
 print()
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)
