@@ -707,6 +707,13 @@ check("check: a near name isn't taken for another ('start date' isn't 'start tim
       P._resolve([{"key": "start time"}], "key", "start date") is None)
 check("check: a topic the question never mentions means the lookup is wrong: the model reads the notes",
       RQ(cb, {"project": G, "ask": "fact_now", "topic": "nights"}, "Who is helping me with the Gavra lake trip?") is None)
+check("check: the project's own name isn't a topic ('framework, app name' for 'what haven't we settled for the X app')",
+      RQ(cb, {"project": G, "ask": "open", "topic": "campsite, trip name"},
+         "What haven't we settled for the Gavra lake trip yet?").startswith("Still undecided"))
+check("check: a stray topic on a 'who' question falls back to reading",
+      RQ(cb, {"project": G, "ask": "steps_done", "topic": "people"}, "Who is helping me with the Gavra lake trip?") is None)
+check("check: 'what's been completed' lists the steps", RQ(cb, {"project": G, "ask": "steps_done_count"},
+      "Tell me what's been completed so far on the Gavra lake trip.").startswith("Done:"))
 
 print()
 print(f"{len(FAILS)} failed" if FAILS else "all passed")

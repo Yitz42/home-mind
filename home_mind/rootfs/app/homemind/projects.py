@@ -622,6 +622,7 @@ def _resolve(items, field, name):
     return hits[0] if len(hits) == 1 else next((it for it in items if _same(it[field], str(name), 0.75)), None)
 
 
+WHO_WHEN = re.compile(r"^\s*(?:who|when|where)\b", re.I)
 TOPIC_ASKS = ("decision_now", "decision_first", "decision_why", "ever_chosen", "fact_now", "fact_change")
 
 
@@ -670,16 +671,25 @@ def check_query(book, q, question):
             m = re.search(r"\b(?:pick|choose|chose|use|was|consider)\s+(.+?)\s+(?:for|ever|as)\b", question or "", re.I)
             v = m.group(1) if m else str(q.get("value") or "")
         q["value"] = v
-    if q["ask"] in TOPIC_ASKS and dec is None and fact is None:
-        t = str(q.get("topic") or "")
-        tw = _words(t) - {"project", "app", "trip", "party"}
-        if not tw or not (tw & _words(question)):
-            return None                     # the model named something the question doesn't ask about
-        q["missing"] = t
-    if q["ask"] == "open" and dec is None and fact is None:
-        t = str(q.get("topic") or "")
-        if t and (_words(t) & _words(question)) and not any(_same(o, t) for o in st["open"]):
+    # words of the question that aren't the project's own name ("app" in "Seffa app" names no topic)
+    qw = _words(question) - _words(" ".join(x["name"] for x in book.all()))
+    t = str(q.get("topic") or "")
+    tw = _words(t) - _words(st["name"])
+    if dec is None and fact is None and t:
+        if not (tw & qw):
+            if q["ask"] in TOPIC_ASKS:
+                return None                 # the model named something the question doesn't ask about
+            q.pop("topic", None)            # a stray topic on a steps / open lookup isn't trusted either
+            if WHO_WHEN.search(question or ""):
+                return None                 # "who is helping", "when is the start": no lookup kind fits
+        elif q["ask"] in TOPIC_ASKS:
+            q["missing"] = t
+        elif q["ask"] == "open" and not any(_same(o, t) for o in st["open"]):
             q["ask"], q["missing"] = "fact_now", t       # "what did we decide about insurance": not in the notes
+    elif dec is None and fact is None and q["ask"] in TOPIC_ASKS:
+        return None
+    if q["ask"] == "steps_done_count" and not re.search(r"\bhow many\b|\bnumber\b|\bcount\b", question or "", re.I):
+        q["ask"] = "steps_done"             # "what's been completed" asks for the steps, not a number
     return q
 
 

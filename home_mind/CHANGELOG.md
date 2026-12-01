@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.52.2
+- **Lookup check, two general holes closed** (found on held-out seeds 6011–6020, judged on fresh ones): a topic the model adds to a steps or undecided lookup must be in the question too, so "who is helping me?" no longer comes back as the steps done; the project's own name ("app", "trip") no longer counts as naming a topic. "What's been completed" lists the steps instead of counting them.
+
 ## 0.52.1
 - **The model's lookup is checked against the question.** 0.52.0 trusted the model's whole lookup and scored worse (126/160 on 5 held-out projects, against 152 for reading): it asked for a decision as a "fact", put the number to add in the wrong field, swapped a choice for the topic, matched "start date" to "start time", and asked "open" for things the notes never had. Now the model is trusted only for the project and the kind of question; code finds the topic, the choice and the number in the question, picks decision or fact by what the notes hold, and says the notes don't say when the question names something they don't. A lookup naming something the question doesn't mention falls back to the model reading the notes.
 
