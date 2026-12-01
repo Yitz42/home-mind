@@ -554,6 +554,56 @@ info = {}
 asyncio.run(P.update(sure, cb, "Long day at work.", fallback=big_k, info=info))
 check("keeper: chatter naming no project reaches no model and isn't timed", info == {} and big_k.calls == 0, info)
 
+# ---- the project-wide suite: questions code can't answer, scored apart ----------------------------------------------------
+wb, ww = P.project_world(5103, 3), P.project_world(5103, 3, qset="wide")
+check("wide: the same messages as the basic suite (same notes to read)",
+      [x["text"] for x in wb["sessions"] if x["kind"] == "msg"] == [x["text"] for x in ww["sessions"] if x["kind"] == "msg"])
+wq = [x for x in ww["sessions"] if x["kind"] == "ask"]
+check("wide: every checkpoint for each project asks one question the notes can't answer",
+      sum(x["type"] == "w_unknown" for x in wq) == 6, [x["type"] for x in wq])
+check("wide: an unanswerable question never names something the notes hold",
+      all(x["q"].split()[2].lower() not in P.render(next(t for t in x["truth"] if t["name"] == x["project"])).lower()
+          for x in wq if x["type"] == "w_unknown" and x["q"].startswith("What's the")))
+code_wrong = []
+for x in wq:
+    bk = P.ProjectBook(None)
+    for t_ in x["truth"]:
+        bk.save(t_)
+    a_ = P.answer_by_code(bk, x["q"])
+    if a_ and not P.score(x, a_):
+        code_wrong.append((x["q"], a_))
+check("wide: code never answers a what-if, a comparison or a history question wrongly", not code_wrong, code_wrong)
+check("score: 'my notes don't say' is right for an unanswerable question, a made-up value isn't",
+      P.score({"score": "refuse", "gold": []}, "My notes don't say.") and
+      P.score({"score": "refuse", "gold": []}, "There's no budget recorded.") and
+      not P.score({"score": "refuse", "gold": []}, "The budget is $500."))
+check("score: yes / no", P.score({"score": "yesno", "gold": ["no"]}, "No, never.") and
+      not P.score({"score": "yesno", "gold": ["no"]}, "Yes, we did."))
+check("code answers: a what-if goes to the model",
+      P.answer_by_code(cb, "If we add 2 more to the nights for the Gavra lake trip, what would it be?") is None)
+refuser = Fake("refuser", lambda s, m: "My notes don't say.")
+
+
+class OneModel:
+    def __init__(self, m):
+        self.m = m
+
+    def get(self, name):
+        return self.m
+
+
+for arm_ in ("oracle", "oracle-model"):
+    det, summ = run(P.bench(OneModel(refuser), "refuser", arm_, seed=5103, length=1, qset="wide"))
+    unk = [d for d in det if d["type"] == "w_unknown"]
+    check(f"wide bench ({arm_}): a model that says it doesn't know gets the unanswerable ones right",
+          unk and all(d["correct"] for d in unk), unk)
+    check(f"wide bench ({arm_}): code's and the model's answers are scored apart",
+          set(summ["by_path"]) <= {"code", "model"} and sum(v["n"] for v in summ["by_path"].values()) == len(det),
+          summ["by_path"])
+det, summ = run(P.bench(OneModel(refuser), "refuser", "oracle-model", seed=5103, length=1))
+check("oracle-model: every answer comes from the model, none from code", list(summ["by_path"]) == ["model"] and
+      summ.get("answered_by_code") == 0, summ)
+
 print()
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

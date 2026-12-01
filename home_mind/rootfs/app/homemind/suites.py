@@ -2066,6 +2066,11 @@ SUITES = {"recall": recall, "update": update, "locate": locate, "tasks": tasks, 
           "salience": salience, "drafts": drafts, "people": people, "keys": keys, "lowercase": lowercase, "links": links, "filing": filing,
           "pronouns": pronouns}
 SUITE_INFO = {
+    "project-wide": "the project suite's messages with harder questions: worded differently, arithmetic and comparisons "
+                    "over the notes, whether something was ever considered, and one question per checkpoint the notes "
+                    "can't answer (right answer: the notes don't say). Arms as in project, plus state-model and "
+                    "oracle-model (the same notes, every answer from the model). The summary scores code's answers and "
+                    "the model's apart (by_path)",
     "think-wide": "harder general tasks, answers worked out by code: a free slot between meetings, cheapest per item, "
                   "two pumps together, money left after tax, a due date, cups to liters, names with a given first "
                   "letter, a summary under a word limit, a three-clue logic puzzle, up then down by a percent, average "
