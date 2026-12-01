@@ -194,11 +194,11 @@ def render_plain(state):
     if steps:
         todo = [x for x in steps if x["status"] == "todo"]
         done = [x for x in steps if x["status"] == "done"]
-        lines.append(f"Steps, in order ({len(done)} done, {len(todo)} left"
-                     + (f", {len(steps) - len(done) - len(todo)} dropped" if len(steps) > len(done) + len(todo) else "")
-                     + "):")
+        lines.append("Steps, in order:")
         for x in steps:
             lines.append(f"  {x['id']}. [{x['status']}] {x['text']}")
+        dropped = len(steps) - len(done) - len(todo)
+        lines.append(f"  Steps left: {len(todo)}. Steps done: {len(done)}." + (f" Dropped: {dropped}." if dropped else ""))
         lines.append(f"  Next step: {todo[0]['text'] if todo else 'none, all done'}")
     changed = []
     if state["decisions"]:

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.51.2
+- **Plain notes:** step counts on their own line after the steps ("Steps left: 4. Steps done: 2."); in a header in brackets qwen 4b misread them (seed 5304: steps left 1 of 4 after 0.51.0, 3 of 4 before).
+
 ## 0.51.1
 - **Project scoring:** "once", "twice" and "never" count as numbers (two right answers to "how many times did we change a decision?" were marked wrong).
 
