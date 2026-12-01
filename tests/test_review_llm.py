@@ -204,6 +204,10 @@ async def thinking():
     m2 = Model({"name": "b", "type": "openai", "url": "http://x/v1", "think": False}, None)
     m2._post = capture
     await m2.chat("s", [{"role": "user", "content": "q"}])
+    km = Model({"name": "k", "type": "ollama", "url": "http://x", "keep_alive": "-1"}, None)
+    km2 = Model({"name": "k2", "type": "ollama", "url": "http://x", "keep_alive": "10m"}, None)
+    check("models: keep_alive '-1' goes to Ollama as a number, '10m' as text",
+          km._keep_alive() == -1 and km2._keep_alive() == "10m", (km._keep_alive(), km2._keep_alive()))
     check("models: think: false asks an openai server to skip reasoning",
           "chat_template_kwargs" not in sent[0] and sent[1].get("chat_template_kwargs") == {"enable_thinking": False},
           sent)

@@ -278,7 +278,7 @@ class Model:
                 opts[k] = int(self.cfg[k])
         body = {"model": self.cfg.get("model", ""), "messages": msgs, "stream": True, "think": False, "options": opts}
         if self.cfg.get("keep_alive"):
-            body["keep_alive"] = self.cfg["keep_alive"]
+            body["keep_alive"] = self._keep_alive()
         tin, tout = 0, 0
         async for line in self._post_lines(url + "/api/chat", body):
             if not line:
@@ -376,6 +376,14 @@ class Model:
         except ValueError as e:
             raise ModelError(self._clean(f"{self.name}: not JSON: {body[:200]}")) from e
 
+    def _keep_alive(self):
+        """A bare number ("-1", "0", "300") goes to Ollama as a number of seconds: newer Ollama rejects it as text
+        ("missing unit in duration"). Text with a unit ("10m", "24h") is sent as is."""
+        v = self.cfg.get("keep_alive")
+        if isinstance(v, str) and re.fullmatch(r"\s*-?\d+\s*", v):
+            return int(v)
+        return v
+
     # ---- OpenAI-compatible (Ollama /v1, LM Studio, llama.cpp server, vLLM, OpenAI) ------------------------------
     def _openai_body(self, body):
         """think: false turns a thinking model's reasoning off (Qwen-style chat templates on llama.cpp server, vLLM,
@@ -451,7 +459,7 @@ class Model:
                 opts[k] = int(self.cfg[k])
         body = {"model": self.cfg.get("model", ""), "messages": msgs, "stream": False, "think": False, "options": opts}
         if self.cfg.get("keep_alive"):
-            body["keep_alive"] = self.cfg["keep_alive"]          # how long it stays loaded ("5m", "0", "-1")
+            body["keep_alive"] = self._keep_alive()              # how long it stays loaded ("5m", "0", "-1")
         j = await self._post(url + "/api/chat", body)
         text = (j.get("message") or {}).get("content", "")
         text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
