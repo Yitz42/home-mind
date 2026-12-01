@@ -584,7 +584,7 @@ for nm in ("Gavra lake trip", "Yelsk app"):
     bk2.save(P.new_state(nm))
 seen_notes = []
 asker = Fake("asker", lambda s_, m_: seen_notes.append(m_[0]["content"]) or "The Yelsk app.")
-run(P.answer(asker, bk2, "Which has more steps left, the Gavra lake trip or the Yelsk app?", code=False))
+run(P.answer(asker, bk2, "Which has more steps left, the Gavra lake trip or the Yelsk app?", code=False, queries=False))
 check("answer: a question naming two projects shows the model both", "PROJECT Gavra lake trip" in seen_notes[0] and
       "PROJECT Yelsk app" in seen_notes[0], seen_notes)
 check("score: a worked-out number at the end of a sentence", P.score({"score": "result_number", "gold": ["22"]},
@@ -645,15 +645,48 @@ def calc_then_answer(system, messages):
 
 calc_m = Fake("calcm", calc_then_answer)
 ai = {}
-a_ = run(P.answer(calc_m, cb, "If we add 2 more nights to the Gavra lake trip, how many is that?", code=False, info=ai))
+a_ = run(P.answer(calc_m, cb, "If we add 2 more nights to the Gavra lake trip, how many is that?", code=False, info=ai,
+                  queries=False))
 check("answer: arithmetic goes through CALC, then the answer", a_ == "It would be 5 nights." and
       ai.get("calc") == ["3 + 2 -> 5"] and len(calc_m.calls) == 2, (a_, ai))
 guess = Fake("guess", lambda s_, m_: "It would be 9 nights." if len(m_) == 1 else
              ("CALC: 3 + 2" if "RESULT" not in m_[-1]["content"] else "5 nights."))
 ai = {}
-a_ = run(P.answer(guess, cb, "If we add 2 more nights to the Gavra lake trip, how many is that?", code=False, info=ai))
+a_ = run(P.answer(guess, cb, "If we add 2 more nights to the Gavra lake trip, how many is that?", code=False, info=ai,
+                  queries=False))
 check("answer: a number from nowhere is sent back once to be worked out with CALC", ai.get("nudged") and
       a_ == "5 nights." and ai.get("calc") == ["3 + 2 -> 5"], (a_, ai))
+
+# ---- the model picks a lookup, code answers from the notes ---------------------------------------------------------------
+G = "Gavra lake trip"
+RQ = P.run_query
+check("query: steps left", RQ(cb, {"project": G, "ask": "steps_left"}) == "1 step left for the Gavra lake trip.")
+check("query: steps done count", RQ(cb, {"project": G, "ask": "steps_done_count"}).startswith("2 steps"))
+check("query: next step", "pack the Cavro tent" in RQ(cb, {"project": G, "ask": "next_step"}))
+check("query: decisions changed", RQ(cb, {"project": G, "ask": "changes_count"}) ==
+      "1 decision changed for the Gavra lake trip: campsite.")
+check("query: an earlier choice was a choice", RQ(cb, {"project": G, "ask": "ever_chosen", "topic": "campsite",
+                                                       "value": "Ulmar north shore"}).startswith("Yes"))
+check("query: a name never chosen", RQ(cb, {"project": G, "ask": "ever_chosen", "topic": "campsite",
+                                            "value": "Hesko meadow"}).startswith("No"))
+check("query: a fact plus k worked out by code", RQ(cb, {"project": G, "ask": "fact_change", "topic": "nights", "k": 2})
+      == "It would be 5 nights (now 3 nights).")
+check("query: a topic the notes don't hold is said so", P.score({"score": "refuse", "gold": []},
+      RQ(cb, {"project": G, "ask": "fact_now", "topic": "budget"})))
+check("query: a project by a near name", "1 step" in RQ(cb, {"project": "the gavra trip", "ask": "steps_left"}))
+check("query: 'other' or an unknown kind is left to the model", RQ(cb, {"project": G, "ask": "other"}) is None and
+      RQ(cb, {"project": G, "ask": "poem"}) is None and RQ(cb, "not a dict") is None)
+qm = Fake("qm", lambda s_, m_: '{"project": "Gavra lake trip", "ask": "steps_left"}')
+ai = {}
+a_ = run(P.answer(qm, cb, "How much is still to do on the Gavra lake trip? Give a count.", code=False, info=ai))
+check("answer: the model's lookup is answered by code", a_ == "1 step left for the Gavra lake trip." and
+      ai["by"] == "query" and len(qm.calls) == 1 and "decisions about campsite" in qm.calls[0]["messages"][0]["content"]
+      and "Vexo" not in qm.calls[0]["messages"][0]["content"], (a_, ai))
+fb = Fake("fb", lambda s_, m_: '{"ask": "other"}' if "PROJECTS:" in m_[0]["content"] else "It's a lovely trip.")
+ai = {}
+a_ = run(P.answer(fb, cb, "Is the Gavra lake trip a good idea in April?", info=ai))
+check("answer: a question no lookup fits is read by the model", a_ == "It's a lovely trip." and ai["by"] == "model",
+      (a_, ai))
 
 print()
 print(f"{len(FAILS)} failed" if FAILS else "all passed")

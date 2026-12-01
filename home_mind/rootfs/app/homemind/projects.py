@@ -581,15 +581,151 @@ def answer_by_code(book, question):
     return None
 
 
-async def answer(model, book, question, recent=None, max_tokens=300, info=None, code=True):
-    """A question about a project: code reads the notes when it can (answer_by_code), the model answers the rest.
-    code=False: the model answers everything (to measure how well it reads notes). info (a dict) gets by: "code" or
-    "model"."""
+QUERY_ASKS = {
+    "steps_left": "how many steps are left", "steps_done_count": "how many steps are done",
+    "steps_done": "which steps are done", "next_step": "the next step", "open": "what is still undecided",
+    "decision_now": "what we chose for a topic", "decision_first": "the first choice for a topic, before changes",
+    "decision_why": "why a topic's choice changed", "ever_chosen": "whether a value was ever our choice for a topic",
+    "changes_count": "how many decisions were changed", "fact_now": "the current value of a fact",
+    "fact_change": "a fact's value after adding (or taking away) k", "more_left": "which of two projects has more "
+                                                                                 "steps left",
+    "other": "anything else"}
+QUERY_SYSTEM = (
+    "Turn the user's question about their projects into one lookup in their project notes. Reply with JSON only: "
+    "{\"project\": the project's name from the list, \"ask\": one of the kinds below, \"topic\": the decision topic or "
+    "fact the question is about (as named in the list if it is there, otherwise in the question's own words), "
+    "\"value\": a choice the question names, \"k\": a number the question adds (negative to take away), \"other\": the "
+    "second project, for comparisons}. Leave out fields the question doesn't need.\nKinds:\n"
+    + "\n".join(f"- {k}: {v}" for k, v in QUERY_ASKS.items()))
+
+
+def query_prompt(book, question):
+    """The question with an index of the notes: project names, decision topics and fact names, no values."""
+    lines = []
+    for st in book.all():
+        tops = ", ".join(d["topic"] for d in st["decisions"]) or "none"
+        keys = ", ".join(f["key"] for f in st["facts"]) or "none"
+        lines.append(f"- {st['name']}: decisions about {tops}; facts: {keys}")
+    return "PROJECTS:\n" + ("\n".join(lines) or "(none)") + f"\n\nQUESTION: {question}"
+
+
+def _resolve(items, field, name):
+    if not name:
+        return None
+    n = str(name).lower().strip()
+    for it in items:
+        if it[field].lower() == n:
+            return it
+    return next((it for it in items if _same(it[field], str(name), 0.5)), None)
+
+
+def run_query(book, q, question=""):
+    """A lookup the model chose, answered by code from the notes. -> text, or None when the lookup isn't one code can
+    answer (unknown kind or project): the model then reads the notes itself. A topic or fact the notes don't hold is
+    answered as such ("My notes don't say ...")."""
+    if not isinstance(q, dict) or q.get("ask") not in QUERY_ASKS or q.get("ask") == "other":
+        return None
+    named = book.find_all(question)
+    st = _resolve(book.all(), "name", q.get("project")) or (book.get(named[0]) if len(named) == 1 else None)
+    if st is None:
+        return None
+    T = st["name"] if st["name"].lower().startswith("the ") else f"the {st['name']}"
+    ask = q["ask"]
+    todo = [x for x in st["steps"] if x["status"] == "todo"]
+    done = [x for x in st["steps"] if x["status"] == "done"]
+    if ask == "steps_left":
+        return f"{len(todo)} step{'s' if len(todo) != 1 else ''} left for {T}."
+    if ask == "steps_done_count":
+        return f"{len(done)} step{'s' if len(done) != 1 else ''} of {T} {'is' if len(done) == 1 else 'are'} done."
+    if ask == "steps_done":
+        return ("Done: " + "; ".join(x["text"] for x in done) + ".") if done else f"No steps of {T} are done yet."
+    if ask == "next_step":
+        return f"The next step for {T} is to {todo[0]['text']}." if todo else f"All the steps for {T} are done."
+    if ask == "open":
+        return ("Still undecided: " + "; ".join(st["open"]) + ".") if st["open"] else \
+            f"Nothing is marked undecided for {T}."
+    if ask == "changes_count":
+        ch = [d["topic"] for d in st["decisions"] if d.get("history")]
+        return f"{len(ch)} decision{'s' if len(ch) != 1 else ''} changed for {T}" + \
+            (f": {', '.join(ch)}." if ch else ".")
+    if ask == "more_left":
+        o = _resolve([x for x in book.all() if x["name"] != st["name"]], "name", q.get("other"))
+        if o is None and len(named) == 2:
+            o = book.get(next(n for n in named if n != st["name"]))
+        if o is None:
+            return None
+        a, b = len(todo), len([x for x in o["steps"] if x["status"] == "todo"])
+        if a == b:
+            return f"They have the same number left: {a} each."
+        more, n1, less, n2 = (st["name"], a, o["name"], b) if a > b else (o["name"], b, st["name"], a)
+        return f"The {more} has more left ({n1} steps, against {n2} for the {less})."
+    topic = q.get("topic")
+    if ask in ("decision_now", "decision_first", "decision_why", "ever_chosen"):
+        d = _resolve(st["decisions"], "topic", topic)
+        if d is None:
+            return f"My notes don't say anything about {topic or 'that'} for {T}."
+        hist = list(reversed(d.get("history") or []))           # oldest first
+        if ask == "decision_now":
+            return f"The {d['topic']} is {d['choice']}" + (f", because {d['why']}." if d.get("why") else ".")
+        if ask == "decision_first":
+            return (f"The first {d['topic']} was {hist[0]['choice']}, before it changed to {d['choice']}." if hist
+                    else f"The {d['topic']} hasn't changed: it's been {d['choice']} from the start.")
+        if ask == "decision_why":
+            if not hist:
+                return f"The {d['topic']} never changed; it's {d['choice']}."
+            return (f"The {d['topic']} changed to {d['choice']} because {d['why']}." if d.get("why")
+                    else f"My notes don't say why the {d['topic']} changed to {d['choice']}.")
+        v = str(q.get("value") or "")
+        chain = [h["choice"] for h in hist] + [d["choice"]]
+        hit = next((c for c in chain if v and (_same(c, v, 0.5) or v.lower() in c.lower())), None)
+        if hit:
+            return (f"Yes, {hit} was our choice for the {d['topic']}" +
+                    (" and still is." if hit == d["choice"] else f", before we changed to {d['choice']}."))
+        return f"No, {v or 'that'} was never our choice for the {d['topic']}: we chose " + ", then ".join(chain) + "."
+    if ask in ("fact_now", "fact_change"):
+        f = _resolve(st["facts"], "key", topic)
+        if f is None:
+            return f"My notes don't say anything about {topic or 'that'} for {T}."
+        if ask == "fact_now":
+            return f"The {f['key']} for {T} is {f['value']}."
+        m = re.match(r"\s*(-?\d+(?:\.\d+)?)\s*(.*)", f["value"])
+        try:
+            k = float(q.get("k"))
+        except (TypeError, ValueError):
+            return None
+        if not m:
+            return None
+        new = float(m.group(1)) + k
+        new_s = str(int(new)) if new == int(new) else f"{new:g}"
+        return f"It would be {new_s} {m.group(2)}".rstrip() + f" (now {f['value']})."
+    return None
+
+
+async def answer(model, book, question, recent=None, max_tokens=300, info=None, code=True, queries=True):
+    """A question about a project. Code reads the notes when the wording is a plain lookup (answer_by_code); otherwise
+    the model turns the question into a lookup (QUERY_SYSTEM: which project, what kind, which topic) and code answers
+    it from the notes (run_query); only a question no lookup fits ("other") is read by the model from the notes.
+    code=False skips the wording shortcut; queries=False makes the model read the notes for everything (how 0.51
+    answered). info (a dict) gets by: "code", "query" or "model", and the lookup the model chose."""
     info = info if info is not None else {}
     by_code = answer_by_code(book, question) if code else None
     if by_code:
         info["by"] = "code"
         return by_code
+    if queries:            # the model says what to look up, code answers from the notes
+        from .mind import parse_json
+        try:
+            r = await model.chat(QUERY_SYSTEM, [{"role": "user", "content": query_prompt(book, question)}],
+                                 max_tokens=150, temperature=0.1)
+            q = parse_json(r.get("text") or "")
+        except Exception as e:  # noqa: BLE001
+            log.info("project query: %s", e)
+            q = None
+        info["query"] = q if isinstance(q, dict) else None
+        got = run_query(book, q, question)
+        if got:
+            info["by"] = "query"
+            return got
     info["by"] = "model"
     recent = [m for m in (recent or []) if book.find(m)]       # chatter stays out of the answer
     named = book.find_all(question) or [book.find(question)]
@@ -1060,8 +1196,9 @@ async def bench(models, model_name, arm="state", seed=1, budget=16000, keeper=No
     Arms: none, transcript, state (kept notes; code answers what it can, the model the rest), oracle (true notes),
     and state-model / oracle-model (the same notes, every answer from the model). qset "wide": the project-wide
     questions (reworded, arithmetic, history, unanswerable)."""
-    code = not arm.endswith("-model")
-    arm = arm[:-len("-model")] if arm.endswith("-model") else arm
+    code = not (arm.endswith("-model") or arm.endswith("-read"))
+    queries = not arm.endswith("-read")
+    arm = arm.rsplit("-", 1)[0] if arm.endswith(("-model", "-read")) else arm
     world = project_world(seed, length, qset=qset)
     m = models.get(model_name) if arm != "none" or model_name else None
     keep_m = models.get(keeper or model_name)
@@ -1105,7 +1242,7 @@ async def bench(models, model_name, arm="state", seed=1, budget=16000, keeper=No
                     use = ProjectBook(None)
                     for t_state in s["truth"]:
                         use.save(t_state)
-                ans = await answer(m, use, s["q"], recent=seen[-3:], info=ainfo, code=code)
+                ans = await answer(m, use, s["q"], recent=seen[-3:], info=ainfo, code=code, queries=queries)
                 by_code += ainfo.get("by") == "code"
             err = False
         except Exception as e:  # noqa: BLE001
@@ -1114,7 +1251,8 @@ async def bench(models, model_name, arm="state", seed=1, budget=16000, keeper=No
                         "correct": score(s, ans), "ms": int((time.monotonic() - a0) * 1000), "error": err,
                         "after": len(seen), "by": ainfo.get("by") or "model",
                         **({"calc": ainfo["calc"]} if ainfo.get("calc") else {}),
-                        **({"nudged": True} if ainfo.get("nudged") else {})})
+                        **({"nudged": True} if ainfo.get("nudged") else {}),
+                        **({"query": ainfo["query"]} if ainfo.get("query") else {})})
         if on_progress:
             on_progress(details)
         tail = details[-3:]
@@ -1140,6 +1278,7 @@ async def bench(models, model_name, arm="state", seed=1, budget=16000, keeper=No
         summary["true_notes"] = "\n\n".join(render(x) for x in world["truth"].all())[:4000]
     if arm in ("state", "oracle"):
         summary["answered_by_code"] = by_code
+        summary["answered_by_query"] = sum(d["by"] == "query" for d in details)
     paths = {}
     for d in details:                       # code's answers and the model's, scored apart
         b = paths.setdefault(d["by"], [0, 0])
@@ -1148,7 +1287,7 @@ async def bench(models, model_name, arm="state", seed=1, budget=16000, keeper=No
     summary["by_path"] = {k: {"correct": v[0], "n": v[1], "accuracy": round(v[0] / v[1], 3)} for k, v in paths.items()}
     summary["questions"] = qset
     if not code:
-        summary["arm"] = arm + "-model"
+        summary["arm"] = arm + ("-model" if queries else "-read")
     return details, summary
 
 

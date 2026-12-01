@@ -1086,7 +1086,7 @@ class Thinker:
             summary.pop("checked")
         return details, summary
 
-    PROJECT_ARMS = ("none", "transcript", "state", "oracle", "state-model", "oracle-model")
+    PROJECT_ARMS = ("none", "transcript", "state", "oracle", "state-model", "oracle-model", "state-read", "oracle-read")
 
     def start_bench(self, model, arm, seed=None, n=None, suite="think"):
         """A bench run in the background, saved like the other suites: think (12 kinds), think-wide (12 harder kinds)

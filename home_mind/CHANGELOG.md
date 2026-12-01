@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.52.0
+- **Project questions answered by lookup:** instead of reading the notes and working the answer out itself, the model turns the question into one lookup (which project, what kind: steps left / done / next, what's undecided, a decision now / first / why / ever chosen, decisions changed, a fact now or plus k, which project has more left) and code answers it from the notes. The model only sees an index (project names, decision topics, fact names), not the values, so it can't misread or miscount them; a topic the notes don't hold is answered "My notes don't say…". Questions no lookup fits are still read by the model. The 0.51 prompt fixes were patches for a 4b model's reading slips; this takes the reading away.
+- **Project bench:** arms `state-read` / `oracle-read` keep the old reading path for comparison; details show the lookup the model chose; summary counts `answered_by_query`.
+
 ## 0.51.3
 - **Answer prompt:** a number the notes already give (steps left, done, decisions changed) is copied, not calculated (seed 5305: steps left 0 of 2 with "Steps left: 5." in the notes).
 - **Scoring:** a worked-out number followed by a period counts ("…is 22." was marked wrong).
