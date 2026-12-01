@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.51.0
+From project-wide seed 5303 (qwen 4b: 84%, every miss a reading error; the Keeper's notes were exact):
+- **Notes in plain words for answering:** a changed decision reads "now Brindl flow because …. History: chose Tolva kit first, then changed to Brindl flow." with "Decisions changed: 2 (framework, color scheme)", steps done/left counted and "Still undecided: nothing" said outright. qwen 4b had read "[earlier: Tolva kit]" as never picked. The keeping model still sees the form it was trained on.
+- **Arithmetic through CALC:** the answering model can write `CALC: 120 + 1` and gets the result (up to two); an answer to an arithmetic question with a number found nowhere in the notes, the question or a result is sent back once to be worked out with CALC.
+
 ## 0.50.2
 - **project-wide scoring, fairer:** a worked-out number counts when it's the answer's first or last number (showing "5 + 3 = 8" was marked wrong because 5 came first); finished steps may be followed by the next step in its own sentence.
 
