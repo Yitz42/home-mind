@@ -394,6 +394,12 @@ configuration:
   think_consultant:
     name: Model it consults
     description: "Asked when the first model's answer fails a check or it doesn't know, and it writes a new method from what it did. Empty = the first cloud model in the fallback list. Private questions follow \"Private questions and the cloud\"."
+  get_back:
+    name: Let me get back to you
+    description: "By voice and from the watch, a hard question (why, compare, plan, \"think about it: ...\") is answered right away with \"let me get back to you\", then a bigger model works on it and the answer goes to your phone. It also covers answers that take longer than 6 seconds. The phone is the person's (People), or the only phone app connected to Home Assistant."
+  get_back_model:
+    name: Model for answers got back to
+    description: "Empty = qwen35b if it's set up, else the model it consults."
   think_steps:
     name: Most steps per task
     description: How many tool steps a model may take on one task before it must answer.

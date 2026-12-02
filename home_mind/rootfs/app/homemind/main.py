@@ -80,6 +80,9 @@ HA_CORE_IP = "172.30.32.1"      # Home Assistant itself, as an add-on sees it (t
 # events that carry what someone asked or wrote: not for a token tied to another person (#48)
 PRIVATE_EVENTS = {"ask", "recall", "mdsync_edit", "forget_about", "feedback", "email", "revise", "remember", "browse"}
 WEB = os.path.join(os.path.dirname(__file__), "web")
+# "Think about it: ..." / "take your time, ..." asks for the bigger model and an answer sent to the phone (0.53.7)
+THINK_MORE = re.compile(r"^\s*(?:(?:hey|ok(?:ay)?)[,\s]+)?(?:think (?:about (?:it|this)|hard(?: about (?:it|this))?|it "
+                        r"through)|take your time)\s*[:,.-]?\s+", re.I)
 log = logging.getLogger("home_mind")
 
 DEFAULTS = {"models": [{"name": "haiku", "type": "ha_ai_task", "entity_id": "ai_task.claude_ai_task"}],
@@ -611,6 +614,8 @@ class App:
 
     HANDOFF_SECONDS = 6          # by voice, an answer not ready by then goes to the person's phone instead
     HANDOFF_LATE = 60            # ... and is given this long to finish
+    GET_BACK_SECONDS = 180       # a hard question by voice: "let me get back to you", answered by a bigger model
+    GET_BACK_SAY = "Let me get back to you on that. I'll send the answer to your phone."
     # a lock, alarm or garage door asked for in words waits for a spoken "yes" in the same conversation for this long
     PENDING_SECONDS = 30
     YES = re.compile(r"^\s*(?:yes|yeah|yep|yup|sure|ok(?:ay)?|confirm(?:ed)?|do it|go ahead|please do|affirmative)\b"
@@ -1192,7 +1197,12 @@ class App:
                 if b.get("conversation_id") and hasattr(self.mind, "_record_turn"):
                     self.mind._record_turn(b["conversation_id"], b["question"], act.get("answer") or "")
                 return await self._style(act, b["question"], who, bool(b.get("voice")))
-        phone = self.phone_of(who) if b.get("voice") and who and hasattr(self, "phone_of") else None
+        phone = None
+        if b.get("voice") and hasattr(self, "phone_for"):
+            try:
+                phone = await self.phone_for(who)
+            except Exception:  # noqa: BLE001 - no phone: the voice deadline and its fallback stand
+                log.exception("phone for %s", who)
         ak = getattr(self, "automation_ok", None)
         ar = ak(b, who, oa, scope) if not urgent and ak is not None else None
         mk = getattr(self, "meal_ok", None)
@@ -1201,6 +1211,11 @@ class App:
         use_deep = bool(not ar and not mr and not urgent and dk is not None and dk(b, who, oa))
         tk = getattr(self, "think_ok", None)
         think_why = tk(b, who, oa) if not ar and not mr and not use_deep and not urgent and tk is not None else None
+        if phone and not ar and not mr and not urgent and self.wants_get_back(b, use_deep):
+            # a hard question by voice or from the watch: say so now, think it through with a bigger model, and
+            # send the answer to the phone (which the Pebble shows) when it's ready
+            self.get_back(b, scope, phone)
+            return {"answer": self.GET_BACK_SAY, "handoff": phone, "get_back": True, "hits": [], "model": None}
         raw_on_sent = b.get("on_sentence") if not ar and not mr and not use_deep and not think_why else None
         stream_state = {"started": False, "handed_off": False}
 
@@ -1241,7 +1256,7 @@ class App:
                 key = f"handoff-{id(task)}"
                 self._bg[key] = asyncio.ensure_future(finish())
                 self._bg[key].add_done_callback(lambda _t, k=key: self._bg.pop(k, None))
-                return ({"answer": "That's taking a moment. I'll send it to your phone.", "handoff": phone,
+                return ({"answer": self.GET_BACK_SAY, "handoff": phone,
                           "hits": [], "model": None})
             res = task.result() if done else await task
         else:
@@ -1700,6 +1715,77 @@ class App:
                 m.maybe_shadow(text, plan, did)
         except Exception:  # noqa: BLE001 - measuring never gets in the way of the answer
             log.exception("measure")
+
+    async def phone_for(self, who):
+        """Where an answer sent later goes: the person's phone (option people), or, when no one has a phone set,
+        the house phone: the only mobile app notify service (the one the morning summary uses). With several phones
+        and no one linked to them it can't tell whose it is, so nothing is sent. A guest ("") gets nothing."""
+        p = self.phone_of(who) if who else None
+        if p or who == "" or self.opts.get("get_back") is False:
+            return p
+        if any(x.get("notify") for x in self.people()):
+            return None                           # phones are set per person, and this one has none
+        cached = getattr(self, "_house_phone", None)
+        if cached is None or time.monotonic() - cached[1] > 3600:
+            phones = []
+            try:
+                for d in await self.ha.get_json("services") or []:
+                    if d.get("domain") == "notify":
+                        phones += [f"notify.{n}" for n in d.get("services", {}) if n.startswith("mobile_app_")]
+            except Exception:  # noqa: BLE001
+                log.exception("house phone")
+            cached = self._house_phone = (phones[0] if len(phones) == 1 else None, time.monotonic())
+        return cached[0]
+
+    def wants_get_back(self, b, deep=False):
+        """A question worth a bigger model's time: the connected path's (why, lately, busy...) or one the router
+        calls complex (why, explain, compare, plan...) that's more than a quick lookup ("what's my schedule
+        tomorrow?" isn't). Never for an answer already being got back to, or with the option off."""
+        if b.get("_late") or b.get("get_back") is False or self.opts.get("get_back") is False:
+            return False
+        if b.get("model") not in (None, "", "auto") and not b.get("mode_model"):
+            return False                          # a model picked by hand answers as asked
+        q = (b.get("question") or "").strip()
+        if b.get("think_more") or THINK_MORE.match(q):
+            return True
+        if deep:
+            return True
+        from .router import classify
+        level, _private, _why = classify(q)
+        return level == "complex" and len(q.split()) >= 7
+
+    def get_back_model(self):
+        """The bigger model for answers got back to: option get_back_model, else the 35B if it's set up, else the
+        think consultant; None leaves the usual chain."""
+        names = set(getattr(getattr(self.mind, "models", None), "models", {}) or {})
+        for n in (self.opts.get("get_back_model"), "qwen35b", self.opts.get("think_consultant")):
+            if n and (not names or n in names):
+                return n
+        return None
+
+    def get_back(self, b, scope, phone):
+        """Answer b in the background with the bigger model, then send it to the phone, titled with the question."""
+        big = self.get_back_model()
+        late = {k: v for k, v in b.items() if k not in ("on_sentence", "voice", "deadline", "think_more")}
+        q = (b.get("question") or "").strip()
+        late.update(_late=True, deadline=self.GET_BACK_SECONDS, question=THINK_MORE.sub("", q).strip() or q,
+                    **({"model": big} if big else {}))
+        title = "Home Mind: " + (q if len(q) <= 60 else q[:57].rstrip() + "...")
+
+        async def finish():
+            try:
+                r = await self.answer(late, scope)
+                text = (r.get("answer") or "").strip() or "Sorry, I couldn't work that out."
+            except Exception:  # noqa: BLE001
+                log.exception("get back")
+                text = "Sorry, I couldn't work that out."
+            try:
+                await self.ha.push(phone, {"title": title, "message": text}, tier="important", now=True)
+            except Exception:  # noqa: BLE001
+                log.exception("get back push")
+        key = f"getback-{id(late)}"
+        self._bg[key] = asyncio.ensure_future(finish())
+        self._bg[key].add_done_callback(lambda _t, k=key: self._bg.pop(k, None))
 
     def phone_of(self, person):
         """A person's phone (option people: notify), or None."""

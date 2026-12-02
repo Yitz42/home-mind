@@ -272,6 +272,47 @@ r = run(P.private_by_voice(dict(res), "Sam"))
 check("private: no phone known: says so, sends nothing", r["private"] and "on your own" in r["answer"] and
       len(pushed) == 1, r)
 
+# ---- "let me get back to you" (0.53.7): a hard question by voice goes to a bigger model and the phone ------------
+async def services(_path):
+    return [{"domain": "light", "services": {"turn_on": {}}},
+            {"domain": "notify", "services": {"persistent_notification": {}, "mobile_app_yitz_iphone": {}}}]
+G = types.SimpleNamespace(opts={"people": [], "think_consultant": "qwen9b"}, ha=types.SimpleNamespace(get_json=services),
+                          home=types.SimpleNamespace(catalog={"person.yitz": {"name": "Yitz", "state": "home"}}),
+                          mind=types.SimpleNamespace(models=types.SimpleNamespace(models={"qwen4b": 1, "qwen9b": 1})))
+for n in ("people", "phone_of", "phone_for", "wants_get_back", "get_back_model"):
+    setattr(G, n, getattr(M.App, n).__get__(G))
+check("get back: no people set, the house phone is used", run(G.phone_for(None)) == "notify.mobile_app_yitz_iphone")
+check("get back: a guest gets no phone", run(G.phone_for("")) is None)
+G.opts["people"] = [{"name": "Dana", "notify": "mobile_app_dana"}, {"name": "Sam"}]
+check("get back: a known person's own phone", run(G.phone_for("Dana")) == "notify.mobile_app_dana")
+check("get back: a known person without a phone gets none", run(G.phone_for("Sam")) is None)
+G.opts["people"] = []
+G._house_phone = None
+
+
+async def two_phones(_path):
+    return [{"domain": "notify", "services": {"mobile_app_a": {}, "mobile_app_b": {}}}]
+G.ha.get_json = two_phones
+check("get back: two phones and no one linked: nothing is sent", run(G.phone_for(None)) is None)
+G.ha.get_json, G._house_phone = services, None
+wg = lambda q, **k: G.wants_get_back(dict({"question": q}, **k))  # noqa: E731
+check("get back: a hard question", wg("Why does my room get so much colder overnight than the rest of the house?"))
+check("get back: think about it", wg("Think about it: which classes should I drop next semester"))
+check("get back: the connected path's questions", G.wants_get_back({"question": "how busy am I"}, deep=True))
+check("get back: a quick lookup isn't", not wg("What's my schedule tomorrow?") and not wg("What time is it?")
+      and not wg("Turn off the bedroom lights"))
+check("get back: never twice", not wg("Think about it: plan my week", _late=True))
+check("get back: a model picked by hand answers as asked", not wg("Think about it: plan my week", model="qwen4b"))
+check("get back: the option turns it off", not M.App.wants_get_back(
+    types.SimpleNamespace(opts={"get_back": False}), {"question": "Think about it: plan my week"}))
+check("get back: the bigger model is the consultant when there's no 35B", G.get_back_model() == "qwen9b")
+G.mind.models.models["qwen35b"] = 1
+check("get back: the 35B when it's set up", G.get_back_model() == "qwen35b")
+G.opts["get_back_model"] = "qwen9b"
+check("get back: the option picks it", G.get_back_model() == "qwen9b")
+check("think more: the prefix comes off", M.THINK_MORE.sub("", "Think about it: plan my week") == "plan my week"
+      and M.THINK_MORE.sub("", "Take your time, why is the sky blue?") == "why is the sky blue?")
+
 # ---- who is asking ------------------------------------------------------------------------------------------------
 Q = types.SimpleNamespace(opts={"people": [{"name": "Dana", "ha_users": "abc123"}]},
                           home=types.SimpleNamespace(catalog={}))

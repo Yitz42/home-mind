@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.53.7
+- **"Let me get back to you."** By voice and from the watch, a hard question (why, explain, compare, plan, "how busy
+  am I", or one starting "Think about it:" / "Take your time,") gets that answer at once; a bigger model (the 35B
+  when it's set up, else the model it consults) works on it for up to 3 minutes, and the answer goes to your phone,
+  titled with the question, so it shows on the Pebble too. Quick lookups are answered as before.
+- **The phone hand-off works without People set up.** The "I'll send it to your phone" hand-off for slow voice
+  answers needed a person with a phone in People; now, when no one has one, the only phone app connected to Home
+  Assistant is used (several phones and no one linked: nothing is sent, as before).
+- Options: get_back (on), get_back_model.
+
 ## 0.53.6
 - **Spelling questions are answered by code.** A small model reads words in chunks, so it got "spell lollipop
   backwards" (poppolil), "how many letters in necessary" (10), "how many vowels in onomatopoeia" and "the fifth

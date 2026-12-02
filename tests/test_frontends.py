@@ -181,5 +181,43 @@ check("firefly: someone else: private", r["answer"] == "That's private.", r)
 r = run(A.answer({"question": "how much have I spent this month?", "speaker": "Dana"}))
 check("firefly: its owner: the totals, no model", r["answer"].startswith("This month:") and r["model"] is None, r)
 
+# "let me get back to you" (0.53.7): by voice, a hard question says so at once; a bigger model's answer goes to the phone
+pushes = []
+
+
+async def push(target, data, tier="routine", now=False):
+    pushes.append((target, data))
+    return "sent"
+A.ha = types.SimpleNamespace(push=push)
+A._bg = {}
+A.GET_BACK_SECONDS, A.GET_BACK_SAY, A.HANDOFF_SECONDS, A.HANDOFF_LATE = (M.App.GET_BACK_SECONDS, M.App.GET_BACK_SAY,
+                                                                   M.App.HANDOFF_SECONDS, M.App.HANDOFF_LATE)
+A.opts.pop("firefly_owner", None)
+
+
+async def house_phone(who):
+    return "notify.mobile_app_phone"
+A.phone_for = house_phone
+for n in ("wants_get_back", "get_back", "get_back_model"):
+    setattr(A, n, getattr(M.App, n).__get__(A))
+A.mind.models = types.SimpleNamespace(models={"qwen4b": 1, "qwen9b": 1, "qwen35b": 1})
+asked.clear()
+
+
+async def ask_and_wait(q):
+    r = await A.answer({"question": q, "voice": True})
+    for t in list(A._bg.values()):
+        await t
+    return r
+r = run(ask_and_wait("Think about it: compare taking ENME 403 in spring versus summer for my schedule"))
+check("get back: said at once by voice", r["answer"] == M.App.GET_BACK_SAY and r.get("get_back"), r)
+check("get back: the answer goes to the phone, titled with the question", pushes and pushes[-1][0] ==
+      "notify.mobile_app_phone" and pushes[-1][1]["message"] == "Tuesday night." and
+      pushes[-1][1]["title"].startswith("Home Mind: Think about it"), pushes)
+check("get back: asked without the prefix", asked and asked[-1][0].startswith("compare taking ENME 403"), asked)
+n = len(pushes)
+r = run(ask_and_wait("when do the bins go out?"))
+check("get back: a quick question is answered as usual", r["answer"] == "Tuesday night." and len(pushes) == n, r)
+
 print(f"\n{len(FAILS)} failed" if FAILS else "\nall passed")
 sys.exit(1 if FAILS else 0)
