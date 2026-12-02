@@ -118,6 +118,32 @@ check("weekdays in a year or a month, by code",
                                          "how many mondays are there in 2027")] ==
       ["53. There were 53 Sundays in 2017.", "4. There are 4 Fridays in March 2027.", "52. There are 52 Mondays in 2027."])
 check("letter in a word with a bare capital", TT.direct("How many S in assassin?", TODAY)[0].startswith("4."))
+check("spelling by code: backwards, Nth letter, letters, vowels, palindromes, Nth word",
+      [TT.direct(q, TODAY)[0].split(".")[0] for q in (
+          "Spell lollipop backwards.", "What is the fifth letter of elephant?", "How many vowels are in onomatopoeia?",
+          "How many letters are in the word necessary?", "Is racecar a palindrome?", "What is the last letter of banana?",
+          "What is the third word in the sentence I love big red apples?")] ==
+      ["popillol", "H", "8", "9", "Yes", "A", '"big"'])
+check("spelling: two counts in one question",
+      TT.direct("How many letters does the word Mississippi have, and how many of them are S?", TODAY)[0]
+      .startswith('11. "mississippi" has 11 letters') and "4 of them are S" in
+      TT.direct("How many letters does the word Mississippi have, and how many of them are S?", TODAY)[0])
+check("spelling: questions about you are left alone",
+      TT.spelling("What is the third letter of my name?") is None and TT.spelling("How many letters are in my name?")
+      is None)
+check("trick questions by code: second place, the fifth daughter, apples taken, machines and widgets",
+      [TT.direct(q, TODAY)[0].split(".")[0] for q in (
+          "If you overtake the person in second place, what place are you in?",
+          "Mary's father has five daughters: Nana, Nene, Nini and Nono. What is the name of the fifth daughter?",
+          "If there are three apples and you take away two, how many apples do you have?",
+          "If it takes 5 machines 5 minutes to make 5 widgets, how long would it take 100 machines to make 100 widgets?",
+          "If 3 cats catch 3 mice in 3 minutes, how many minutes will it take 100 cats to catch 100 mice?",
+          "If it takes 2 painters 6 hours to paint 2 rooms, how long would it take 4 painters to paint 8 rooms?")] ==
+      ["Second place", "Mary", "2", "5 minutes", "3 minutes", "12 hours"])
+check("trick questions: not a trick, no answer by code",
+      TT.tricks("A train travels 60 miles in 2 hours. How long does it take to go 90 miles?") is None and
+      TT.tricks("Mary's father has five daughters: Nana, Nene and Nini. What is the name of the fifth daughter?")
+      is None)
 AGE = "When I was nine, my partner would have been one-third my age. Now I'm twenty-six. How old is my partner?"
 check("check_kind: spelled-out numbers make a number task", T.check_kind(AGE, None) == "number")
 check("check: a spelled-out number from the task may be repeated in the answer",
