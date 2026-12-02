@@ -251,13 +251,14 @@ class Knowledge:
         return a <= t < b if a <= b else (t >= a or t < b)
 
     # ---- downloading -----------------------------------------------------------------------------------------------
-    async def _download(self, url, dest, key, respect_window=False):
-        """Resumable download to dest (via dest.part). Returns True when complete, False if paused."""
+    async def _download(self, url, dest, key, respect_window=False, headers=None):
+        """Resumable download to dest (via dest.part). Returns True when complete, False if paused. headers: extra
+        request headers (a source's polite User-Agent)."""
         import aiohttp
         part = dest + ".part"
         st = self.status.setdefault(key, {})
         have = os.path.getsize(part) if os.path.exists(part) else 0
-        headers = {"Range": f"bytes={have}-"} if have else {}
+        headers = {**(headers or {}), **({"Range": f"bytes={have}-"} if have else {})}
         timeout = aiohttp.ClientTimeout(total=None, sock_read=120)
         async with aiohttp.ClientSession(timeout=timeout) as s:
             async with s.get(url, headers=headers, allow_redirects=True) as r:

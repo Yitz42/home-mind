@@ -357,6 +357,19 @@ def main():
     check("switched off: nothing due", not off.library.due())
     check("due while a part is missing", Knowledge(os.path.join(tmp, "k3"), opts).library.due())
 
+    bad = os.path.join(tmp, "bad.zip")
+    with open(bad, "w") as f:
+        f.write("<html><body>Too many requests</body></html>")
+    try:
+        L.Library._check_archive(bad, "zip")
+        msg = ""
+    except RuntimeError as e:
+        msg = str(e)
+    check("an error page instead of the archive: said what came, deleted to try again",
+          "isn't a zip file" in msg and "Too many requests" in msg and not os.path.exists(bad), msg)
+    L.Library._check_archive(tb, "tar")
+    check("a real tarball passes", os.path.exists(tb))
+
     if FAILS:
         print("FAILED:", FAILS)
         sys.exit(1)
