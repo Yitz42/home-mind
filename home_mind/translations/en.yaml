@@ -322,6 +322,12 @@ configuration:
   knowledge_wiki_meaning:
     name: Wikipedia by meaning
     description: Once Wikipedia is in, also download a search index of every article's first paragraph and its small model (about 9.5 GB, same window), so a question finds its articles by meaning, not only by the same words. Runs on this machine; nothing is sent out.
+  knowledge_wiki_fusion:
+    name: Wikipedia mixed search
+    description: Merge the name, guess, meaning and word searches by rank before reading articles (reciprocal rank fusion). Off until the wiki test suite shows it helps.
+  knowledge_wiki_hyde:
+    name: Wikipedia search with a made-up answer
+    description: For typed fact questions, the model also writes a one-sentence answer that is searched by meaning (HyDE); pages it finds must share the question's words. About 40 more tokens per question. Off until the wiki test suite shows it helps.
   knowledge_window:
     name: Download window
     description: When the big Wikipedia download may run (HH:MM-HH:MM); it pauses outside and resumes the next night.

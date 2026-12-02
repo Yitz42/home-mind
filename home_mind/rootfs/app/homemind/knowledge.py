@@ -78,6 +78,11 @@ SENSE_MODEL = "https://huggingface.co/intfloat/e5-base/resolve/main/"
 SENSE_MODEL_FILES = ["config.json", "vocab.txt", "model.safetensors"]
 SENSE_MIN = 0.83            # e5 scores sit high; nonsense tops out near 0.82 on the full index
 SENSE_SURE = 0.86           # at or above this a hit counts even when it shares no word with the question
+# mixed search (0.58.0): the searches' lists are merged by rank (reciprocal rank fusion, 1/(FUSE_K + rank)) before any
+# article is opened; FUSE_K = 60 is the value from the RRF paper
+FUSE_K = 60
+FUSE_DEPTH = 10             # results taken from each search
+FUSE_READ = 10              # articles opened from the merged list (16 for "highest/largest" questions)
 NUTRIENTS = {           # FoodData Central nutrient ids
     "1008": "kcal", "2047": "kcal_atwater", "2048": "kcal_atwater2", "1003": "protein", "1005": "carbs",
     "1004": "fat", "1079": "fiber", "2000": "sugar", "1063": "sugar_alt", "1093": "sodium",
@@ -361,6 +366,13 @@ STOP = set("the a an of in on at to for is are was were be what who when where w
            "and or with from by about as it its that this than then there their into much many".split())
 
 
+def _zpath(r):
+    """A search result's ZIM path. Suggestions give the path as a string; libzim 4's full-text results are SearchResult
+    objects, which get_entry_by_path refuses: before 0.58.0 every full-text hit was skipped that way, so "word search"
+    was only the two title suggestions."""
+    return r if isinstance(r, str) else getattr(r, "path", None)
+
+
 def _key(x):
     """An id as text without quotes, spaces or a trailing '.0' ('1008.0' -> '1008')."""
     t = str(x or "").strip().strip('"')
@@ -384,6 +396,10 @@ class Knowledge:
         self.want_wiki = o.get("knowledge_wikipedia", True) is not False
         self.want_food = o.get("knowledge_food", True) is not False
         self.want_sense = o.get("knowledge_wiki_meaning", True) is not False
+        # 0.58.0, off until the wiki bench says otherwise: merge the searches by rank; search with a made-up answer
+        self.fusion = o.get("knowledge_wiki_fusion") is True
+        self.hyde = o.get("knowledge_wiki_hyde") is True
+        self.fusion_weight = 0.0         # how much the merged rank adds to a page's cover (passages(fusion_weight=))
         self.sense_dir = os.path.join(self.dir, "wikisense")
         self.sense = None
         win = (o.get("knowledge_window") or "00:00-07:00").split("-")
@@ -807,8 +823,9 @@ class Knowledge:
             self._save()
         return ok
 
-    def search(self, query, limit=3):
-        """Articles for a query: a title match first, then the full-text index."""
+    def search(self, query, limit=3, fulltext=True):
+        """Articles for a query: a title match first, then the full-text index. fulltext=False: titles only, as the
+        search ran before 0.58.0 (for the wiki bench's "old" variant)."""
         if not self.archive:
             return []
         from libzim.search import Query, Searcher
@@ -820,14 +837,15 @@ class Knowledge:
         except Exception:  # noqa: BLE001
             pass
         try:
-            res = Searcher(self.archive).search(Query().set_query(query))
-            paths += list(res.get_results(0, limit + 2))
+            if fulltext:
+                res = Searcher(self.archive).search(Query().set_query(query))
+                paths += [_zpath(r) for r in res.get_results(0, limit + 2)]
         except Exception:  # noqa: BLE001
             pass
         out, seen = [], set()
         for p in paths:
             try:
-                e = self.archive.get_entry_by_path(p)
+                e = self.archive.get_entry_by_path(_zpath(p))
                 if e.is_redirect:
                     e = e.get_redirect_entry()
                 if e.path in seen:
@@ -839,6 +857,50 @@ class Knowledge:
             if len(out) >= limit:
                 break
         return out
+
+    def ranked(self, query, limit=10, fulltext=True):
+        """search()'s order (title matches first, then the full-text index) as [{title, path}], without reading any
+        article: mixed search ranks titles first and opens only the ones it keeps (0.58.0)."""
+        if not self.archive or not query:
+            return []
+        from libzim.search import Query, Searcher
+        from libzim.suggestion import SuggestionSearcher
+        paths = []
+        try:
+            paths += list(SuggestionSearcher(self.archive).suggest(query).get_results(0, 2))
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            if fulltext:
+                paths += [_zpath(r) for r in
+                          Searcher(self.archive).search(Query().set_query(query)).get_results(0, limit + 2)]
+        except Exception:  # noqa: BLE001
+            pass
+        out, seen = [], set()
+        for p in paths:
+            try:
+                e = self.archive.get_entry_by_path(_zpath(p))
+                if e.is_redirect:
+                    e = e.get_redirect_entry()
+            except Exception:  # noqa: BLE001
+                continue
+            if e.path in seen:
+                continue
+            seen.add(e.path)
+            out.append({"title": e.title, "path": e.path})
+            if len(out) >= limit:
+                break
+        return out
+
+    def open_path(self, path):
+        """The article at this ZIM path, or None."""
+        try:
+            e = self.archive.get_entry_by_path(path)
+            if e.is_redirect:
+                e = e.get_redirect_entry()
+            return {"title": e.title, "path": e.path, "text": self._text(bytes(e.get_item().content))}
+        except Exception:  # noqa: BLE001
+            return None
 
     def by_title(self, title):
         """The article with exactly this title, following a redirect, else the best title search hit: a guess of
@@ -1009,12 +1071,16 @@ class Knowledge:
                 break
         return " ".join(out)
 
-    def passages(self, question, n=2, chars=700, personal_ok=False, guesses=()):
+    def passages(self, question, n=2, chars=700, personal_ok=False, guesses=(), hyde=None, fusion=None,
+                 fusion_weight=None, fulltext=True):
         """The best paragraphs for a general question: each article's intro, plus its paragraph that shares the most
         words with the question. If the first search finds nothing on topic, shorter search words are tried (the
         longest run of plain words, then the rarest single words). personal_ok: for a search a model words itself.
         guesses: article titles the model thinks answer it ("Valentina Tereshkova"), opened by name and kept only
-        when they hold the question's words, so a guess is checked, never taken on trust (0.57.0)."""
+        when they hold the question's words, so a guess is checked, never taken on trust (0.57.0).
+        hyde: a made-up one-sentence answer from the model; meaning search is run again with it, and what that finds
+        must share the question's words like a word-search hit (0.58.0).
+        fusion: merge the searches by rank before reading (None: the knowledge_wiki_fusion option) (0.58.0)."""
         if not self.archive or (not personal_ok and about_user(question)):
             return []
         terms = {w for w in re.findall(r"[a-z0-9]+", (question or "").lower()) if w not in STOP and len(w) > 2}
@@ -1031,6 +1097,11 @@ class Knowledge:
         guesses = [g for g in (guesses or []) if isinstance(g, str) and 2 < len(g) < 80][:3]
         if guesses:
             n = max(n, 3)
+
+        fusion = self.fusion if fusion is None else fusion
+        ft = {} if fulltext else {"fulltext": False}       # passed only for the bench's "old" variant
+        fusion_weight = self.fusion_weight if fusion_weight is None else fusion_weight
+        hyde = hyde if isinstance(hyde, str) and 8 < len(hyde.strip()) < 600 else None
 
         def take(arts, pool, deep=False, bonus=0):
             for art in arts:
@@ -1068,22 +1139,28 @@ class Knowledge:
         pool = []
         # the article a name in the question points at is read to the end: "highest mountain in Spain" is answered
         # far down in Spain's geography, not in its intro (0.53.8)
-        take(self.search(caps, limit=2) if caps else [], pool, deep=True)
-        for g in guesses:
-            # the model's own answer, checked against its page: the search finds pages about the topic ("Reis
-            # telephone"), the guess finds the page about the answer ("Alexander Graham Bell") (0.57.0)
-            take(self.by_title(g), pool, bonus=1)
-        # a superlative question reads more pages: the one that answers it is often fourth or fifth by meaning,
-        # behind pages about the highest mountain of one country (0.56.2)
-        take(self.meaning_articles(question, k=n + (9 if sup else 3)), pool)
-        take(self.search(" ".join(words), limit=n + 1), pool)
+        if fusion:
+            self._fused(question, caps, words, guesses, hyde, sup, take, pool, fusion_weight, fulltext)
+        else:
+            take(self.search(caps, limit=2, **ft) if caps else [], pool, deep=True)
+            for g in guesses:
+                # the model's own answer, checked against its page: the search finds pages about the topic ("Reis
+                # telephone"), the guess finds the page about the answer ("Alexander Graham Bell") (0.57.0)
+                take(self.by_title(g), pool, bonus=1)
+            # a superlative question reads more pages: the one that answers it is often fourth or fifth by meaning,
+            # behind pages about the highest mountain of one country (0.56.2)
+            take(self.meaning_articles(question, k=n + (9 if sup else 3)), pool)
+            if hyde:
+                take(self.meaning_articles(question, k=n + 3, hyde=hyde), pool)
+            take(self.search(" ".join(words), limit=n + 1, **ft), pool)
         if sup:
             word, noun, area = sup
             plural = noun if noun.endswith("s") else noun + "s"
-            take(self.search(f"List of {word} {plural}" + (f" in {area}" if area else ""), limit=1), pool)
+            take(self.search(f"List of {word} {plural}" + (f" in {area}" if area else ""), limit=1, **ft),
+                 pool)
         if not pool:
             for q in self.retry_queries(question)[:4]:
-                take(self.search(q, limit=2), pool)
+                take(self.search(q, limit=2, **ft), pool)
                 if pool:
                     break
         # the passages that hold the most of the question's words come first: "Who was the 13th president of the
@@ -1141,16 +1218,81 @@ class Knowledge:
             last = x
         return " ".join(out)[:chars]
 
-    def meaning_articles(self, question, k=5):
-        """By-meaning hits as articles: the full text from the ZIM when it has the title, else the indexed paragraph."""
-        out = []
-        for h in self.by_meaning(question, k=k):
-            art = self.article(h["title"]) or {"title": h["title"], "path": "", "text": [h["text"]] if h["text"] else []}
+    def meaning_articles(self, question, k=5, hyde=None):
+        """By-meaning hits as articles: the full text from the ZIM when it has the title, else the indexed paragraph.
+        With hyde (0.58.0) the search also uses the made-up answer; its hits carry no score, so they must share the
+        question's words like a word-search hit: a wrong guess can't bring in a page on its say-so."""
+        hits = self.by_meaning(question, k=k, floor=0.0, hyde=hyde) if hyde else self.by_meaning(question, k=k)
+        return [self._meaning_art(h, score=not hyde) for h in hits]
+
+    def _meaning_art(self, h, score=True, art=None):
+        art = art or self.article(h["title"]) or {"title": h["title"], "path": "",
+                                                   "text": [h["text"]] if h.get("text") else []}
+        if score:
             art = dict(art, score=h["score"])
-            if art["title"] != h["title"] and art["text"] and h["text"] and art["text"][0][:60] != h["text"][:60]:
-                art["text"] = [h["text"]] + art["text"]
-            out.append(art)
-        return out
+        if art["title"] != h["title"] and art["text"] and h.get("text") and art["text"][0][:60] != h["text"][:60]:
+            art = dict(art, text=[h["text"]] + art["text"])
+        return art
+
+    def _fused(self, question, caps, words, guesses, hyde, sup, take, pool, weight=0.0, fulltext=True):
+        """Mixed search (0.58.0): every search gives a ranked list of titles (names in the question, the model's
+        guesses, meaning, meaning with the made-up answer, words); the lists are merged by reciprocal rank and the
+        best FUSE_READ articles are read in that order. The word-overlap, superlative and narrower checks in take()
+        still decide what is shown; the merged rank picks which pages get read and breaks their ties (and adds up to
+        weight to a page's cover, for the bench)."""
+        cands, lists = {}, []
+
+        def add(name, items, deep=False, bonus=0):
+            keys = []
+            for it in items:
+                key = it["title"].replace("_", " ").strip().lower()
+                c = cands.setdefault(key, {"title": it["title"], "first": len(cands), "deep": False, "bonus": 0,
+                                           "art": None, "path": None, "hit": None, "score": None})
+                c["deep"] |= deep
+                c["bonus"] = max(c["bonus"], bonus)
+                for f in ("art", "path", "hit"):
+                    if it.get(f) and not c[f]:
+                        c[f] = it[f]
+                if it.get("score") is not None:
+                    c["score"] = max(c["score"] or 0.0, it["score"])
+                keys.append(key)
+            lists.append((name, list(dict.fromkeys(keys))))
+
+        if caps:
+            add("name", self.ranked(caps, 3, fulltext), deep=True)
+        g_items = []
+        for g in guesses:
+            g_items += [{"title": a["title"], "art": a, "path": a.get("path")} for a in self.by_title(g)]
+        add("guess", g_items, bonus=1)
+        add("meaning", [{"title": h["title"], "hit": h, "score": h["score"]}
+                        for h in self.by_meaning(question, k=FUSE_DEPTH + (6 if sup else 0))])
+        if hyde:
+            add("hyde", [{"title": h["title"], "hit": h} for h in
+                         self.by_meaning(question, k=FUSE_DEPTH, floor=0.0, hyde=hyde)])
+        add("word", self.ranked(" ".join(words), FUSE_DEPTH, fulltext))
+        fused = {}
+        for _name, keys in lists:
+            for r, key in enumerate(keys):
+                fused[key] = fused.get(key, 0.0) + 1.0 / (FUSE_K + r + 1)
+        order = sorted(fused, key=lambda key: (-fused[key], cands[key]["first"]))
+        top = fused[order[0]] if order else 1.0
+        read = FUSE_READ + (6 if sup else 0)
+        for pos, key in enumerate(order):
+            c = cands[key]
+            if pos >= read and not c["art"]:
+                continue                                    # guesses were opened anyway: always looked at
+            art = c["art"] or (self.open_path(c["path"]) if c["path"] else None)
+            if c["hit"] is not None:
+                art = self._meaning_art(c["hit"], score=False, art=art)
+            elif art is None:
+                art = self.article(c["title"])
+            if not art:
+                continue
+            if c["score"] is not None:                      # found by meaning: the lenient gate, as before
+                art = dict(art, score=c["score"])
+            take([art], pool, deep=c["deep"], bonus=c["bonus"] + weight * fused[key] / top)
+        self.last_fusion = [(cands[k]["title"], round(fused[k], 4), [n for n, ks in lists if k in ks])
+                            for k in order[:read]]
 
     @staticmethod
     def retry_queries(question):
@@ -1226,21 +1368,25 @@ class Knowledge:
         return {"snapshot": getattr(self, "wiki_date", ""), "passages": ps or [], **({"data": data} if data else {}),
                 **({} if ps or data else {"note": "nothing on topic; try other words, like an article title"})}
 
-    def reference_lines(self, question, guesses=()):
+    def reference_lines(self, question, guesses=(), hyde=None):
         from .science import block
         from .worldkb import block as world_block
         from .guides import block as guides_block
         from .library import block as library_block
         parts = [block(self.science_lines(question)), world_block(self.world_lines(question)),
                  guides_block(self.guide_passages(question)), library_block(self.library_lines(question))]
-        ps = self.passages(question, guesses=guesses)
+        ps = self.passages(question, guesses=guesses, hyde=hyde)
         if ps:
-            parts.append(f"REFERENCE (offline Wikipedia, {getattr(self, 'wiki_date', '')} snapshot; general facts, "
-                         f"not about the user):\n" + "\n".join(
-                             f"- {p['title']}: {p['text']}" + (f" [NARROWER: this page says \"{p['narrower']}\", "
-                                                               f"a smaller question than the one asked]"
-                                                               if p.get("narrower") else "") for p in ps))
+            parts.append(self.wiki_block(ps))
         return "\n\n".join(p for p in parts if p)
+
+    def wiki_block(self, ps):
+        """The REFERENCE block for these Wikipedia passages, as the answering model sees it."""
+        return (f"REFERENCE (offline Wikipedia, {getattr(self, 'wiki_date', '')} snapshot; general facts, "
+                f"not about the user):\n" + "\n".join(
+                    f"- {p['title']}: {p['text']}" + (f" [NARROWER: this page says \"{p['narrower']}\", "
+                                                      f"a smaller question than the one asked]"
+                                                      if p.get("narrower") else "") for p in ps))
 
     @staticmethod
     def sources(ctx, answer, question=""):

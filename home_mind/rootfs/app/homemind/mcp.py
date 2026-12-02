@@ -78,9 +78,10 @@ TOOLS = [
     ("mind_run_test", "Start a test. suite: " + ", ".join(f"{k} ({v})" for k, v in suites.SUITE_INFO.items())
      + ". arm: brain (no model), model+brain, model+context (model reads the whole log), model (alone). ingest: raw, "
      "or model (the model files each item itself). keyed: facts come with keys. expand: in model+brain, the model also "
-     "suggests other search words. Returns a run id.",
-     S({"suite": STR, "arm": STR, "model": STR, "seed": INT, "n": INT, "ingest": STR, "keyed": BOOL, "expand": BOOL},
-       ["suite"])),
+     "suggests other search words. wiki suite: arm brain, guess or model+brain; variant old, now, rrf, hyde or both; split "
+     "tune, test or all. Returns a run id.",
+     S({"suite": STR, "arm": STR, "model": STR, "seed": INT, "n": INT, "ingest": STR, "keyed": BOOL, "expand": BOOL,
+        "variant": STR, "split": STR}, ["suite"])),
     ("mind_test_results", "A run's results by id (details=true for every question), or the latest runs.",
      S({"id": STR, "details": BOOL, "limit": INT, "suite": STR})),
     ("mind_trend", "How a test number moved over time. name: accuracy, hit1, hit5, mrr, stale_above, shelf_ok.",
@@ -334,7 +335,8 @@ class MCP:
         if name == "mind_run_test":
             run = app.mind.start_test(a["suite"], a.get("arm") or "brain", a.get("model"), a.get("seed"), a.get("n"),
                                       a.get("ingest") or "raw", bool(a.get("keyed")),
-                                      bool(a.get("expand")))
+                                      bool(a.get("expand")), variant=a.get("variant") or None,
+                                      split=a.get("split") or None)
             return {"id": run["id"], "status": run["status"], "seed": run["seed"],
                     "note": "call mind_test_results with this id when it's done"}
         if name == "mind_test_results":
