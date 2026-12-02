@@ -83,7 +83,7 @@ def make_zim(path):
 
 async def main():
     d = tempfile.mkdtemp()
-    k = Knowledge(d, {"knowledge_window": "00:00-23:59", "knowledge_world": False, "knowledge_travel": False, "knowledge_local": False, "knowledge_books": False, "knowledge_guides": False})
+    k = Knowledge(d, {"knowledge_window": "00:00-23:59", "knowledge_world": False, "knowledge_travel": False, "knowledge_local": False, "knowledge_books": False, "knowledge_papers": False, "knowledge_guides": False})
     kd = k.dir
     # --- food database -----------------------------------------------------------------------------------------------
     sr = os.path.join(kd, "sr.zip")
@@ -423,7 +423,7 @@ async def main():
     k5 = Knowledge(d, {})
     assert k5.sense is not None and k5.summary()["wiki_meaning_ready"]
     assert k5.sense.search("salmon egg", k=2)[0]["title"].startswith("Article ")
-    k6 = Knowledge(tempfile.mkdtemp(), {"knowledge_window": "00:00-23:59", "knowledge_world": False, "knowledge_travel": False, "knowledge_local": False, "knowledge_books": False, "knowledge_guides": False, "knowledge_food": False,
+    k6 = Knowledge(tempfile.mkdtemp(), {"knowledge_window": "00:00-23:59", "knowledge_world": False, "knowledge_travel": False, "knowledge_local": False, "knowledge_books": False, "knowledge_papers": False, "knowledge_guides": False, "knowledge_food": False,
                                         "knowledge_science": False})
     started = []
 
@@ -441,7 +441,7 @@ async def main():
     await k6.tick()
     await asyncio.sleep(0)
     assert started == [False], started
-    k7 = Knowledge(tempfile.mkdtemp(), {"knowledge_window": "00:00-23:59", "knowledge_world": False, "knowledge_travel": False, "knowledge_local": False, "knowledge_books": False, "knowledge_guides": False, "knowledge_food": False,
+    k7 = Knowledge(tempfile.mkdtemp(), {"knowledge_window": "00:00-23:59", "knowledge_world": False, "knowledge_travel": False, "knowledge_local": False, "knowledge_books": False, "knowledge_papers": False, "knowledge_guides": False, "knowledge_food": False,
                                         "knowledge_wiki_meaning": False, "knowledge_science": False})
     k7.archive, k7.get_sense = object(), fake_sense
     await k7.tick()

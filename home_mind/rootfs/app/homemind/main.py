@@ -5165,8 +5165,9 @@ def build(app_state):
         kn = A.knowledge
         out = {"ready": kn.library.parts_ready(), "status": kn.status.get("library", {})}
         if qq:
-            from .library import travel_wanted, local_wanted, books_wanted
-            out.update(wanted={"travel": travel_wanted(qq), "local": local_wanted(qq), "books": books_wanted(qq)},
+            from .library import travel_wanted, local_wanted, books_wanted, papers_wanted
+            out.update(wanted={"travel": travel_wanted(qq), "local": local_wanted(qq), "books": books_wanted(qq),
+                                       "papers": papers_wanted(qq)},
                        lines=await asyncio.to_thread(kn.library_lines, qq, True))
         return J(out)
 

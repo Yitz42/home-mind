@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.57.4
+- **Research papers, offline.** Home Mind now harvests the titles, authors and abstracts of every arXiv paper (about
+  3.2 million; arXiv's metadata is public domain) from arXiv's own metadata service, one request every 3 seconds as
+  arXiv asks, inside the download window. The first harvest goes a month of the archive at a time and picks up where it
+  stopped the next night; after that a weekly run brings in new and changed papers. "Are there any papers on
+  room-temperature superconductors?" or "what does the research say about dark matter?" gets the best three with their
+  first author, year and arXiv number, by voice too. Abstracts only, never the papers. The System card shows how far the
+  harvest has got. Option `knowledge_papers` (on).
+
 ## 0.57.3
 
 - Wikipedia: "Most Muslims are immigrants ..." no longer counts as an answer to "Which country has the most Muslims?". Only "the most" or "X's most" ranks.

@@ -1916,7 +1916,9 @@ class Mind:
         if use_brain and LIBRARY_TAG in (ctx or ""):
             sysmsg += (" REFERENCE lines on travel (Wikivoyage), nearby places (OpenStreetMap) and books (Project "
                        "Gutenberg) are general facts: answer from them, name the places with their distance and "
-                       "direction, and say distances are as the crow flies.")
+                       "direction, and say distances are as the crow flies. Research paper lines are arXiv "
+                       "preprint abstracts: name each paper's title, first author and year, say what it reports in "
+                       "plain words, and that preprints may not be peer reviewed.")
         general = bool(use_brain and system is None and general_question(question, ctx))
         if general:
             sysmsg = sysmsg.replace("If the notes do not hold the answer, say you don't know. ", "") + GENERAL_SYSTEM

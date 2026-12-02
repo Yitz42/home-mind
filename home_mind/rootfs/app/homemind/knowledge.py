@@ -35,7 +35,8 @@ Survival and emergency guides (guides.py: US Army FM 21-76, Ready.gov "Are You R
   Public-domain guides cut into passages and indexed in guides.db. A question about an emergency, a disaster or
   surviving outdoors gets the best two passages in a REFERENCE block of their own, by voice too.
 
-Travel, nearby places and books (library.py: Wikivoyage, OpenStreetMap Maryland, Project Gutenberg)
+Travel, nearby places, books and research papers (library.py: Wikivoyage, OpenStreetMap Maryland, Project Gutenberg;
+  papers.py: arXiv's titles, authors and abstracts, papers.db)
   Wikivoyage's text-only ZIM, the named places of Geofabrik's Maryland extract (local.db) and Gutenberg's catalog plus
   the text of its most downloaded books (books.db, books/). A travel question gets the destination's See/Do (or the
   section it asks for), "nearest pharmacy" the three closest from home, and "who wrote Middlemarch" the catalog line,
