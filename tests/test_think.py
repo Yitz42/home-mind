@@ -162,6 +162,29 @@ _FOC = _KN._focus([_LONG, "The climate is mild.", "The highest mountain in Spain
                   {"highest", "mountain", "spain"}, set(), 400)
 check("wikipedia: a long intro leaves room for the sentence that answers", "Teide" in _FOC and
       _FOC.startswith("Spain is a country"), _FOC)
+check("wikipedia: 'the provided reference' reads as Wikipedia",
+      M.ref_to_wiki("Torre Cerredo is 2,650 m, according to the provided reference.") ==
+      "Torre Cerredo is 2,650 m, according to Wikipedia." and
+      M.unclaim_wiki(M.ref_to_wiki("It opened in 1966, based on the REFERENCE passages.")) == "It opened in 1966.")
+from homemind.knowledge import _cover, _phrases, WHEN_Q
+_Q = "What is the highest mountain in Spain?"
+_T = {"highest", "mountain", "spain"}
+check("wikipedia: 'highest mountain' side by side beats the words apart",
+      _cover("Mulhacen is the highest mountain in peninsular Spain.", _T, set(), _phrases(_Q)) >
+      _cover("Torre Cerredo is the highest peak of the Cantabrian Mountains, northern Spain.", _T, set(), _phrases(_Q)))
+_UQ = "When was the University of Maryland, Baltimore County founded?"
+_UT = {"university", "maryland", "baltimore", "county", "founded"}
+_UMBC = ["The University of Maryland, Baltimore County (UMBC) is a public research university in Catonsville.",
+         "The planning of the University of Maryland, Baltimore County was first discussed in the 1950s. " * 3,
+         "Established as a part of the University System of Maryland in 1966, the university became the first.",
+         "Its athletic teams are known as the UMBC Retrievers."]
+_UF = _KN._focus(_UMBC, _UT, set(), 300, phrases=_phrases(_UQ), when=bool(WHEN_Q.search(_UQ)))
+check("wikipedia: 'founded' finds 'Established ... in 1966'", "1966" in _UF, _UF)
+_DEEP = ["Spain is a country in Europe."] + ["Spain has many regions and towns."] * 20 + \
+        ["Teide on Tenerife is the highest mountain in Spain."]
+check("wikipedia: the named article is read past its first paragraphs",
+      "Teide" in _KN._focus(_DEEP, _T, set(), 300, phrases=_phrases(_Q), depth=80) and
+      "Teide" not in _KN._focus(_DEEP, _T, set(), 300, phrases=_phrases(_Q)))
 AGE = "When I was nine, my partner would have been one-third my age. Now I'm twenty-six. How old is my partner?"
 check("check_kind: spelled-out numbers make a number task", T.check_kind(AGE, None) == "number")
 check("check: a spelled-out number from the task may be repeated in the answer",
