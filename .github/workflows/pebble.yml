@@ -52,15 +52,13 @@ jobs:
           btn down; shot 2-create-row
           btn select; shot 3-create-menu
           btn select; shot 4-picker
-          btn up; btn up; shot 5-picker-up
+          btn down; btn down; btn down; btn down; shot 5-picker-1min
           btn select; shot 6-card-timer
-          btn back
-          pebble install --emulator emery build/*.pbw; shot 7-card-again 6
-          btn down; btn down; btn down; btn select; shot 8-ask-reply 4
-          btn back
-          for i in 1 2 3 4 5 6 7 8 9 10; do btn down; done; shot 9-bottom
-          btn select; shot 10-timers-or-voice
-          pebble emu-button --help > "$S/emu-button-help.txt" 2>&1 || true
+          btn down; btn down; btn down; btn select; shot 7-ask-reply 4
+          btn back; shot 8-card-back
+          sleep 50; shot 9-alert 8
+          btn select; shot 10-after-alert
+          grep -rhn -i "touch" ~/.local/share/pebble-sdk/SDKs/*/sdk-core/pebble/emery/include/pebble.h > "$S/touch-api.txt" 2>&1 || true
           SH
           sed -i 's/^          //' /tmp/shots.sh
           xvfb-run -a bash /tmp/shots.sh > "$GITHUB_WORKSPACE/out/shots/log.txt" 2>&1 || true

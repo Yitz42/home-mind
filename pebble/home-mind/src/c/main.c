@@ -38,7 +38,7 @@ typedef enum { LISTEN_IDLE, LISTEN_ASKING, LISTEN_STREAMING } ListenState;
 #define WAVE_HEIGHT 60
 #define STREAM_ANSWER_TIMEOUT_MS 5000
 #define REPLY_TIMEOUT_MS 150000
-#define HEADER_H 122
+#define CARD_W 200
 
 #define MAX_TIMERS 6
 #define TIMER_NAME_LEN 24
@@ -171,6 +171,74 @@ static void fmt_left(char *buf, size_t size, int32_t secs) {
   }
 }
 
+// ---------------------------------------------------------------- touch (Pebble Time 2)
+// Menus get taps and swipes from the system's touch navigation. The other
+// screens read the touchscreen themselves: a tap, a drag up or down, or a
+// swipe to the right to go back.
+
+typedef void (*TapFn)(GPoint p);
+typedef void (*DragFn)(int16_t dy);
+typedef void (*BackFn)(void);
+
+#if defined(PBL_TOUCH)
+#define TOUCH_SLOP 10
+static struct { GPoint start, last; bool down, moved; } s_touch;
+static TapFn s_on_tap;
+static DragFn s_on_drag;
+static BackFn s_on_back;
+
+static int16_t iabs(int16_t v) { return v < 0 ? -v : v; }
+
+static void touch_handler(const TouchEvent *e, void *ctx) {
+  GPoint p = GPoint(e->x, e->y);
+  switch (e->type) {
+    case TouchEvent_Touchdown:
+      s_touch.start = s_touch.last = p;
+      s_touch.down = true;
+      s_touch.moved = false;
+      break;
+    case TouchEvent_PositionUpdate:
+      if (!s_touch.down) break;
+      if (iabs(p.x - s_touch.start.x) > TOUCH_SLOP || iabs(p.y - s_touch.start.y) > TOUCH_SLOP) s_touch.moved = true;
+      if (s_touch.moved && s_on_drag) s_on_drag(p.y - s_touch.last.y);
+      s_touch.last = p;
+      break;
+    case TouchEvent_Liftoff: {
+      if (!s_touch.down) break;
+      s_touch.down = false;
+      int16_t dx = p.x - s_touch.start.x, dy = p.y - s_touch.start.y;
+      if (!s_touch.moved && iabs(dx) <= TOUCH_SLOP && iabs(dy) <= TOUCH_SLOP) {
+        if (s_on_tap) s_on_tap(p);
+      } else if (dx > 60 && iabs(dy) < 45 && s_on_back) {
+        s_on_back();
+      }
+      break;
+    }
+  }
+}
+
+static void touch_on(TapFn tap, DragFn drag, BackFn back) {
+  s_on_tap = tap;
+  s_on_drag = drag;
+  s_on_back = back;
+  s_touch.down = false;
+  if (touch_service_is_enabled()) touch_service_subscribe(touch_handler, NULL);
+}
+
+static void touch_off(void) {
+  s_on_tap = NULL;
+  s_on_drag = NULL;
+  s_on_back = NULL;
+  touch_service_unsubscribe();
+}
+
+static bool touch_ready(void) { return touch_service_is_enabled(); }
+#else
+#define touch_on(a, b, c) do { (void)(a); (void)(b); (void)(c); } while (0)
+#define touch_off() do { } while (0)
+#define touch_ready() (false)
+#endif
+
 // ---------------------------------------------------------------- phone
 
 static bool send_cmd(int32_t cmd, int32_t action, int32_t kind, const char *text) {
@@ -246,14 +314,14 @@ static void ask_text(const char *shown, int32_t action, int32_t kind, const char
 static void toast_clear(void *ctx) {
   s_toast_timer = NULL;
   s_toast[0] = '\0';
-  if (s_main_menu) layer_mark_dirty(menu_layer_get_layer(s_main_menu));
+  if (s_main_menu) menu_layer_reload_data(s_main_menu);
 }
 
 static void toast(const char *text) {
   copy_str(s_toast, text, sizeof(s_toast));
   if (s_toast_timer) app_timer_cancel(s_toast_timer);
   s_toast_timer = app_timer_register(4000, toast_clear, NULL);
-  if (s_main_menu) layer_mark_dirty(menu_layer_get_layer(s_main_menu));
+  if (s_main_menu) menu_layer_reload_data(s_main_menu);
 }
 
 // ---------------------------------------------------------------- timers
@@ -367,9 +435,18 @@ static void alert_update(Layer *layer, GContext *ctx) {
   graphics_draw_text(ctx, s_alert_name, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
                      GRect(8, 62, b.size.w - 16, 90), GTextOverflowModeWordWrap,
                      GTextAlignmentCenter, NULL);
-  graphics_draw_text(ctx, "Select: done\nDown: 1 more minute", fonts_get_system_font(FONT_KEY_GOTHIC_18),
-                     GRect(8, b.size.h - 50, b.size.w - 16, 46), GTextOverflowModeWordWrap,
+  // The bottom bar is the "1 more minute" button (Down, or tap it).
+  GRect bar = GRect(10, b.size.h - 46, b.size.w - 20, 36);
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_fill_rect(ctx, bar, 8, GCornersAll);
+  graphics_context_set_text_color(ctx, GColorRed);
+  graphics_draw_text(ctx, "+1 minute", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+                     GRect(bar.origin.x, bar.origin.y + 1, bar.size.w, 30), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, NULL);
+  graphics_context_set_text_color(ctx, GColorWhite);
+  graphics_draw_text(ctx, touch_ready() ? "Tap or Select: done" : "Select: done  Down: +1",
+                     fonts_get_system_font(FONT_KEY_GOTHIC_18), GRect(8, b.size.h - 70, b.size.w - 16, 22),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
 }
 
 static void alert_done(ClickRecognizerRef r, void *ctx) {
@@ -387,6 +464,14 @@ static void alert_snooze(ClickRecognizerRef r, void *ctx) {
   window_stack_remove(s_alert_window, true);
   toast("1 more minute");
 }
+
+static void alert_tap(GPoint p) {
+  GRect b = layer_get_bounds(s_alert_layer);
+  if (p.y >= b.size.h - 50) alert_snooze(NULL, NULL);
+  else alert_done(NULL, NULL);
+}
+
+static void alert_appear(Window *w) { touch_on(alert_tap, NULL, NULL); }
 
 static void alert_clicks(void *ctx) {
   window_single_click_subscribe(BUTTON_ID_SELECT, alert_done);
@@ -532,7 +617,32 @@ static uint16_t main_sections(MenuLayer *m, void *ctx) { return 1; }
 
 static uint16_t main_num_rows(MenuLayer *m, uint16_t section, void *ctx) { return main_rows(); }
 
-static int16_t main_header_h(MenuLayer *m, uint16_t section, void *ctx) { return HEADER_H; }
+// Where things go on the card; its height follows what it says.
+typedef struct { GFont big; int16_t facts_h, sub_y, sub_h, strip, height; } CardLayout;
+
+static CardLayout card_layout(int16_t w) {
+  CardLayout c;
+  GRect fr = GRect(6, 18, w - 12, 64);
+  c.big = fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
+  GSize fs = graphics_text_layout_get_content_size(s_card.facts, c.big, fr, GTextOverflowModeWordWrap,
+                                                   GTextAlignmentLeft);
+  if (fs.h > 36) {
+    c.big = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
+    fs = graphics_text_layout_get_content_size(s_card.facts, c.big, fr, GTextOverflowModeWordWrap,
+                                               GTextAlignmentLeft);
+  }
+  c.facts_h = fs.h < 30 ? 30 : fs.h;
+  c.sub_y = 18 + c.facts_h + 4;
+  const char *sub = s_toast[0] ? s_toast : s_card.sub;
+  GFont sf = fonts_get_system_font(s_toast[0] ? FONT_KEY_GOTHIC_18_BOLD : FONT_KEY_GOTHIC_18);
+  c.sub_h = sub[0] ? graphics_text_layout_get_content_size(sub, sf, GRect(0, 0, w - 12, 44),
+                                                          GTextOverflowModeWordWrap, GTextAlignmentLeft).h + 4 : 0;
+  c.strip = s_ntimers ? 22 : 0;
+  c.height = c.sub_y + c.sub_h + 4 + c.strip;
+  return c;
+}
+
+static int16_t main_header_h(MenuLayer *m, uint16_t section, void *ctx) { return card_layout(CARD_W).height; }
 
 static int16_t main_cell_h(MenuLayer *m, MenuIndex *idx, void *ctx) { return 44; }
 
@@ -552,25 +662,16 @@ static void draw_header(GContext *ctx, const Layer *cell, uint16_t section, void
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
 
   // The one big thing, then the short line under it.
-  GFont big = fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
-  GRect fr = GRect(6, 18, w - 12, 64);
-  GSize fs = graphics_text_layout_get_content_size(s_card.facts, big, fr, GTextOverflowModeWordWrap,
-                                                   GTextAlignmentLeft);
-  if (fs.h > 36) {
-    big = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
-    fs = graphics_text_layout_get_content_size(s_card.facts, big, fr, GTextOverflowModeWordWrap,
-                                               GTextAlignmentLeft);
-  }
-  graphics_draw_text(ctx, s_card.facts, big, fr, GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-
-  int16_t y = 18 + (fs.h < 30 ? 32 : fs.h + 4);
-  int16_t strip = s_ntimers ? 22 : 0;
+  CardLayout c = card_layout(w);
+  graphics_draw_text(ctx, s_card.facts, c.big, GRect(6, 18, w - 12, c.facts_h + 4),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
   const char *sub = s_toast[0] ? s_toast : s_card.sub;
   GFont sub_font = fonts_get_system_font(s_toast[0] ? FONT_KEY_GOTHIC_18_BOLD : FONT_KEY_GOTHIC_18);
-  if (y < HEADER_H - strip - 6) {
-    graphics_draw_text(ctx, sub, sub_font, GRect(6, y, w - 12, HEADER_H - strip - y),
+  if (c.sub_h) {
+    graphics_draw_text(ctx, sub, sub_font, GRect(6, c.sub_y, w - 12, c.sub_h),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
   }
+  int16_t strip = c.strip;
 
   if (s_ntimers) {
     // The soonest timer, counting down.
@@ -578,7 +679,7 @@ static void draw_header(GContext *ctx, const Layer *cell, uint16_t section, void
     fmt_left(left, sizeof(left), s_timers[0].end - (int32_t)time(NULL));
     if (s_ntimers > 1) snprintf(line, sizeof(line), "%s %s  +%d", s_timers[0].name, left, s_ntimers - 1);
     else snprintf(line, sizeof(line), "%s %s", s_timers[0].name, left);
-    GRect sr = GRect(0, HEADER_H - strip, w, strip);
+    GRect sr = GRect(0, b.size.h - strip, w, strip);
     graphics_context_set_fill_color(ctx, theme_fg(s_card.theme));
     graphics_fill_rect(ctx, sr, 0, GCornerNone);
     graphics_context_set_text_color(ctx, theme_bg(s_card.theme));
@@ -632,11 +733,8 @@ static void main_long(MenuLayer *m, MenuIndex *idx, void *ctx) { start_voice(KIN
 
 static void apply_highlight(void) {
   if (!s_main_menu) return;
-  if (theme_dark(s_card.theme)) {
-    menu_layer_set_highlight_colors(s_main_menu, theme_bg(s_card.theme), GColorWhite);
-  } else {
-    menu_layer_set_highlight_colors(s_main_menu, GColorBlack, GColorWhite);
-  }
+  menu_layer_set_highlight_colors(s_main_menu, theme_dark(s_card.theme) ? GColorCobaltBlue : GColorBlack,
+                                  GColorWhite);
 }
 
 static void main_load(Window *w) {
@@ -656,6 +754,8 @@ static void main_load(Window *w) {
   menu_layer_set_click_config_onto_window(s_main_menu, w);
   layer_add_child(root, menu_layer_get_layer(s_main_menu));
 }
+
+static void menu_appear(Window *w) { touch_off(); }
 
 static void main_unload(Window *w) {
   menu_layer_destroy(s_main_menu);
@@ -767,16 +867,26 @@ static void picker_update(Layer *layer, GContext *ctx) {
   graphics_context_set_fill_color(ctx, GColorCobaltBlue);
   graphics_fill_rect(ctx, b, 0, GCornerNone);
   graphics_context_set_text_color(ctx, GColorWhite);
-  graphics_draw_text(ctx, "New timer", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
-                     GRect(0, 8, b.size.w, 30), GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+  graphics_draw_text(ctx, "New timer", fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+                     GRect(0, 2, b.size.w, 22), GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+  // + above the number, - below it: Up/Down or a tap. The number itself starts it.
+  GFont sign = fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
+  graphics_context_set_fill_color(ctx, GColorDukeBlue);
+  graphics_fill_rect(ctx, GRect(70, 26, b.size.w - 140, 38), 8, GCornersAll);
+  graphics_fill_rect(ctx, GRect(70, 150, b.size.w - 140, 38), 8, GCornersAll);
+  graphics_draw_text(ctx, "+", sign, GRect(0, 28, b.size.w, 34), GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentCenter, NULL);
+  graphics_draw_text(ctx, "-", sign, GRect(0, 150, b.size.w, 34), GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentCenter, NULL);
   char num[8];
   snprintf(num, sizeof(num), "%d", s_picker_min);
   graphics_draw_text(ctx, num, fonts_get_system_font(FONT_KEY_BITHAM_42_BOLD),
-                     GRect(0, 58, b.size.w, 50), GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
-  graphics_draw_text(ctx, s_picker_min == 1 ? "minute" : "minutes", fonts_get_system_font(FONT_KEY_GOTHIC_24),
-                     GRect(0, 108, b.size.w, 30), GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
-  graphics_draw_text(ctx, "Up/Down: change\nSelect: start", fonts_get_system_font(FONT_KEY_GOTHIC_18),
-                     GRect(0, b.size.h - 48, b.size.w, 44), GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
+                     GRect(0, 66, b.size.w, 50), GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+  graphics_draw_text(ctx, s_picker_min == 1 ? "minute" : "minutes", fonts_get_system_font(FONT_KEY_GOTHIC_18),
+                     GRect(0, 116, b.size.w, 24), GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+  graphics_draw_text(ctx, touch_ready() ? "Select or tap the number: start" : "Select: start",
+                     fonts_get_system_font(FONT_KEY_GOTHIC_18), GRect(0, b.size.h - 34, b.size.w, 24),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
 }
 
 static int picker_step(int v, int dir) {
@@ -804,6 +914,16 @@ static void picker_start(ClickRecognizerRef r, void *ctx) {
   window_stack_remove(s_create_window, false);
   toast(msg);
 }
+
+static void picker_tap(GPoint p) {
+  if (p.y < 66) picker_up(NULL, NULL);
+  else if (p.y >= 146 && p.y < 194) picker_down(NULL, NULL);
+  else if (p.y < 146) picker_start(NULL, NULL);
+}
+
+static void picker_back(void) { window_stack_remove(s_picker_window, true); }
+
+static void picker_appear(Window *w) { touch_on(picker_tap, NULL, picker_back); }
 
 static void picker_clicks(void *ctx) {
   window_single_repeating_click_subscribe(BUTTON_ID_UP, 120, picker_up);
@@ -883,8 +1003,9 @@ static void cancel_listen_timers(void) {
 
 static void show_listening(void) {
   static char buf[200];
-  snprintf(buf, sizeof(buf), "%s\n\nListening  %d:%02d\n%s\n\nSelect: done\nBack: cancel",
-           kind_name(s_stream_kind), s_listen_seconds / 60, s_listen_seconds % 60, kind_hint(s_stream_kind));
+  snprintf(buf, sizeof(buf), "%s\n\nListening  %d:%02d\n%s\n\n%s: done\nBack: cancel",
+           kind_name(s_stream_kind), s_listen_seconds / 60, s_listen_seconds % 60, kind_hint(s_stream_kind),
+           touch_ready() ? "Tap or Select" : "Select");
   show_reply(buf);
 }
 
@@ -1024,6 +1145,19 @@ static void reply_back(ClickRecognizerRef r, void *ctx) {
   if (s_listen != LISTEN_IDLE) cancel_stream();
   window_stack_pop(true);
 }
+
+static void reply_tap(GPoint p) { reply_select(NULL, NULL); }
+
+static void reply_drag(int16_t dy) {
+  if (!s_scroll) return;
+  GPoint off = scroll_layer_get_content_offset(s_scroll);
+  off.y += dy;
+  scroll_layer_set_content_offset(s_scroll, off, false);
+}
+
+static void reply_swipe_back(void) { reply_back(NULL, NULL); }
+
+static void reply_appear(Window *w) { touch_on(reply_tap, reply_drag, reply_swipe_back); }
 
 static void reply_clicks(void *ctx) {
   window_single_click_subscribe(BUTTON_ID_SELECT, reply_select);
@@ -1187,12 +1321,27 @@ static void init(void) {
   load_card();
   load_timers();
 
-  s_main_window = make_window((WindowHandlers) { .load = main_load, .unload = main_unload }, NULL);
-  s_reply_window = make_window((WindowHandlers) { .load = reply_load, .unload = reply_unload }, NULL);
-  s_create_window = make_window((WindowHandlers) { .load = create_load, .unload = create_unload }, NULL);
-  s_timers_window = make_window((WindowHandlers) { .load = timers_load, .unload = timers_unload }, NULL);
-  s_picker_window = make_window((WindowHandlers) { .load = picker_load, .unload = picker_unload }, picker_clicks);
-  s_alert_window = make_window((WindowHandlers) { .load = alert_load, .unload = alert_unload }, alert_clicks);
+#if defined(PBL_TOUCH)
+  app_touch_navigation_enable(true);   // taps and swipes work in the menus
+#endif
+  s_main_window = make_window((WindowHandlers) { .load = main_load, .appear = menu_appear,
+                                                 .unload = main_unload }, NULL);
+  s_reply_window = make_window((WindowHandlers) { .load = reply_load, .appear = reply_appear,
+                                                  .unload = reply_unload }, NULL);
+  s_create_window = make_window((WindowHandlers) { .load = create_load, .appear = menu_appear,
+                                                   .unload = create_unload }, NULL);
+  s_timers_window = make_window((WindowHandlers) { .load = timers_load, .appear = menu_appear,
+                                                   .unload = timers_unload }, NULL);
+  s_picker_window = make_window((WindowHandlers) { .load = picker_load, .appear = picker_appear,
+                                                   .unload = picker_unload }, picker_clicks);
+  s_alert_window = make_window((WindowHandlers) { .load = alert_load, .appear = alert_appear,
+                                                  .unload = alert_unload }, alert_clicks);
+#if defined(PBL_TOUCH)
+  // These read the touchscreen themselves.
+  window_set_touch_bridge_disabled(s_reply_window, true);
+  window_set_touch_bridge_disabled(s_picker_window, true);
+  window_set_touch_bridge_disabled(s_alert_window, true);
+#endif
 
   s_dictation = dictation_session_create(DICT_BUF, dictation_cb, NULL);
 
@@ -1216,6 +1365,7 @@ static void deinit(void) {
   if (s_listen != LISTEN_IDLE) mic_stream_stop();
   if (s_dictation) dictation_session_destroy(s_dictation);
   tick_timer_service_unsubscribe();
+  touch_off();
   window_destroy(s_alert_window);
   window_destroy(s_picker_window);
   window_destroy(s_timers_window);
