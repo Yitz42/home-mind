@@ -827,14 +827,18 @@ class Library:
         need_geo = travel_wanted(q) or local_wanted(q)
         town, names = self._town(q) if need_geo else (None, [])
         try:
+            # "are there any papers on dark energy?" reads like "are there any <place> near..." too: a question that
+            # asks for papers gets them first, and a place only when no paper matches
+            if self.papers is not None and papers_wanted(q):
+                out = self.papers.lines(q)
+                if out:
+                    return out[:4]
             if self.local is not None and local_wanted(q):
                 out += self.local.lines(q, self.home, town)
             if self.travel is not None and travel_wanted(q) and not (out and local_wanted(q) and not names):
                 out += self.travel.lines(q, names)
             if self.books is not None and books_wanted(q) and not out:
                 out += self.books.lines(q)
-            if self.papers is not None and papers_wanted(q) and not out:
-                out += self.papers.lines(q)
         except Exception as e:  # noqa: BLE001
             log.warning("library lines failed: %s", e)
         return out[:4]

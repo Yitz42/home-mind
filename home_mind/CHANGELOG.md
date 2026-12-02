@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.57.7
+- **"Are there any papers on dark energy?" gets papers.** "Are there any…" also reads like a question about a place
+  nearby, and it got the nearest "energy" business 27 miles away. A question that asks for papers now gets the arXiv
+  lines first, and the nearby places only when no paper matches.
+
 ## 0.57.6
 - **The arXiv harvest says when it's waiting.** When arXiv asks it to wait, or doesn't answer, the System card's arXiv
   row and the log say so, and a connection that doesn't open gives up after 30 seconds instead of ten minutes.

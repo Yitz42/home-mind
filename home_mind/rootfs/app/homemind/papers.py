@@ -45,7 +45,7 @@ STOP = set("the a an of in on at to for is are was were be what who whom when wh
     {"arxiv", "preprint", "preprints", "paper", "papers", "research", "researchers", "study", "studies", "scientific",
      "academic", "latest", "recent", "new", "newest", "current", "published", "publish", "say", "says", "show",
      "shows", "find", "finds", "know", "work", "findings", "results", "science", "scientists", "physicists",
-     "mathematicians", "suggest", "proving", "showing"}
+     "mathematicians", "suggest", "proving", "showing", "near", "nearby", "anything", "something"}
 
 
 OWN_PAPER = re.compile(r"\b(?:write|writing|wrote|draft|drafting|edit|editing|grade|grading|print|printing|submit|"

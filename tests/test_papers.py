@@ -208,6 +208,15 @@ def main():
           L.block(lines).startswith(L.BLOCK_TAG))
     check("library: wanted covers papers", L.wanted("Any papers on graphene?"))
 
+    class FakeLocal:
+        def lines(self, q, home=None, town=None):
+            return ["- nearest energy [OpenStreetMap, straight-line from home]: Lumina, 27 mi northeast"]
+    lib.local = FakeLocal()
+    lines = lib.lines("Are there any papers on room-temperature superconductors?")
+    check("library: 'are there any papers' gets papers, not a nearby place", lines and "arXiv" in lines[0], lines)
+    lines = lib.lines("Are there any papers on unicorn sightings near me?")
+    check("library: no paper matches, so the place lines stand", lines and "OpenStreetMap" in lines[0], lines)
+
     if FAILS:
         print("FAILED:", FAILS)
         sys.exit(1)
