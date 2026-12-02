@@ -1,0 +1,26 @@
+{
+  "name": "home-mind",
+  "author": "Yitz",
+  "version": "2.0.0",
+  "keywords": ["pebble-app"],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "Home Mind",
+    "uuid": "d8ec2ef6-716a-42c2-b47b-52b74670c147",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": ["emery"],
+    "watchapp": {"watchface": false},
+    "capabilities": ["configurable", "location"],
+    "messageKeys": [
+      "Cmd", "ActionId", "Text", "Title", "Sub", "Facts", "Actions", "Theme", "Status", "Part", "Final",
+      "Stream", "Levels", "Kind", "Heard", "TimerOp", "TimerSecs", "TimerName"
+    ],
+    "resources": {
+      "media": [
+        {"type": "bitmap", "name": "IMAGE_ICON", "file": "images/icon.png", "menuIcon": true}
+      ]
+    }
+  }
+}
