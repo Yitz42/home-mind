@@ -4107,7 +4107,7 @@ async function unloadModel(name) {
   const msg = $('#mloaded_msg');
   if (msg) msg.textContent = 'Unloading…';
   const r = await api('api/models/unload', name ? {name} : {});
-  if (msg) msg.textContent = r.error ? r.error : (r.unloaded || []).map(u => `${u.model}: ${u.unloaded ? 'unloaded' : 'failed (' + (u.error || '') + ')'}`).join('; ') || 'nothing was loaded';
+  if (msg) msg.textContent = r.error ? r.error : (r.unloaded || []).map(u => String(u.model) + ': ' + (u.unloaded ? 'unloaded' : 'failed (' + (u.error || '') + ')')).join('; ') || 'nothing was loaded';
   loadedModels();
 }
 async function checkModels() { const rs = await api('api/models/check', {}); rs.forEach(r => { const el = document.getElementById('chk_' + r.name); if (el) el.innerHTML = r.ok ? `<span class="ok">ok</span> <span class="mute">${esc(r.ms)} ms</span>` : `<span class="bad">${esc(r.error)}</span>`; }); }

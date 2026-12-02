@@ -143,6 +143,8 @@ ROUTES = [
     ("GET", "/api/tasks", ["project", "status"]),
     ("GET", "/api/models", []),
     ("POST", "/api/models/check", []),
+    ("GET", "/api/models/loaded", []),
+    ("POST", "/api/models/unload", ["name"]),
     ("POST", "/api/converse", ["text", "conversation_id", "user_id", "device_id", "area", "language", "front_end"]),
     ("POST", "/api/ask", ["front_end", "question", "model", "use_brain", "expand", "voice", "deadline", "fallback",
                           "conversation_id", "speaker"]),

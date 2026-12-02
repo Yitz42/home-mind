@@ -1447,6 +1447,8 @@ note), 502 (a model failed) or 500.
 | DELETE | `/api/docs/{did}` | write | remove a document |
 | GET | `/api/models` | read | configured models |
 | POST | `/api/models/check` | read | try every model, with each one's error |
+| GET | `/api/models/loaded` | read | what each Ollama computer has in memory, and how much of each model is on its GPU |
+| POST | `/api/models/unload` | write | unload from memory: `{name}` (a Home Mind model name or Ollama model id), or no name for everything; nothing is deleted |
 | GET | `/api/usage` | read | model calls, tokens and cost per day (`days`) |
 | GET | `/api/suites` | read | test suites |
 | POST | `/api/tests` | write | start a test run (`suite`, `arm`, `model`, `seed`, `n`, ...) |
