@@ -848,7 +848,7 @@ function phoneCanStream() {
   return !!root && typeof root.signalAudioStream === 'function';
 }
 
-var KIND_NAMES = ['ask', 'remember', 'idea', 'journal', 'reminder', 'event', 'timer'];
+var KIND_NAMES = ['ask', 'remember', 'idea', 'journal', 'reminder', 'event', 'timer', 'think'];
 
 function stamp(d) {
   return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' +

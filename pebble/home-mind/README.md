@@ -15,6 +15,9 @@ The audio goes through the `pebble_stt` bridge in Home Assistant when it's insta
 iPhone, see ../ha-claude), otherwise through `/api/stt/<entity>`.
 
 ## Create
+- **Think about it**: for something hard. Home Mind says "let me get back to you", a bigger model works on it,
+  and the answer arrives as a phone notification (which the Pebble shows). A plain Talk does the same for questions
+  it judges hard (why, compare, plan...).
 - **Timer** (pick minutes) or **Timer by voice** ("pasta, 12 minutes"). Timers run on the watch:
   the soonest one counts down at the bottom of the card, and your wrist buzzes when it ends, even
   with the app closed. Down on the alert = 1 more minute. **Timers** lists them; Select cancels.

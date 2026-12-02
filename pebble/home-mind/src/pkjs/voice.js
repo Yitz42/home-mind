@@ -2,7 +2,7 @@
 // or send it to Home Mind (worded so Home Mind's own commands pick it up).
 // Plain functions so they can be tested in node.
 
-var KIND = { ask: 0, remember: 1, idea: 2, journal: 3, reminder: 4, event: 5, timer: 6 };
+var KIND = { ask: 0, remember: 1, idea: 2, journal: 3, reminder: 4, event: 5, timer: 6, think: 7 };
 
 var ONES = {
   zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
@@ -137,6 +137,10 @@ function route(text, kind) {
   }
   if (kind === KIND.remember) {
     return { ask: startsWith(/^remember\b/, t) ? t : 'Remember: ' + t };
+  }
+  if (kind === KIND.think) {
+    // Home Mind answers "let me get back to you" and sends a bigger model's answer to the phone
+    return { ask: startsWith(/^(think about (it|this)|take your time)\b/, t) ? t : 'Think about it: ' + t };
   }
   if (kind === KIND.idea) {
     return { ask: startsWith(/^(\w+\s+){0,3}idea\b/, t) ? t : 'Idea: ' + t };

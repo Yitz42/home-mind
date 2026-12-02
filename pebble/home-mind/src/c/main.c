@@ -25,7 +25,7 @@
 
 // What a voice turn is for (sent to the phone as Kind)
 typedef enum {
-  KIND_ASK = 0, KIND_REMEMBER, KIND_IDEA, KIND_JOURNAL, KIND_REMINDER, KIND_EVENT, KIND_TIMER
+  KIND_ASK = 0, KIND_REMEMBER, KIND_IDEA, KIND_JOURNAL, KIND_REMINDER, KIND_EVENT, KIND_TIMER, KIND_THINK
 } VoiceKind;
 
 typedef enum { LISTEN_IDLE, LISTEN_ASKING, LISTEN_STREAMING } ListenState;
@@ -776,6 +776,7 @@ static void main_unload(Window *w) {
 typedef struct { const char *title; const char *sub; int kind; } CreateItem;
 #define CREATE_PICK -1
 static const CreateItem CREATE_ITEMS[] = {
+  { "Think about it", "Answer comes to your phone", KIND_THINK },
   { "Timer", "Pick the minutes", CREATE_PICK },
   { "Timer by voice", "\"Pasta, 12 minutes\"", KIND_TIMER },
   { "Reminder", "\"Call mom at 5\"", KIND_REMINDER },
@@ -962,6 +963,7 @@ static const char *kind_name(VoiceKind k) {
     case KIND_REMINDER: return "Reminder";
     case KIND_EVENT: return "Calendar event";
     case KIND_TIMER: return "Timer";
+    case KIND_THINK: return "Think about it";
     default: return "Home Mind";
   }
 }
@@ -972,6 +974,7 @@ static const char *kind_hint(VoiceKind k) {
     case KIND_EVENT: return "Say what and when.";
     case KIND_TIMER: return "Say how long, and a name if you like.";
     case KIND_JOURNAL: return "Talk as long as you like.";
+    case KIND_THINK: return "Ask something hard. A bigger model answers on your phone.";
     default: return "";
   }
 }
