@@ -168,6 +168,7 @@ check("wikipedia: 'the provided reference' reads as Wikipedia",
       "Torre Cerredo is 2,650 m, according to Wikipedia." and
       M.ref_to_wiki("It is 384,400 km away, according to a REFERENCE passage.") == "It is 384,400 km away, according to Wikipedia." and
       M.ref_to_wiki("It was Grover Cleveland, as confirmed by the reference passage.") == "It was Grover Cleveland, according to Wikipedia." and
+      M.ref_to_wiki("According to the 2026 census in the reference, it is 394,324.") == "According to the 2026 census in Wikipedia, it is 394,324." and
       M.ref_to_wiki("It is Keir Starmer, according to a 2026 Wikipedia reference.") == "It is Keir Starmer, according to Wikipedia." and
       M.unclaim_wiki(M.ref_to_wiki("It opened in 1966, based on the REFERENCE passages.")) == "It opened in 1966.")
 from homemind.knowledge import _cover, _phrases, WHEN_Q

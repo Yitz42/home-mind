@@ -661,7 +661,10 @@ _REF_SEEN = re.compile(r"\b(?:as )?(?:confirmed|stated|shown|given|noted|mention
 def ref_to_wiki(text):
     """"according to the provided reference" names a block of the prompt; the reader knows it as Wikipedia (0.53.8)."""
     out = _REF_CLAIM.sub(lambda m: f"{m.group(1)} Wikipedia", text or "")
-    return _REF_SEEN.sub("according to Wikipedia", out)
+    out = _REF_SEEN.sub("according to Wikipedia", out)
+    # "the 2026 census in the reference" (0.53.10)
+    return re.sub(r"\b(in|from) (?:the |a )?(?:provided |given )?(?:reference|REFERENCE)(?: passages?)?\b",
+                  lambda m: f"{m.group(1)} Wikipedia", out)
 
 
 def unclaim_wiki(text):
