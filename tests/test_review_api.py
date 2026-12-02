@@ -88,6 +88,8 @@ def make_app():
         def __getattr__(self, n):
             raise ConnectionError("no Home Assistant in this test")
     asyncio.run(start())
+    import tempfile as _tf
+    A.drive.root = A.docs.folder = os.path.realpath(_tf.mkdtemp())   # files land in a scratch folder, not /share
     for m in A.models.list():
         A.models.get(m["name"]).chat = no_llm
     A.updater.check = A.updater.apply = no_net
@@ -309,6 +311,17 @@ ROUTES = [
     ("GET", "/api/docs", ["q"]),
     ("POST", "/api/docs", ["name", "text"]),
     ("DELETE", "/api/docs/{did}", []),
+    ("GET", "/api/files", ["q", "folder", "recent"]),
+    ("POST", "/api/files", ["name", "folder", "note", "data", "text"]),
+    ("GET", "/api/files/trash", []),
+    ("POST", "/api/files/trash", ["trash"]),
+    ("POST", "/api/files/folder", ["folder"]),
+    ("GET", "/api/files/{fid}", []),
+    ("GET", "/api/files/{fid}/raw", ["download"]),
+    ("POST", "/api/files/{fid}", ["name", "folder", "note"]),
+    ("POST", "/api/files/{fid}/send", []),
+    ("DELETE", "/api/files/{fid}", []),
+    ("GET", "/files/{fid}", []),
     ("GET", "/api/inbox", []),
     ("GET", "/api/vault", []),
     ("GET", "/api/vault/key", []),
@@ -401,13 +414,13 @@ BAD_VALUES = [None, "", 0, -1, 10 ** 30, 1.5, float("1e308"), "abc", "x" * 20000
               True]
 BAD_QUERY = ["", "abc", "-1", "0", "1e999", "nan", "inf", "99999999999999999999", "x" * 5000, "\x00", "1.5"]
 BAD_PATH = {"id": ["abc", "-1", "0", "99999999999999999999", "1.5", "%00"], "name": ["..", "abc", "1-x.jpg", "-"],
-            "did": ["abc", "-1"], "tid": ["abc"], "sid": ["abc", "-1"]}
+            "did": ["abc", "-1"], "fid": ["abc", "-1", "99999999999999999999", "..", "%2e%2e"], "tid": ["abc"], "sid": ["abc", "-1"]}
 BAD_BODIES = [NOBODY, NOTJSON, [], [1, 2], "text", 42, None, True, {}]
 
 
 def paths_for(path):
     """The route's path filled in: with good placeholder values and each op, then with bad ones."""
-    fills = {"id": ["1"], "name": ["1-ab.jpg"], "did": ["1"], "tid": ["1"], "sid": ["1"], "topic": ["finance"], "view": ["today", "rules"],
+    fills = {"id": ["1"], "name": ["1-ab.jpg"], "did": ["1"], "fid": ["1"], "tid": ["1"], "sid": ["1"], "topic": ["finance"], "view": ["today", "rules"],
              "target": ["control", "persona", "memgraph", "nope"]}
     if path == "/api/item/{id}/{op}":
         return [f"/api/item/1/{op}" for op in OPS["op"]] + [f"/api/item/{i}/forget" for i in BAD_PATH["id"]]
@@ -475,7 +488,8 @@ def fuzz_http(app):
                 if broken(s, d):
                     bad.append((meth, p, repr(b)[:60] if b not in (NOBODY, NOTJSON) else
                                 ("no body" if b is NOBODY else "not json"), s, str(d)[:160]))
-            if meth == "POST" and p in ("/api/item/1/photo", "/api/pantry/photo", "/api/import", "/api/docs"):
+            if meth == "POST" and p in ("/api/item/1/photo", "/api/pantry/photo", "/api/import", "/api/docs",
+                                          "/api/files"):
                 s, d = call(app, meth, p, "x", ctype="text/plain")
                 if broken(s, d):
                     bad.append((meth, p, "text/plain body", s, str(d)[:160]))

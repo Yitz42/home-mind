@@ -489,6 +489,22 @@
   .ft-bstat b { display:block; font:700 16px var(--head); margin:2px 0 }
   @media (max-width: 920px) { .ft-grid { grid-template-columns:1fr } .ft-pills { grid-template-columns:repeat(2,minmax(0,1fr)) } .ft-tune { grid-template-columns:repeat(2,minmax(0,1fr)) } .ft-goals-grid { grid-template-columns:1fr } }
   /* Shared compact pillar cockpit layout */
+  .fl-bar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:6px 0 10px }
+  .fl-crumb button { background:none; border:0; color:var(--acc-ink); font:inherit; cursor:pointer; padding:2px 4px }
+  .fl-row { display:flex; align-items:center; gap:10px; padding:9px 4px; border-bottom:1px solid var(--line) }
+  .fl-row:last-child { border-bottom:0 }
+  .fl-ic { flex:none; width:34px; height:34px; border-radius:8px; background:var(--card2); display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; color:var(--mute); text-transform:uppercase; overflow:hidden }
+  .fl-ic img { width:34px; height:34px; object-fit:cover }
+  .fl-main { flex:1; min-width:0 } .fl-main b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600 }
+  .fl-main small { color:var(--mute) } .fl-snip { font-size:12px; color:var(--mute); margin-top:2px }
+  .fl-act { display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end }
+  .fl-act button, .fl-bar button.soft { font-size:13px; padding:5px 9px }
+  .fl-drop { border:2px dashed var(--line); border-radius:12px; padding:14px; text-align:center; color:var(--mute) }
+  .fl-drop.on { border-color:var(--acc); color:var(--ink) }
+  .fl-sel { outline:2px solid var(--acc); border-radius:8px }
+  .fl-act a, #fl_sent a { border-radius:10px; display:inline-flex; align-items:center; min-height:32px }
+  .fl-act a.go, #fl_sent a.go { background:var(--acc); color:#fff; font-weight:600 }
+  .fl-act a.soft { border:1px solid var(--line); background:var(--card2); color:var(--ink) }
   .ck-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px }
   .ck-head-l { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
   .ck-head h1 { margin:0; font:700 22px/1.15 var(--head) }
@@ -551,6 +567,7 @@
   <button data-t="health" style="--tint:var(--health)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg><span>Health</span></button>
   <div class="grp">HOME</div>
   <button data-t="house" style="--tint:var(--house)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 11l9-7 9 7M5 10v10h14V10"/></svg><span>House</span></button>
+  <button data-t="files"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Files</span></button>
   <div class="grp">SYSTEM</div>
   <button data-t="more"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg><span>System</span><b class="badge hide" id="nav_review"></b></button>
   <div class="foot"><span class="dot"></span><span id="ver"></span></div>
@@ -1370,6 +1387,32 @@
       <div class="row"><textarea id="g_goals" rows="3" style="flex:1" placeholder="one food goal per line"></textarea></div>
       <div class="row"><input id="g_tired" style="flex:1" placeholder="on tired days (e.g. lower-carb, easy reheat)"></div>
       <div class="row" style="margin-bottom:0"><input id="g_avoid" style="flex:1" placeholder="foods to avoid, comma separated"> <button class="go" onclick="saveGoals()">Save</button> <span id="g_out" class="mute"></span></div>
+    </div>
+  </div>
+</section>
+<section id="files" class="hide">
+  <div class="ck-head">
+    <div class="ck-head-l"><h1>Files</h1><span class="ck-sub" id="fl_stats"></span></div>
+    <div class="row" style="margin:0"><button class="soft" onclick="flTrash()">Trash</button></div>
+  </div>
+  <div class="ck-card" id="fl_sent" style="margin-bottom:10px" hidden></div>
+  <div class="ck-card" style="margin-bottom:10px">
+    <div class="row" style="margin:0"><input id="fl_q" type="search" style="flex:1" placeholder="Search names, folders, notes and what's inside" aria-label="search files" onkeydown="if (event.key === 'Enter') flSearch()"> <button class="go" onclick="flSearch()">Search</button></div>
+  </div>
+  <div class="ck-grid">
+    <div class="ck-card">
+      <div class="fl-bar fl-crumb" id="fl_crumb"></div>
+      <div class="fl-bar" id="fl_folders"></div>
+      <div id="fl_list"><span class="mute">Loading…</span></div>
+    </div>
+    <div class="ck-card">
+      <h2>Add files</h2>
+      <div class="fl-drop" id="fl_drop">Drop files here, or <label style="color:var(--acc-ink);cursor:pointer;text-decoration:underline">choose them<input type="file" id="fl_file" multiple hidden onchange="flUpload(this.files)"></label></div>
+      <div class="row" style="margin-top:8px"><span class="mute">Into</span> <span id="fl_into" style="font-weight:600"></span></div>
+      <div class="row"><input id="fl_note" style="flex:1" placeholder="a note to find them by (optional)" aria-label="note"></div>
+      <div class="row" style="margin-bottom:0"><input id="fl_newdir" style="flex:1" placeholder="new folder name" aria-label="new folder"> <button class="soft" onclick="flMkdir()">New folder</button></div>
+      <div id="fl_out" class="mute" style="margin-top:6px"></div>
+      <p class="mute" style="font-size:12px;margin:10px 0 0">On a phone, choose them opens Photos, the camera or Files. Files dropped in the <span id="fl_root"></span> folder over the network (Samba) show up within five minutes. Ask Home Mind "find my lease" or "send my lease to my phone".</p>
     </div>
   </div>
 </section>
@@ -2241,7 +2284,7 @@ async function hbSend(text, spoken) {
     meals: r.meals, automation_draft: r.automation_draft});
   if (HB.turns.length > 100) HB.turns = HB.turns.slice(-100);
   hbAnswer(r.answer, r.choices, {q: v, sources: r.sources, missing: r.missing, quick: r.quick, compare_id: r.compare_id,
-    meals: r.meals, automation_draft: r.automation_draft});
+    meals: r.meals, automation_draft: r.automation_draft, file: r.file});
   if (spoken && r.answer && window.speechSynthesis) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(r.answer)); }
   if (r.via === 'do' || r.via === 'action' || r.checkin) setTimeout(hubLoad, 900);
 }
@@ -2358,6 +2401,15 @@ function hbAnswer(text, choices, o) {
       if (!r || !r.error) setTimeout(hubLoad, 600);
     };
     c.append(b);
+  }
+  if (o.file && o.file.id) {
+    const a = document.createElement('button'); a.className = 'shop'; a.textContent = 'Open ' + o.file.name;
+    a.onclick = () => { try { window.open('api/files/' + (+o.file.id) + '/raw', '_blank'); } catch (e) {} };
+    const sb = document.createElement('button'); sb.textContent = 'Send to phone';
+    sb.onclick = async () => { sb.disabled = true; const r = await api(`api/files/${+o.file.id}/send`, {}); sb.textContent = r.error || (r.sent ? 'Sent ✓' : r.answer); };
+    const fb = document.createElement('button'); fb.textContent = 'Show in Files';
+    fb.onclick = () => { FL.open = o.file.id; flOpenFolder(o.file.id); };
+    c.append(a, sb, fb);
   }
   (choices || []).forEach(l => { const b = document.createElement('button'); b.textContent = l; b.onclick = () => hbSend(l); c.append(b); });
   if (o.undo) {
@@ -2623,6 +2675,7 @@ async function load(t) {
   if (t === 'worked') { worked(); }
   if (t === 'graph') { graphLoad(); }
   if (t === 'house') { homeLoad(); if (HTAB === 'u') upLoad(); else if (HTAB === 'd') embLoad(); else if (HTAB !== 'c') houseTab(); const ms = await api('api/models'); $('#ad_model').innerHTML = ms.map(m => `<option>${esc(m.name)}</option>`).join(''); }
+  if (t === 'files') flLoad();
   if (t === 'pantry') { pantry(); if (FD_TAB === 'recipes') rcLoad(); }
   if (t === 'tests') {
     const s = await api('api/suites'); $('#t_suite').innerHTML = Object.keys(s).map(k => `<option>${esc(k)}</option>`).join(''); $('#t_info').textContent = Object.entries(s).map(([k, v]) => k + ': ' + v).join(' · ');
@@ -4492,6 +4545,128 @@ async function rcDel(id) {
   rcLoad();
 }
 
+// ---- Files (0.56): a personal drive ----
+const FL = {folder: '', q: '', open: null, trash: false};
+const flExt = n => { const m = /\.([a-z0-9]{1,5})$/i.exec(n || ''); return m ? m[1] : 'file'; };
+function flIcon(f) {
+  return f.kind === 'image' && /\.(jpe?g|png|gif|webp)$/i.test(f.name) ? `<span class="fl-ic"><img loading="lazy" alt="" src="api/files/${+f.id}/raw"></span>` : `<span class="fl-ic">${esc(flExt(f.name))}</span>`;
+}
+function flRow(f) {
+  const when = f.added ? new Date(f.added * 1000).toLocaleDateString() : '';
+  const where = FL.q && f.folder ? ` · in ${esc(f.folder)}` : '';
+  return `<div class="fl-row${FL.open === f.id ? ' fl-sel' : ''}" id="fl_r_${+f.id}">${flIcon(f)}<div class="fl-main"><b title="${esc(f.name)}">${esc(f.name)}</b><small>${esc(f.size_text || '')} · ${esc(when)}${where}${f.note ? ' · ' + esc(f.note) : ''}</small>${f.snippet ? `<div class="fl-snip">${esc(f.snippet).replace(/\[/g, '<b>').replace(/\]/g, '</b>')}</div>` : ''}</div>`
+    + `<div class="fl-act"><a class="go" style="text-decoration:none;font-size:13px;padding:5px 9px" href="api/files/${+f.id}/raw" target="_blank" rel="noopener">Open</a>`
+    + `<a class="soft" style="text-decoration:none;font-size:13px;padding:5px 9px" href="api/files/${+f.id}/raw?download=1">Download</a>`
+    + `<button class="soft" onclick="flSend(${+f.id}, this)">To phone</button><button class="soft" onclick="flEdit(${+f.id})">Rename / move</button>`
+    + `<button class="soft" style="color:var(--bad)" onclick="flDel(${+f.id}, ${jsq(f.name)})">Delete</button></div></div>`;
+}
+function flCrumb() {
+  const parts = FL.folder ? FL.folder.split('/') : [];
+  let html = `<button onclick="flGo('')">All files</button>`;
+  parts.forEach((p, i) => { html += ` › <button onclick="flGo(${jsq(parts.slice(0, i + 1).join('/'))})">${esc(p)}</button>`; });
+  if (FL.q) html += ` › <span class="mute">search: ${esc(FL.q)}</span> <button onclick="flGo(FL.folder)">clear</button>`;
+  if (FL.trash) html = `<button onclick="flGo('')">All files</button> › <span class="mute">Trash (kept 30 days)</span>`;
+  $('#fl_crumb').innerHTML = html;
+  $('#fl_into').textContent = FL.folder || 'All files (top)';
+}
+async function flLoad() {
+  const done = fresh('files');
+  const r = await api('api/files' + (FL.folder ? '?folder=' + encodeURIComponent(FL.folder) : ''));
+  if (!done()) return;
+  if (r.error) { $('#fl_list').innerHTML = `<span class="bad">${esc(r.error)}</span>`; return; }
+  FL.q = ''; FL.trash = false; flCrumb();
+  const st = r.stats || {};
+  $('#fl_stats').textContent = `${st.files || 0} files · ${st.size_text || '0 bytes'}` + (st.free_text ? ` · ${st.free_text} free` : '');
+  $('#fl_root').textContent = st.root || '';
+  const subs = (r.folders || []).filter(f => FL.folder ? f.folder.startsWith(FL.folder + '/') && !f.folder.slice(FL.folder.length + 1).includes('/') : !f.folder.includes('/'));
+  $('#fl_folders').innerHTML = subs.map(f => `<button class="soft" onclick="flGo(${jsq(f.folder)})">📁 ${esc(f.folder.split('/').pop())}${f.files ? ` <span class="mute">${f.files}</span>` : ''}</button>`).join('');
+  const fs = r.files || [];
+  $('#fl_list').innerHTML = fs.map(flRow).join('') || `<span class="mute">${FL.folder ? 'No files in this folder yet.' : 'No files yet. Add some on the right.'}</span>`;
+  flSent(FL.pick || r.sent); FL.pick = null;
+  if (FL.open) { const el = $('#fl_r_' + FL.open); if (el && el.scrollIntoView) el.scrollIntoView({block: 'center'}); }
+}
+function flSent(s) {
+  const box = $('#fl_sent');
+  if (!box) return;
+  const fresh15 = s && s.id && (Date.now() / 1000 - (s.at || 0)) < 900;
+  box.hidden = !fresh15;
+  if (fresh15) box.innerHTML = `${s.picked ? 'Here it is' : 'Sent to your phone'}: <b>${esc(s.name)}</b> <a class="go" style="text-decoration:none;font-size:13px;padding:5px 9px" href="api/files/${+s.id}/raw" target="_blank" rel="noopener">Open</a>`;
+}
+function flGo(folder) { FL.folder = folder || ''; FL.open = null; flLoad(); }
+async function flSearch() {
+  const q = $('#fl_q').value.trim();
+  if (!q) return flGo(FL.folder);
+  const done = fresh('files');
+  const r = await api('api/files?q=' + encodeURIComponent(q));
+  if (!done()) return;
+  FL.q = q; FL.trash = false; flCrumb(); $('#fl_folders').innerHTML = '';
+  $('#fl_list').innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>` : ((r.files || []).map(flRow).join('') || '<span class="mute">Nothing matches.</span>');
+}
+async function flUpload(files) {
+  if (!files || !files.length) return;
+  const fd = new FormData();
+  fd.append('folder', FL.folder); fd.append('note', $('#fl_note').value.trim());
+  let total = 0; for (const f of files) { fd.append('file', f, f.name); total += f.size || 0; }
+  $('#fl_out').textContent = `Uploading ${files.length} file${files.length === 1 ? '' : 's'} (${Math.round(total / 1048576 * 10) / 10} MB)…`;
+  const r = await jfetch('api/files', {method: 'POST', body: fd});
+  if (r.error) { $('#fl_out').textContent = r.error; return; }
+  const bad = (r || []).filter(x => x.error), ok = (r || []).filter(x => !x.error);
+  $('#fl_out').textContent = `Added ${ok.length}` + (ok.some(x => x.already) ? ' (some were already here)' : '') + (bad.length ? `. Couldn't add: ${bad.map(x => x.name + ' (' + x.error + ')').join(', ')}` : '.');
+  $('#fl_note').value = ''; $('#fl_file').value = '';
+  flLoad();
+}
+async function flMkdir() {
+  const n = $('#fl_newdir').value.trim(); if (!n) return;
+  const r = await api('api/files/folder', {folder: (FL.folder ? FL.folder + '/' : '') + n});
+  if (r.error) { $('#fl_out').textContent = r.error; return; }
+  $('#fl_newdir').value = ''; flGo(r.folder);
+}
+async function flSend(id, b) {
+  b.disabled = true; b.textContent = 'Sending…';
+  const r = await api(`api/files/${+id}/send`, {});
+  b.textContent = r.error ? r.error : r.sent ? 'Sent ✓' : (r.answer || 'Not sent');
+}
+async function flEdit(id) {
+  const r0 = await api('api/files/' + (+id)); if (r0.error) return;
+  const name = prompt('Name:', r0.name); if (name === null) return;
+  const folder = prompt('Folder (blank for the top; use / for a folder inside a folder):', r0.folder || ''); if (folder === null) return;
+  const note = prompt('Note to find it by:', r0.note || ''); if (note === null) return;
+  const r = await api('api/files/' + (+id), {name, folder, note});
+  if (r.error) { $('#fl_out').textContent = r.error; return; }
+  FL.open = r.id; FL.folder = r.folder || ''; flLoad();
+}
+async function flDel(id, name) {
+  if (!confirm(`Move ${name} to the trash? It's kept for 30 days.`)) return;
+  const r = await jfetch('api/files/' + (+id), {method: 'DELETE'});
+  if (r.error) { $('#fl_out').textContent = r.error; return; }
+  flLoad();
+}
+async function flTrash() {
+  const r = await api('api/files/trash');
+  FL.trash = true; FL.q = ''; flCrumb(); $('#fl_folders').innerHTML = '';
+  $('#fl_list').innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>` : ((r.trash || []).map(t => `<div class="fl-row"><span class="fl-ic">${esc(flExt(t.name))}</span><div class="fl-main"><b>${esc(t.name)}</b><small>${esc(t.folder || 'top')} · ${esc(t.size_text)} · gone in ${+t.gone_in_days} days</small></div><div class="fl-act"><button class="soft" onclick="flRestore(${jsq(t.trash)})">Put back</button></div></div>`).join('') || '<span class="mute">The trash is empty.</span>');
+}
+async function flRestore(t) {
+  const r = await api('api/files/trash', {trash: t});
+  if (r.error) { $('#fl_out').textContent = r.error; return; }
+  FL.open = r.id; FL.folder = r.folder || ''; flLoad();
+}
+(function () {
+  const d = document.getElementById && document.getElementById('fl_drop'); if (!d || !d.addEventListener) return;
+  d.addEventListener('dragover', e => { e.preventDefault(); d.classList.add('on'); });
+  d.addEventListener('dragleave', () => d.classList.remove('on'));
+  d.addEventListener('drop', e => { e.preventDefault(); d.classList.remove('on'); flUpload(e.dataTransfer.files); });
+})();
+async function flOpenFolder(id) {
+  const r = await api('api/files/' + (+id)); FL.folder = (r && r.folder) || ''; FL.open = +id; go('files');
+}
+async function flOpenId(id) {
+  const r = await api('api/files/' + (+id));
+  if (r.error) { go('files'); return; }
+  FL.folder = r.folder || ''; FL.open = r.id; FL.pick = {id: r.id, name: r.name, at: Date.now() / 1000, picked: true}; go('files');
+}
+(function () { let q = ''; try { q = location.search; } catch (e) {}
+  const m = /[?&]file=(\d+)/.exec(q || ''); if (m) setTimeout(() => flOpenId(m[1]), 300); })();
 (function () { let q = ''; try { q = window.top.location.search; } catch (e) { q = location.search; }
   const m = /[?&]hm_thing=([^&]+)/.exec(q); let name = null; try { name = m && decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) {}
   if (name) setTimeout(() => thingPage(name), 300); })();

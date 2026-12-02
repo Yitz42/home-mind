@@ -8,6 +8,7 @@ import random
 import re
 import secrets
 import time
+import urllib.parse
 from datetime import date, datetime, timedelta
 
 from aiohttp import web
@@ -212,6 +213,8 @@ class App:
         self.mind.docs = self.docs = Docs(self.mind.store, self.opts.get("docs_folder") or None)
         if getattr(self, "maintenance", None) is not None:
             self.maintenance.docs = self.docs
+        from .drive import Drive
+        self.drive = Drive(self.mind.store, self.opts.get("docs_folder") or None, self.docs)    # Files (0.56)
         self.mind.apps = Apps(self.opts, lambda: self.models.session)
         if self.opts.get("learn_filing", True) is not False:
             from .filing import Filer
@@ -2228,6 +2231,14 @@ class App:
                             await self.ha.push(target, {"title": title, "message": msg}, batch=True)
                     except Exception as e:  # noqa: BLE001
                         log.warning("house notice: %s", e)
+        if getattr(self, "drive", None) is not None and self.drive.ready and now - last.get("drive", 0) > 300:
+            last["drive"] = now              # files dropped in over the network: found within five minutes
+            try:
+                r = await asyncio.to_thread(self.drive.scan)
+                if any(r.values()):
+                    log.info("files: %s", r)
+            except Exception as e:  # noqa: BLE001
+                log.warning("files folder: %s", e)
         if now - last.get("docs", 0) > 3600:
             last["docs"] = now
             try:
@@ -4446,6 +4457,148 @@ def build(app_state):
     @r.delete("/api/docs/{did}")
     async def docs_remove(q):
         return J({"removed": A.docs.remove(q.match_info["did"])})
+
+    # ---- Files (0.56, drive.py): a personal drive in the documents folder ----
+    def drive_ok():
+        if not A.drive.ready:
+            raise ValueError("no files folder is set (option docs_folder)")
+        return A.drive
+
+    @r.get("/api/files")
+    async def files_list(q):
+        """Files: ?q= search (name, folder, note, the words inside), ?folder= one folder, ?recent=1 newest first."""
+        dv = drive_ok()
+        await asyncio.to_thread(dv.scan_if_stale)
+        if q.query.get("q"):
+            return J({"files": await asyncio.to_thread(dv.search, q.query["q"], 40, q.query.get("folder")),
+                      "query": q.query["q"]})
+        if q.query.get("recent"):
+            return J({"files": dv.list(recent=True, limit=30)})
+        return J({"files": dv.list(q.query.get("folder")), "folders": dv.folders(), "stats": dv.stats(),
+                  "sent": A.mind.store.kv_get("drive_sent")})
+
+    @r.post("/api/files")
+    async def files_add(q):
+        """Upload: multipart (fields folder and note, then one or more files; streamed to disk, any size), or JSON
+        {name, folder, note, data (base64) | text}."""
+        dv = drive_ok()
+        if not q.content_type.startswith("multipart/"):
+            b = await read_body(q, name=str, folder=str, note=str, data=str, text=str)
+            return J([await asyncio.to_thread(dv.add_json, b)])
+        rd = await q.multipart()
+        folder, note, out = "", "", []
+        async for part in rd:
+            if not part.filename:
+                val = (await part.text())[:500]
+                if part.name == "folder":
+                    folder = val
+                elif part.name == "note":
+                    note = val
+                continue
+            tmp = dv.upload_tmp()
+            try:
+                with open(tmp, "wb") as fh:
+                    while True:
+                        chunk = await part.read_chunk(1 << 20)
+                        if not chunk:
+                            break
+                        fh.write(chunk)
+                fname = part.filename
+                if re.search(r"%[0-9A-Fa-f]{2}", fname):      # some clients percent-encode the name
+                    fname = urllib.parse.unquote(fname)
+                out.append(await asyncio.to_thread(dv.add_file, fname, tmp, folder, note))
+            except Exception as e:  # noqa: BLE001 - one bad file doesn't lose the others
+                out.append({"name": part.filename, "error": str(e)})
+            finally:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+        return J(out)
+
+    @r.get("/api/files/trash")
+    async def files_trash(_):
+        return J({"trash": drive_ok().trash()})
+
+    @r.post("/api/files/trash")
+    async def files_restore(q):
+        b = await read_body(q, trash=str)
+        return J(await asyncio.to_thread(drive_ok().restore, b.get("trash")))
+
+    @r.post("/api/files/folder")
+    async def files_mkdir(q):
+        b = await read_body(q, folder=str)
+        return J(drive_ok().mkdir(b.get("folder")))
+
+    @r.get("/api/files/{fid}")
+    async def files_get(q):
+        dv = drive_ok()
+        try:
+            d = dv.get(q.match_info["fid"])
+        except (KeyError, ValueError):
+            raise web.HTTPNotFound(text=json.dumps({"error": "no such file"}), content_type="application/json")
+        return J(dict(d, text=dv.text_of(d["id"], 2000)))
+
+    @r.get("/api/files/{fid}/raw")
+    async def files_raw(q):
+        """The file itself: shown in the browser when it can be (PDF, pictures, text), else downloaded; ?download=1
+        always downloads."""
+        from .drive import INLINE, guess_type
+        from urllib.parse import quote
+        dv = drive_ok()
+        try:
+            p = dv.path_of(q.match_info["fid"])
+        except (KeyError, ValueError):
+            raise web.HTTPNotFound(text=json.dumps({"error": "no such file"}), content_type="application/json")
+        name = os.path.basename(p)
+        how = "inline" if name.lower().endswith(INLINE) and not q.query.get("download") else "attachment"
+        dv.opened(q.match_info["fid"])
+        ascii_name = name.encode("ascii", "replace").decode().replace('"', "'").replace("?", "_")
+        return web.FileResponse(p, headers={
+            "Content-Type": guess_type(name),
+            "Content-Disposition": f"{how}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox"})     # an uploaded HTML or SVG file can't run script here
+
+    @r.post("/api/files/{fid}")
+    async def files_change(q):
+        """Rename, move or note a file: {name?, folder?, note?}."""
+        b = await read_body(q, name=str, folder=str, note=str)
+        dv = drive_ok()
+        fid = q.match_info["fid"]
+        try:
+            d = dv.get(fid)
+        except (KeyError, ValueError):
+            raise web.HTTPNotFound(text=json.dumps({"error": "no such file"}), content_type="application/json")
+        if "note" in b:
+            d = await asyncio.to_thread(dv.set_note, fid, b.get("note") or "")
+        if b.get("name") or "folder" in b:
+            d = await asyncio.to_thread(dv.move, fid, b.get("folder") if "folder" in b else None, b.get("name"))
+        return J(d)
+
+    @r.post("/api/files/{fid}/send")
+    async def files_send(q):
+        """Send a file to a phone: a notification that opens it in the Home Mind panel."""
+        from . import ask_actions
+        dv = drive_ok()
+        try:
+            d = dv.get(q.match_info["fid"])
+        except (KeyError, ValueError):
+            raise web.HTTPNotFound(text=json.dumps({"error": "no such file"}), content_type="application/json")
+        from .speakers import VIEWER
+        return J(await ask_actions.send_file(A, d, VIEWER.get(None)))
+
+    @r.delete("/api/files/{fid}")
+    async def files_remove(q):
+        try:
+            return J(await asyncio.to_thread(drive_ok().remove, q.match_info["fid"]))
+        except KeyError:
+            raise web.HTTPNotFound(text=json.dumps({"error": "no such file"}), content_type="application/json")
+
+    @r.get("/files/{fid}")
+    async def files_page(q):
+        """A link a phone notification opens (/hassio/ingress/<app>/files/<id>): the panel with that file open."""
+        fid = re.sub(r"\D", "", q.match_info["fid"])[:12]
+        return web.Response(text=f'<!doctype html><meta charset="utf-8"><script>location.replace("../?file={fid}")'
+                                 f'</script><a href="../?file={fid}">Open the file</a>', content_type="text/html")
 
     @r.get("/api/inbox")
     async def inbox_get(_):

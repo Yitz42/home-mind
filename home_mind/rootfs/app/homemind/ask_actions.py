@@ -1017,6 +1017,213 @@ CLOCK_RX = re.compile(
 )
 
 
+# ---- Files (0.56, drive.py): "find my lease", "where's the dishwasher manual", "send my lease to my phone" -------
+FILE_STRONG = re.compile(r"\b(?:files?|documents?|docs?|pdfs?|scans?|scanned|paperwork|spreadsheets?|uploads?|"
+                         r"attachments?)\b", re.I)
+_DET = r"(?:(?:my|the|our|a|an|that|this|any)\s+)?"
+FILE_SEND_RX = re.compile(r"^\s*(?:please\s+|can you\s+|could you\s+|would you\s+)?(?:send|text|push|share)\s+"
+                          r"(?:me\s+)?" + _DET + r"(.+?)(\s+to\s+(?:me|my\s+(?:phone|iphone|cell|mobile)))?\s*[.!?]?$", re.I)
+FILE_FIND_RX = re.compile(r"^\s*(?:please\s+|can you\s+|could you\s+|would you\s+)?(?:find|pull up|bring up|look for|"
+                          r"look up|search for|search my files for|show me|open|get(?: me)?|fetch)\s+(?:me\s+)?" + _DET +
+                          r"(.+?)\s*[.!?]?$", re.I)
+FILE_WHERE_RX = re.compile(r"^\s*(?:where(?:'s|\s+is|\s+are|\s+did\s+(?:i|we)\s+(?:put|save|keep|store)|'d\s+(?:i|we)\s+"
+                           r"(?:put|save))|do\s+(?:i|we)\s+have|have\s+(?:i|we)\s+got|is\s+there)\s+" + _DET +
+                           r"(.+?)\s*[.!?]?$", re.I)
+FILE_LIST_RX = re.compile(r"^\s*(?:(?:what|which)\s+files\s+(?:do\s+(?:i|we)\s+have|are\s+there)|list\s+(?:my|the|our)\s+"
+                          r"files|what'?s\s+in\s+(?:my|the|our)\s+(.+?)\s+folder)(?:\s+in\s+(?:my\s+|the\s+|our\s+)?"
+                          r"(.+?)(?:\s+folder)?)?\s*[.!?]?$", re.I)
+FILE_IT_RX = re.compile(r"^\s*(?:please\s+)?(?:send|text|push)\s+(?:it|that|that file|this|that one)(?:\s+to\s+(?:me|my\s+"
+                        r"(?:phone|iphone|cell|mobile)))?(?:\s+please)?\s*[.!?]?$", re.I)
+FILE_YES_RX = re.compile(r"^\s*(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|please do|do it|go ahead|send it)"
+                         r"(?:\s+please)?\s*[.!]?$", re.I)
+FILE_LAST_SECONDS = 600
+FILE_YES_SECONDS = 180
+
+
+def _when(ts):
+    try:
+        d = datetime.fromtimestamp(float(ts))
+    except (TypeError, ValueError, OSError):
+        return ""
+    if d.date() == date.today():
+        return "today"
+    if d.date() == date.today() - timedelta(days=1):
+        return "yesterday"
+    return f"{d:%b} {d.day}" + ("" if d.year == date.today().year else f", {d.year}")
+
+
+def _where_said(d):
+    return f"in your {d['folder'].replace('/', ', ')} folder" if d.get("folder") else "in your files"
+
+
+def _say_list(xs):
+    xs = list(xs)
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
+
+
+def _remember_file(app, who, d, asked, conv):
+    app.mind.store.kv_set(f"drive_last:{(who or '').lower()}", {"id": d["id"], "at": time.time(), "asked": asked,
+                                                                 "conv": conv or ""})
+
+
+def _last_file(app, who, seconds, conv=None, asked=False):
+    v = app.mind.store.kv_get(f"drive_last:{(who or '').lower()}") or {}
+    if not v or time.time() - float(v.get("at") or 0) > seconds:
+        return None
+    if asked and not v.get("asked"):
+        return None
+    if asked and conv and v.get("conv") and v["conv"] != conv:
+        return None
+    try:
+        return app.drive.get(v["id"])
+    except (KeyError, ValueError):
+        return None
+
+
+async def _app_slug(app):
+    """This app's slug, for the panel link (/hassio/ingress/<slug>): asked of the Supervisor once."""
+    s = getattr(app, "_own_slug", None)
+    if s:
+        return s
+    import os
+    try:
+        from .ha import SUPERVISOR
+        import aiohttp
+        async with app.ha.session.get(f"{SUPERVISOR}/addons/self/info",
+                                      headers={"Authorization": f"Bearer {app.ha.token}"},
+                                      timeout=aiohttp.ClientTimeout(total=5)) as r:
+            if r.status == 200:
+                s = ((await r.json()).get("data") or {}).get("slug")
+    except Exception:  # noqa: BLE001
+        s = None
+    if not s:
+        s = (os.environ.get("HOSTNAME") or "home-mind").replace("-", "_")
+    app._own_slug = s
+    return s
+
+
+async def _phone_target(app, who):
+    t = app.phone_of(who) if who and hasattr(app, "phone_of") else None
+    if t:
+        return t
+    try:
+        for d in await app.ha.get_json("services") or []:
+            if d.get("domain") == "notify":
+                for name in sorted(d.get("services", {})):
+                    if name.startswith("mobile_app_"):
+                        return f"notify.{name}"
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+async def send_file(app, d, who):
+    """A phone notification that opens the file in the Home Mind panel. Returns an answer dict."""
+    target = await _phone_target(app, who)
+    if not target:
+        return {"answer": f"I couldn't find a phone to send it to. {d['name']} is {_where_said(d)} on the Files page.",
+                "hits": [], "model": None, "via": "files", "file": {"id": d["id"], "name": d["name"]}}
+    link = f"/hassio/ingress/{await _app_slug(app)}/files/{d['id']}"
+    status = await app.ha.push(target, {"title": "Home Mind", "message": f"{d['name']}: tap to open it.",
+                                        "data": {"url": link, "clickAction": link, "tag": f"hm_file_{d['id']}"}},
+                               tier="important", now=True)
+    app.mind.store.kv_set("drive_sent", {"id": d["id"], "name": d["name"], "at": time.time()})
+    ok = status not in ("failed", "duplicate", "capped", "quiet", "travel")
+    return {"answer": "Sent it to your phone. Tap the notification to open it." if ok else
+            f"I couldn't send it to your phone just now. It's {_where_said(d)} on the Files page.",
+            "hits": [], "model": None, "via": "files", "file": {"id": d["id"], "name": d["name"]}, "sent": ok}
+
+
+async def _handle_files(app, b, raw, who, voice, scope="admin"):
+    """Find or send a file kept in Files. None when the words aren't about a file Home Mind has."""
+    dv = getattr(app, "drive", None)
+    if dv is None or not dv.ready:
+        return None
+    from .tokens import allows
+    t = (raw or "").replace("’", "'").strip()
+    conv = b.get("conversation_id")
+    can_send = allows(scope, "write")       # a notification is sent: not for a read-only token
+    if FILE_IT_RX.match(t) and can_send:
+        d = _last_file(app, who, FILE_LAST_SECONDS)
+        return await send_file(app, d, who) if d else None
+    if FILE_YES_RX.match(t) and can_send:
+        d = _last_file(app, who, FILE_YES_SECONDS, conv, asked=True)
+        if d:
+            _remember_file(app, who, d, False, conv)
+            return await send_file(app, d, who)
+        return None
+    m = FILE_LIST_RX.match(t)
+    if m:
+        await asyncio.to_thread(dv.scan_if_stale, 60)
+        folder = (m.group(1) or m.group(2) or "").strip()
+        fs = []
+        if folder:
+            want = folder.lower()
+            known = [f["folder"] for f in dv.folders() if f["folder"]]
+            hits = ([f for f in known if f.lower() == want] or
+                    sorted((f for f in known if f.lower().endswith("/" + want)), key=len))
+            if hits:
+                folder = hits[0]
+                fs = dv.list(folder, deep=True)     # "what's in my Taxes folder" includes Taxes/2025
+        else:
+            fs = dv.list(recent=True, limit=8)
+        if not fs:
+            return {"answer": f"There are no files in a {folder} folder." if folder else "There are no files yet. Add "
+                    "them on the Files page.", "hits": [], "model": None, "via": "files"}
+        from .drive import spoken_name
+        def label(f):
+            sub = f["folder"][len(folder) + 1:] if folder and f["folder"] != folder else ""
+            name = spoken_name(f["name"]) if voice else f["name"]
+            return f"{name} (in {sub})" if sub else name
+        names = [label(f) for f in fs[:8]]
+        more = f", and {len(fs) - 8} more" if len(fs) > 8 else ""
+        head = f"In {folder}: " if folder else "Your newest files: "
+        return {"answer": head + "; ".join(names) + more + ".", "hits": [], "model": None, "via": "files",
+                "files": [{"id": f["id"], "name": f["name"]} for f in fs[:8]]}
+    send = FILE_SEND_RX.match(t) if can_send else None
+    find = None if send else (FILE_FIND_RX.match(t) or FILE_WHERE_RX.match(t))
+    m = send or find
+    if not m:
+        return None
+    phrase = m.group(1).strip()
+    strong = bool(FILE_STRONG.search(phrase))
+    verb = t.split()[0].lower() if t.split() else ""
+    if find and verb in ("open", "get", "fetch") and not FILE_STRONG.search(phrase):
+        return None                     # "open the garage", "get the lights": house words, not files
+    await asyncio.to_thread(dv.scan_if_stale, 60)
+    best, rest = await asyncio.to_thread(dv.find, phrase)
+    if best is not None and not best["named"] and not strong:
+        best, rest = None, []           # only the words inside matched: say so only when a file was asked for
+    if best is None:
+        if strong:
+            what = re.sub(FILE_STRONG, "", phrase).strip(" ,.") or phrase
+            return {"answer": f"I don't see a file for {what} in your files.", "hits": [], "model": None,
+                    "via": "files"}
+        return None
+    from .drive import spoken_name
+    nm = spoken_name(best["name"]) if voice else best["name"]
+    if send:
+        _remember_file(app, who, best, False, conv)
+        r = await send_file(app, best, who)
+        if rest:
+            r["answer"] = f"I sent {nm}. " + r["answer"].split(". ", 1)[-1]
+        return r
+    added = _when(best.get("added"))
+    if rest:
+        others = _say_list([spoken_name(x["name"]) if voice else x["name"] for x in rest[:3]])
+        ans = f"The best match is {nm}, {_where_said(best)}. There's also {others}."
+    else:
+        ans = f"Found it: {nm}, {_where_said(best)}" + (f", added {added}." if added else ".")
+    if best.get("snippet") and not best.get("named"):
+        ans += f" It says: {re.sub(r'[][]', '', best['snippet']).strip(' …')}."
+    if voice and can_send:
+        ans += " Want me to send it to your phone?"
+    _remember_file(app, who, best, bool(voice and can_send), conv)
+    return {"answer": ans, "hits": [], "model": None, "via": "files", "file": {"id": best["id"], "name": best["name"]},
+            "continue": bool(voice and can_send)}
+
+
+
 def clock_answer(text, now_dt=None):
     """'What time is it?' -> "It's 8:37 PM." and 'what's the date' -> "It's Tuesday, December 1." or None."""
     m = CLOCK_RX.match(text or "")
@@ -1038,6 +1245,14 @@ async def dispatch(app, b, who, other=None, scope="admin", now_dt=None):
         return {"answer": said, "hits": [], "model": None, "via": "action"}
     if who == "":
         return None
+    if allows(scope, "read"):
+        try:
+            fr = await _handle_files(app, b, b.get("question") or "", who, bool(b.get("voice")), scope)
+        except Exception:  # noqa: BLE001 - a broken files folder never stops an answer
+            log.exception("files")
+            fr = None
+        if fr is not None:
+            return fr
     text = _strip_polite_q(b.get("question") or "")
     if not text or len(text) > 400 or _QUESTION_START.match(text):
         return None

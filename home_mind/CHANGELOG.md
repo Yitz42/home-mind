@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.56.0
+- **Files: your own drive.** A new Files page keeps any file (PDFs, photos, Word, Excel, PowerPoint, anything) in
+  folders on your Home Assistant, in the documents folder (`/share/home-mind/docs` by default), so it's also on the
+  network as the Samba share. Upload from the page (on the phone app that's Photos, the camera or Files), or drop
+  files into the folder over the network and they're picked up within five minutes. Rename, move, add a note, make
+  folders; a deleted file sits in the trash for 30 days.
+- **Find a file by name, note or what's inside.** Search covers the file name, its folder, your note and the words
+  inside PDFs, Word, Excel, PowerPoint, OpenDocument, CSV, RTF, emails and text files. Office files are now read by
+  the documents layer too, so "ask" can quote them.
+- **Ask for a file by voice, in the ask bar or on the Pebble.** "Find my lease", "where's my insurance card?", "what's
+  in my Taxes folder" answer with the file; "send my budget spreadsheet to my phone" (or "yes" to the offer, or "send
+  it to my phone") pushes a notification that opens the file in the panel. Sending needs a token that can write.
+- **Safe to open.** Files come back only with a token; web pages and other active files download instead of running
+  in the panel.
 ## 0.55.2
 - **Nearby places download.** Geofabrik no longer offers Maryland as free shapefiles (the old address sends you to
   its home page), so the place list is now read from Maryland's .osm.pbf extract, whose address is looked up in

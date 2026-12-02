@@ -920,10 +920,33 @@ Option `comfort_rooms` lists each room: `name`, `person`, the entities `climate`
 own votes; leave the option empty for the original bedroom. `/api/comfort/check?room=NAME` shows which entities Home
 Assistant doesn't have.
 
+## Files: your own drive (0.56)
+
+The **Files** page keeps any file you want back later: PDFs, Word, Excel and PowerPoint files, photos, scans, zips,
+videos. Files are real files in the documents folder (option `docs_folder`, default `/share/home-mind/docs`), in
+folders you make, so the Samba share and the File Explorer app show the same ones.
+
+- **Adding.** On the Files page, choose files (on a phone this opens Photos, the camera or the Files app) or drop them
+  on the box, with an optional note to find them by. Or copy them into the folder over the network (Samba): they show
+  up within five minutes. Or `POST /api/files`.
+- **Finding.** Search finds a file by its name, its folder, its note, or the words inside it (PDF, text, Markdown,
+  HTML, Word, Excel, PowerPoint, OpenDocument, CSV, RTF and saved emails). Photos and other files are found by name,
+  folder and note. Files with words are also documents, so a question about what one says ("when does my lease end?")
+  is answered from it with the page named.
+- **By voice, the Pebble or the ask bar.** "Find my lease", "where's the dishwasher manual?", "do I have my W-2?",
+  "what's in my Taxes folder?" name the file and its folder. "Send my lease to my phone" (or "yes" after "Want me to
+  send it to your phone?") sends a notification that opens the file in the Home Mind panel. The phone is the person's
+  `notify` in `people`, else the first phone app in Home Assistant. House words aren't taken for files: "open the
+  garage" still goes to the house.
+- **Opening.** Open shows a PDF, picture, video or text file in the browser; Download saves any file. Rename / move
+  changes the name, folder or note.
+- **Deleting** moves a file to the trash (`.trash` in the folder) for 30 days; Trash on the Files page puts it back.
+
 ## Documents, filing and your other apps
 
-- **Documents.** Put manuals, warranties, recipes and other PDF, text, Markdown or HTML files in the documents folder
-  (option `docs_folder`, default `/share/home-mind/docs`) or add them on the Memory tab. A question about them gets the
+- **Documents.** Put manuals, warranties, recipes and other PDF, text, Markdown, HTML, Word, Excel, PowerPoint, CSV or
+  saved email files in the documents folder (option `docs_folder`, default `/share/home-mind/docs`), on the Files page,
+  or on the Memory tab. A question about them gets the
   best two pages, and the answer names the document and page. Documents are kept apart from your notes, so a long
   manual never pushes a note out of the way. A scanned PDF with no text needs OCR first.
 - **Filing.** Notes without a shelf are filed where notes like them are, when that is clear; otherwise they wait in
@@ -1270,7 +1293,7 @@ you turn them on are listed after the tables.
 
 | option | default | what |
 |---|---|---|
-| `docs_folder` | `/share/home-mind/docs` | Documents folder |
+| `docs_folder` | `/share/home-mind/docs` | Documents and Files folder (the Files page keeps its files here) |
 | `markdown_folder` | empty | Markdown folder (two-way sync) |
 | `markdown_minutes` | 10 | Markdown sync every (minutes) |
 | `homebox_url` | empty | Homebox URL |
@@ -1403,6 +1426,17 @@ note), 502 (a model failed) or 500.
 | GET | `/api/export` | admin | everything as JSON (`secrets=1`, `home=1`) |
 | POST | `/api/import` | admin | merge an export in (`?dry_run=1` only shows what it would add) |
 | POST | `/api/markdown/sync` | write | sync the Markdown folder now |
+| GET | `/api/files` | read | files: `?q=` search (names, folders, notes, words inside), `?folder=`, `?recent=1` |
+| POST | `/api/files` | write | add files: multipart (fields `folder`, `note`, then files; any size) or JSON `{name, folder, note, data (base64) or text}` |
+| GET | `/api/files/{fid}` | read | one file's details and the start of its words |
+| GET | `/api/files/{fid}/raw` | read | the file itself (`?download=1` to save it) |
+| POST | `/api/files/{fid}` | write | rename, move or note a file: `{name, folder, note}` |
+| POST | `/api/files/{fid}/send` | write | send a file to a phone: a notification that opens it |
+| DELETE | `/api/files/{fid}` | write | move a file to the trash (30 days) |
+| GET | `/api/files/trash` | read | files in the trash |
+| POST | `/api/files/trash` | write | put a file back: `{trash}` |
+| POST | `/api/files/folder` | write | make a folder: `{folder}` (`Taxes/2025` for one inside another) |
+| GET | `/files/{fid}` | read | the panel with that file shown (the link a phone notification opens) |
 | GET | `/api/docs` | read | documents |
 | POST | `/api/docs` | write | add documents (multipart files) |
 | DELETE | `/api/docs/{did}` | write | remove a document |
