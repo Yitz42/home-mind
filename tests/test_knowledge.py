@@ -2,6 +2,7 @@
 here), the passages added for general questions, and real nutrition in meal ideas."""
 import asyncio
 import io
+import re
 import os
 import sys
 import tempfile
@@ -240,6 +241,39 @@ async def main():
                                   "What is the highest mountain in Australia?")
     assert _K.sources(blk, "I couldn't confirm this in Wikipedia, but Valentina Tereshkova was.",
                       "Who was the first woman in space?") == []
+    # 0.57.2: a guess is opened by its exact title ("Eiffel Tower" is the page at Eiffel_Tower), not the first suggestion
+    assert [a["title"] for a in k2.by_title("Eiffel Tower")] == ["Eiffel Tower"]
+    assert [a["title"] for a in k2.by_title("chickpea")] == ["Chickpea"]
+    assert isinstance(k2.by_title("Zzyzx Qwerty Plinth"), list)
+    from homemind.knowledge import sup_mentions, superlative, sup_tail
+
+    def fit(q, text):
+        qw = set(re.findall(r"[a-z0-9]+", q.lower()))
+        why = []
+        return sup_mentions(text, superlative(q), "", sup_tail(q), qwords=qw, why=why), why
+    # "first American" stands where "person" would: a narrower claim than "the first people"
+    assert fit("Who were the first people to climb Mount Everest?",
+               "Jim Whittaker, the first American to climb Mount Everest.") == ("bad", ["first american"])
+    assert fit("Who were the first people to climb Mount Everest?",
+               "Hillary and Tenzing were the first people to climb Mount Everest.")[0] == "good"
+    # the page's subject stands for the noun: Laika "... and the first to orbit the Earth" answers it
+    assert fit("What was the first animal to orbit the Earth?",
+               "Laika was one of the first animals in space and the first to orbit the Earth.")[0] == "good"
+    # "the" inside "to orbit the Earth" and a place the question names ("in space") are no narrowing
+    assert fit("Who was the first American to orbit the Earth?", "John Glenn was the first American to orbit the Earth.")[0] == "good"
+    assert fit("Who was the first person to walk in space?", "Leonov became the first person to walk in space.")[0] == "good"
+    assert fit("Who was the first woman to win a Nobel Prize?", "She was the first woman to win the Nobel Peace Prize.")[0] == "bad"
+    assert fit("What is the highest mountain?", "Mount Stanley is the highest mountain in Uganda.")[0] == "bad"
+    # "largest and longest" and "tallest uninterrupted" don't narrow; the said line skips a narrower one
+    assert not _K.narrower_answer("The femur is the largest and longest bone in the human body.",
+                                  "What is the largest bone in the human body?")
+    assert _K.narrower_answer("Michigan Stadium is the eleventh-largest stadium in the world.",
+                              "What is the largest stadium in the world?")
+    assert fit("What is the highest waterfall in the world?", "Angel Falls is the world's tallest uninterrupted waterfall.")[0] == "good"
+    assert _K.superlative_answer("- Sahara: The Sahara is the largest hot desert in the world.\n"
+                                 "- Antarctic: Antarctica is the largest desert in the world.",
+                                 "What is the largest desert in the world?") == \
+        "According to Wikipedia, Antarctica is the largest desert in the world."
     assert not guess_worthy("Which lights are on?") and not guess_worthy("What did I eat yesterday?")
     assert not guess_worthy("Why did the nightlight turn on?") and not guess_worthy("What is the kitchen temperature?")
 

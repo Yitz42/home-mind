@@ -248,7 +248,9 @@ def _tail_fit(clause, tail):
     if len({toks[i][:4] for i in pos}) < len({w[:4] for w in tail}):
         return "missing"
     lo, hi = min(pos), max(pos)
-    if any(i not in pos for i in range(lo, hi + 1)) or (hi + 2 < len(toks) and toks[hi + 1] in ("in", "for")):
+    # a small word between them is no narrowing: "to orbit the Earth" is "orbit Earth" (0.57.2)
+    if any(i not in pos and toks[i] not in STOP for i in range(lo, hi + 1)) or \
+            (hi + 2 < len(toks) and toks[hi + 1] in ("in", "for")):
         return "narrow"
     return None
 
@@ -266,7 +268,11 @@ def _noun_near(words, noun):
 # words between a superlative and its noun that don't narrow it: "the largest living land animal" still answers "the
 # largest land animal"; "the largest internal organ", "the first British woman" or "the largest bony fish" don't (0.57.0)
 _FILLER = set("known living extant recorded surviving existing natural true confirmed documented verified overall total "
-              "single present-day currently still ever wild individual measured officially".split())
+              "single present-day currently still ever wild individual measured officially uninterrupted".split())
+
+# a "first person/people" question's noun says nothing: "the first American to climb Mount Everest" is the narrower
+# claim, with "American" standing where "person" would (0.57.2)
+_GENERIC = set("person people persons human humans man men individual individuals one ones".split())
 
 
 def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None):
@@ -287,12 +293,18 @@ def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None):
         clause = low[m.end():cut.start() if cut else m.end() + 160]
         pm = _PREP.search(clause)
         head = re.findall(r"[^\W\d_][\w-]*", clause[:pm.start()] if pm else clause)[:6]
+        implied = False
         if not _noun_near(head, noun):
-            continue                       # "the tallest dog" doesn't answer "the tallest animal"
+            if word == "first" and tail and head[:1] == ["to"]:
+                implied = True             # the page's subject is the noun: Laika "... the first to orbit the Earth"
+            elif word == "first" and noun in _GENERIC and qwords is not None and "to" in head[1:4]:
+                implied = True             # "the first American to climb Mount Everest": who stands for "person"
+            else:
+                continue                   # "the tallest dog" doesn't answer "the tallest animal"
         if qwords is not None:
             st = _stem(noun)[:max(4, len(_stem(noun)) - 1)]
-            at = next(i for i, w in enumerate(head) if w.startswith(st))
-            extra = [w for w in head[:at] if w not in qwords and w not in _FILLER and w not in STOP
+            at = (head.index("to") - 1 if implied else next(i for i, w in enumerate(head) if w.startswith(st)))
+            extra = [w for w in head[:at + 1 if implied else at] if w not in qwords and w not in _FILLER and w not in STOP and w not in SUPER
                      and not any(w.startswith(q[:max(4, len(q) - 1)]) for q in qwords if len(q) > 3)]
             if extra:
                 bad = True                 # "the largest internal organ", "the first British woman in space"
@@ -327,7 +339,9 @@ def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None):
                                         first):
             scope = "world"
         if not want:
-            if scope in ("", "world"):
+            # a place the question itself names after its verb is no narrowing: "the first person to walk in space"
+            if scope in ("", "world") or (qwords is not None and scope and
+                                          all(w in qwords for w in re.findall(r"[a-z0-9]+", scope))):
                 good = True
             else:
                 bad = True
@@ -823,6 +837,31 @@ class Knowledge:
                 break
         return out
 
+    def by_title(self, title):
+        """The article with exactly this title, following a redirect, else the best title search hit: a guess of
+        "Laika" means the dog's article, not "Laika, LLC" that the title suggestions put first (0.57.2)."""
+        if not self.archive or not title:
+            return []
+        t = title.strip()
+        for cand in dict.fromkeys([t, t[0].upper() + t[1:], t.replace(" ", "_"), (t[0].upper() + t[1:]).replace(" ", "_")]):
+            try:
+                e = self.archive.get_entry_by_path(cand)
+            except Exception:  # noqa: BLE001
+                try:
+                    e = self.archive.get_entry_by_title(cand)
+                except Exception:  # noqa: BLE001
+                    continue
+            try:
+                if e.is_redirect:
+                    e = e.get_redirect_entry()
+                text = self._text(bytes(e.get_item().content))
+            except Exception:  # noqa: BLE001
+                continue
+            if text and not re.search(r"\bmay (?:also )?refer to\b", text[0][:300], re.I):
+                return [{"title": e.title, "path": e.path, "text": text}]
+            break                          # a list of other pages: the search picks one
+        return self.search(t, limit=1)
+
     def is_place(self, word):
         """A country, region or sizeable city by GeoNames: the typo repair leaves these as they are."""
         geo = getattr(self.world, "geo", None)
@@ -1030,7 +1069,7 @@ class Knowledge:
         for g in guesses:
             # the model's own answer, checked against its page: the search finds pages about the topic ("Reis
             # telephone"), the guess finds the page about the answer ("Alexander Graham Bell") (0.57.0)
-            take(self.search(g, limit=1), pool, bonus=1)
+            take(self.by_title(g), pool, bonus=1)
         # a superlative question reads more pages: the one that answers it is often fourth or fifth by meaning,
         # behind pages about the highest mountain of one country (0.56.2)
         take(self.meaning_articles(question, k=n + (9 if sup else 3)), pool)
@@ -1241,7 +1280,8 @@ class Knowledge:
             return False
         a = re.sub(r",?\s*\b(?:according to|from|per|as per) (?:the |a |an )?(?:offline )?(?:wikipedia|encyclopedia)"
                    r"(?:'s [^,.]*? article)?\b", "", answer, flags=re.I)
-        rank = r"\b(?:second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+(?:st|nd|rd|th))"
+        rank = (r"\b(?:second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|"
+                r"fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|\d+(?:st|nd|rd|th))")
         if re.search(rf"{rank}[- ](?:{_SUP_RE})\b", a, re.I) and not re.search(rank, question or "", re.I):
             return True                           # "the third-largest number of Muslims" answers no "most" question
         qwords = set(re.findall(r"[a-z0-9]+", (question or "").lower()))
@@ -1257,11 +1297,14 @@ class Knowledge:
         if not sup or not block:
             return None
         tail = sup_tail(question)
+        # a narrower line ("the largest hot desert") isn't said in the answer's place either (0.57.2)
+        qwords = set(re.findall(r"[a-z0-9]+", (question or "").lower()))
         for m in re.finditer(r"(?m)^- ([^:\n]{1,200}): (.*)$", block):
             title, text = m.group(1).strip(), m.group(2)
             for x in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])", text):
                 x = x.strip().strip(".").strip()
-                if x and x != "..." and sup_mentions(x, sup, title, tail) == "good" and ":" not in x:
+                if x and x != "..." and ":" not in x and \
+                        sup_mentions(x, sup, title, tail, qwords=qwords) == "good":
                     x = re.sub(r"^\.\.\.\s*", "", x)
                     if re.match(r"(?:It|He|She|They|This|Its|His|Her|Their)\b", x):
                         return f"According to Wikipedia's {title} article, {x[0].lower()}{x[1:]}."

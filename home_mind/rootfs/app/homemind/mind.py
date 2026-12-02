@@ -667,6 +667,20 @@ def ref_to_wiki(text):
                   lambda m: f"{m.group(1)} Wikipedia", out)
 
 
+_NOTES_TALK = re.compile(r"(?:,?\s*(?:but|and|however,?)\s+|(?:^|(?<=[.!?])\s+))(?:the |your |my )?(?:provided |given )?"
+                         r"(?:memory )?notes? (?:do(?:es)?n't|do(?:es)? not|don't) (?:contain|mention|include|say|cover|"
+                         r"have)[^.!?]*[.!?]?", re.I)
+
+
+def drop_notes_talk(text):
+    """A Wikipedia answer that says what "the provided memory notes" don't hold talks about the prompt, not the
+    question: "..., but the provided memory notes do not contain information about who ..." goes (0.57.2)."""
+    out = _NOTES_TALK.sub(".", text or "").strip()
+    out = re.sub(r"\.\s*\.", ".", out).lstrip(". ").strip()
+    out = re.sub(r"^According to general knowledge,\s*", "", out)
+    return (out[0].upper() + out[1:]) if out else text
+
+
 def unclaim_wiki(text):
     """The answer without its "according to Wikipedia" when the passages don't back it (0.53.7)."""
     out = _WIKI_CLAIM.sub("", text or "").strip()
@@ -1155,7 +1169,7 @@ class Mind:
         try:
             r = await asyncio.wait_for(self.models.get(model).chat(
                 self.GUESS_SYSTEM, [{"role": "user", "content": question}], max_tokens=60, temperature=0),
-                2.5 if voice else 4)
+                2.5 if voice else 6)
             titles = (parse_json(r["text"]) or {}).get("titles") or []
         except Exception as e:  # noqa: BLE001
             log.info("title guess: %s", e)
@@ -2094,6 +2108,8 @@ class Mind:
                     errors.append(f"tools: {type(e).__name__} {e}"[:200])
         if use_brain and "REFERENCE (offline Wikipedia" in (ctx or ""):
             text = ref_to_wiki(text)
+            if general:
+                text = drop_notes_talk(text)
         if mg is not None and store is self.store and graph_links and not DONT_KNOW.search(text):
             try:
                 used_ids = [i for i in mg.used_links(text, graph_links) if i not in loop_back_ids]

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.57.2
+
+- Wikipedia: a guessed article is opened by its exact title ("Laika" is the dog, not "Laika, LLC"), falling back to search for a list page or a miss.
+- "The first American to climb Mount Everest" is marked as a narrower claim when the question asks about the first people; "the first to orbit the Earth" counts for the page's own subject.
+- Small words inside a question's tail ("to orbit the Earth") and a place the question itself names ("to walk in space") no longer read as a narrower claim, so John Glenn's and Alexei Leonov's pages count.
+- "Largest and longest" and "tallest uninterrupted" no longer read as narrower; ranks up to twentieth do.
+- The line said in place of a made-up superlative answer skips narrower lines ("largest hot desert").
+- Answers no longer talk about what "the provided memory notes" don't hold; the title guess waits up to 6 s for typed questions.
+
 ## 0.57.1
 - **The title guesses now actually run.** 0.57.0 only asked for them when a model was named in the request; an
   ordinary question, whose model the router picks, never got them. The router's pick is now used for the guess too.
