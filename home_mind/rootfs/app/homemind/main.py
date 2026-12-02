@@ -365,6 +365,9 @@ class App:
         self.mind.ROUTE_LOCAL = list(self.opts.get("router_local") or [])
         self.mind.ROUTE_CLOUD = list(self.opts.get("router_cloud") or [])
         self.mind.LOCAL_MODEL = self.opts.get("local_model") or None
+        # small models trained for one job (keeping project notes, house control, styling, embedding) never answer
+        self.mind.SPECIALISTS = {self.opts.get(k) for k in ("project_model", "control_model", "persona_model",
+                                                            "embed_model", "rerank_model") if self.opts.get(k)}
         self.mind.PRIVATE_CLOUD = "never" if self.opts.get("private_to_cloud") == "never" else "when_local_away"
         self.mind.VOICE_SECONDS = float(self.opts.get("voice_seconds") or 8)
         self.mind.ORDER = "edges" if self.opts.get("answer_edges") else "default"

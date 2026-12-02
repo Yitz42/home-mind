@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.53.2
+- **One-job models never answer:** the models in `project_model`, `control_model`, `persona_model`, `embed_model` and `rerank_model` are left out of the local models that answer private questions. With the GPU computer asleep, the trained project Keeper (on the Home Assistant computer, quickest by timeout) would have been asked to answer.
+
 ## 0.53.1
 - **Lookup topics are free text again.** Held to the list of real topics (0.53.0), qwen 4b picked the nearest real topic for a near miss ("start time" for "start date") and code trusted it: on 4 fresh project-hard projects lookups scored 145/188 against 173 for reading, near misses 21%. The kind and the project stay held to the schema; code matches the topic with the near-miss guard.
 - "Not in the notes" on an undecided question no longer turns it into a refusal (0 of 4 right); a question naming two decisions and "first" is a which-came-first lookup whatever kind the model picked.

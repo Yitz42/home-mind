@@ -147,6 +147,11 @@ async def test_mind():
     mind.FALLBACK = []
     r = await mind.ask("where is the drill?")
     check("nothing to route to: the best note", r["model"] is None)
+    before = mind.private_locals()
+    mind.SPECIALISTS = {"gpu"}
+    check("a model trained for one job (the project keeper) is never asked to answer private questions",
+          "gpu" in before and "gpu" not in mind.private_locals(), (before, mind.private_locals()))
+    mind.SPECIALISTS = set()
     await ms.stop()
 
 
