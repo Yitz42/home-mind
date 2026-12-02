@@ -289,6 +289,8 @@ def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None):
     good = bad = False
     for m in re.finditer(rf"\b(?:{'|'.join(SUPER.get(word, (word,)))})\b", low):
         pre = low[max(0, m.start() - 60):m.start()]
+        if m.group(0) == "most" and not re.search(r"(?:\bthe|'s)\s*$", pre):
+            continue                       # "Most Muslims are immigrants" counts heads; "the most Muslims" ranks (0.57.3)
         cut = _CUT.search(low, m.end(), m.end() + 160)
         clause = low[m.end():cut.start() if cut else m.end() + 160]
         pm = _PREP.search(clause)

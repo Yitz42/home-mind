@@ -269,6 +269,10 @@ async def main():
                                   "What is the largest bone in the human body?")
     assert _K.narrower_answer("Michigan Stadium is the eleventh-largest stadium in the world.",
                               "What is the largest stadium in the world?")
+    assert fit("Which country has the most Muslims?", "Most Muslims are immigrants from South Asia.")[0] is None
+    assert fit("Which country has the most Muslims?", "Indonesia has the most Muslims of any country.")[0] == "good"
+    assert _K.superlative_answer("- Islam in England: Most Muslims are immigrants from South Asia.",
+                                 "Which country has the most Muslims?") is None
     assert fit("What is the highest waterfall in the world?", "Angel Falls is the world's tallest uninterrupted waterfall.")[0] == "good"
     assert _K.superlative_answer("- Sahara: The Sahara is the largest hot desert in the world.\n"
                                  "- Antarctic: Antarctica is the largest desert in the world.",
