@@ -31,15 +31,50 @@ jobs:
             if (cd "$d" && pebble build); then cp "$d"/build/*.pbw out/; else echo "BUILD FAILED: $d" | tee -a out/FAILED.txt; fi
           done
           ls -la out
+      - name: Emulator screenshots
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          sudo apt-get install -y -qq xvfb >/dev/null || true
+          [ -f pebble/home-mind/package.json ] || exit 0
+          # A demo copy whose phone side fills the card with sample data.
+          rm -rf /tmp/demo && cp -r pebble/home-mind /tmp/demo && cd /tmp/demo
+          sed -i "s/^  url: '',/  url: 'demo',/; s/^  token: '',/  token: 'demo',/" src/pkjs/index.js
+          rm -rf build && pebble build >/dev/null
+          mkdir -p "$GITHUB_WORKSPACE/out/shots"
+          cat > /tmp/shots.sh <<'SH'
+          set -x
+          S="$GITHUB_WORKSPACE/out/shots"
+          shot() { sleep "${2:-2}"; pebble screenshot --emulator emery --no-open "$S/$1.png" || pebble screenshot --emulator emery "$S/$1.png"; }
+          btn() { pebble emu-button --emulator emery click "$1" || pebble emu-button click "$1" --emulator emery; sleep 1; }
+          pebble install --emulator emery build/demo.pbw || pebble install --emulator emery build/*.pbw
+          shot 1-card 10
+          btn down; shot 2-create-row
+          btn select; shot 3-create-menu
+          btn select; shot 4-picker
+          btn up; btn up; shot 5-picker-up
+          btn select; shot 6-card-timer
+          btn back
+          pebble install --emulator emery build/*.pbw; shot 7-card-again 6
+          btn down; btn down; btn down; btn select; shot 8-ask-reply 4
+          btn back
+          for i in 1 2 3 4 5 6 7 8 9 10; do btn down; done; shot 9-bottom
+          btn select; shot 10-timers-or-voice
+          pebble emu-button --help > "$S/emu-button-help.txt" 2>&1 || true
+          SH
+          sed -i 's/^          //' /tmp/shots.sh
+          xvfb-run -a bash /tmp/shots.sh > "$GITHUB_WORKSPACE/out/shots/log.txt" 2>&1 || true
+          tail -40 "$GITHUB_WORKSPACE/out/shots/log.txt"
+          ls -la "$GITHUB_WORKSPACE/out/shots"
       - name: Commit to pebble-builds
         run: |
           git config user.name "pebble-build"
           git config user.email "pebble-build@users.noreply.github.com"
-          mkdir -p /tmp/keep && cp out/* /tmp/keep/
+          mkdir -p /tmp/keep && cp -r out/* /tmp/keep/
           git checkout --orphan pebble-builds-new
           git rm -r -q --cached . > /dev/null
           git clean -fdxq
-          mkdir builds && cp /tmp/keep/* builds/
+          mkdir builds && cp -r /tmp/keep/* builds/
           echo "${GITHUB_SHA} ${GITHUB_REF_NAME}" > builds/SOURCE_COMMIT
           git add builds
           git commit -q -m "pbw from ${GITHUB_SHA}"

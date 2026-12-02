@@ -574,7 +574,7 @@ static void draw_header(GContext *ctx, const Layer *cell, uint16_t section, void
 
   if (s_ntimers) {
     // The soonest timer, counting down.
-    char left[12], line[48];
+    char left[16], line[56];
     fmt_left(left, sizeof(left), s_timers[0].end - (int32_t)time(NULL));
     if (s_ntimers > 1) snprintf(line, sizeof(line), "%s %s  +%d", s_timers[0].name, left, s_ntimers - 1);
     else snprintf(line, sizeof(line), "%s %s", s_timers[0].name, left);
@@ -720,8 +720,8 @@ static void timers_draw(GContext *ctx, const Layer *cell, MenuIndex *idx, void *
   if (idx->row == 1) { menu_cell_basic_draw(ctx, cell, "New by voice", "\"Tea, 4 minutes\"", NULL); return; }
   int i = idx->row - 2;
   if (i >= s_ntimers) return;
-  char left[12];
-  static char sub[40];
+  char left[16];
+  static char sub[48];
   fmt_left(left, sizeof(left), s_timers[i].end - (int32_t)time(NULL));
   snprintf(sub, sizeof(sub), "%s left  Select: cancel", left);
   menu_cell_basic_draw(ctx, cell, s_timers[i].name, sub, NULL);
@@ -1090,7 +1090,7 @@ static void timer_message(DictionaryIterator *it, int32_t op) {
     copy_str(msg, heard, sizeof(msg));
     if (!s_ntimers) snprintf(msg + n, sizeof(msg) - n, "No timers running.");
     for (int i = 0; i < s_ntimers && n < sizeof(msg) - 1; i++) {
-      char left[12];
+      char left[16];
       fmt_left(left, sizeof(left), s_timers[i].end - (int32_t)time(NULL));
       snprintf(msg + n, sizeof(msg) - n, "%s%s: %s left", i ? "\n" : "", s_timers[i].name, left);
       n = strlen(msg);

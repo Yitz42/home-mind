@@ -576,9 +576,25 @@ function sendSetupCard(message) {
 
 var refreshing = false;
 
+var DEMO_STATES = {
+  'zone.home': { state: '1', attributes: {} },
+  'weather.forecast_home': { state: 'partlycloudy', attributes: { temperature: 41 } },
+  'climate.bedroom_temp': { state: 'heat', attributes: { current_temperature: 68, hvac_action: 'heating' } },
+  'input_number.steady_readiness': { state: '72' },
+  'input_number.steady_sleep_hours': { state: '7.2' },
+  'input_select.steady_fog_risk': { state: 'Low' },
+  'input_datetime.steady_bedtime': { state: '22:30:00' },
+  'light.bedroom_lights': { state: 'on' }
+};
+DEMO_STATES[DEFAULTS.person] = { state: 'home' };
+
 function refresh() {
   settings = loadSettings();
   STATE_IDS[0] = settings.person;
+  if (settings.url === 'demo') {
+    buildCard(DEMO_STATES, null);   // only for screenshots of the build
+    return;
+  }
   if (!settings.url || !settings.token) {
     sendSetupCard('Not set up yet');
     return;
@@ -669,6 +685,10 @@ function echoOf(heard) {
 }
 
 function askHomeMind(text, heard, note) {
+  if (settings.url === 'demo') {
+    setTimeout(function () { sendReply(echoOf(heard) + 'Demo answer for: ' + text); }, 800);
+    return;
+  }
   if (!settings.url || !settings.token) {
     sendReply('Add your Home Assistant address and token in this app\'s settings in the Pebble phone app first.');
     return;
