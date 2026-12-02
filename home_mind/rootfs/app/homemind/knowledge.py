@@ -35,6 +35,12 @@ Survival and emergency guides (guides.py: US Army FM 21-76, Ready.gov "Are You R
   Public-domain guides cut into passages and indexed in guides.db. A question about an emergency, a disaster or
   surviving outdoors gets the best two passages in a REFERENCE block of their own, by voice too.
 
+Travel, nearby places and books (library.py: Wikivoyage, OpenStreetMap Maryland, Project Gutenberg)
+  Wikivoyage's text-only ZIM, the named places of Geofabrik's Maryland extract (local.db) and Gutenberg's catalog plus
+  the text of its most downloaded books (books.db, books/). A travel question gets the destination's See/Do (or the
+  section it asks for), "nearest pharmacy" the three closest from home, and "who wrote Middlemarch" the catalog line,
+  in a REFERENCE block of their own, by voice too.
+
 Everything lives in /data/knowledge, which is left out of Home Assistant backups (it can be downloaded again).
 """
 import asyncio
@@ -202,6 +208,9 @@ class Knowledge:
         self.world = World(self.dir, o, self.status, self._save, self.in_window, self._download)
         from .guides import Guides
         self.guides = Guides(self.dir, o, self.status, self._save, self.in_window, self._download)
+        from .library import Library
+        self.library = Library(self.dir, o, self.status, self._save, self.in_window, self._download)
+        self.library.geo_src = lambda: self.world.geo
 
     # ---- status --------------------------------------------------------------------------------------------------
     def _load(self):
@@ -230,6 +239,7 @@ class Knowledge:
         s["science_ready"] = self.science.ready()
         s["world_ready"] = self.world.parts_ready()
         s["guides_ready"] = self.guides.ready()
+        s["library_ready"] = self.library.parts_ready()
         return s
 
     def in_window(self, now=None):
@@ -931,14 +941,23 @@ class Knowledge:
             return []
         return self.guides.lines(question)
 
+    def library_lines(self, question, personal_ok=False):
+        """Travel (Wikivoyage), nearby places (OpenStreetMap Maryland, from home) and books (Project Gutenberg), from
+        library.py. "Nearest pharmacy to me" says "me" but asks about the world. Never for codes, passwords and the
+        like."""
+        if not self.library.ready() or (not personal_ok and CODEISH.search(question or "")):
+            return []
+        return self.library.lines(question)
+
     def data_ready(self):
-        return self.science.ready() or self.world.ready() or self.guides.ready()
+        return self.science.ready() or self.world.ready() or self.guides.ready() or self.library.ready()
 
     def data_lines(self, question, personal_ok=False):
         """Exact values and statements from the science data (science.py) and the common sense, places and words data
         (worldkb.py), as '- label [source]: ...' lines."""
         return self.science_lines(question, personal_ok) + self.world_lines(question, personal_ok) + \
-            [f"- {p['title']}, {p['section']}: {p['text']}" for p in self.guide_passages(question, personal_ok)]
+            [f"- {p['title']}, {p['section']}: {p['text']}" for p in self.guide_passages(question, personal_ok)] + \
+            self.library_lines(question, personal_ok)
 
     def lookup(self, query, n=3):
         """For a model's own search (the look-up tool, Claude over MCP): exact data lines when the science data has
@@ -956,8 +975,9 @@ class Knowledge:
         from .science import block
         from .worldkb import block as world_block
         from .guides import block as guides_block
+        from .library import block as library_block
         parts = [block(self.science_lines(question)), world_block(self.world_lines(question)),
-                 guides_block(self.guide_passages(question))]
+                 guides_block(self.guide_passages(question)), library_block(self.library_lines(question))]
         ps = self.passages(question)
         if ps:
             parts.append(f"REFERENCE (offline Wikipedia, {getattr(self, 'wiki_date', '')} snapshot; general facts, "
@@ -1027,6 +1047,10 @@ class Knowledge:
         gu = self.status.get("guides", {})
         if self.guides.due() and self.in_window() and time.time() - (gu.get("tried") or 0) > 6 * 3600:
             self._task = asyncio.create_task(self._run(self.guides.build(), "guides"))
+            return
+        li = self.status.get("library", {})
+        if self.library.due() and self.in_window() and time.time() - (li.get("tried") or 0) > 6 * 3600:
+            self._task = asyncio.create_task(self._run(self.library.build(), "library"))
 
     # ---- keeping Wikipedia fresh ----------------------------------------------------------------------------------
     def wiki_age_days(self, now=None):
@@ -1072,7 +1096,8 @@ class Knowledge:
             else self.world.build(force_window=True) if what == "world" \
             else self.world.compile() if what == "world_compile" \
             else self.guides.build(force_window=True) if what == "guides" \
-            else self.guides.compile() if what == "guides_compile" else self.get_wiki(force_window=True)
+            else self.guides.compile() if what == "guides_compile" \
+            else self.library.build(force_window=True) if what == "library" else self.get_wiki(force_window=True)
         self._task = asyncio.create_task(self._run(coro, what))
         return "started"
 

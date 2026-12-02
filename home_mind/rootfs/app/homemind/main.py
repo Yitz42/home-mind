@@ -194,6 +194,7 @@ class App:
             try:        # Home Assistant's own time zone wins: "today" and "last night" end when the house's day does
                 conf = await asyncio.wait_for(self.ha.get_json("config"), 10)
                 tz.apply((conf or {}).get("time_zone"))
+                self._home_at = ((conf or {}).get("latitude"), (conf or {}).get("longitude"))
             except Exception as e:  # noqa: BLE001
                 log.warning("time zone from Home Assistant: %s", e)
         st = tz.status()
@@ -423,6 +424,8 @@ class App:
         self.pantry.calendars = self.calendars
         self.mind.pantry = self.pantry
         self.knowledge = Knowledge(DATA, self.opts)
+        if all(x is not None for x in (getattr(self, "_home_at", None) or (None, None))):
+            self.knowledge.library.set_home(*self._home_at)   # "nearest pharmacy" is measured from home
         self.mind.knowledge = self.knowledge
         self.mind.store.REAL_NAME = self.knowledge.has_title   # real topics aren't "repaired" to note words (0.53.3)
         self.pantry.knowledge = self.knowledge
@@ -5002,11 +5005,54 @@ def build(app_state):
                        if kn.guides.ready() else [])
         return J(out)
 
+    @r.get("/api/knowledge/library")
+    async def knowledge_library(q):
+        qq = q.query.get("q", "")
+        kn = A.knowledge
+        out = {"ready": kn.library.parts_ready(), "status": kn.status.get("library", {})}
+        if qq:
+            from .library import travel_wanted, local_wanted, books_wanted
+            out.update(wanted={"travel": travel_wanted(qq), "local": local_wanted(qq), "books": books_wanted(qq)},
+                       lines=await asyncio.to_thread(kn.library_lines, qq, True))
+        return J(out)
+
+    @r.get("/api/library/books")
+    async def library_books(q):
+        lb = A.knowledge.library.books
+        if lb is None:
+            return J({"error": "the book catalog isn't downloaded yet"}, status=404)
+        qq = q.query.get("q", "")
+        n = num(q.query.get("n"), "n", 20, 1, 200)
+        have = q.query.get("have", "1") not in ("0", "false", "no")
+        if qq:
+            books = await asyncio.to_thread(lb.search, qq, n, have)
+        else:
+            rows = lb.db.execute("SELECT id, title, authors, subjects, downloads, have, opening FROM books WHERE "
+                                 "have >= ? ORDER BY downloads DESC LIMIT ?", (1 if have else 0, n)).fetchall()
+            books = [{"id": r[0], "title": r[1], "authors": r[2], "subjects": r[3], "downloads": r[4],
+                      "have": bool(r[5]), "opening": r[6]} for r in rows]
+        total, texts = lb.count()
+        return J({"books": books, "catalog": total, "texts": texts})
+
+    @r.get("/api/library/book")
+    async def library_book(q):
+        lb = A.knowledge.library.books
+        if lb is None:
+            return J({"error": "the book catalog isn't downloaded yet"}, status=404)
+        bid = num(q.query.get("id"), "id", 0, 1, 10_000_000)
+        offset = num(q.query.get("offset"), "offset", 0, 0, 100_000_000)
+        chars = num(q.query.get("chars"), "chars", 4000, 1, 200_000)
+        t = await asyncio.to_thread(lb.text, bid, offset, chars)
+        if t is None:
+            return J({"error": "that book's text isn't on this machine"}, status=404)
+        r = lb.db.execute("SELECT title, authors FROM books WHERE id = ?", (bid,)).fetchone()
+        return J({**t, "title": r[0] if r else "", "authors": r[1] if r else ""})
+
     @r.post("/api/knowledge/{op}")
     async def knowledge_op(q):
         op = q.match_info["op"]
         if op in ("food", "wiki", "wiki_sense", "science", "science_compile", "world", "world_compile", "guides",
-                  "guides_compile"):
+                  "guides_compile", "library"):
             return J({"state": A.knowledge.start_now(op)})
         return J({"error": "unknown"}, status=404)
 
