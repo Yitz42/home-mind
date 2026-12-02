@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.58.2
+Wikipedia pages the model named correctly were being dropped. Fixes found with the 0.58.1 traces:
+- **"The longest river in the world" answers "the longest river in Africa"** when the page is about a river in
+  Africa (the Nile). It used to count as a narrower area and lose to bridge pages that repeat "river" and "Africa".
+  The world's highest mountain, in Asia, still doesn't answer "highest mountain in Africa".
+- **"The most populous city in Canada" answers "the largest city in Canada"** (cities and towns only; "largest
+  country" is by area).
+- **"The highest hardness of any natural material"** answers "the hardest natural material", and "the largest
+  wingspan of any living bird" is a comparison class, not a narrower area.
+- **Portal, Template and other non-article pages are skipped.**
+- **A guessed page is checked against all of its text**, not only its first three paragraphs, even when another search
+  found it first ("Time management" names the Eisenhower matrix further down).
+- **Title guesses for more questions:** every who/which question, and "developed", "proposed", "reclassified",
+  "reigned", "sculpted" and the like.
+
 ## 0.58.1
 - **Why a Wikipedia page was or wasn't shown.** `passages()` can keep a trace of every page it looked at: which search
   found it (name, guess, meaning, word), whether the word check let it in, its score and superlative fit, and why it
