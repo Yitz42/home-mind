@@ -1166,18 +1166,18 @@ class Mind:
         "answer as one short sentence the way a Wikipedia article would state it. The sentence is only used to search, "
         "so give your best guess. Reply with JSON only: {\"titles\": [\"...\"], \"answer\": \"...\"}.")
 
-    async def _guess(self, model, question, voice=False, hyde=False):
+    async def _guess(self, model, question, voice=False, hyde=False, timeout=None):
         """0.58.0: (titles, made-up answer). With hyde the same call also writes a one-sentence answer, which
         knowledge searches by meaning (HyDE); without it this is _guess_titles with no answer."""
         if not hyde:
-            return await self._guess_titles(model, question, voice), None
+            return await self._guess_titles(model, question, voice, timeout=timeout), None
         from .knowledge import guess_worthy
         if not guess_worthy(question):
             return [], None
         try:
             r = await asyncio.wait_for(self.models.get(model).chat(
                 self.GUESS_HYDE_SYSTEM, [{"role": "user", "content": question}], max_tokens=140, temperature=0),
-                2.5 if voice else 8)
+                timeout or (2.5 if voice else 8))
             j = parse_json(r["text"]) or {}
         except Exception as e:  # noqa: BLE001
             log.info("title guess: %s", e)
@@ -1188,7 +1188,9 @@ class Mind:
         log.info("title guesses for %r: %s; answer: %r", question[:80], titles, (fake or "")[:120])
         return titles, fake
 
-    async def _guess_titles(self, model, question, voice=False):
+    async def _guess_titles(self, model, question, voice=False, timeout=None):
+        """timeout: seconds for the guess (default 2.5 by voice, 6 typed); the wiki bench can allow more to measure a
+        slower model's guesses apart from its speed (0.59.1)."""
         """0.57.0: the model's guesses at which articles answer a general fact question. They are only places to
         look: knowledge.passages() opens them by name and keeps them only when they hold the question's words, and
         the answer is still checked against what the pages say. Search alone missed pages whose words differ from
@@ -1199,7 +1201,7 @@ class Mind:
         try:
             r = await asyncio.wait_for(self.models.get(model).chat(
                 self.GUESS_SYSTEM, [{"role": "user", "content": question}], max_tokens=60, temperature=0),
-                2.5 if voice else 6)
+                timeout or (2.5 if voice else 6))
             titles = (parse_json(r["text"]) or {}).get("titles") or []
         except Exception as e:  # noqa: BLE001
             log.info("title guess: %s", e)
@@ -2261,9 +2263,9 @@ class Mind:
 
     # ---- tests --------------------------------------------------------------------------------------------------------
     def start_test(self, suite, arm="brain", model=None, seed=None, n=None, ingest="raw", keyed=False, expand=False,
-                   order="default", notes_first=False, variant=None, split=None):
+                   order="default", notes_first=False, variant=None, split=None, guess_timeout=None):
         if suite == "wiki":
-            return self._start_wiki(arm, model, n, variant or "now", split or "test")
+            return self._start_wiki(arm, model, n, variant or "now", split or "test", guess_timeout)
         if suite in ("think", "think-wide", "project", "project-wide", "project-hard") and \
                 getattr(self, "thinker", None) is not None:
             if suite in ("project", "project-wide", "project-hard"):
@@ -2302,7 +2304,7 @@ class Mind:
         task.add_done_callback(lambda _t, rid=run["id"]: self.jobs.pop(rid, None))    # finished runs live in the db
         return run
 
-    def _start_wiki(self, arm, model, n, variant, split):
+    def _start_wiki(self, arm, model, n, variant, split, guess_timeout=None):
         """The wiki bench (wikibench.py) in the background, saved like the other suites (0.58.0)."""
         from . import wikibench as WB
         kn = getattr(self, "knowledge", None)
@@ -2320,9 +2322,12 @@ class Mind:
             raise ValueError("the rerank variant needs the reranker's model: POST /api/knowledge/wiki_rerank downloads it")
         if kn is None or not getattr(kn, "archive", None):
             raise ValueError("the wiki suite needs offline Wikipedia downloaded")
+        if guess_timeout is not None and not 1 <= float(guess_timeout) <= 120:
+            raise ValueError("guess_timeout is 1 to 120 seconds")
         run = {"id": uuid.uuid4().hex[:10], "ts": time.time(), "suite": "wiki", "arm": arm,
                "model": model if WB.ARMS[arm] != "brain" else None, "seed": 0, "status": "running",
                "config": {"variant": variant, "split": split, "n": int(n) if n else None,
+                          "guess_timeout": float(guess_timeout) if guess_timeout else None,
                           "meaning_ready": getattr(kn, "sense", None) is not None},
                "summary": {}, "details": []}
         self.store.save_run(run)
@@ -2334,7 +2339,8 @@ class Mind:
 
         async def go():
             try:
-                details, summary = await WB.bench(self, kn, run["model"], arm, variant, split, n, progress)
+                details, summary = await WB.bench(self, kn, run["model"], arm, variant, split, n, progress,
+                                                  guess_timeout=float(guess_timeout) if guess_timeout else None)
                 run.update(details=details, summary=summary, status="done")
             except Exception as e:  # noqa: BLE001 - recorded on the run
                 run["status"] = "error"
