@@ -642,6 +642,79 @@ def riddle(question):
     return None
 
 
+_DAYS_PL = r"(mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays)"
+_WEEKDAY_COUNT = re.compile(r"^how many " + _DAYS_PL + r" (?:were there |are there |will there be |were |are |will be |"
+                            r"does |did |do |is |was )?(?:there )?(?:in |during )?(?:the year )?"
+                            r"(?:(january|february|march|april|may|june|july|august|september|october|november|"
+                            r"december),? )?(\d{4})(?: have| has| had)?$", re.I)
+
+
+def weekday_count(question, today=None):
+    """"How many Sundays were there in 2017?" -> 53; "how many Fridays in March 2027" -> 4 (0.53.5)."""
+    import calendar
+    q = (question or "").replace("\u2019", "'").strip().rstrip("?.! ")
+    m = _WEEKDAY_COUNT.search(q)
+    if not m:
+        return None
+    day = m.group(1).lower()[:-1]
+    wd = [d.lower() for d in _WEEK].index(day)
+    year = int(m.group(3))
+    if not 1 <= year <= 9999:
+        return None
+    months = [[mo.lower() for mo in _YEAR].index(m.group(2).lower()) + 1] if m.group(2) else range(1, 13)
+    n = 0
+    for mo in months:
+        n += sum(1 for d in range(1, calendar.monthrange(year, mo)[1] + 1) if date(year, mo, d).weekday() == wd)
+    when = f"{m.group(2).capitalize()} {year}" if m.group(2) else str(year)
+    t = today or date.today()
+    last = date(year, months[-1], calendar.monthrange(year, months[-1])[1])
+    verb = "were" if last < t else "are"
+    return f"{n}. There {verb} {n} {_WEEK[wd]}s in {when}."
+
+
+_FRAC = (r"((?:a |one[ -])?(?:half|third|quarter|fourth)(?: of)?|(?:two[ -]thirds|three[ -]quarters)(?: of)?|twice|double|"
+         r"three times|four times|\d+ times)")
+_FRAC_V = {"half": 0.5, "third": 1 / 3, "quarter": 0.25, "fourth": 0.25, "two-thirds": 2 / 3, "three-quarters": 0.75,
+           "twice": 2, "double": 2, "three times": 3, "four times": 4}
+_AGE_THEN = re.compile(r"\bwhen i was (\d{1,3}|[a-z]+(?:[ -][a-z]+)?)(?: years old)?,? (?:my |his |her |our )?"
+                       r"([a-z]+(?: [a-z]+)?) (?:was|would have been|would be|will be|is) " + _FRAC + r" my age\b", re.I)
+_AGE_NOW = re.compile(r"\b(?:now|today)(?:,)? i(?:'m| am) (\d{1,3}|[a-z]+(?:[ -][a-z]+)?)\b|"
+                      r"\bi(?:'m| am) (\d{1,3}|[a-z]+(?:[ -][a-z]+)?)(?: years old)? (?:now|today)\b", re.I)
+_AGE_ASK = re.compile(r"\bhow old (?:is|will be|would be) (?:my |his |her |our )?([a-z]+(?: [a-z]+)??)(?: now| today)?\s*$",
+                      re.I)
+
+
+def ages(question):
+    """The age-gap puzzle, by code: "When I was nine, my partner would have been one-third my age. Now I'm
+    twenty-six. How old is my partner?" -> 20. The gap between two ages never changes (0.53.5)."""
+    q = (question or "").replace("\u2019", "'").strip().rstrip("?.! ")
+    then, now, ask = _AGE_THEN.search(q), _AGE_NOW.search(q), _AGE_ASK.search(q)
+    if not (then and now and ask):
+        return None
+    who = then.group(2).lower()
+    if ask.group(1).lower() not in (who, who.split()[-1]):
+        return None
+    a = _small_number(then.group(1))
+    b = _small_number(now.group(1) or now.group(2))
+    f = re.sub(r"^(?:a |one[ -])|(?: of)$", "", then.group(3).lower())
+    f = re.sub(r"^(two|three) (thirds|quarters)$", r"\1-\2", f)
+    m = re.fullmatch(r"(\d+) times", f)
+    frac = int(m.group(1)) if m else _FRAC_V.get(f)
+    if a is None or b is None or frac is None or b < a:
+        return None
+    other_then = a * frac
+    if abs(other_then - round(other_then)) > 1e-9:
+        return None
+    gap = a - round(other_then)
+    other_now = b - gap
+    if other_now < 0:
+        return None
+    rel = f"{abs(gap)} year{'s' if abs(gap) != 1 else ''} {'younger' if gap > 0 else 'older'} than you"
+    if gap == 0:
+        rel = "the same age as you"
+    return f"{other_now}. Your {who} is {rel}, so when you're {b}, they're {other_now}."
+
+
 def direct(question, today=None):
     """(answer, tool) when code alone can answer the whole question, else None."""
     q = (question or "").strip().replace("’", "'")
@@ -654,6 +727,12 @@ def direct(question, today=None):
     rd = riddle(q)
     if rd:
         return rd, "riddle"
+    ag = ages(q)
+    if ag:
+        return ag, "ages"
+    wc = weekday_count(q, today)
+    if wc:
+        return wc, "date"
     # conversions: "convert 3.4 lb to g", "3.4 lb in grams", "how many grams in 3.4 pounds", "what is 350 F in C"
     m = re.fullmatch(r"(?:convert |what(?:'s| is) |how much is )?(-?\d[\d,]*(?:\.\d+)?)\s*(" + _UPAT + r")\s+"
                      r"(?:to|in|into|as)\s+(" + _UPAT + r")", ql)
