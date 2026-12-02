@@ -42,7 +42,8 @@ REFRESH_DAYS = 180
 UA = "HomeMind/1.0 (self-hosted Home Assistant add-on; downloads reference data once for offline answers)"
 VOYAGE_DIR = "https://download.kiwix.org/zim/wikivoyage/"
 VOYAGE_FLAVOUR = "wikivoyage_en_all_nopic"
-OSM_URL = "https://download.geofabrik.de/north-america/us/maryland-latest-free.shp.zip"
+GEOFABRIK_INDEX = "https://download.geofabrik.de/index-v1-nogeom.json"   # where each region's extract is now
+OSM_REGION = "us/maryland"
 OSM_LAYERS = ("gis_osm_pois_free_1", "gis_osm_pois_a_free_1", "gis_osm_pofw_free_1", "gis_osm_pofw_a_free_1",
               "gis_osm_transport_free_1", "gis_osm_transport_a_free_1", "gis_osm_traffic_free_1",
               "gis_osm_traffic_a_free_1")
@@ -150,12 +151,39 @@ def read_shp_points(data):
     return out
 
 
-def compile_osm(zpath, path, report=None):
-    rep = report if report is not None else {}
+def _places_db(path):
     if os.path.exists(path):
         os.remove(path)
     db = sqlite3.connect(path)
     db.execute("CREATE TABLE pois (id INTEGER PRIMARY KEY, name TEXT, fclass TEXT, lat REAL, lon REAL)")
+    return db
+
+
+def _places_done(db, n):
+    db.execute("CREATE INDEX pois_fclass ON pois (fclass)")
+    db.execute("CREATE VIRTUAL TABLE poi_names USING fts5 (name, content='pois', content_rowid='id')")
+    db.execute("INSERT INTO poi_names (rowid, name) SELECT id, name FROM pois WHERE name != ''")
+    _meta(db, version=LIBRARY_VERSION, built=time.time(), pois=n)
+    db.commit()
+    db.close()
+
+
+def compile_places(pbf, path, report=None):
+    """local.db from an .osm.pbf extract (what Geofabrik offers for a US state now)."""
+    from . import osmpbf
+    rep = report if report is not None else {}
+    rows = osmpbf.read_places(pbf, rep)
+    db = _places_db(path)
+    db.executemany("INSERT INTO pois (name, fclass, lat, lon) VALUES (?, ?, ?, ?)", rows)
+    _places_done(db, len(rows))
+    rep["pois"] = len(rows)
+    return rep
+
+
+def compile_osm(zpath, path, report=None):
+    """local.db from Geofabrik's free shapefiles, where a region still has them."""
+    rep = report if report is not None else {}
+    db = _places_db(path)
     n = 0
     with zipfile.ZipFile(zpath) as z:
         names = set(z.namelist())
@@ -176,12 +204,7 @@ def compile_osm(zpath, path, report=None):
             db.executemany("INSERT INTO pois (name, fclass, lat, lon) VALUES (?, ?, ?, ?)", rows)
             rep[layer] = len(rows)
             n += len(rows)
-    db.execute("CREATE INDEX pois_fclass ON pois (fclass)")
-    db.execute("CREATE VIRTUAL TABLE poi_names USING fts5 (name, content='pois', content_rowid='id')")
-    db.execute("INSERT INTO poi_names (rowid, name) SELECT id, name FROM pois WHERE name != ''")
-    _meta(db, version=LIBRARY_VERSION, built=time.time(), pois=n)
-    db.commit()
-    db.close()
+    _places_done(db, n)
     rep["pois"] = n
     return rep
 
@@ -836,23 +859,49 @@ class Library:
         self._part("travel", state="ready", file=name)
         return True
 
+    async def _osm_url(self):
+        """The region's extract from Geofabrik's index: its .osm.pbf, or its free shapefiles if that's all there is."""
+        import aiohttp
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120)) as s:
+            idx = json.loads(await self._get(s, GEOFABRIK_INDEX))
+        for feat in idx.get("features", []):
+            props = feat.get("properties") or {}
+            if props.get("id") == OSM_REGION or props.get("id") == OSM_REGION.split("/")[-1] and \
+                    "/us/" in (props.get("urls") or {}).get("pbf", ""):
+                urls = props.get("urls") or {}
+                if urls.get("pbf"):
+                    return urls["pbf"], "pbf"
+                if urls.get("shp"):
+                    return urls["shp"], "shp"
+        raise RuntimeError(f"{OSM_REGION} isn't in Geofabrik's index")
+
     async def _local(self, rw):
-        dest = os.path.join(self.raw, "maryland-free.shp.zip")
-        if os.path.exists(dest) and not zipfile.is_zipfile(dest):
-            os.remove(dest)                 # an earlier error page: fetch it again
-        if not os.path.exists(dest) and not await self._dl(OSM_URL, dest, rw):
+        for old in ("maryland-free.shp.zip",):          # 0.55.0/0.55.1 fetched an error page under this name
+            if os.path.exists(os.path.join(self.raw, old)):
+                os.remove(os.path.join(self.raw, old))
+        url, kind = await self._osm_url()
+        dest = os.path.join(self.raw, os.path.basename(urlparse(url).path))
+        if not os.path.exists(dest) and not await self._dl(url, dest, rw):
             return False
-        self._check_archive(dest, "zip")
         tmp = self.local_path + ".tmp"
-        rep = await asyncio.to_thread(compile_osm, dest, tmp)
+        if kind == "shp":
+            self._check_archive(dest, "zip")
+            rep = await asyncio.to_thread(compile_osm, dest, tmp)
+        else:
+            with open(dest, "rb") as f:
+                head = f.read(16)
+            if head[4:7] != b"\n\tO":                    # a BlobHeader starts: type "OSMHeader"
+                os.remove(dest)
+                raise RuntimeError(f"the download isn't an .osm.pbf file (starts {head!r})")
+            rep = await asyncio.to_thread(compile_places, dest, tmp)
         if not rep.get("pois"):
-            raise RuntimeError("no places read from the Maryland extract")
+            raise RuntimeError("no places read from the extract")
         if self.local is not None:
             self.local.db.close()
             self.local = None
         os.replace(tmp, self.local_path)
-        os.remove(dest)                     # 300+ MB of shapefiles; local.db keeps what's used
-        self._part("local", state="ready", **rep)
+        os.remove(dest)                     # hundreds of MB; local.db keeps what's used
+        self._part("local", state="ready", source=os.path.basename(dest), **rep)
         return True
 
     async def _catalog(self, rw):
