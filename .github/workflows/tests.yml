@@ -146,6 +146,8 @@ jobs:
         run: python tests/test_wikisense.py
       - name: Wikipedia mixed search, made-up answer search and the wiki bench
         run: python tests/test_wikibench.py
+      - name: Wikipedia reranker (numpy cross-encoder against transformers)
+        run: python tests/test_rerank.py
       - name: Recipe nutrition converter (tools)
         run: python tests/test_convert_recipes.py
       - name: Today screen data

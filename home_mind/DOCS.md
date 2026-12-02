@@ -1267,6 +1267,7 @@ you turn them on are listed after the tables.
 | `knowledge_wikipedia` | on | Offline Wikipedia |
 | `knowledge_wiki_meaning` | on | Wikipedia by meaning |
 | `knowledge_wiki_fusion` | off | Wikipedia mixed search: the searches merged by rank before articles are read (see the `wiki` test suite) |
+| `knowledge_wiki_rerank` | off | Wikipedia reranker: a cross-encoder orders the passages by whether they answer the question (91 MB model; see the `wiki` test suite) |
 | `knowledge_wiki_hyde` | off | Wikipedia search with a made-up answer (HyDE), typed fact questions only (see the `wiki` test suite) |
 | `knowledge_window` | `00:00-07:00` | Download window |
 | `knowledge_science` | on | Science data (Wikidata, NIST, ProofWiki) |
