@@ -171,6 +171,12 @@ check("wikipedia: 'the provided reference' reads as Wikipedia",
       M.ref_to_wiki("According to the 2026 census in the reference, it is 394,324.") == "According to the 2026 census in Wikipedia, it is 394,324." and
       M.ref_to_wiki("It is Keir Starmer, according to a 2026 Wikipedia reference.") == "It is Keir Starmer, according to Wikipedia." and
       M.unclaim_wiki(M.ref_to_wiki("It opened in 1966, based on the REFERENCE passages.")) == "It opened in 1966.")
+check("wikipedia: talk of what 'the provided memory notes' hold leaves the answer (0.57.2)",
+      M.drop_notes_talk("I couldn't confirm this in Wikipedia, but the provided memory notes do not contain information "
+                        "about who was the first American to orbit the Earth. According to general knowledge, that was "
+                        "John Glenn.") == "I couldn't confirm this in Wikipedia. According to general knowledge, that was John Glenn." and
+      M.drop_notes_talk("The provided notes don't mention coffee. Brazil produces the most.") == "Brazil produces the most." and
+      M.drop_notes_talk("Brazil is the largest producer.") == "Brazil is the largest producer.")
 from homemind.knowledge import _cover, _phrases, WHEN_Q
 _Q = "What is the highest mountain in Spain?"
 _T = {"highest", "mountain", "spain"}
