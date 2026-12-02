@@ -98,13 +98,26 @@ SYN = {
     "tallest": ("tallest", "highest"),
     "biggest": ("biggest", "largest"),
     "largest": ("largest", "biggest"),
+    "tall": ("tall", "height", "elevation"),
+    "high": ("high", "height", "elevation"),
+    "far": ("far", "distance"),
+    "deep": ("deep", "depth"),
 }
 WHEN_Q = re.compile(r"\b(?:when|what year|which year|what date|how long ago)\b", re.I)
 YEAR = re.compile(r"\b(?:1\d{3}|20\d{2})\b")
+# questions whose answer is a number: a sentence with a number is likelier to hold it (0.53.9)
+HOW_MUCH_Q = re.compile(r"\b(?:how (?:many|much|far|tall|high|deep|long|big|large|old|heavy|wide|fast)|population|"
+                        r"area|height|elevation|depth|length|distance|size|weight|temperature)\b", re.I)
+NUMBER = re.compile(r"\d")
+
+
+def _stem(w):
+    """A long word's stem, so "population" also finds "populated" and "president" finds "presidency" (0.53.9)."""
+    return w[:len(w) - 3] if len(w) >= 8 else w
 
 
 def _has(low, t):
-    return any(re.search(rf"\b{re.escape(w)}", low) for w in SYN.get(t, (t,)))
+    return any(re.search(rf"\b{re.escape(_stem(w))}", low) for w in SYN.get(t, (t,)))
 
 
 def _phrases(question):
@@ -115,7 +128,7 @@ def _phrases(question):
             if a not in STOP and b not in STOP and len(a) > 2 and len(b) > 2]
 
 
-def _cover(text, terms, exact, phrases=(), when=False, light=()):
+def _cover(text, terms, exact, phrases=(), when=False, light=(), number=False):
     """How much of the question a piece of text holds: each question word (or a word that means the same) counts 1,
     a number 2, a pair of question words side by side 1 more, and a year 1 more when the question asks when. light:
     words the article is about, which half its sentences repeat ("University of Maryland, Baltimore County"); they
@@ -124,6 +137,8 @@ def _cover(text, terms, exact, phrases=(), when=False, light=()):
     n = sum((2 if t in exact else 1) * (0.5 if t in light else 1) for t in terms if _has(low, t))
     n += sum(1 for ph in phrases if not all(w in light for w in ph.split()) and re.search(rf"\b{re.escape(ph)}", low))
     if when and n and YEAR.search(text):
+        n += 1
+    elif number and n and NUMBER.search(text):
         n += 1
     return n
 
@@ -693,10 +708,50 @@ class Knowledge:
     @staticmethod
     def _text(raw):
         h = raw.decode("utf-8", "replace")
-        h = re.sub(r"(?is)<(script|style|table|sup)[^>]*>.*?</\1>", " ", h)
+        h = re.sub(r"(?is)<(script|style|sup)[^>]*>.*?</\1>", " ", h)
+        box = Knowledge._infobox(h)
+        h = re.sub(r"(?is)<table[^>]*>.*?</table>", " ", h)
         paras = re.findall(r"(?is)<p[^>]*>(.*?)</p>", h)
         txt = [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", p))).strip() for p in paras]
-        return [t for t in txt if len(t) > 40]
+        txt = [t for t in txt if len(t) > 40]
+        # the infobox goes after the intro, so the article still starts with its own first sentence
+        return txt[:1] + [box] + txt[1:] if box and txt else txt
+
+    @staticmethod
+    def _infobox(h):
+        """The article's infobox as one paragraph of "Label: value." sentences. It holds the numbers an intro often
+        leaves out (Iceland's population, a mountain's elevation, when a university was established) and used to be
+        thrown away with the other tables (0.53.9)."""
+        m = re.search(r"(?is)<table[^>]*class=\"[^\"]*\binfobox\b[^\"]*\"[^>]*>(.*?)</table>", h)
+        if not m:
+            return ""
+
+        def clean(x):
+            x = re.sub(r"(?is)<br\s*/?>|</li>", "; ", x)
+            x = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", x))).strip(" ;\u2022\xa0")
+            return re.sub(r"\s*\[\d+\]|\s+(?=[,;.)])", "", x)
+        out, group = [], ""
+        for row in re.findall(r"(?is)<tr[^>]*>(.*?)</tr>", m.group(1)):
+            th = re.search(r"(?is)<th[^>]*>(.*?)</th>", row)
+            td = re.search(r"(?is)<td[^>]*>(.*?)</td>", row)
+            label = clean(th.group(1)) if th else ""
+            if th and not td:
+                group = label                                   # "Population", then "• 2025 estimate" under it
+                continue
+            if not td or not label:
+                continue
+            value = clean(td.group(1))
+            if not value:
+                continue
+            bullet = th and html.unescape(re.sub(r"<[^>]+>", "", th.group(1))).strip(" \xa0").startswith("\u2022")
+            if bullet and group:
+                label = f"{group}, {label}"
+            elif not bullet:
+                group = label
+            out.append(f"{label[:60]}: {value[:150].rstrip('.')}.")
+            if len(out) >= 30:
+                break
+        return " ".join(out)
 
     def passages(self, question, n=2, chars=700, personal_ok=False):
         """The best paragraphs for a general question: each article's intro, plus its paragraph that shares the most
@@ -711,6 +766,7 @@ class Knowledge:
         # numbers and ordinals ("13th", "1979") pin the article down: worth more than a common word (0.53.7)
         exact = {t for t in terms if re.search(r"\d", t)}
         phrases, when = _phrases(question), bool(WHEN_Q.search(question or ""))
+        number = bool(HOW_MUCH_Q.search(question or ""))
 
         def take(arts, pool, deep=False):
             for art in arts:
@@ -730,8 +786,9 @@ class Knowledge:
                         continue
                 elif not (terms & title_terms) and sum(1 for t in terms if t in body) < max(1, len(terms) // 2):
                     continue                               # off-topic hit
-                text = self._focus(paras, terms, exact, chars, phrases=phrases, when=when, depth=80 if deep else 12)
-                cover = _cover(text, terms, exact, phrases, when)
+                text = self._focus(paras, terms, exact, chars, phrases=phrases, when=when, depth=80 if deep else 12,
+                                   number=number)
+                cover = _cover(text, terms, exact, phrases, when, number=number)
                 pool.append((cover, len(pool), {"title": art["title"], "text": text}))
 
         words = [w for w in re.findall(r"[A-Za-z0-9'-]+", question) if w.lower() not in STOP and len(w) > 2]
@@ -755,7 +812,7 @@ class Knowledge:
         return out
 
     @staticmethod
-    def _focus(paras, terms, exact, chars, phrases=(), when=False, depth=12):
+    def _focus(paras, terms, exact, chars, phrases=(), when=False, depth=12, number=False):
         """The article's first sentence, then its sentences that hold the most question words, in article order, up
         to chars. A long intro used to fill the whole passage: "highest mountain in Spain" got Spain's borders and
         never the sentence naming Teide (0.53.7)."""
@@ -770,7 +827,7 @@ class Knowledge:
         light = {t for t in terms if _has(first[2].lower(), t)}
 
         def score(x):
-            return _cover(x, terms, exact, phrases, when, light)
+            return _cover(x, terms, exact, phrases, when, light, number)
         if len(paras[0]) <= chars // 2:
             # a short intro goes in whole, as before
             head = [x for x in sents if x[0] == 0]

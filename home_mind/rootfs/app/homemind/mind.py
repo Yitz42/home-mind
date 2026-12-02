@@ -645,16 +645,23 @@ CODEISH_Q = re.compile(r"\b(?:code|password|pin|combo|combination|locker|wifi|wi
 _WIKI_CLAIM = re.compile(r"(?:,\s*|\s+)(?:according to|as per|per|from|based on) (?:the |a |an )?(?:offline )?(?:wikipedia|"
                          r"encyclopedia)(?: (?:snapshot|passages?|article|reference))?(?=[.!?,;]|$)|"
                          r"^(?:according to|as per|per|based on) (?:the |a |an )?(?:offline )?(?:wikipedia|encyclopedia)"
-                         r"(?: (?:snapshot|passages?|article|reference))?,\s*", re.I)
+                         r"(?: (?:snapshot|passages?|article|reference))?,\s*|"
+                         r"\b(?:according to|as per|per) (?:the )?(?:offline )?wikipedia,?\s+(?=[a-z])", re.I)
 
 
-_REF_CLAIM = re.compile(r"\b(according to|as per|per|based on|from) (?:the |these )?(?:provided |given |offline )?"
-                        r"(?:reference|REFERENCE)(?: (?:passages?|material|text|block|section))?\b", re.I)
+_REF_CLAIM = re.compile(r"\b(according to|as per|per|based on|from) (?:the |these |a |an )?(?:provided |given |offline )?"
+                        r"(?:\d{4} )?(?:(?:offline )?wikipedia (?:reference|passage|snapshot|article)s?|"
+                        r"(?:reference|REFERENCE)(?: (?:passages?|material|text|block|section))?)\b", re.I)
+
+
+_REF_SEEN = re.compile(r"\b(?:as )?(?:confirmed|stated|shown|given|noted|mentioned|listed) (?:by|in) (?:the |a |an )?"
+                       r"(?:provided |given )?(?:reference|REFERENCE)(?: (?:passages?|material|text))?\b", re.I)
 
 
 def ref_to_wiki(text):
     """"according to the provided reference" names a block of the prompt; the reader knows it as Wikipedia (0.53.8)."""
-    return _REF_CLAIM.sub(lambda m: f"{m.group(1)} Wikipedia", text or "")
+    out = _REF_CLAIM.sub(lambda m: f"{m.group(1)} Wikipedia", text or "")
+    return _REF_SEEN.sub("according to Wikipedia", out)
 
 
 def unclaim_wiki(text):
@@ -1833,7 +1840,8 @@ class Mind:
                        "confirm rather than guessing.")
         if use_brain and "REFERENCE (offline Wikipedia" in (ctx or ""):
             sysmsg += (" REFERENCE passages come from an offline encyclopedia: use them for general facts the memory "
-                       "notes don't cover, never for facts about the user, and say an answer came from Wikipedia.")
+                       "notes don't cover, never for facts about the user, and end an answer taken from them with "
+                       "'according to Wikipedia'.")
         general = bool(use_brain and system is None and general_question(question, ctx))
         if general:
             sysmsg = sysmsg.replace("If the notes do not hold the answer, say you don't know. ", "") + GENERAL_SYSTEM
