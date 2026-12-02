@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.53.9
+- **Wikipedia infoboxes are read.** The box at the top right of an article (population, area, elevation, when a place
+  or school was established) was thrown away with the other tables, so "What is the population of Iceland?" got
+  "under two million" from a sentence about its currency. The infobox now comes right after the intro as
+  "Population, 2025 estimate: 389,444." lines, and a question that asks for a number prefers sentences that have one.
+- **Long question words find their other forms.** "Population" also finds "populated", "president" finds
+  "presidency".
+- **"According to a REFERENCE passage", "as confirmed by the reference passage" and "according to a 2026 Wikipedia
+  reference" read as "according to Wikipedia"**, and the model is told to end such answers with exactly that. A
+  mid-sentence "according to Wikipedia it stands at..." is dropped too when the passages don't hold it.
+- **"How tall" finds "elevation" and "height"**, "how far" finds "distance", "how deep" finds "depth".
+
 ## 0.53.8
 - **The Wikipedia sentence that answers wins over ones that only repeat the name.** In an article about UMBC every
   sentence says "University of Maryland, Baltimore County", so the planning in the 1950s filled the passage and the

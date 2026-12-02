@@ -53,6 +53,14 @@ def make_zim(path):
                         "<p>The Eiffel Tower is a wrought-iron lattice tower on the Champ de Mars in Paris, France, "
                         "named after the engineer Gustave Eiffel.</p><p>It was constructed from 1887 to 1889 as the "
                         "centerpiece of the 1889 World's Fair, and is 330 metres tall.</p>"))
+        c.add_item(Page("Iceland", "Iceland",
+                        '<table class="infobox ib-country"><tr><th colspan="2">Iceland</th></tr>'
+                        '<tr><th scope="row">Capital</th><td>Reykjav\u00edk</td></tr>'
+                        '<tr><th colspan="2">Population</th></tr>'
+                        '<tr><th scope="row">&#8226;&nbsp;2025 estimate</th><td>389,444<sup>[3]</sup></td></tr>'
+                        '</table><p>Iceland is a Nordic island country between the Arctic Ocean and the North '
+                        'Atlantic Ocean, on the Mid-Atlantic Ridge between Europe and North America.</p><p>The 1707 '
+                        'smallpox epidemic is estimated to have killed a quarter of the population of the island.</p>'))
         c.add_item(Page("Cookie_dough", "Cookie dough",
                         "<p>Cookie dough is an uncooked mixture of cookie ingredients, eaten raw by some people or "
                         "baked into cookies.</p><p>Eating raw cookie dough carries a risk of food poisoning from raw "
@@ -180,6 +188,8 @@ async def main():
     assert res and res[0]["title"] == "Eiffel Tower", res
     ps = k2.passages("How tall is the Eiffel Tower?")
     assert ps and "330 metres" in ps[0]["text"], ps                     # intro + the paragraph with the answer
+    ps = k2.passages("What is the population of Iceland?")              # the infobox holds the number (0.53.9)
+    assert ps and ps[0]["title"] == "Iceland" and "2025 estimate: 389,444" in ps[0]["text"], ps
     assert k2.passages("where did I put my tower key?") == []           # about the user: no encyclopedia
     ref = k2.reference_lines("What is a chickpea?")
     assert ref.startswith("REFERENCE (offline Wikipedia, 2026-10") and "legume" in ref, ref

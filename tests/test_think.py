@@ -155,6 +155,7 @@ check("wikipedia: the claim is taken off an unbacked answer",
       M.unclaim_wiki("The 13th president was Abraham Lincoln, according to Wikipedia.") ==
       "The 13th president was Abraham Lincoln." and
       M.unclaim_wiki("According to Wikipedia, Paris is the capital.") == "Paris is the capital." and
+      M.unclaim_wiki("It is not in your notes, but according to Wikipedia it is 5,895 m.") == "It is not in your notes, but it is 5,895 m." and
       M.unclaim_wiki("Iceland has about 395,000 people, according to a Wikipedia reference.") ==
       "Iceland has about 395,000 people.")
 _LONG = ("Spain is a country in Southern and Western Europe. " + "It has many regions and a long coast. " * 20)
@@ -165,6 +166,9 @@ check("wikipedia: a long intro leaves room for the sentence that answers", "Teid
 check("wikipedia: 'the provided reference' reads as Wikipedia",
       M.ref_to_wiki("Torre Cerredo is 2,650 m, according to the provided reference.") ==
       "Torre Cerredo is 2,650 m, according to Wikipedia." and
+      M.ref_to_wiki("It is 384,400 km away, according to a REFERENCE passage.") == "It is 384,400 km away, according to Wikipedia." and
+      M.ref_to_wiki("It was Grover Cleveland, as confirmed by the reference passage.") == "It was Grover Cleveland, according to Wikipedia." and
+      M.ref_to_wiki("It is Keir Starmer, according to a 2026 Wikipedia reference.") == "It is Keir Starmer, according to Wikipedia." and
       M.unclaim_wiki(M.ref_to_wiki("It opened in 1966, based on the REFERENCE passages.")) == "It opened in 1966.")
 from homemind.knowledge import _cover, _phrases, WHEN_Q
 _Q = "What is the highest mountain in Spain?"
