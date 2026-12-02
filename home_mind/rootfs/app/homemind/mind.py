@@ -1078,7 +1078,8 @@ class Mind:
         kn = getattr(self, "knowledge", None)
         if kn and store is self.store:
             try:
-                ref = await asyncio.to_thread(kn.reference_lines, question)
+                guesses = await self._guess_titles(model, question, voice) if model else []
+                ref = await asyncio.to_thread(kn.reference_lines, question, guesses)
             except Exception:  # noqa: BLE001
                 ref = ""
             if ref:
@@ -1134,6 +1135,28 @@ class Mind:
 
     RERANK_SYSTEM = ("Rank the numbered memory notes by how well each answers the question, best first. A note that "
                      "only shares a word but is about something else ranks low. Reply with JSON only: {\"order\": [3, 1, 2]}.")
+
+    GUESS_SYSTEM = ("Name up to 3 exact English Wikipedia article titles most likely to answer the question, the "
+                    "article about the answer itself first (for \"Who was the first woman in space?\": "
+                    "\"Valentina Tereshkova\"). Reply with JSON only: {\"titles\": [\"...\"]}.")
+
+    async def _guess_titles(self, model, question, voice=False):
+        """0.57.0: the model's guesses at which articles answer a general fact question. They are only places to
+        look: knowledge.passages() opens them by name and keeps them only when they hold the question's words, and
+        the answer is still checked against what the pages say. Search alone missed pages whose words differ from
+        the question's ("first woman in space" never finds Tereshkova's article). A bad reply means no guesses."""
+        from .knowledge import guess_worthy
+        if not guess_worthy(question):
+            return []
+        try:
+            r = await asyncio.wait_for(self.models.get(model).chat(
+                self.GUESS_SYSTEM, [{"role": "user", "content": question}], max_tokens=60, temperature=0),
+                2.5 if voice else 4)
+            titles = (parse_json(r["text"]) or {}).get("titles") or []
+        except Exception as e:  # noqa: BLE001
+            log.info("title guess: %s", e)
+            return []
+        return [str(t).strip() for t in titles if isinstance(t, str) and t.strip()][:3]
 
     async def _rerank(self, name, question, hits, n=10):
         """#54: a model re-orders the top notes (a cross-encoder's job, done by a small LLM: option rerank_model).
@@ -1856,6 +1879,11 @@ class Mind:
             sysmsg += (" REFERENCE passages come from an offline encyclopedia: use them for general facts the memory "
                        "notes don't cover, never for facts about the user, and end an answer taken from them with "
                        "'according to Wikipedia'.")
+            if "[NARROWER:" in ctx:
+                sysmsg += (" A passage marked NARROWER answers a smaller question than the one asked (\"first British "
+                           "woman\" is not \"first woman\", \"largest internal organ\" is not \"largest organ\"): "
+                           "never give its subject as the answer. Answer from another passage that fits, or from what "
+                           "you know if none does, saying the encyclopedia didn't confirm it.")
         if use_brain and WORLD_TAG in (ctx or ""):
             sysmsg += (" REFERENCE DATA lines on common sense, places and words are general facts: for an everyday "
                        "question, think about what physically has to happen (what must go where, which way up a "

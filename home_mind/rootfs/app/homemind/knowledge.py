@@ -102,6 +102,24 @@ CODEISH = re.compile(r"\b(?:code|password|pin|combo|combination|locker|wifi|wi-f
 
 def about_user(question):
     return bool(ABOUT_USER.search((question or "").replace("’", "'")))
+
+
+GUESS_Q = re.compile(r"^\s*(?:who|what|which|where|when|in (?:what|which)|how (?:many|tall|long|big|old|deep|high|far|fast))\b",
+                     re.I)
+_HOMEISH = re.compile(r"\b(?:turn(?:ed)?|lights|light (?:is |was )?(?:on|off)|lamp|thermostat|temperature in|door|lock|sensor|kitchen|bedroom|"
+                      r"living room|garage|basement|today|tonight|tomorrow|yesterday|weather|forecast|remind|timer|"
+                      r"alarm|list|calendar|battery|nightlight|tv|vacuum|camera)\b", re.I)
+_FACTY = re.compile(r"\b(?:first|invent\w*|discover\w*|found(?:ed|er)|wrote|written|painted|composed|capital|"
+                    r"named|called|known as|record|won|holds?)\b", re.I)
+
+
+def guess_worthy(question):
+    """A general fact question worth asking the model for article titles first (0.57.0): "who/what/which ..." with a
+    superlative, a first, a name or the like, not about the user or the house."""
+    q = (question or "").strip()
+    if not GUESS_Q.search(q) or about_user(q) or CODEISH.search(q) or _HOMEISH.search(q):
+        return False
+    return bool(superlative(q) or _FACTY.search(q) or re.search(r"(?<!^)\b[A-Z][a-z]{2,}", q))
 PERSONAL_WORDS = {"my", "me", "i", "i'm", "i've", "i'd", "mine", "our", "we", "us", "myself", "you", "your"}
 VERB_WORDS = set("eat eats eating drink take taking make makes use using get safe good bad okay ok work works happen "
                  "happens mean means know tell explain need should would will have has had been being".split())
@@ -245,7 +263,13 @@ def _noun_near(words, noun):
     return any(w.startswith(st) for w in words)
 
 
-def sup_mentions(text, sup, title="", tail=()):
+# words between a superlative and its noun that don't narrow it: "the largest living land animal" still answers "the
+# largest land animal"; "the largest internal organ", "the first British woman" or "the largest bony fish" don't (0.57.0)
+_FILLER = set("known living extant recorded surviving existing natural true confirmed documented verified overall total "
+              "single present-day currently still ever wild individual measured officially".split())
+
+
+def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None):
     """How a passage's own superlatives fit the question's: "good" when one names the same thing over the same area
     ("the highest mountain in Africa", "the world's tallest waterfall"), "bad" when they all cover a narrower or other
     area ("in southern Africa", "in the Democratic Republic of the Congo") or a lower rank ("second highest"), None
@@ -265,8 +289,21 @@ def sup_mentions(text, sup, title="", tail=()):
         head = re.findall(r"[^\W\d_][\w-]*", clause[:pm.start()] if pm else clause)[:6]
         if not _noun_near(head, noun):
             continue                       # "the tallest dog" doesn't answer "the tallest animal"
+        if qwords is not None:
+            st = _stem(noun)[:max(4, len(_stem(noun)) - 1)]
+            at = next(i for i, w in enumerate(head) if w.startswith(st))
+            extra = [w for w in head[:at] if w not in qwords and w not in _FILLER and w not in STOP
+                     and not any(w.startswith(q[:max(4, len(q) - 1)]) for q in qwords if len(q) > 3)]
+            if extra:
+                bad = True                 # "the largest internal organ", "the first British woman in space"
+                if why is not None:
+                    why.append(" ".join([m.group(0)] + head[:at + 1]))
+                continue
         if _ORDINAL.search(pre) or re.search(r"\bone of the\s*$", pre):
             bad = True
+            if why is not None:
+                why.append((_ORDINAL.search(pre).group(0) if _ORDINAL.search(pre) else "one of the ") +
+                           m.group(0) + " " + " ".join(head[:2]))
             continue
         tf = _tail_fit(low[m.end():cut.start() if cut else m.end() + 160], tail) if tail else None
         if tf == "missing":
@@ -930,10 +967,12 @@ class Knowledge:
                 break
         return " ".join(out)
 
-    def passages(self, question, n=2, chars=700, personal_ok=False):
+    def passages(self, question, n=2, chars=700, personal_ok=False, guesses=()):
         """The best paragraphs for a general question: each article's intro, plus its paragraph that shares the most
         words with the question. If the first search finds nothing on topic, shorter search words are tried (the
-        longest run of plain words, then the rarest single words). personal_ok: for a search a model words itself."""
+        longest run of plain words, then the rarest single words). personal_ok: for a search a model words itself.
+        guesses: article titles the model thinks answer it ("Valentina Tereshkova"), opened by name and kept only
+        when they hold the question's words, so a guess is checked, never taken on trust (0.57.0)."""
         if not self.archive or (not personal_ok and about_user(question)):
             return []
         terms = {w for w in re.findall(r"[a-z0-9]+", (question or "").lower()) if w not in STOP and len(w) > 2}
@@ -946,8 +985,12 @@ class Knowledge:
         number = bool(HOW_MUCH_Q.search(question or ""))
         sup = superlative(question)
         tail = sup_tail(question) if sup else []
+        qwords = set(re.findall(r"[a-z0-9]+", (question or "").lower()))
+        guesses = [g for g in (guesses or []) if isinstance(g, str) and 2 < len(g) < 80][:3]
+        if guesses:
+            n = max(n, 3)
 
-        def take(arts, pool, deep=False):
+        def take(arts, pool, deep=False, bonus=0):
             for art in arts:
                 key = art.get("path") or art["title"]
                 if key in seen:
@@ -968,11 +1011,15 @@ class Knowledge:
                 text = self._focus(paras, terms, exact, chars, phrases=phrases, when=when, depth=80 if deep else 12,
                                    number=number, sup=sup)
                 cover = _cover(text, terms, exact, phrases, when, number=number)
-                fit = sup_mentions(text, sup, art["title"], tail)
+                why = []
+                fit = sup_mentions(text, sup, art["title"], tail, qwords=qwords, why=why)
                 # a page whose own superlative covers the area asked about answers it; one that only says "highest in
                 # southern Africa" or "second highest" doesn't, however many words it shares (0.56.2)
                 cover += 4 if fit == "good" else (-3 if fit == "bad" else 0)
-                pool.append((cover, len(pool), {"title": art["title"], "text": text, "fit": fit}))
+                p = {"title": art["title"], "text": text, "fit": fit}
+                if fit == "bad" and why:
+                    p["narrower"] = why[0]
+                pool.append((cover + bonus, len(pool), p))
 
         words = [w for w in re.findall(r"[A-Za-z0-9'-]+", question) if w.lower() not in STOP and len(w) > 2]
         caps = " ".join(w for w in words if w[0].isupper())          # names are the best title search
@@ -980,6 +1027,10 @@ class Knowledge:
         # the article a name in the question points at is read to the end: "highest mountain in Spain" is answered
         # far down in Spain's geography, not in its intro (0.53.8)
         take(self.search(caps, limit=2) if caps else [], pool, deep=True)
+        for g in guesses:
+            # the model's own answer, checked against its page: the search finds pages about the topic ("Reis
+            # telephone"), the guess finds the page about the answer ("Alexander Graham Bell") (0.57.0)
+            take(self.search(g, limit=1), pool, bonus=1)
         # a superlative question reads more pages: the one that answers it is often fourth or fifth by meaning,
         # behind pages about the highest mountain of one country (0.56.2)
         take(self.meaning_articles(question, k=n + (9 if sup else 3)), pool)
@@ -1133,17 +1184,20 @@ class Knowledge:
         return {"snapshot": getattr(self, "wiki_date", ""), "passages": ps or [], **({"data": data} if data else {}),
                 **({} if ps or data else {"note": "nothing on topic; try other words, like an article title"})}
 
-    def reference_lines(self, question):
+    def reference_lines(self, question, guesses=()):
         from .science import block
         from .worldkb import block as world_block
         from .guides import block as guides_block
         from .library import block as library_block
         parts = [block(self.science_lines(question)), world_block(self.world_lines(question)),
                  guides_block(self.guide_passages(question)), library_block(self.library_lines(question))]
-        ps = self.passages(question)
+        ps = self.passages(question, guesses=guesses)
         if ps:
             parts.append(f"REFERENCE (offline Wikipedia, {getattr(self, 'wiki_date', '')} snapshot; general facts, "
-                         f"not about the user):\n" + "\n".join(f"- {p['title']}: {p['text']}" for p in ps))
+                         f"not about the user):\n" + "\n".join(
+                             f"- {p['title']}: {p['text']}" + (f" [NARROWER: this page says \"{p['narrower']}\", "
+                                                               f"a smaller question than the one asked]"
+                                                               if p.get("narrower") else "") for p in ps))
         return "\n\n".join(p for p in parts if p)
 
     @staticmethod
@@ -1158,6 +1212,20 @@ class Knowledge:
             return []
         if not Knowledge.supported(block, answer, question):
             return []
+        # credit the pages whose own lines hold the answer's names and numbers, not just the first page shown:
+        # "Valentina Tereshkova" credits her article, not Helen Sharman's that came up first (0.57.0)
+        a = re.sub(r"\b(?:according to|from|per|as per) (?:the |a |an )?(?:offline )?(?:wikipedia|encyclopedia)\b",
+                   " ", answer or "", flags=re.I)
+        asked = (question or "").lower()
+        marks = {w.lower() for w in re.findall(r"\b[A-Z][a-z]{2,}\b", a)} | \
+            {n.replace(",", "") for n in re.findall(r"\b\d[\d,]{2,}\b", a)}
+        marks = {m for m in marks if m not in asked and m not in ("wikipedia", "the", "this", "according", "it")}
+        lines = {m.group(1).strip(): m.group(2).lower().replace(",", "")
+                 for m in re.finditer(r"(?m)^- ([^:\n]{1,200}): (.*)$", block)}
+        if marks:
+            score = {t: sum(1 for w in marks if w in (t.lower() + " " + lines.get(t, ""))) for t in titles}
+            used = sorted((t for t in titles if score[t]), key=lambda t: -score[t])
+            return [{"title": f"Wikipedia: {t}", "kind": "wikipedia"} for t in used[:2]]
         low = (answer or "").lower()
         used = [t for t in titles if any(w in low for w in re.findall(r"[a-z0-9]{3,}", t.lower()))]
         return [{"title": f"Wikipedia: {t}", "kind": "wikipedia"} for t in (used or titles[:1])[:2]]
