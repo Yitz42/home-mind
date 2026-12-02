@@ -249,7 +249,13 @@ def plain_link(app, A):
     r = call_tool("mind_recall", {"query": "what is the garage door code"})
     check("mind_recall shows the code that's asked for", "4417" in r["content"][0]["text"], r["content"][0]["text"][:300])
     r = call_tool("mind_get", {"id": nid})
-    check("mind_get hides every secret value", "4417" not in r["content"][0]["text"], r["content"][0]["text"][:300])
+    # only the text fields: a timestamp's digits can hold "4417" by chance
+    _txt = r["content"][0]["text"]
+    try:
+        _vals = [v for v in json.loads(_txt).values() if isinstance(v, str)]
+    except ValueError:
+        _vals = [_txt]
+    check("mind_get hides every secret value", not any("4417" in v for v in _vals), _txt[:300])
     r = call_tool("mind_get", {"id": nid}, how="lan")
     check("the owner's own client sees the note whole", "4417" in r["content"][0]["text"], r["content"][0]["text"][:300])
 

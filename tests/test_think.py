@@ -215,6 +215,22 @@ check("superlative: the world, and the thing asked about",
               _SUPQ("Who was the first woman to win a Nobel Prize?")) == "bad")
 check("superlative: the article about the area itself fits",
       _SM("The highest mountain is Mont Blanc.", _SUPQ("What is the highest mountain in the Alps?"), "Alps") == "good")
+from homemind.knowledge import sup_tail as _STAIL  # noqa: E402
+_SN = _SUPQ("Who was the first woman to win a Nobel Prize?")
+_TN = _STAIL("Who was the first woman to win a Nobel Prize?")
+_SL = _SUPQ("What is the highest mountain in the Alps?")
+check("superlative: the words after the thing count too (any Nobel Prize, not one kind)",
+      _TN == ["nobel", "prize"] and
+      _SM("She was the first woman to be awarded the Nobel Peace Prize.", _SN, "", _TN) == "bad" and
+      _SM("She became the first woman and first Swede to be awarded the prize.", _SN, "", _TN) is None and
+      _SM("She was the first woman to win a Nobel Prize, and the first person to win twice.", _SN, "", _TN) == "good",
+      _TN)
+check("superlative: a second area after 'and' is read, and the world only in the first part",
+      _SM("Parseierspitze is, at 3,036 m tall, the highest mountain and the only three-thousander of the Northern "
+          "Limestone Alps.", _SL, "Parseierspitze") == "bad" and
+      _SM("The Alps are a mountain system in Europe. Highest point Peak: Mont Blanc.", _SL, "Alps") == "good" and
+      _SM("It is the highest mountain in Africa and the highest free-standing mountain above sea level in the world.",
+          _SA) == "good")
 _SB = ("REFERENCE (offline Wikipedia, 2026 snapshot; general facts, not about the user):\n"
        "- Angel Falls: Angel Falls is a waterfall in Venezuela. It is the world's tallest uninterrupted waterfall.")
 check("superlative: a made-up name isn't held, and the passage sentence answers instead",
