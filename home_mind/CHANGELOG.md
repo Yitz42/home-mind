@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.53.1
+- **Lookup topics are free text again.** Held to the list of real topics (0.53.0), qwen 4b picked the nearest real topic for a near miss ("start time" for "start date") and code trusted it: on 4 fresh project-hard projects lookups scored 145/188 against 173 for reading, near misses 21%. The kind and the project stay held to the schema; code matches the topic with the near-miss guard.
+- "Not in the notes" on an undecided question no longer turns it into a refusal (0 of 4 right); a question naming two decisions and "first" is a which-came-first lookup whatever kind the model picked.
+
 ## 0.53.0
 - **Lookups held to a schema (constrained decoding):** the lookup the model writes must follow a JSON schema built from the notes: the kind, the project and the topic can only be ones that exist, or "not in the notes". Ollama and llama.cpp enforce it while the model writes, so it can't invent a project or a near-miss topic. Any model call can now pass `schema=` (Ollama `format`, llama.cpp `response_format`).
 - **Near misses:** a topic followed by another word ("campsite fee", "caterer's phone", "budget left over") is no longer read as that topic; another project's fact asked of this one is answered as not in these notes.

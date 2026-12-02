@@ -615,9 +615,8 @@ QUERY_SYSTEM = (
     "{\"project\": the project's name from the list, \"ask\": one of the kinds below, \"topic\": the decision topic or "
     "fact the question is about (as named in the list if it is there, otherwise in the question's own words), "
     "\"value\": a choice the question names, \"k\": a number the question adds (negative to take away), \"other\": the "
-    "second project, for comparisons, \"topic2\": the second topic, for which_first}. A topic must be one in the list; "
-    "if the question asks about something the list doesn't have, the topic is \"not in the notes\". Leave out fields "
-    "the question doesn't need.\nKinds:\n"
+    "second project, for comparisons, \"topic2\": the second topic, for which_first}. Write the topic in the "
+    "question's own words. Leave out fields the question doesn't need.\nKinds:\n"
     + "\n".join(f"- {k}: {v}" for k, v in QUERY_ASKS.items()))
 
 
@@ -625,14 +624,13 @@ NOT_IN_NOTES = "not in the notes"
 
 
 def query_schema(book):
-    """The JSON schema a lookup must follow: the kind, the project and the topic can only be ones that exist (or "not
-    in the notes"), so a small model can't invent a project or a near-miss topic ("start date" for "start time")."""
+    """The JSON schema a lookup must follow: the kind and the project can only be ones that exist. The topic stays free
+    text in the question's own words: held to the list of real topics, a small model picked the nearest real one for a
+    near miss ("start time" for "start date"; project-hard 0.53.0: near misses 21% right), so code matches it."""
     names = [x["name"] for x in book.all()] or ["none"]
-    topics = sorted({d["topic"] for x in book.all() for d in x["decisions"]} |
-                    {f["key"] for x in book.all() for f in x["facts"]}) + [NOT_IN_NOTES]
     return {"type": "object", "properties": {
         "project": {"type": "string", "enum": names}, "ask": {"type": "string", "enum": list(QUERY_ASKS)},
-        "topic": {"type": "string", "enum": topics}, "topic2": {"type": "string", "enum": topics},
+        "topic": {"type": "string"}, "topic2": {"type": "string"},
         "value": {"type": "string"}, "k": {"type": "number"}, "other": {"type": "string", "enum": names}},
         "required": ["project", "ask"]}
 
@@ -721,6 +719,9 @@ def check_query(book, q, question):
     qw = _words(question) - _words(" ".join(x["name"] for x in book.all()))
     t = str(q.get("topic") or "")
     tw = _words(t) - _words(st["name"])
+    two = [d for d in st["decisions"] if _topic_in(question, [d], "topic")]
+    if len(two) == 2 and re.search(r"\b(?:first|earlier|before|sooner)\b", ql) and re.search(r"\bor\b", ql):
+        q["ask"] = "which_first"            # "which did we decide first: the A or the B?"
     if q["ask"] == "which_first":
         a = _resolve(st["decisions"], "topic", q.get("topic"))
         b = _resolve(st["decisions"], "topic", q.get("topic2"))
@@ -731,24 +732,12 @@ def check_query(book, q, question):
             return None
         q["topic"], q["topic2"] = a["topic"], b["topic"]
         return q
-    if t == NOT_IN_NOTES:
-        if dec is None and fact is None:
-            if q["ask"] in TOPIC_ASKS or q["ask"] == "open" or WHO_WHEN.search(question or ""):
-                q["ask"], q["missing"] = "fact_now", "that"
-            else:
-                q.pop("topic", None)
-        return q
+    if t.lower() == NOT_IN_NOTES:
+        q.pop("topic", None)
+        t, tw = "", set()
     known = {d["topic"] for d in st["decisions"]} | {f["key"] for f in st["facts"]}
     every = {d["topic"] for x in book.all() for d in x["decisions"]} | {f["key"] for x in book.all() for f in x["facts"]}
-    if t in known and dec is None and fact is None and not WHO_WHEN.search(question or ""):
-        # a topic of these notes, picked from the allowed list: trusted, with the kind that topic has
-        is_dec = t in {d["topic"] for d in st["decisions"]}
-        if is_dec and q["ask"] not in ("decision_now", "decision_first", "decision_why", "ever_chosen"):
-            q["ask"] = "decision_now"
-        elif not is_dec and q["ask"] not in ("fact_now", "fact_change"):
-            q["ask"] = "fact_now"
-        return q
-    if t and t not in known and t in every and dec is None and fact is None:
+    if t and t not in known and t in every and dec is None and fact is None and (tw & qw):
         q["ask"], q["missing"] = "fact_now", t      # another project's topic ("nights" asked of the app)
         return q
     if dec is None and fact is None and t:
