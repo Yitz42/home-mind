@@ -96,6 +96,13 @@ check("family riddle: a boy's sisters have him as a brother; his brother's siste
       .startswith("2 sisters"))
 check("family riddle: no pronoun, no guess", TT.siblings("Sam has two brothers. How many sisters do Sam's brothers have?")
       is None)
+check("riddles by code: letters in the days and months, a letter in a word, all but N",
+      [TT.direct(q, TODAY) and TT.direct(q, TODAY)[0] for q in (
+          "How many days of the week have the letter D in them?", "How many days have the letter T?",
+          "How many r's in the word strawberry?", "The farmer had seventeen sheep, all but nine died. How many left?",
+          "A farmer has 17 sheep and all but 9 die. How many are left?")] ==
+      ["All 7 days of the week have the letter D.", "3: Tuesday, Thursday, Saturday.",
+       '3. There are 3 Rs in "strawberry".', '9. "All but nine" means 9 are left.', '9. "All but 9" means 9 are left.'])
 AGE = "When I was nine, my partner would have been one-third my age. Now I'm twenty-six. How old is my partner?"
 check("check_kind: spelled-out numbers make a number task", T.check_kind(AGE, None) == "number")
 check("check: a spelled-out number from the task may be repeated in the answer",

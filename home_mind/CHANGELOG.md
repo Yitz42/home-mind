@@ -12,6 +12,10 @@
 - **Sibling riddles are answered by code.** "Alice has four brothers and she also has a sister. How many sisters do
   Alice's brothers have?" got "one"; code now counts the family and answers 2 (Alice and her sister), instantly, by
   voice too. It answers only when a pronoun says whether the person is a girl or a boy.
+- **Counting riddles are answered by code:** letters in the days or months ("How many days of the week have a D?" all
+  7, not "none"), a letter in a word ("how many r's in strawberry" 3), and "all but nine died, how many are left?" (9,
+  not 8).
+- A general answer no longer ends with "an answer came from general knowledge".
 - General questions only call a premise false when the model is sure of it.
 
 ## 0.53.3

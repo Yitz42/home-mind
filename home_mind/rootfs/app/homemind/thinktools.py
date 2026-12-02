@@ -581,6 +581,67 @@ def siblings(question):
     return f"{n} {word}. Each of {name}'s {rel}s has {n} {word}{tail}."
 
 
+_WEEK = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_YEAR = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
+         "December")
+_LETTER_SET = re.compile(r"how many (days(?: of the week| in a week| in the week)?|months(?: of the year| in a year)?) "
+                         r"(?:have|has|contain|contains|include|includes|are there with|with|have got)\s+"
+                         r"(?:the |a |an )?(?:letter\s+)?[\"']?([a-z])[\"']?\b(?:\s*(?:in|in them|in their names?|in it))?"
+                         r"\s*$", re.I)
+_LETTER_WORD = re.compile(r"how many (?:times (?:does |is )?(?:the letter )?[\"']?([a-z])[\"']? (?:appear |show up |occur )?in|"
+                          r"(?:letter )?[\"']?([a-z])[\"']?(?:'s|s)? (?:are )?(?:there )?in) (?:the word |the name )?[\"']?"
+                          r"([a-z]{2,30})[\"']?$", re.I)
+_ALL_BUT = re.compile(r"\ball but (\d{1,6}|[a-z]+(?:[\s-][a-z]+)?) (?:of them |of the \w+ )?(?:died|dies?|ran away|runs? away|escaped|escape[sd]?|"
+                      r"were sold|were eaten|left|got out|flew away|broke|were lost|are gone|were taken|sank|melted)\b"
+                      r".*\bhow many\b.*\b(?:left|remain|remaining|alive|still there|survived?|are there now|does (?:he|she|"
+                      r"they) have)\b", re.I | re.S)
+
+
+def _small_number(w):
+    w = (w or "").lower().strip()
+    if w.isdigit():
+        return int(w)
+    units = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+             "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
+             "seventeen": 17, "eighteen": 18, "nineteen": 19}
+    tens = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80,
+            "ninety": 90}
+    parts = re.split(r"[\s-]+", w)
+    if len(parts) == 1:
+        return units.get(parts[0], tens.get(parts[0]))
+    if len(parts) == 2 and parts[0] in tens and parts[1] in units and units[parts[1]] < 10:
+        return tens[parts[0]] + units[parts[1]]
+    return None
+
+
+def riddle(question):
+    """Trick questions code can count: letters in the days or months ("how many days of the week have a D?" 7), a
+    letter in a word ("how many r's in strawberry" 3), "all but nine died, how many are left?" 9 (0.53.4)."""
+    q = (question or "").replace("\u2019", "'").strip().rstrip("?.! ")
+    m = _LETTER_SET.search(q)
+    if m:
+        names = _WEEK if m.group(1).lower().startswith("day") else _YEAR
+        ch = m.group(2).lower()
+        hit = [n for n in names if ch in n.lower()]
+        what = "days of the week" if names is _WEEK else "months"
+        if len(hit) == len(names):
+            return f"All {len(hit)} {what} have the letter {ch.upper()}."
+        if not hit:
+            return f"None of the {what} has the letter {ch.upper()}."
+        return f"{len(hit)}: {', '.join(hit)}."
+    m = _LETTER_WORD.search(q)
+    if m:
+        ch, word = (m.group(1) or m.group(2)).lower(), m.group(3)
+        n = word.lower().count(ch)
+        return f"{n}. There {'is' if n == 1 else 'are'} {n} {ch.upper()}{'' if n == 1 else 's'} in \"{word}\"."
+    m = _ALL_BUT.search(q)
+    if m:
+        n = _small_number(m.group(1))
+        if n is not None:
+            return f"{n}. \"All but {m.group(1)}\" means {n} are left."
+    return None
+
+
 def direct(question, today=None):
     """(answer, tool) when code alone can answer the whole question, else None."""
     q = (question or "").strip().replace("’", "'")
@@ -590,6 +651,9 @@ def direct(question, today=None):
     sib = siblings(q)
     if sib:
         return sib, "family"
+    rd = riddle(q)
+    if rd:
+        return rd, "riddle"
     # conversions: "convert 3.4 lb to g", "3.4 lb in grams", "how many grams in 3.4 pounds", "what is 350 F in C"
     m = re.fullmatch(r"(?:convert |what(?:'s| is) |how much is )?(-?\d[\d,]*(?:\.\d+)?)\s*(" + _UPAT + r")\s+"
                      r"(?:to|in|into|as)\s+(" + _UPAT + r")", ql)

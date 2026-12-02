@@ -637,7 +637,7 @@ GENERAL_SYSTEM = (" GENERAL QUESTION: this isn't about the user's own life and t
                   "say what is actually true, but check the premise against what you know first: only call it false "
                   "when you're sure. Never make up facts about the user, the people they know, their codes "
                   "or their plans.")
-GENERAL_MATCH = "GENERAL QUESTION: the notes below are about other things; this is answered from general knowledge."
+GENERAL_MATCH = "GENERAL QUESTION: the notes below are about other things; leave them out of the answer."
 CODEISH_Q = re.compile(r"\b(?:code|password|pin|combo|combination|locker|wifi|wi-fi|login|account|address|phone|"
                        r"birthday|appointment|schedule|class(?:es)?|exam|final|meeting|shift)\b", re.I)
 
