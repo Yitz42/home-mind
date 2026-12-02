@@ -807,11 +807,28 @@ class Library:
                 return await r.read()
         raise RuntimeError(f"{url}: gave up")
 
+    async def _dl(self, url, dest, rw):
+        return await self.download(url, dest, "library_dl", respect_window=rw, headers={"User-Agent": UA})
+
+    @staticmethod
+    def _check_archive(path, kind):
+        """A download that isn't the archive it should be (an error page served with 200): say what came, and
+        delete it so the next try downloads again."""
+        ok = zipfile.is_zipfile(path) if kind == "zip" else tarfile.is_tarfile(path)
+        if ok:
+            return
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            head = f.read(120).decode("utf-8", "replace")
+        os.remove(path)
+        head = re.sub(r"\s+", " ", head)[:80]
+        raise RuntimeError(f"the download isn't a {kind} file ({size} bytes, starts {head!r})")
+
     async def _travel(self, rw):
         url, name = await latest_voyage_url()
         dest = os.path.join(self.dir, name)
         if not os.path.exists(dest):
-            if not await self.download(url, dest, "library_dl", respect_window=rw):
+            if not await self._dl(url, dest, rw):
                 return False
             for old in self._voyage_files():
                 if old != name:
@@ -821,8 +838,11 @@ class Library:
 
     async def _local(self, rw):
         dest = os.path.join(self.raw, "maryland-free.shp.zip")
-        if not os.path.exists(dest) and not await self.download(OSM_URL, dest, "library_dl", respect_window=rw):
+        if os.path.exists(dest) and not zipfile.is_zipfile(dest):
+            os.remove(dest)                 # an earlier error page: fetch it again
+        if not os.path.exists(dest) and not await self._dl(OSM_URL, dest, rw):
             return False
+        self._check_archive(dest, "zip")
         tmp = self.local_path + ".tmp"
         rep = await asyncio.to_thread(compile_osm, dest, tmp)
         if not rep.get("pois"):
@@ -837,8 +857,11 @@ class Library:
 
     async def _catalog(self, rw):
         dest = os.path.join(self.raw, "rdf-files.tar.bz2")
-        if not os.path.exists(dest) and not await self.download(GUT_CATALOG, dest, "library_dl", respect_window=rw):
+        if os.path.exists(dest) and not tarfile.is_tarfile(dest):
+            os.remove(dest)
+        if not os.path.exists(dest) and not await self._dl(GUT_CATALOG, dest, rw):
             return False
+        self._check_archive(dest, "tar")
         tmp = self.books_path + ".tmp"
         rep = await asyncio.to_thread(compile_catalog, dest, tmp)
         if not rep.get("catalog"):
@@ -870,6 +893,8 @@ class Library:
         """The most downloaded books' text: the robot harvest's links for English .txt files, then each wanted
         book's file, one request every 2 seconds. Resumable: the link map and finished books stay on disk."""
         import aiohttp
+        if self.books is None:
+            return True             # no catalog yet: its own step says why
         os.makedirs(self.text_dir, exist_ok=True)
         want = set(self._wanted_ids())
         have = {int(f.split(".")[0]) for f in os.listdir(self.text_dir) if f.endswith(".txt.gz")}
@@ -961,7 +986,7 @@ class Library:
         if self.want["books"]:
             if refresh or not pr["books"]:
                 steps.append(("books", lambda: self._catalog(rw)))
-            steps.append(("books", lambda: self._texts(rw)))
+            steps.append(("books_text", lambda: self._texts(rw)))
         for name, step in steps:
             try:
                 self._part(name, state="downloading")

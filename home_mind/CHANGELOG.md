@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.55.1
+- **Places and books download.** The Maryland map extract and Gutenberg's catalog are now asked for under Home
+  Mind's own name, as Wikivoyage already was. A download that comes back as something other than the archive (an
+  error page) is said in the status with what came instead, deleted and fetched again; the book texts wait for the
+  catalog instead of reporting an error of their own.
+
 ## 0.55.0
 - **Travel guide.** English Wikivoyage (Kiwix's text-only copy) is downloaded inside the download window, and a
   travel question gets the part of the destination's guide it asks about: "what is there to do in Lisbon?" the Do
