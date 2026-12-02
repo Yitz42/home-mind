@@ -1246,6 +1246,10 @@ you turn them on are listed after the tables.
 | `knowledge_science` | on | Science data (Wikidata, NIST, ProofWiki) |
 | `knowledge_world` | on | Common sense, places and words (ConceptNet, GeoNames, WordNet, Wiktionary) |
 | `knowledge_guides` | on | Survival and emergency guides (US Army FM 21-76, Ready.gov, CDC) |
+| `knowledge_travel` | on | Travel guide (English Wikivoyage, text only) |
+| `knowledge_local` | on | Nearby places (OpenStreetMap's named places in Maryland, distances from home) |
+| `knowledge_books` | on | Books (Project Gutenberg's catalog and its most downloaded texts) |
+| `knowledge_books_count` | 3000 | How many of Gutenberg's most downloaded English books to keep the text of |
 | `materials_project_key` | empty | Your Materials Project API key (optional) |
 | `log_level` | `info` | Log level |
 
