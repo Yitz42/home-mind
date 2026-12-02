@@ -1335,6 +1335,7 @@ class Mind:
     ROUTER = True               # option router: with no model named, pick by difficulty and privacy
     ROUTE_LOCAL, ROUTE_CLOUD = [], []
     LOCAL_MODEL = None          # option local_model: the local chat model, first for private questions
+    SPECIALISTS = set()         # models trained for one job (project_model, control_model ...): never asked to answer
     PRIVATE_CLOUD = "when_local_away"   # option private_to_cloud: or "never" (private questions stay in the house)
 
     def _is_local(self, name):
@@ -1349,7 +1350,7 @@ class Mind:
         awake even if it isn't in the fallback list."""
         names = list(getattr(getattr(self, "models", None), "models", None) or {})
         out = [m for m in list(self.ROUTE_LOCAL) + [self.LOCAL_MODEL] if m and m in names]
-        rest = [m for m in names if m != "mock" and m not in out and self._is_local(m)]
+        rest = [m for m in names if m != "mock" and m not in out and m not in self.SPECIALISTS and self._is_local(m)]
         rest.sort(key=lambda m: int((getattr(self.models.get(m), "cfg", {}) or {}).get("timeout") or 120))
         return list(dict.fromkeys(out + rest))
 
