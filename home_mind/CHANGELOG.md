@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.53.8
+- **The Wikipedia sentence that answers wins over ones that only repeat the name.** In an article about UMBC every
+  sentence says "University of Maryland, Baltimore County", so the planning in the 1950s filled the passage and the
+  answer was "the founding date isn't given". The article's own name now counts half, "founded" also finds
+  "established" and "opened" (and "built" finds "constructed"), and a "when" question prefers sentences with a year,
+  so the passage now carries "Established ... in 1966".
+- **Words side by side count extra.** "Highest mountain" in an article beats "highest peak of the Cantabrian
+  Mountains", so the highest mountain in Spain is no longer Torre Cerredo. The article a name in the question points
+  at (Spain) is read to its end, not just its first paragraphs.
+- **"According to the provided reference" says Wikipedia.** The model sometimes named the prompt's REFERENCE block;
+  it now reads as Wikipedia, and is dropped like any Wikipedia credit the passages don't back.
+- **No note shown as the source of a general answer.** When the notes didn't cover a question, a note that only shared
+  a number with the answer was shown as its source (a 2013 nutrition note under a mountain's height). A general answer
+  now names a note only when it cites one.
+
 ## 0.53.7
 - **Wikipedia passages that answer the question come first.** "Who was the 13th president of the United States?"
   found the "United States" article by name before "Millard Fillmore" by meaning, and only the first two were shown,

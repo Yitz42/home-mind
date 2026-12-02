@@ -648,6 +648,15 @@ _WIKI_CLAIM = re.compile(r"(?:,\s*|\s+)(?:according to|as per|per|from|based on)
                          r"(?: (?:snapshot|passages?|article|reference))?,\s*", re.I)
 
 
+_REF_CLAIM = re.compile(r"\b(according to|as per|per|based on|from) (?:the |these )?(?:provided |given |offline )?"
+                        r"(?:reference|REFERENCE)(?: (?:passages?|material|text|block|section))?\b", re.I)
+
+
+def ref_to_wiki(text):
+    """"according to the provided reference" names a block of the prompt; the reader knows it as Wikipedia (0.53.8)."""
+    return _REF_CLAIM.sub(lambda m: f"{m.group(1)} Wikipedia", text or "")
+
+
 def unclaim_wiki(text):
     """The answer without its "according to Wikipedia" when the passages don't back it (0.53.7)."""
     out = _WIKI_CLAIM.sub("", text or "").strip()
@@ -2004,6 +2013,8 @@ class Mind:
                 except (asyncio.TimeoutError, Exception) as e:  # noqa: BLE001 - the first answer stands
                     log.warning("tool loop: %s", e)
                     errors.append(f"tools: {type(e).__name__} {e}"[:200])
+        if use_brain and "REFERENCE (offline Wikipedia" in (ctx or ""):
+            text = ref_to_wiki(text)
         if mg is not None and store is self.store and graph_links and not DONT_KNOW.search(text):
             try:
                 used_ids = [i for i in mg.used_links(text, graph_links) if i not in loop_back_ids]
@@ -2014,6 +2025,10 @@ class Mind:
         byid = {h["id"]: h for h in hits}
         sources = (sources_for(" ".join(f"#{i}" for i in named if i in byid), hits, question)
                    if any(i in byid for i in named) and not DONT_KNOW.search(text) else sources_for(text, hits, question))
+        if general and not any(i in byid for i in named) and not re.search(r"#\d", text or ""):
+            # the notes didn't cover the question, so a note that only shares a number or a word with a general
+            # answer isn't where it came from ("Torre Cerredo, 2,650 m" was shown with a 2013 nutrition note) (0.53.8)
+            sources = []
         if audit is not None:
             # 1 in 20 learned answers is asked of the model instead: did it answer from the same note?
             try:

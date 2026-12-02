@@ -84,6 +84,50 @@ def about_user(question):
 PERSONAL_WORDS = {"my", "me", "i", "i'm", "i've", "i'd", "mine", "our", "we", "us", "myself", "you", "your"}
 VERB_WORDS = set("eat eats eating drink take taking make makes use using get safe good bad okay ok work works happen "
                  "happens mean means know tell explain need should would will have has had been being".split())
+# a question word and the words an article uses for the same thing: "When was UMBC founded?" is answered by
+# "Established ... in 1966" (0.53.8)
+SYN = {
+    "founded": ("founded", "established", "opened", "chartered", "incorporated"),
+    "established": ("established", "founded", "opened", "chartered"),
+    "started": ("started", "began", "founded", "established"),
+    "built": ("built", "constructed", "completed", "erected"),
+    "invented": ("invented", "developed", "patented"),
+    "discovered": ("discovered", "identified", "isolated"),
+    "born": ("born", "birth"),
+    "died": ("died", "death"),
+    "tallest": ("tallest", "highest"),
+    "biggest": ("biggest", "largest"),
+    "largest": ("largest", "biggest"),
+}
+WHEN_Q = re.compile(r"\b(?:when|what year|which year|what date|how long ago)\b", re.I)
+YEAR = re.compile(r"\b(?:1\d{3}|20\d{2})\b")
+
+
+def _has(low, t):
+    return any(re.search(rf"\b{re.escape(w)}", low) for w in SYN.get(t, (t,)))
+
+
+def _phrases(question):
+    """Pairs of question words that stand side by side ("highest mountain"): an article that has the pair answers
+    better than one that only has both words ("highest peak of the Cantabrian Mountains") (0.53.8)."""
+    toks = re.findall(r"[a-z0-9]+", (question or "").lower())
+    return [f"{a} {b}" for a, b in zip(toks, toks[1:])
+            if a not in STOP and b not in STOP and len(a) > 2 and len(b) > 2]
+
+
+def _cover(text, terms, exact, phrases=(), when=False, light=()):
+    """How much of the question a piece of text holds: each question word (or a word that means the same) counts 1,
+    a number 2, a pair of question words side by side 1 more, and a year 1 more when the question asks when. light:
+    words the article is about, which half its sentences repeat ("University of Maryland, Baltimore County"); they
+    count half, and a pair of them nothing, so the sentence that answers wins (0.53.8)."""
+    low = text.lower()
+    n = sum((2 if t in exact else 1) * (0.5 if t in light else 1) for t in terms if _has(low, t))
+    n += sum(1 for ph in phrases if not all(w in light for w in ph.split()) and re.search(rf"\b{re.escape(ph)}", low))
+    if when and n and YEAR.search(text):
+        n += 1
+    return n
+
+
 STOP = set("the a an of in on at to for is are was were be what who when where which how why does do did can could "
            "and or with from by about as it its that this than then there their into much many".split())
 
@@ -666,8 +710,9 @@ class Knowledge:
         out, seen = [], set()
         # numbers and ordinals ("13th", "1979") pin the article down: worth more than a common word (0.53.7)
         exact = {t for t in terms if re.search(r"\d", t)}
+        phrases, when = _phrases(question), bool(WHEN_Q.search(question or ""))
 
-        def take(arts, pool):
+        def take(arts, pool, deep=False):
             for art in arts:
                 key = art.get("path") or art["title"]
                 if key in seen:
@@ -685,15 +730,16 @@ class Knowledge:
                         continue
                 elif not (terms & title_terms) and sum(1 for t in terms if t in body) < max(1, len(terms) // 2):
                     continue                               # off-topic hit
-                text = self._focus(paras, terms, exact, chars)
-                low = text.lower()
-                cover = sum(2 if t in exact else 1 for t in terms if re.search(rf"\b{re.escape(t)}", low))
+                text = self._focus(paras, terms, exact, chars, phrases=phrases, when=when, depth=80 if deep else 12)
+                cover = _cover(text, terms, exact, phrases, when)
                 pool.append((cover, len(pool), {"title": art["title"], "text": text}))
 
         words = [w for w in re.findall(r"[A-Za-z0-9'-]+", question) if w.lower() not in STOP and len(w) > 2]
         caps = " ".join(w for w in words if w[0].isupper())          # names are the best title search
         pool = []
-        take(self.search(caps, limit=2) if caps else [], pool)
+        # the article a name in the question points at is read to the end: "highest mountain in Spain" is answered
+        # far down in Spain's geography, not in its intro (0.53.8)
+        take(self.search(caps, limit=2) if caps else [], pool, deep=True)
         take(self.meaning_articles(question, k=n + 3), pool)
         take(self.search(" ".join(words), limit=n + 1), pool)
         if not pool:
@@ -709,21 +755,22 @@ class Knowledge:
         return out
 
     @staticmethod
-    def _focus(paras, terms, exact, chars):
+    def _focus(paras, terms, exact, chars, phrases=(), when=False, depth=12):
         """The article's first sentence, then its sentences that hold the most question words, in article order, up
         to chars. A long intro used to fill the whole passage: "highest mountain in Spain" got Spain's borders and
         never the sentence naming Teide (0.53.7)."""
-        def score(x):
-            low = x.lower()
-            return sum(2 if t in exact else 1 for t in terms if re.search(rf"\b{re.escape(t)}", low))
         sents = []
-        for i, p in enumerate(paras[:12]):
+        for i, p in enumerate(paras[:depth]):
             for j, x in enumerate(re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])", p)):
                 if x.strip():
                     sents.append((i, j, x.strip()))
         if not sents:
             return ""
         first = sents[0]
+        light = {t for t in terms if _has(first[2].lower(), t)}
+
+        def score(x):
+            return _cover(x, terms, exact, phrases, when, light)
         if len(paras[0]) <= chars // 2:
             # a short intro goes in whole, as before
             head = [x for x in sents if x[0] == 0]
@@ -733,7 +780,7 @@ class Knowledge:
         rest = sorted((x for x in sents if x not in head and score(x[2]) > 0), key=lambda x: -score(x[2]))
         # then the paragraph with the most question words, from its start, as before: "When was it built?" is
         # answered by "It was constructed from 1887", which shares no word with the question
-        bi = max(range(1, min(len(paras), 12)), key=lambda i: sum(1 for t in terms if t in paras[i].lower()),
+        bi = max(range(1, min(len(paras), 12)), key=lambda i: sum(1 for t in terms if _has(paras[i].lower(), t)),
                  default=None)
         rest += [x for x in sents if bi is not None and x[0] == bi and x not in rest]
         pick = []
