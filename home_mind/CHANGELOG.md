@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.57.5
+- **The arXiv harvest starts.** arXiv refused the first month ("start date too early": its records begin on
+  16 September 2005, not the 1st) and would have refused the current month for reaching past today. The months now
+  start at arXiv's earliest date and stop at today.
+
 ## 0.57.4
 - **Research papers, offline.** Home Mind now harvests the titles, authors and abstracts of every arXiv paper (about
   3.2 million; arXiv's metadata is public domain) from arXiv's own metadata service, one request every 3 seconds as
