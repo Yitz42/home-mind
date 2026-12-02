@@ -17,8 +17,10 @@ jobs:
         with: {python-version: '3.12'}
       - uses: actions/setup-node@v4
         with: {node-version: '20'}
+      - uses: astral-sh/setup-uv@v6
       - name: Pebble SDK
         run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libsdl1.2debian libfdt1 >/dev/null || true
           pip install pebble-tool
           pebble sdk install latest
       - name: Build
