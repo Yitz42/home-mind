@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.55.3
+## 0.56.1
 - **System › Offline reference lists every database.** Besides the USDA food data and Wikipedia, the card now shows
   the science tables, ConceptNet, GeoNames, WordNet and Wiktionary, the survival guides, the Wikivoyage travel guide,
   the Maryland places and the Gutenberg books (or "off"), each with what's in it or why it isn't there. An earlier
