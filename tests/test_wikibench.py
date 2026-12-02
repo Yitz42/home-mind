@@ -376,6 +376,20 @@ async def main():
     check("guess: without hyde, titles only (as before)", t == ["Valentina Tereshkova"] and f is None, (t, f))
     t, f = await mind._guess("small", "where did I put my keys?", False, hyde=True)
     check("guess: not for questions that aren't general facts", t == [] and f is None)
+    # 0.59.1: the bench can give a slow model longer to guess; answers keep their own limit
+    real_chat = small.chat
+
+    async def slow_chat(system, messages, **kw):
+        await asyncio.sleep(0.3)
+        return await real_chat(system, messages, **kw)
+    small.chat = slow_chat
+    t, _ = await mind._guess("small", "Who was the first woman in space?", False, timeout=0.1)
+    check("guess timeout: a guess slower than the limit is dropped", t == [], t)
+    t, _ = await mind._guess("small", "Who was the first woman in space?", False, timeout=2)
+    t2, _ = await mind._guess("small", "Who was the first woman in space?", False, hyde=True, timeout=2)
+    check("guess timeout: a longer limit keeps it (with and without the made-up answer)",
+          t == ["Valentina Tereshkova"] and t2 == ["Valentina Tereshkova"], (t, t2))
+    small.chat = real_chat
     small.fn = lambda s, m: "not json"
     t, f = await mind._guess("small", "Who was the first woman in space?", False, hyde=True)
     check("guess: a bad reply means no guesses and no answer", t == [] and f is None)
@@ -435,14 +449,15 @@ async def main():
             check(f"bench: refuses {bad}", True)
 
     # ---- through start_test, as /api/tests and the MCP tool call it ----------------------------------------------------
-    run = mind.start_test("wiki", "model+brain", "small", n=2, variant="both", split="test")
+    run = mind.start_test("wiki", "model+brain", "small", n=2, variant="both", split="test", guess_timeout=30)
     await mind.jobs[run["id"]]["task"]
     got = mind.store.run(run["id"])
     check("start_test: a wiki run is saved like the other suites",
           got["status"] == "done" and got["suite"] == "wiki" and got["config"]["variant"] == "both"
+          and got["config"]["guess_timeout"] == 30.0
           and got["summary"]["n"] == 2 and len(got["details"]) == 2, got.get("summary"))
     for args, kw in [(("wiki", "brain"), {"variant": "hyde"}), (("wiki", "brain"), {"split": "train"}),
-                     (("wiki", "brain"), {"variant": "rerank"}),
+                     (("wiki", "brain"), {"variant": "rerank"}), (("wiki", "brain"), {"guess_timeout": 500}),
                      (("wiki", "guess"), {})]:
         try:
             mind.start_test(*args, **kw)

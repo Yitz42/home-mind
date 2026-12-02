@@ -13,6 +13,8 @@ it runs where the ZIM is, through /api/tests with suite "wiki":
            both         rrf and hyde
            rerank       the cross-encoder orders the passages (0.59.0; its model must be downloaded)
   split    tune or test (half the questions each; tune on tune, report test), or all
+  guess_timeout  seconds a model may take to guess (default 6, as answers use): more measures a slow model's guesses
+                 apart from its speed
 
 Each question is scored on whether a page that answers it was among the passages shown (gold_shown) and, for
 model+brain, whether the answer names it (correct). For brain and guess, correct is gold_shown.
@@ -67,7 +69,8 @@ def canonical(kn, titles):
     return out
 
 
-async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", n=None, on_progress=None):
+async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", n=None, on_progress=None,
+                guess_timeout=None):
     step = ARMS.get(arm)
     if step is None:
         raise ValueError(f"arm for the wiki suite is one of {', '.join(ARMS)}")
@@ -90,7 +93,7 @@ async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", 
         d = {"id": q["id"], "q": q["q"], "type": q["kind"], "gold": q["gold"]}
         titles, fake = [], None
         if step != "brain":
-            titles, fake = await mind._guess(model, q["q"], False, hyde=hyde)
+            titles, fake = await mind._guess(model, q["q"], False, hyde=hyde, timeout=guess_timeout)
             d["guesses"] = titles
             if fake:
                 d["fake"] = fake[:200]

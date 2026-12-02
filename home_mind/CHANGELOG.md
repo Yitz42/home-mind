@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.59.2
+- **The wiki suite can give a model longer to guess** (`"guess_timeout": 30`, 1–120 s), to measure a slower model's
+  title guesses apart from its speed. Answers keep their own limits (2.5 s by voice, 6 s typed).
+
 ## 0.59.1
 - **See what's loaded, and unload it.** System › Models has a new **Loaded in memory** card. It lists what each Ollama
   computer holds now (its `/api/ps`), with each model's size and whether it runs on the GPU, partly on the GPU or on
