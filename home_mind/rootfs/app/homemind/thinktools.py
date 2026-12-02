@@ -715,6 +715,162 @@ def ages(question):
     return f"{other_now}. Your {who} is {rel}, so when you're {b}, they're {other_now}."
 
 
+_ORD = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9,
+        "tenth": 10, "eleventh": 11, "twelfth": 12, "last": -1, "second to last": -2, "second-to-last": -2,
+        "next to last": -2, "penultimate": -2}
+_ORD_RE = r"(second[ -]to[ -]last|next to last|penultimate|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|" \
+          r"tenth|eleventh|twelfth|last|\d{1,2}(?:st|nd|rd|th))"
+_W = r"(?:the word |the name |the letters? |)[\"']?([a-z]{2,40})[\"']?"
+
+
+def _ord(w):
+    w = w.lower()
+    if w in _ORD:
+        return _ORD[w]
+    m = re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th)", w)
+    return int(m.group(1)) if m else None
+
+
+def _nth_name(n):
+    return {1: "first", 2: "second", 3: "third", -1: "last", -2: "second-to-last"}.get(n, f"{n}th")
+
+
+def spelling(question):
+    """Letter-level questions code can answer exactly where a small model, which reads words as chunks, can't: a word
+    backwards, its Nth letter, how many letters or vowels it has, whether it's a palindrome, the Nth word of a quoted
+    sentence (0.53.6)."""
+    q = (question or "").replace("’", "'").replace("“", '"').replace("”", '"').strip().rstrip("?.! ")
+    m = re.fullmatch(r"(?:(?:how do you |can you |please )?spell|write|what(?:'s| is)) " + _W +
+                     r" (?:spelled |spelt |written )?backwards?", q, re.I) or \
+        re.fullmatch(r"(?:please )?reverse (?:the (?:letters|spelling) (?:of|in) )?" + _W, q, re.I)
+    if m:
+        w = m.group(1)
+        return f"{w[::-1].lower()}. {w.lower()} backwards is {'-'.join(w[::-1].upper())}."
+    m = re.fullmatch(r"what(?:'s| is) the " + _ORD_RE + r" letter (?:of|in) " + _W, q, re.I)
+    if m:
+        n, w = _ord(m.group(1)), m.group(2).lower()
+        if n is None or n == 0 or abs(n) > len(w):
+            return None
+        ch = w[n - 1] if n > 0 else w[n]
+        return f"{ch.upper()}. The {_nth_name(n)} letter of \"{w}\" is {ch.upper()} ({'-'.join(w.upper())})."
+    m = re.fullmatch(r"how many (letters|vowels|consonants) (?:are )?(?:there )?(?:in|does) " + _W +
+                     r"(?: have| has| contain)?(?:,? and how many (?:of them |of those )?(?:are|is) (?:the letter )?"
+                     r"[\"']?([a-z])[\"']?(?:'s|s)?)?", q, re.I)
+    if m:
+        kind, w, extra = m.group(1).lower(), m.group(2), m.group(3)
+        lw = w.lower()
+        if kind == "letters":
+            n = len(lw)
+        else:
+            vow = [c for c in lw if c in "aeiou"]
+            n = len(vow) if kind == "vowels" else len(lw) - len(vow)
+        ans = f"{n}. \"{lw}\" has {n} {kind if n != 1 else kind[:-1]} ({'-'.join(lw.upper())})"
+        if extra:
+            k = lw.count(extra.lower())
+            ans += f", and {k} of them {'is' if k == 1 else 'are'} {extra.upper()}"
+        return ans + "."
+    m = re.fullmatch(r"is " + _W + r" a palindrome", q, re.I)
+    if m:
+        w = m.group(1).lower()
+        yes = w == w[::-1]
+        return f"{'Yes' if yes else 'No'}. \"{w}\" backwards is \"{w[::-1]}\"" + \
+            (", the same word." if yes else ", which is different.")
+    m = re.fullmatch(r"what(?:'s| is) the " + _ORD_RE + r" word (?:of|in) (?:the sentence |the phrase |this sentence:? )?"
+                     r"[\"']?(.+?)[\"']?", q, re.I)
+    if m:
+        n = _ord(m.group(1))
+        ws = re.findall(r"[A-Za-z0-9']+", m.group(2))
+        if n is None or n == 0 or abs(n) > len(ws) or len(ws) < 2:
+            return None
+        w = ws[n - 1] if n > 0 else ws[n]
+        return f"\"{w}\". It's the {_nth_name(n)} word."
+    m = re.fullmatch(r"how many words (?:are )?(?:there )?in (?:the sentence |the phrase |this sentence:? )?\"(.+?)\"", q,
+                     re.I)
+    if m:
+        ws = re.findall(r"[A-Za-z0-9']+", m.group(1))
+        return f"{len(ws)} words." if ws else None
+    return None
+
+
+_PLACE = re.compile(r"\b(?:overtake|overtook|pass|passed|get past|got past) (?:the (?:person|runner|racer|car|guy|one)|"
+                    r"someone|somebody) (?:who is |who's |that is |in )?(?:in )?(first|second|third|fourth|fifth|last) "
+                    r"place\b.*\bwhat (?:place|position)\b", re.I | re.S)
+_DAUGHTERS = re.compile(r"^([A-Z][a-z]+)'s (father|mother|dad|mom|mum|parents?) (?:has|had|have) (\w+) (daughters|sons|"
+                        r"children|kids)[:,]? (.+?)[.?!]\s*(?:what|who)(?:'s| is| was)? (?:the )?(?:name of )?(?:the )?"
+                        r"(?:\w+ )?(?:daughter|son|child|kid|one)", re.I)
+_TAKE_AWAY = re.compile(r"\b(?:there are|you have|i have|has|have) (\w+) (\w+).*?\b(?:you|i) (?:take|took) (?:away )?(\w+)"
+                        r"(?: away)?\b.*\bhow many(?: \w+)? do (?:you|i) have\b", re.I | re.S)
+_TIME_W = ("second", "minute", "hour", "day", "week")
+_NUM_NOUN = re.compile(r"\b(\d{1,4}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|fifty|"
+                       r"hundred|a hundred|one hundred|a thousand|thousand) ([a-z]+)\b", re.I)
+_RATE_ASK = re.compile(r"\bhow (?:long|much time|many (?:seconds|minutes|hours|days|weeks))\b", re.I)
+
+
+def _rate(q):
+    """N workers, T time, M things; how long for N' workers to make M' things? T * (M'/M) * (N/N')."""
+    ask = _RATE_ASK.search(q)
+    if not ask:
+        return None
+    cut = max(q.rfind(".", 0, ask.start()), q.rfind(",", 0, ask.start()), q.rfind("?", 0, ask.start()))
+    setup, tail = q[:cut + 1], q[cut + 1:]
+    if not setup.strip():
+        return None
+
+    def num(w):
+        w = w.lower().replace("a hundred", "one hundred")
+        return {"hundred": 100, "one hundred": 100, "a thousand": 1000, "thousand": 1000}.get(w, _small_number(w))
+
+    def noun(w):
+        w = w.lower()
+        return w[:-1] if w.endswith("s") and not w.endswith("ss") else w
+
+    pairs = [(num(a), noun(b)) for a, b in _NUM_NOUN.findall(setup)]
+    times = [(n, u) for n, u in pairs if u in _TIME_W]
+    things = [(n, u) for n, u in pairs if u not in _TIME_W]
+    if len(times) != 1 or len(things) != 2 or None in [n for n, _ in pairs]:
+        return None
+    (a, who), (b, what) = things
+    t, unit = times[0]
+    later = {noun(u): num(n) for n, u in _NUM_NOUN.findall(tail)}
+    c, d = later.get(who), later.get(what)
+    if c is None or d is None or who == what or not (a and b and c):
+        return None
+    v = t * (d / b) * (a / c)
+    per = t * a / b
+
+    def tu(x):
+        return f"{fmt(x)} {unit if x == 1 else unit + 's'}"
+    return f"{tu(v)}. Each {who} takes {tu(per)} for one, and they all work at the same time."
+
+
+def tricks(question):
+    """Classic trick questions with a fixed logic a small model gets wrong: passing the person in second place,
+    "Mary's father has five daughters", "three apples, take away two", N machines making N widgets (0.53.6)."""
+    q = (question or "").replace("’", "'").strip()
+    m = _PLACE.search(q)
+    if m:
+        place = m.group(1).lower()
+        if place == "last":
+            return "You can't overtake the person in last place: nobody is behind them."
+        if place == "first":
+            return "First place. You take the leader's spot."
+        return f"{place.capitalize()} place. You take their spot; the person ahead of them is still ahead of you."
+    m = _DAUGHTERS.search(q)
+    if m:
+        name = m.group(1)
+        listed = [n for n in re.findall(r"\b[A-Z][a-z]+\b", m.group(5)) if n.lower() not in ("and", "or")]
+        total = _small_number(m.group(3))
+        if total and len(listed) == total - 1 and name not in listed:
+            return f"{name}. The question says it's {name}'s {m.group(2).lower()}, so {name} is the one not listed."
+    m = _TAKE_AWAY.search(q)
+    if m:
+        n = _small_number(m.group(3))
+        if n is not None and _small_number(m.group(1)) is not None:
+            word = m.group(2) if n != 1 else m.group(2).rstrip("s")
+            return f"{n}. You took {n} {word}, so you have {n}."
+    return _rate(q)
+
+
 def direct(question, today=None):
     """(answer, tool) when code alone can answer the whole question, else None."""
     q = (question or "").strip().replace("’", "'")
@@ -730,6 +886,12 @@ def direct(question, today=None):
     ag = ages(q)
     if ag:
         return ag, "ages"
+    sp = spelling(q)
+    if sp:
+        return sp, "spelling"
+    tr = tricks(q)
+    if tr:
+        return tr, "riddle"
     wc = weekday_count(q, today)
     if wc:
         return wc, "date"

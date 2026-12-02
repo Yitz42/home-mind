@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.53.6
+- **Spelling questions are answered by code.** A small model reads words in chunks, so it got "spell lollipop
+  backwards" (poppolil), "how many letters in necessary" (10), "how many vowels in onomatopoeia" and "the fifth
+  letter of elephant" wrong. Code now answers a word backwards, its Nth or last letter, how many letters, vowels or
+  consonants it has (and how many of one letter, in the same question), whether it's a palindrome, and the Nth word
+  of a sentence.
+- **Classic trick questions are answered by code.** Passing the person in second place puts you in second, not first.
+  "Mary's father has five daughters: Nana, Nene, Nini and Nono" makes the fifth Mary. "Three apples, take away two"
+  leaves you with 2. "5 machines make 5 widgets in 5 minutes" means 100 machines make 100 in 5 minutes, and the same
+  for cats and mice or painters and rooms.
+
 ## 0.53.5
 - **Age puzzles are answered by code, fast enough for the watch.** "When I was nine, my partner would have been
   one-third my age. Now I'm twenty-six. How old is my partner?" ran out of time by voice and fell back to "I don't
