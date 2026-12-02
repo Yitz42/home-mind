@@ -4,6 +4,7 @@ with its header and licence off, which questions get which lines, and the answer
 import asyncio
 import gzip
 import io
+import json
 import os
 import struct
 import sys
@@ -76,6 +77,84 @@ def make_osm(path):
             z.writestr(layer + ".shp", shp([(kind, *xy) for _, _, xy in rows]))
             z.writestr(layer + ".cpg", "UTF-8")
         z.writestr("gis_osm_roads_free_1.dbf", b"not read")
+
+
+# ---- a tiny .osm.pbf, written by hand (protobuf) ------------------------------------------------------------------
+
+def _vi(n):
+    n &= (1 << 64) - 1
+    out = bytearray()
+    while True:
+        b = n & 0x7F
+        n >>= 7
+        if n:
+            out.append(b | 0x80)
+        else:
+            out.append(b)
+            return bytes(out)
+
+
+def _zz(n):
+    return (n << 1) ^ (n >> 63)
+
+
+def _f(num, val):
+    if isinstance(val, int):
+        return _vi(num << 3) + _vi(val)
+    return _vi(num << 3 | 2) + _vi(len(val)) + val
+
+
+def _packed(vals, signed=False):
+    return b"".join(_vi(_zz(v) if signed else v) for v in vals)
+
+
+def _blob(kind, payload):
+    import zlib as _z
+    blob = _f(2, len(payload)) + _f(3, _z.compress(payload))
+    head = _f(1, kind.encode()) + _f(3, len(blob))
+    return struct.pack(">I", len(head)) + head + blob
+
+
+def make_pbf(path):
+    """Dense nodes (two pharmacies, a synagogue, an untagged corner), a plain node (a fuel station) and a way (a
+    hardware store drawn as an outline, placed at its first corner, which is a dense node)."""
+    strings = ["", "amenity", "pharmacy", "name", "CVS Pharmacy", "Walgreens", "place_of_worship", "religion",
+               "jewish", "denomination", "orthodox", "Shomrei Emunah", "fuel", "Shell", "shop", "hardware",
+               "The Home Depot", "building", "yes", "highway", "crossing", "parking"]
+    si = {t: i for i, t in enumerate(strings)}
+    gran = 100
+
+    def raw(deg):
+        return round(deg * 1e9 / gran)
+
+    nodes = [(1, 39.2800, -76.7320, [("amenity", "pharmacy"), ("name", "CVS Pharmacy")]),
+             (2, 39.2720, -76.7100, [("amenity", "pharmacy"), ("name", "Walgreens")]),
+             (3, 39.3600, -76.7050, [("amenity", "place_of_worship"), ("religion", "jewish"),
+                                     ("denomination", "orthodox"), ("name", "Shomrei Emunah")]),
+             (4, 39.2725, -76.7310, [("highway", "crossing")]),
+             (10, 39.2900, -76.7500, []),
+             (11, 39.2920, -76.7480, []),
+             (12, 39.2700, -76.7000, [("amenity", "parking")])]
+    ids, lats, lons, kv = [], [], [], []
+    prev = (0, 0, 0)
+    for nid, lat, lon, tags in nodes:
+        ids.append(nid - prev[0])
+        lats.append(raw(lat) - prev[1])
+        lons.append(raw(lon) - prev[2])
+        prev = (nid, raw(lat), raw(lon))
+        for k, v in tags:
+            kv += [si[k], si[v]]
+        kv.append(0)
+    dense = _f(1, _packed(ids, True)) + _f(8, _packed(lats, True)) + _f(9, _packed(lons, True)) + _f(10, _packed(kv))
+    plain = (_f(1, _zz(20)) + _f(2, _packed([si["amenity"], si["name"]])) + _f(3, _packed([si["fuel"], si["Shell"]]))
+             + _f(8, _zz(raw(39.2730))) + _f(9, _zz(raw(-76.7300))))
+    way = (_f(1, 100) + _f(2, _packed([si["shop"], si["name"], si["building"]]))
+           + _f(3, _packed([si["hardware"], si["The Home Depot"], si["yes"]])) + _f(8, _packed([10, 1, -1, 0], True)))
+    st = b"".join(_f(1, t.encode()) for t in strings)
+    block = _f(1, st) + _f(2, _f(2, dense)) + _f(2, _f(1, plain)) + _f(2, _f(3, way)) + _f(17, gran)
+    header = _f(4, b"OsmSchema-V0.6") + _f(4, b"DenseNodes")
+    with open(path, "wb") as f:
+        f.write(_blob("OSMHeader", header) + _blob("OSMData", block))
 
 
 # ---- Gutenberg ---------------------------------------------------------------------------------------------------
@@ -248,6 +327,24 @@ def main():
     check("no home and no town: nothing", loc.lines("Where's the nearest pharmacy?", None) == [])
     check("not a place question: nothing", loc.lines("How do I make pancakes?", HOME) == [])
 
+    pbf = os.path.join(tmp, "md.osm.pbf")
+    make_pbf(pbf)
+    rep = L.compile_places(pbf, os.path.join(tmp, "local_pbf.db"))
+    check("pbf: tagged nodes, a plain node and a way read; corners, crossings and parking left out",
+          rep.get("pois") == 5 and rep.get("ways") == 1, rep)
+    lp = L.Local(os.path.join(tmp, "local_pbf.db"))
+    lines = lp.lines("Where's the nearest pharmacy?", HOME)
+    check("pbf: nearest pharmacy with distance and direction",
+          lines and lines[0].startswith("- nearest pharmacy [OpenStreetMap, straight-line from home]: "
+                                        "CVS Pharmacy, 0.6 mi north; Walgreens, 1.2 mi east"), lines)
+    lines = lp.lines("Is there a hardware store near me?", HOME)
+    check("pbf: a way placed at its first corner", lines and "The Home Depot" in lines[0], lines)
+    lines = lp.lines("closest gas station", HOME)
+    check("pbf: a plain node", lines and "Shell" in lines[0], lines)
+    lines = lp.lines("Where is the closest synagogue?", HOME)
+    check("pbf: a synagogue by religion and denomination", lines and "Shomrei Emunah" in lines[0], lines)
+    lp.db.close()
+
     # --- Wikivoyage -----------------------------------------------------------------------------------------------
     zim = os.path.join(tmp, "wikivoyage_en_all_nopic_2026-11.zim")
     make_voyage(zim)
@@ -338,6 +435,14 @@ def main():
     asked.clear()
     asyncio.run(lib._texts(False))
     check("books: nothing fetched again once they're here", asked == [], asked)
+
+    pages[L.GEOFABRIK_INDEX] = json.dumps({"features": [
+        {"properties": {"id": "maryland", "urls": {"pbf": "https://download.geofabrik.de/russia/maryland.osm.pbf"}}},
+        {"properties": {"id": "us/maryland", "parent": "us",
+                        "urls": {"pbf": "https://download.geofabrik.de/north-america/us/maryland-latest.osm.pbf"}}}]})
+    url, kind = asyncio.run(lib._osm_url())
+    check("places: the extract's address from Geofabrik's index",
+          (url, kind) == ("https://download.geofabrik.de/north-america/us/maryland-latest.osm.pbf", "pbf"), url)
 
     lines = k.library_lines("What's the nearest pharmacy to me?")
     check("knowledge: nearest pharmacy from home", lines and "CVS Pharmacy" in lines[0], lines)

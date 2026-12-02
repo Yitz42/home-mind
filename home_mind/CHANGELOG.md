@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.55.2
+- **Nearby places download.** Geofabrik no longer offers Maryland as free shapefiles (the old address sends you to
+  its home page), so the place list is now read from Maryland's .osm.pbf extract, whose address is looked up in
+  Geofabrik's index each time. Home Mind reads the extract itself, with no extra programs: shops, services, places of
+  worship, parks, stations and petrol stations, named or not, with a building drawn as an outline placed at its first
+  corner.
+
 ## 0.55.1
 - **Places and books download.** The Maryland map extract and Gutenberg's catalog are now asked for under Home
   Mind's own name, as Wikivoyage already was. A download that comes back as something other than the archive (an
