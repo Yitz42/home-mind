@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.53.10
+- **"In the reference" reads as "in Wikipedia".** "According to the 2026 census in the reference, Iceland's population
+  is 394,324" named a block of the prompt and got no Wikipedia source line; it now says Wikipedia and shows the
+  source.
+
 ## 0.53.9
 - **Wikipedia infoboxes are read.** The box at the top right of an article (population, area, elevation, when a place
   or school was established) was thrown away with the other tables, so "What is the population of Iceland?" got
