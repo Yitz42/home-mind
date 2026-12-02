@@ -500,6 +500,7 @@ def _open(path):
     return db, meta
 
 
+VEHICLES = set("car truck van suv jeep motorcycle motorbike scooter bike bicycle boat trailer rv bus".split())
 MODIFIERS = set("metal plastic glass wooden wood paper steel iron ceramic stone rubber cotton leather silver gold "
                 "copper aluminum aluminium tin red blue green yellow black white brown orange purple pink gray grey "
                 "big small large tiny huge little old new".split())
@@ -616,7 +617,7 @@ class CommonSense:
             return []
         toks = q.split()
         qwords = {w for w in toks if w not in STOP} | {singular(w) for w in toks if w not in STOP}
-        out = []
+        out, verdict = [], []
         travel = bool(TRAVEL_Q.search(question or ""))
         for k, (term, i, j) in enumerate(cons):
             own = set(term.split())
@@ -634,9 +635,13 @@ class CommonSense:
                         hit = [w for w in end.split() if w in outside and w in own and w not in WEAK_SINGLE]
                         if hit:
                             parts.append(f"so the {hit[0]} itself has to be taken to the {term}")
+                            if hit[0] in VEHICLES and re.search(r"\bwalk", q) and re.search(r"\b(?:drive|driving)\b", q):
+                                verdict.append(f"- walk or drive [common sense]: the {hit[0]} itself has to be at "
+                                               f"the {term}, so drive it there, however close it is; walking there "
+                                               f"leaves the {hit[0]} behind")
                             break
             out.append(f"- {term} [ConceptNet]: " + "; ".join(parts))
-        return hint_lines(question) + out[:3]
+        return verdict + hint_lines(question) + out[:3]
 
 
 class Geo:

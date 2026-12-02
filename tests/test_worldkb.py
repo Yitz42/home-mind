@@ -143,11 +143,14 @@ def main():
     # --- common sense ---------------------------------------------------------------------------------------------
     car = "The car wash is 10 meters away. Should I walk or drive to get my car washed?"
     lines = k.world.lines(car)
-    check("car wash: the place is found by its two-word name", lines and lines[0].startswith("- car wash [ConceptNet]"),
+    cw = [x for x in lines if x.startswith("- car wash [ConceptNet]")]
+    check("car wash: the place is found by its two-word name", bool(cw), lines)
+    check("car wash: the car itself has to go there", bool(cw) and "so the car itself has to be taken to the car wash" in cw[0],
           lines)
-    check("car wash: the car itself has to go there", "so the car itself has to be taken to the car wash" in lines[0],
-          lines)
-    check("car wash: walk and drive aren't looked up on their own", not any(x.startswith("- walk") for x in lines), lines)
+    check("car wash: the verdict comes first and says drive",
+          bool(lines) and lines[0].startswith("- walk or drive [common sense]") and "drive it there" in lines[0], lines)
+    check("car wash: walk and drive aren't looked up on their own",
+          not any(x.startswith("- walk ") and "[common sense]" not in x for x in lines) and not any(x.startswith("- drive") for x in lines), lines)
     cup = "I have a metal cup but the bottom is missing and the top is sealed. How do I drink from it?"
     lines = k.world.lines(cup)
     check("cup: turn it upside down", lines and "upside down" in lines[0], lines)
