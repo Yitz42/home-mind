@@ -144,6 +144,22 @@ check("trick questions: not a trick, no answer by code",
       TT.tricks("A train travels 60 miles in 2 hours. How long does it take to go 90 miles?") is None and
       TT.tricks("Mary's father has five daughters: Nana, Nene and Nini. What is the name of the fifth daughter?")
       is None)
+from homemind.knowledge import Knowledge as _KN  # noqa: E402
+_Q13 = "Who was the 13th president of the United States?"
+check("wikipedia: an answer the passages don't back is not credited to them",
+      not _KN.supported("- U.S. state: In the United States, a state is a constituent political entity.",
+                        "The 13th president of the United States was Abraham Lincoln, according to Wikipedia.", _Q13)
+      and _KN.supported("- Millard Fillmore: Millard Fillmore was the 13th president of the United States.",
+                        "The 13th president of the United States was Millard Fillmore, according to Wikipedia.", _Q13))
+check("wikipedia: the claim is taken off an unbacked answer",
+      M.unclaim_wiki("The 13th president was Abraham Lincoln, according to Wikipedia.") ==
+      "The 13th president was Abraham Lincoln." and
+      M.unclaim_wiki("According to Wikipedia, Paris is the capital.") == "Paris is the capital.")
+_LONG = ("Spain is a country in Southern and Western Europe. " + "It has many regions and a long coast. " * 20)
+_FOC = _KN._focus([_LONG, "The climate is mild.", "The highest mountain in Spain is Teide, on Tenerife."],
+                  {"highest", "mountain", "spain"}, set(), 400)
+check("wikipedia: a long intro leaves room for the sentence that answers", "Teide" in _FOC and
+      _FOC.startswith("Spain is a country"), _FOC)
 AGE = "When I was nine, my partner would have been one-third my age. Now I'm twenty-six. How old is my partner?"
 check("check_kind: spelled-out numbers make a number task", T.check_kind(AGE, None) == "number")
 check("check: a spelled-out number from the task may be repeated in the answer",

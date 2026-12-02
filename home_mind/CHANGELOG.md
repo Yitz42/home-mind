@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.53.7
+- **Wikipedia passages that answer the question come first.** "Who was the 13th president of the United States?"
+  found the "United States" article by name before "Millard Fillmore" by meaning, and only the first two were shown,
+  so the answer was Abraham Lincoln. All the articles found are now ranked by how many of the question's words they
+  hold (numbers like "13th" count double), and the best two are shown.
+- **A long intro no longer fills the whole passage.** Each passage is the article's first sentence plus its sentences
+  that hold the most question words, so "the highest mountain in Spain" gets the sentence that names it, not just
+  Spain's borders.
+- **Wikipedia is used even when a note mentions the subject.** A note about your UMBC classes made "When was UMBC
+  founded?" a notes-only question, and the answer was "the notes don't say". When the question isn't about you, the
+  passages can answer it too.
+- **No more "according to Wikipedia" on a made-up answer.** When the answer's names and numbers aren't in the
+  passages, the Wikipedia claim and source line are left off.
+
 ## 0.53.6
 - **Spelling questions are answered by code.** A small model reads words in chunks, so it got "spell lollipop
   backwards" (poppolil), "how many letters in necessary" (10), "how many vowels in onomatopoeia" and "the fifth

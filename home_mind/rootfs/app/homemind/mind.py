@@ -642,6 +642,18 @@ CODEISH_Q = re.compile(r"\b(?:code|password|pin|combo|combination|locker|wifi|wi
                        r"birthday|appointment|schedule|class(?:es)?|exam|final|meeting|shift)\b", re.I)
 
 
+_WIKI_CLAIM = re.compile(r"(?:,\s*|\s+)(?:according to|as per|per|from|based on) (?:the )?(?:offline )?(?:wikipedia|"
+                         r"encyclopedia)(?: (?:snapshot|passages?|article|reference))?(?=[.!?,;]|$)|"
+                         r"^(?:according to|as per|per|based on) (?:the )?(?:offline )?(?:wikipedia|encyclopedia)"
+                         r"(?: (?:snapshot|passages?|article|reference))?,\s*", re.I)
+
+
+def unclaim_wiki(text):
+    """The answer without its "according to Wikipedia" when the passages don't back it (0.53.7)."""
+    out = _WIKI_CLAIM.sub("", text or "").strip()
+    return (out[0].upper() + out[1:]) if out else text
+
+
 def general_question(question, ctx):
     """A general-knowledge question the notes don't cover: not about the user, the memory match is low or names
     something memory doesn't have, and it doesn't ask for a code, an appointment or the like."""
@@ -1817,6 +1829,15 @@ class Mind:
         if general:
             sysmsg = sysmsg.replace("If the notes do not hold the answer, say you don't know. ", "") + GENERAL_SYSTEM
             ctx = (ctx or "").replace(LOW_MATCH, GENERAL_MATCH)
+        elif use_brain and system is None and "REFERENCE (offline Wikipedia" in (ctx or "") and \
+                not CODEISH_Q.search(question or ""):
+            # notes that mention the subject ("UMBC" in a note about classes) made "When was UMBC founded?" a notes-only
+            # question, and the model said the notes don't hold it while the passage did (0.53.7)
+            from .knowledge import about_user as _about
+            if not _about(question):
+                sysmsg = sysmsg.replace("If the notes do not hold the answer, say you don't know. ",
+                                        "If neither the notes nor the REFERENCE passages hold the answer, say you "
+                                        "don't know. ")
         proc_text = "\n".join(f"- {p['title']}: {p['body']}" for p in procs)
         notes_first = bool(use_brain and self.NOTES_FIRST and not voice and system is None and not open_ended)
         if voice:
@@ -2014,6 +2035,11 @@ class Mind:
                 arch.enqueue(original, owner=VIEWER.get(), ts=time.time())
             except Exception:  # noqa: BLE001 - background ingestion never breaks replies
                 pass
+        if use_brain and re.search(r"wikipedia", text or "", re.I) and "REFERENCE (offline Wikipedia" in (ctx or ""):
+            from .knowledge import Knowledge as _K
+            block = ctx[ctx.index("REFERENCE (offline Wikipedia"):].split("\n\n", 1)[0]
+            if not _K.supported(block, text, question):
+                text = unclaim_wiki(text)      # don't credit Wikipedia with what its passages never said (0.53.7)
         from .privacy import mask_all
         logged = mask_all(text[:500]) if store.vault_key else text[:500]      # #66: no secret values in the log
         store.log("ask", None, question=question, model=used, ids=[h["id"] for h in hits], answer=logged,
@@ -2023,7 +2049,7 @@ class Mind:
         try:        # the Wikipedia articles it drew on go on the source line (shown only, never logged as notes)
             from .knowledge import Knowledge
             from . import science
-            wiki_src = (science.sources(ctx, text) + Knowledge.sources(ctx, text)) \
+            wiki_src = (science.sources(ctx, text) + Knowledge.sources(ctx, text, question)) \
                 if use_brain and not DONT_KNOW.search(text) else []
         except Exception:  # noqa: BLE001
             wiki_src = []

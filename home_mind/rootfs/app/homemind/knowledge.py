@@ -664,11 +664,11 @@ class Knowledge:
         if not terms:
             return []
         out, seen = [], set()
+        # numbers and ordinals ("13th", "1979") pin the article down: worth more than a common word (0.53.7)
+        exact = {t for t in terms if re.search(r"\d", t)}
 
-        def take(arts):
+        def take(arts, pool):
             for art in arts:
-                if len(out) >= n:
-                    return
                 key = art.get("path") or art["title"]
                 if key in seen:
                     continue
@@ -685,21 +685,71 @@ class Knowledge:
                         continue
                 elif not (terms & title_terms) and sum(1 for t in terms if t in body) < max(1, len(terms) // 2):
                     continue                               # off-topic hit
-                best = max(paras[1:12] or [""], key=lambda p: sum(1 for t in terms if t in p.lower()))
-                text = paras[0] if not best or best == paras[0] else paras[0] + " ... " + best
-                out.append({"title": art["title"], "text": text[:chars]})
+                text = self._focus(paras, terms, exact, chars)
+                low = text.lower()
+                cover = sum(2 if t in exact else 1 for t in terms if re.search(rf"\b{re.escape(t)}", low))
+                pool.append((cover, len(pool), {"title": art["title"], "text": text}))
 
         words = [w for w in re.findall(r"[A-Za-z0-9'-]+", question) if w.lower() not in STOP and len(w) > 2]
         caps = " ".join(w for w in words if w[0].isupper())          # names are the best title search
-        take(self.search(caps, limit=2) if caps else [])
-        take(self.meaning_articles(question, k=n + 3))
-        take(self.search(" ".join(words), limit=n + 1))
-        if not out:
+        pool = []
+        take(self.search(caps, limit=2) if caps else [], pool)
+        take(self.meaning_articles(question, k=n + 3), pool)
+        take(self.search(" ".join(words), limit=n + 1), pool)
+        if not pool:
             for q in self.retry_queries(question)[:4]:
-                take(self.search(q, limit=2))
-                if out:
+                take(self.search(q, limit=2), pool)
+                if pool:
                     break
+        # the passages that hold the most of the question's words come first: "Who was the 13th president of the
+        # United States?" found "United States" by name, but "Millard Fillmore ... the 13th president of the United
+        # States" by meaning, and only that one answers it (0.53.7). Ties keep the order they were found in.
+        pool.sort(key=lambda x: (-x[0], x[1]))
+        out = [p for _, _, p in pool[:n]]
         return out
+
+    @staticmethod
+    def _focus(paras, terms, exact, chars):
+        """The article's first sentence, then its sentences that hold the most question words, in article order, up
+        to chars. A long intro used to fill the whole passage: "highest mountain in Spain" got Spain's borders and
+        never the sentence naming Teide (0.53.7)."""
+        def score(x):
+            low = x.lower()
+            return sum(2 if t in exact else 1 for t in terms if re.search(rf"\b{re.escape(t)}", low))
+        sents = []
+        for i, p in enumerate(paras[:12]):
+            for j, x in enumerate(re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])", p)):
+                if x.strip():
+                    sents.append((i, j, x.strip()))
+        if not sents:
+            return ""
+        first = sents[0]
+        if len(paras[0]) <= chars // 2:
+            # a short intro goes in whole, as before
+            head = [x for x in sents if x[0] == 0]
+        else:
+            head = [first]
+        used = sum(len(x[2]) + 1 for x in head)
+        rest = sorted((x for x in sents if x not in head and score(x[2]) > 0), key=lambda x: -score(x[2]))
+        # then the paragraph with the most question words, from its start, as before: "When was it built?" is
+        # answered by "It was constructed from 1887", which shares no word with the question
+        bi = max(range(1, min(len(paras), 12)), key=lambda i: sum(1 for t in terms if t in paras[i].lower()),
+                 default=None)
+        rest += [x for x in sents if bi is not None and x[0] == bi and x not in rest]
+        pick = []
+        for x in rest:
+            if used + len(x[2]) + 5 > chars or x in pick:
+                continue
+            pick.append(x)
+            used += len(x[2]) + 1
+        keep = sorted(head + pick, key=lambda x: (x[0], x[1]))
+        out, last = [], None
+        for x in keep:
+            if last is not None and (x[0] != last[0] or x[1] != last[1] + 1):
+                out.append("...")
+            out.append(x[2])
+            last = x
+        return " ".join(out)[:chars]
 
     def meaning_articles(self, question, k=5):
         """By-meaning hits as articles: the full text from the ZIM when it has the title, else the indexed paragraph."""
@@ -764,7 +814,7 @@ class Knowledge:
         return "\n\n".join(p for p in parts if p)
 
     @staticmethod
-    def sources(ctx, answer):
+    def sources(ctx, answer, question=""):
         """The Wikipedia articles an answer drew on, for its source line: only when the context had a REFERENCE block
         and the answer says it came from Wikipedia. Articles whose title words the answer uses come first; up to two."""
         if not ctx or "REFERENCE (offline Wikipedia" not in ctx or not re.search(r"wikipedia", answer or "", re.I):
@@ -773,9 +823,29 @@ class Knowledge:
         titles = [m.group(1).strip() for m in re.finditer(r"(?m)^- ([^:\n]{1,200}): ", block)]
         if not titles:
             return []
+        if not Knowledge.supported(block, answer, question):
+            return []
         low = (answer or "").lower()
         used = [t for t in titles if any(w in low for w in re.findall(r"[a-z0-9]{3,}", t.lower()))]
         return [{"title": f"Wikipedia: {t}", "kind": "wikipedia"} for t in (used or titles[:1])[:2]]
+
+    @staticmethod
+    def supported(block, answer, question=""):
+        """Do the passages hold what the answer says? Its names and numbers must appear in them; an answer with none
+        counts as held. "The 13th president was Abraham Lincoln, according to Wikipedia" came with passages about U.S.
+        states that never name Lincoln, and was shown with a Wikipedia source line (0.53.7)."""
+        a = re.sub(r"\b(?:according to|from|per|as per|as stated (?:in|on)) (?:the )?(?:offline )?(?:wikipedia|"
+                   r"encyclopedia)\b", " ", answer or "", flags=re.I)
+        nums = {n.replace(",", "") for n in re.findall(r"\b\d[\d,]{2,}\b", a)}
+        names = {w for w in re.findall(r"(?<![.!?]\s)(?<!^)\b[A-Z][a-z]{2,}\b", a)} - {"Wikipedia", "The", "This"}
+        asked = (question or "").lower()          # what the question already says proves nothing
+        nums = {n for n in nums if n not in asked.replace(",", "")}
+        names = {w for w in names if w.lower() not in asked}
+        if not nums and not names:
+            return True
+        low = (block or "").lower().replace(",", "")
+        hit = sum(1 for n in nums if n in low) + sum(1 for w in names if w.lower() in low)
+        return hit >= max(1, (len(nums) + len(names)) // 2)
 
     # ---- the clock --------------------------------------------------------------------------------------------------
     async def tick(self):
