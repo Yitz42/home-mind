@@ -1,0 +1,10 @@
+{
+  "domain": "pebble_stt",
+  "name": "Pebble STT bridge",
+  "version": "1.0.0",
+  "documentation": "https://github.com/",
+  "codeowners": [],
+  "dependencies": ["http", "stt"],
+  "iot_class": "local_push",
+  "requirements": []
+}

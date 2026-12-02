@@ -1,0 +1,45 @@
+name: pebble
+# Builds the Pebble watch apps under pebble/ and commits the .pbw files to the
+# pebble-builds branch (the Pebble SDK is downloaded on the runner).
+on:
+  push:
+    branches-ignore: [pebble-builds]
+    paths: ['pebble/**', '.github/workflows/pebble.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '20'}
+      - name: Pebble SDK
+        run: |
+          pip install pebble-tool
+          pebble sdk install latest
+      - name: Build
+        run: |
+          mkdir -p out
+          for d in pebble/*/; do
+            [ -f "$d/package.json" ] || continue
+            if (cd "$d" && pebble build); then cp "$d"/build/*.pbw out/; else echo "BUILD FAILED: $d" | tee -a out/FAILED.txt; fi
+          done
+          ls -la out
+      - name: Commit to pebble-builds
+        run: |
+          git config user.name "pebble-build"
+          git config user.email "pebble-build@users.noreply.github.com"
+          mkdir -p /tmp/keep && cp out/* /tmp/keep/
+          git checkout --orphan pebble-builds-new
+          git rm -r -q --cached . > /dev/null
+          git clean -fdxq
+          mkdir builds && cp /tmp/keep/* builds/
+          echo "${GITHUB_SHA} ${GITHUB_REF_NAME}" > builds/SOURCE_COMMIT
+          git add builds
+          git commit -q -m "pbw from ${GITHUB_SHA}"
+          git push -f origin pebble-builds-new:pebble-builds
+          test ! -f /tmp/keep/FAILED.txt
