@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.58.1
+- **Why a Wikipedia page was or wasn't shown.** `passages()` can keep a trace of every page it looked at: which search
+  found it (name, guess, meaning, word), whether the word check let it in, its score and superlative fit, and why it
+  was dropped. The wiki suite saves it for each question it misses, and `/api/knowledge/search?passages=1&trace=1`
+  returns it (add `guesses=Nile|Congo River` to try a model's title guesses).
+
 ## 0.58.0
 - **Wikipedia's word search works again.** With libzim 4 (what the add-on installs), full-text results come back as
   objects, not paths, and every one was skipped, so the word search only ever returned the two title matches. A

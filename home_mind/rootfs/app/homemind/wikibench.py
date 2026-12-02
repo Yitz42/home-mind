@@ -91,7 +91,9 @@ async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", 
             if fake:
                 d["fake"] = fake[:200]
         t1 = time.time()
-        ps = await asyncio.to_thread(kn.passages, q["q"], guesses=titles, hyde=fake, fusion=fusion, fulltext=fulltext)
+        trace = []
+        ps = await asyncio.to_thread(kn.passages, q["q"], guesses=titles, hyde=fake, fusion=fusion, fulltext=fulltext,
+                                     trace=trace)
         t2 = time.time()
         gold = await asyncio.to_thread(canonical, kn, q["gold"])
         shown = [p["title"] for p in ps]
@@ -99,6 +101,11 @@ async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", 
         d["gold_shown"] = any(fold(t) in gold for t in shown)
         d["gold_first"] = bool(shown) and fold(shown[0]) in gold
         d["correct"] = d["gold_shown"]
+        if not d["gold_shown"]:
+            # why it was missed (0.58.1): every page looked at, with its cover, fit and why it dropped; text only for
+            # the answering pages and the ones shown in their place
+            d["trace"] = [dict(t, gold=True) if fold(t["title"]) in gold else
+                          {k: v for k, v in t.items() if k != "text" or t.get("shown")} for t in trace]
         if step == "answer":
             ctx = kn.wiki_block(ps) if ps else "(no reference found)"
             try:

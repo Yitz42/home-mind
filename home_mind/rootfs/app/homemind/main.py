@@ -5123,7 +5123,13 @@ def build(app_state):
                       "hits": [{"title": h["title"], "score": round(h["score"], 4), "text": h["text"][:200]}
                                for h in hits]})
         if q.query.get("passages"):
-            return J({"passages": await asyncio.to_thread(A.knowledge.passages, qq, num(q.query.get("n"), "n", 2, 1, 20))})
+            # guesses: article titles, "|" between them (as a model's title guesses); trace=1: every page looked at,
+            # where it came from, its cover and superlative fit, and why it was dropped (0.58.1)
+            guesses = [g.strip() for g in (q.query.get("guesses") or "").split("|") if g.strip()][:3]
+            trace = [] if q.query.get("trace") else None
+            ps = await asyncio.to_thread(A.knowledge.passages, qq, num(q.query.get("n"), "n", 2, 1, 20),
+                                         guesses=guesses, trace=trace)
+            return J({"passages": ps, **({"trace": trace} if trace is not None else {})})
         res = await asyncio.to_thread(A.knowledge.search, qq, num(q.query.get("n"), "n", 3, 1, 20))
         return J({"results": [{"title": x["title"], "intro": (x["text"] or [""])[0][:500]} for x in res]})
 
