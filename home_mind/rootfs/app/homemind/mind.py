@@ -1871,9 +1871,11 @@ class Mind:
         if r is None:
             best = hits[0] if hits else None
             said = best_note(hits, voice)
-            ans = (f"No model answered, and nothing in memory clearly matches. The closest note: {said}"
-                   if best and weak else f"No model answered, so here is the best matching note: {said}" if best
-                   else "No model answered, and nothing in memory matched.")
+            # Say plainly that the models are down; a note only when it clearly matches the question.
+            ans = ("My models aren't answering right now." if voice else
+                   "My models aren't answering right now, so I can't answer that. The computer that runs them "
+                   "may be asleep, off, or its Ollama stopped.") \
+                + (f" This note matches what you asked: {said}" if best and not weak else "")
             store.log("ask", None, question=question, model=None, ids=[h["id"] for h in hits], answer=ans[:500],
                       errors=errors)
             return {"answer": ans, "hits": hits, "procedures": [p["id"] for p in procs], "model": None,

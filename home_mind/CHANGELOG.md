@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.53.3
+- **"What time is it?" and "what's the date?" are answered by the clock**, with no model, so they work even when the
+  GPU computer is asleep.
+- **When no model answers, it says so** ("My models aren't answering right now…") instead of reading back an
+  unrelated note. A note is added only when it clearly matches the question.
+
 ## 0.53.2
 - **One-job models never answer:** the models in `project_model`, `control_model`, `persona_model`, `embed_model` and `rerank_model` are left out of the local models that answer private questions. With the GPU computer asleep, the trained project Keeper (on the Home Assistant computer, quickest by timeout) would have been asked to answer.
 

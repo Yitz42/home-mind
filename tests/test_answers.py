@@ -122,7 +122,7 @@ async def main():
     await m.ask("Which Bexbel box holds spare fuses number 3?", "plain", fallback=False)
     check("default order unchanged", "BEST MATCH" not in plain.sent[-1][1])
 
-    # no model answers: the brain's own answer says when it is a low match
+    # no model answers: it says so, and a low match isn't read back as if it answered (0.53.3)
     class Down:
         type, cfg = "down", {}
 
@@ -130,7 +130,8 @@ async def main():
             raise RuntimeError("off")
     m.models.models["down"] = Down()
     r = await m.ask("Where are the spare smoke detector batteries kept?", "down", fallback=False)
-    check("brain fallback says it isn't sure", r.get("fallback") == "brain" and r["weak"] and "clearly matches" in r["answer"],
+    check("brain fallback says it isn't sure", r.get("fallback") == "brain" and r["weak"] and "aren't answering" in r["answer"]
+          and "This note matches" not in r["answer"],
           r["answer"])
     r = await m.ask("What's the Kosk locker code?", "down", fallback=False)
     check("brain fallback gives the newest note", "4417" in r["answer"] and r["sources"][0]["id"] == new["id"], r)
