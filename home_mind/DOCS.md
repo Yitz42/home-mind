@@ -1146,6 +1146,8 @@ you turn them on are listed after the tables.
 | `think` | on | The think path for general tasks (math, dates, units, plans, writing, explaining): tools, skills, checks by code |
 | `think_model` | empty | The model that thinks first; empty = the first local model that's awake |
 | `think_consultant` | empty | The model asked when the first one fails a check or doesn't know, and that writes new skills; empty = the first cloud model in `fallback` |
+| `get_back` | on | By voice and from the watch, a hard question (why, compare, plan, "Think about it: ...") gets "let me get back to you" at once; a bigger model works on it and the answer goes to the phone (the person's, or the only phone app connected). Also used for answers slower than 6 seconds |
+| `get_back_model` | empty | The model for answers got back to; empty = `qwen35b` if it's set up, else `think_consultant` |
 | `think_steps` | 8 | Most tool steps per task (2 to 12) |
 | `think_learn` | on | Let the consultant write a skill for a kind of task none covers (on trial until the small model succeeds with it) |
 | `think_learn_daily` | 5 | Most skills written a day |
