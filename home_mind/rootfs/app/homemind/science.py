@@ -1164,7 +1164,7 @@ def sources(ctx, answer):
     names a ProofWiki theorem it was given. Up to three."""
     if not ctx or DATA_HEADER not in ctx or not answer:
         return []
-    blk = ctx[ctx.index(DATA_HEADER):].split("\n\n", 1)[0]
+    blk = "\n".join(ctx[m.start():].split("\n\n", 1)[0] for m in re.finditer(re.escape(DATA_HEADER), ctx))
     ans = re.sub(r"(?<=\d)[ ,](?=\d{3}\b)", "", answer)
     low = ans.lower()
     out = []

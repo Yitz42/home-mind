@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.54.0
+- **Common sense for everyday questions.** "The car wash is 10 meters away, should I walk or drive to get my car
+  washed?" was answered "walk", and a question that said "my" got no outside facts at all. ConceptNet's English
+  common sense (about 350,000 facts like "a car wash washes cars" and "a cup holds liquids") is now downloaded and
+  compiled on this machine, and an everyday how/should/which question gets the few facts that matter, plus "so the car
+  itself has to be taken to the car wash" when a place works on a thing the question names. A cup with no bottom and a
+  sealed top gets "turn it upside down". Such questions are answered like general questions even when they say "my",
+  by voice too. Never for codes, passwords, appointments and the like.
+- **Places.** GeoNames' countries, states and every town of 5,000 people or more: capitals, population, area,
+  currency, languages, borders, and straight-line distances. "Which country borders both Spain and Germany?" gets
+  "France (capital Paris)".
+- **Words.** Open English WordNet and Wiktionary's English entries: definitions, synonyms, antonyms, plurals, past
+  tenses and pronunciation ("the plural of goose", "the past tense of run").
+- **Survival and emergency guides.** The US Army survival manual (FM 21-76), FEMA's Ready.gov "Are You Ready?"
+  guide and CDC's natural disaster pages are downloaded and indexed on this machine. A question about a power outage,
+  a storm, safe water, first aid or surviving outdoors gets the best two passages, also when it says "my", and a
+  life-threatening emergency gets "call 911" first. Medical articles (WikiMed) were already in the offline Wikipedia.
+- About 3.5 GB to download inside the download window and about 1 GB kept, out of backups. Options
+  `knowledge_world` and `knowledge_guides` (on). `POST /api/knowledge/world` or `/api/knowledge/guides` starts one
+  now; `GET` with `?q=…` shows what a question gets.
+
 ## 0.53.10
 - **"In the reference" reads as "in Wikipedia".** "According to the 2026 census in the reference, Iceland's population
   is 394,324" named a block of the prompt and got no Wikipedia source line; it now says Wikipedia and shows the

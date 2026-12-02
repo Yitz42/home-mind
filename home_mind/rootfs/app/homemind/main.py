@@ -4980,10 +4980,33 @@ def build(app_state):
                   "subjects": [{"label": s[1], "kind": s[2], "source": s[3], "words": s[5], "how": s[6]}
                                for s in subs[:8]]})
 
+    @r.get("/api/knowledge/world")
+    async def knowledge_world(q):
+        qq = q.query.get("q", "")
+        kn = A.knowledge
+        out = {"ready": kn.world.parts_ready(), "status": kn.status.get("world", {})}
+        if qq:
+            from .worldkb import everyday
+            out.update(lines=await asyncio.to_thread(kn.world_lines, qq, True), everyday=everyday(qq),
+                       reference=await asyncio.to_thread(kn.reference_lines, qq))
+        return J(out)
+
+    @r.get("/api/knowledge/guides")
+    async def knowledge_guides(q):
+        qq = q.query.get("q", "")
+        kn = A.knowledge
+        out = {"ready": kn.guides.ready(), "status": kn.status.get("guides", {})}
+        if qq:
+            from .guides import wanted
+            out.update(wanted=wanted(qq), passages=await asyncio.to_thread(kn.guides.db.search, qq, 3)
+                       if kn.guides.ready() else [])
+        return J(out)
+
     @r.post("/api/knowledge/{op}")
     async def knowledge_op(q):
         op = q.match_info["op"]
-        if op in ("food", "wiki", "wiki_sense", "science", "science_compile"):
+        if op in ("food", "wiki", "wiki_sense", "science", "science_compile", "world", "world_compile", "guides",
+                  "guides_compile"):
             return J({"state": A.knowledge.start_now(op)})
         return J({"error": "unknown"}, status=404)
 
