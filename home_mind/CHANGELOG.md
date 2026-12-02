@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.54.1
+- **Walk or drive.** "The car wash is 10 meters away, should I walk or drive to get my car washed?" still came back
+  "walk": the fact that the car has to be there was given, but not where it leads. When a question asks walk or drive
+  about a place that works on a car (or a bike, boat and the like), the reference now opens with the answer: drive it
+  there, however close it is.
+- **Ready.gov guide read.** The Ready.gov preparedness guide compiled to no passages, because its headings don't read
+  as headings. Contents lines are now dropped and the guide is cut page by page when no headings are found.
+- **CDC pages.** The CDC emergency pages are now asked for as an ordinary browser asks for a web page (what kind of
+  page and which language), still under Home Mind's own name.
+
 ## 0.54.0
 - **Common sense for everyday questions.** "The car wash is 10 meters away, should I walk or drive to get my car
   washed?" was answered "walk", and a question that said "my" got no outside facts at all. ConceptNet's English

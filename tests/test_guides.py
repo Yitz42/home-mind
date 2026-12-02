@@ -138,6 +138,32 @@ def main():
     if FAILS:
         print("FAILED:", FAILS)
         sys.exit(1)
+    # --- Ready.gov PDF with no capital headings: contents lines dropped, one passage per page --------------------
+    import types
+    import pypdf
+
+    class _FakePage:
+        def __init__(self, text):
+            self.text = text
+
+        def extract_text(self):
+            return self.text
+
+    pages = ["Contents\nFloods ........ 12\nFires . . . . . 14\n3",
+             "Floods\nMove to higher ground and stay off flooded roads; six inches of moving water can knock you down.",
+             "Home fires\nKeep a working smoke alarm on every level and practice two ways out of every room."]
+    real = pypdf.PdfReader
+    pypdf.PdfReader = lambda path: types.SimpleNamespace(pages=[_FakePage(t) for t in pages])
+    try:
+        rep = {}
+        secs = g.pdf_sections("unused.pdf", rep)
+    finally:
+        pypdf.PdfReader = real
+    check("ready PDF: a passage per page when no headings read as headings",
+          [t for t, _ in secs] == ["Floods", "Home fires"], secs)
+    check("ready PDF: contents lines dropped", not any("...." in b or ". . ." in b for _, b in secs), secs)
+    check("ready PDF: pages and characters reported", rep.get("ready_pages") == 3 and rep.get("ready_chars", 0) > 100, rep)
+
     print("GUIDES OK")
 
 

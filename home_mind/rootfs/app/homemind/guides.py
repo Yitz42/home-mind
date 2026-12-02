@@ -125,38 +125,49 @@ def army_sections(text):
     return [(t, re.sub(r"(\w)- (\w)", r"\1\2", b)) for t, b in out if "...." not in b]
 
 
-def pdf_sections(path):
-    """The Ready.gov guide: pages read with pypdf, then the same capital-heading split; the table of contents and
-    page furniture fall away."""
+def pdf_sections(path, report=None):
+    """The Ready.gov guide: pages read with pypdf, then the same capital-heading split; table-of-contents lines and
+    page furniture fall away. A PDF whose headings don't read as headings is cut page by page instead."""
     from pypdf import PdfReader
     reader = PdfReader(path)
-    lines = []
+    pages = []
     for page in reader.pages:
         try:
             t = page.extract_text() or ""
         except Exception:  # noqa: BLE001 - one odd page shouldn't stop the guide
-            continue
+            t = ""
+        keep = []
         for line in t.split("\n"):
             s = line.strip()
-            if not s or re.fullmatch(r"\d{1,3}|are you ready\?.*|www\.ready\.gov.*", s, re.I):
+            if not s or re.fullmatch(r"\d{1,3}|are you ready\?.*|www\.ready\.gov.*", s, re.I) or \
+                    re.search(r"\.{4,}|(?:\. ){4,}", s):
                 continue
-            lines.append(s)
-        lines.append("")
+            keep.append(s)
+        pages.append(keep)
+    if report is not None:
+        report.update(ready_pages=len(pages), ready_chars=sum(len(x) for p in pages for x in p))
     out, title, buf = [], "", []
 
     def flush():
         body = " ".join(buf).strip()
-        if len(body) > 60 and "....." not in body:
+        if len(body) > 60:
             out.append((title or "Preparedness", body))
         buf.clear()
-    for s in lines:
-        if s and (_heading(s) or (len(s) < 60 and re.match(r"^(?:Before|During|After) (?:a|an|the) ", s))):
-            flush()
-            title = s.title() if s.isupper() else s
-            continue
-        if s:
+    for keep in pages:
+        for s in keep:
+            if _heading(s) or (len(s) < 60 and re.match(r"^(?:Before|During|After) (?:a|an|the) ", s)):
+                flush()
+                title = s.title() if s.isupper() else s
+                continue
             buf.append(s)
     flush()
+    if len(out) < 10:                    # no headings found: a passage per page, named by its first short line
+        out = []
+        for n, keep in enumerate(pages, 1):
+            body = " ".join(keep).strip()
+            if len(body) > 60:
+                head = next((x for x in keep[:3] if len(x) < 60), f"page {n}")
+                out.append((head, body))
     return [(t, re.sub(r"(\w)- (\w)", r"\1\2", b)) for t, b in out]
 
 
@@ -337,7 +348,7 @@ def compile_guides(raw, path):
     if os.path.exists(r):
         n = len(rows)
         try:
-            for sec, body in pdf_sections(r):
+            for sec, body in pdf_sections(r, report):
                 rows += [("ready", SOURCE_NAMES["ready"], s, c) for s, c in chunks(sec, body)]
         except Exception as e:  # noqa: BLE001
             log.warning("Ready.gov guide not read: %s", e)
@@ -491,7 +502,8 @@ class Guides:
 
     async def _get(self, s, url):
         for attempt in range(4):
-            async with s.get(url, headers={"User-Agent": UA}) as r:
+            async with s.get(url, headers={"User-Agent": UA, "Accept": "text/html,application/xhtml+xml",
+                                           "Accept-Language": "en-US,en;q=0.8"}) as r:
                 if r.status in (429, 503) and attempt < 3:
                     await asyncio.sleep(min(int(r.headers.get("Retry-After", "30") or 30), 120))
                     continue
