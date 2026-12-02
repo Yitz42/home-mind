@@ -79,10 +79,11 @@ TOOLS = [
      + ". arm: brain (no model), model+brain, model+context (model reads the whole log), model (alone). ingest: raw, "
      "or model (the model files each item itself). keyed: facts come with keys. expand: in model+brain, the model also "
      "suggests other search words. wiki suite: arm brain, guess or model+brain; variant old, now, rrf, hyde, both or rerank; split "
-     "tune, test or all; questions main or tricky; guess_timeout in seconds (default 6). Returns a run id.",
+     "tune, test or all; questions main or tricky; switches any of personal, spell, guess_all, cite (comma-separated); "
+     "guess_timeout in seconds (default 6). Returns a run id.",
      S({"suite": STR, "arm": STR, "model": STR, "seed": INT, "n": INT, "ingest": STR, "keyed": BOOL, "expand": BOOL,
         "variant": STR, "split": STR, "guess_timeout": {"type": "number"},
-        "questions": STR}, ["suite"])),
+        "questions": STR, "switches": STR}, ["suite"])),
     ("mind_test_results", "A run's results by id (details=true for every question), or the latest runs.",
      S({"id": STR, "details": BOOL, "limit": INT, "suite": STR})),
     ("mind_trend", "How a test number moved over time. name: accuracy, hit1, hit5, mrr, stale_above, shelf_ok.",
@@ -338,7 +339,7 @@ class MCP:
                                       a.get("ingest") or "raw", bool(a.get("keyed")),
                                       bool(a.get("expand")), variant=a.get("variant") or None,
                                       split=a.get("split") or None, guess_timeout=a.get("guess_timeout"),
-                                      questions=a.get("questions") or None)
+                                      questions=a.get("questions") or None, switches=a.get("switches") or None)
             return {"id": run["id"], "status": run["status"], "seed": run["seed"],
                     "note": "call mind_test_results with this id when it's done"}
         if name == "mind_test_results":

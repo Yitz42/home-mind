@@ -124,11 +124,68 @@ _FACTY = re.compile(r"\b(?:first|invent\w*|discover\w*|found(?:ed|er)|wrote|writ
 _ENTITY_Q = re.compile(r"^\s*(?:who|which)\b", re.I)     # the answer is a name: worth a title guess (0.58.2)
 
 
-def guess_worthy(question):
-    """A general fact question worth asking the model for article titles first (0.57.0): "who/what/which ..." with a
-    superlative, a first, a name or the like, not about the user or the house."""
+def core_question(question):
+    """The part of a question said with I/my/we that asks something, and whether that part is itself about the user
+    (0.60.0). "I've always wondered, how tall is the Eiffel Tower?" -> ("how tall is the Eiffel Tower?", False); "I
+    need to know who wrote the Declaration of Independence for my homework." -> ("who wrote the Declaration of
+    Independence.", False); "Where did I leave my keys?" -> (the same, True). The framing's words ("always",
+    "wondered", "teacher") only pull a search off topic. The asking part starts at the first who/what/which/where/
+    when/why/how, else at a sentence starting with is/are/was/does/can; with neither, or too few words left, the
+    question minus I/my/we is searched."""
     q = (question or "").strip()
-    if not GUESS_Q.search(q) or about_user(q) or CODEISH.search(q) or _HOMEISH.search(q):
+    q2 = re.sub(r",?\s*\bfor (?:my|our) (?:\w+\s+){0,2}?\w+(?=\s*[.?!]|\s*$)", "", q, flags=re.I)   # "for my homework"
+    m = re.search(r"\b(?:who|what|which|where|when|why|how|in (?:what|which))\b.*", q2, re.I | re.S) or \
+        re.search(r"(?:^|(?<=[.!?]\s))(?:is|are|was|were|does|do|did|can|could)\b.*", q2, re.I | re.S)
+    part = m.group(0).strip() if m else q2
+    content = [w for w in re.findall(r"[a-z]+", part.lower()) if w not in STOP and len(w) > 2]
+    if len(content) < 2 and not about_user(part):
+        part = " ".join(w for w in re.findall(r"\S+", q2)
+                        if re.sub(r"[^a-z']", "", w.lower()) not in PERSONAL_WORDS)
+    return part, about_user(part)
+
+
+def _keep_case(word, fix):
+    if not fix:
+        return word
+    return fix.capitalize() if word[:1].isupper() else fix
+
+
+def spell_from_titles(question, titles):
+    """Question words a guessed title spells differently: {"napolean": "napoleon"} for "Who was Napolean?" and the
+    guess "Napoleon Bonaparte" (0.60.0). A word is mended only when it is in no title, is at least 5 letters, and is
+    close to one title word (difflib ratio >= 0.75), so real words that differ ("planet", "plant") stay apart unless
+    nearly the same."""
+    import difflib
+    tw = {w for t in titles for w in re.findall(r"[a-z]+", (t or "").lower()) if len(w) >= 4}
+    out = {}
+    for q in {w for w in re.findall(r"[a-z]+", (question or "").lower()) if len(w) >= 5 and w not in STOP}:
+        if q in tw:
+            continue
+        best = max(((difflib.SequenceMatcher(None, q, w).ratio(), w) for w in tw), default=(0, None))
+        if best[0] >= 0.75 and best[1] != q:
+            out[q] = best[1]
+    return out
+
+
+def guess_worthy(question, every=False, personal=False):
+    """A general fact question worth asking the model for article titles first (0.57.0): "who/what/which ..." with a
+    superlative, a first, a name or the like, not about the user or the house.
+    every (knowledge_wiki_guess_all, 0.60.0): any general question gets a guess, not only these shapes ("Picasso
+    birthplace", "Apart from Hawaii, which state ..."); each guessed page is still checked against the question.
+    personal (knowledge_wiki_personal, 0.60.0): a question said with I/my/we may be guessed for too (the caller has
+    found nothing about it in the notes)."""
+    q = (question or "").strip()
+    if about_user(q):
+        if not personal:
+            return False
+        q, own = core_question(q)        # "I've always wondered, who was ..." is asked from "who" on (0.60.0)
+        if own:
+            return False
+    if CODEISH.search(q) or _HOMEISH.search(q):
+        return False
+    if every:
+        return bool(re.search(r"[A-Za-z]{3,}", q))
+    if not GUESS_Q.search(q):
         return False
     return bool(superlative(q) or _FACTY.search(q) or _ENTITY_Q.search(q) or re.search(r"(?<!^)\b[A-Z][a-z]{2,}", q))
 PERSONAL_WORDS = {"my", "me", "i", "i'm", "i've", "i'd", "mine", "our", "we", "us", "myself", "you", "your"}
@@ -436,6 +493,11 @@ class Knowledge:
         # 0.59.0: a cross-encoder orders the passages by whether they answer the question (off until the wiki bench
         # says otherwise; its 91 MB model downloads inside the window once Wikipedia is in)
         self.want_rerank = o.get("knowledge_wiki_rerank") is True
+        # 0.60.0, each off until the wiki bench says otherwise (see passages(), Mind.context and Mind.answer)
+        self.wiki_personal = o.get("knowledge_wiki_personal") is True       # I/my/we general questions use Wikipedia
+        self.wiki_spell = o.get("knowledge_wiki_spell") is True             # misspellings mended from guessed titles
+        self.wiki_guess_all = o.get("knowledge_wiki_guess_all") is True     # every general question gets a guess
+        self.wiki_cite_check = o.get("knowledge_wiki_cite_check") is True   # a second try for unsupported answers
         self.ranker = None
         self.sense_dir = os.path.join(self.dir, "wikisense")
         self.sense = None
@@ -1164,7 +1226,7 @@ class Knowledge:
         return " ".join(out)
 
     def passages(self, question, n=2, chars=700, personal_ok=False, guesses=(), hyde=None, fusion=None,
-                 fusion_weight=None, fulltext=True, trace=None, rerank=None):
+                 fusion_weight=None, fulltext=True, trace=None, rerank=None, spell=None):
         """The best paragraphs for a general question: each article's intro, plus its paragraph that shares the most
         words with the question. If the first search finds nothing on topic, shorter search words are tried (the
         longest run of plain words, then the rarest single words). personal_ok: for a search a model words itself.
@@ -1175,10 +1237,18 @@ class Knowledge:
         fusion: merge the searches by rank before reading (None: the knowledge_wiki_fusion option) (0.58.0).
         rerank: order the passages with the cross-encoder (None: the knowledge_wiki_rerank option, when its model is in)
         (0.59.0).
+        spell: a question word close to a word in a guessed title ("Napolean", guessed "Napoleon Bonaparte") counts as
+        that word, so a misspelling can't make the right page fail the word check (None: knowledge_wiki_spell) (0.60.0).
         trace: a list that gets one entry per page looked at: where it came from, whether the word check let it in,
         its cover, its superlative fit and whether it was shown (0.58.1, for the wiki bench and /api/knowledge/search)."""
         if not self.archive or (not personal_ok and about_user(question)):
             return []
+        if personal_ok == "framed" and about_user(question):
+            # knowledge_wiki_personal (0.60.0): search what's asked, not "I've always wondered"; a question whose asking
+            # part is about the user's own things ("where did I leave my keys?") gets no Wikipedia
+            question, own = core_question(question)
+            if own:
+                return []
         terms = {w for w in re.findall(r"[a-z0-9]+", (question or "").lower()) if w not in STOP and len(w) > 2}
         if not terms:
             return []
@@ -1193,6 +1263,16 @@ class Knowledge:
         guesses = [g for g in (guesses or []) if isinstance(g, str) and 2 < len(g) < 80][:3]
         if guesses:
             n = max(n, 3)
+        spell = self.wiki_spell if spell is None else spell
+        mended = spell_from_titles(question, guesses) if spell and guesses else {}
+        if mended:
+            terms = {mended.get(t, t) for t in terms}
+            qwords |= set(mended.values())
+            question = re.sub(r"[A-Za-z]+", lambda m: _keep_case(m.group(0), mended.get(m.group(0).lower())),
+                              question)
+            if trace is not None:
+                trace.append({"title": "(spelling)", "src": "spell", "dropped": ", ".join(
+                    f"{a} -> {b}" for a, b in mended.items())})
 
         fusion = self.fusion if fusion is None else fusion
         ft = {} if fulltext else {"fulltext": False}       # passed only for the bench's "old" variant
@@ -1511,14 +1591,14 @@ class Knowledge:
         return {"snapshot": getattr(self, "wiki_date", ""), "passages": ps or [], **({"data": data} if data else {}),
                 **({} if ps or data else {"note": "nothing on topic; try other words, like an article title"})}
 
-    def reference_lines(self, question, guesses=(), hyde=None):
+    def reference_lines(self, question, guesses=(), hyde=None, personal_ok=False):
         from .science import block
         from .worldkb import block as world_block
         from .guides import block as guides_block
         from .library import block as library_block
         parts = [block(self.science_lines(question)), world_block(self.world_lines(question)),
                  guides_block(self.guide_passages(question)), library_block(self.library_lines(question))]
-        ps = self.passages(question, guesses=guesses, hyde=hyde)
+        ps = self.passages(question, guesses=guesses, hyde=hyde, personal_ok=personal_ok)
         if ps:
             parts.append(self.wiki_block(ps))
         return "\n\n".join(p for p in parts if p)
@@ -1620,6 +1700,19 @@ class Knowledge:
         low = (block or "").lower()
         miss = sum(1 for w in names if w.lower().rstrip("'s") not in low)
         return miss == 0 or (len(names) >= 4 and miss <= 1)
+
+    @staticmethod
+    def unsupported(block, answer, question=""):
+        """The names and numbers an answer gives that the passages never mention (the question's own don't count)
+        (0.60.0, for the cite check's second try)."""
+        a = re.sub(r"\b(?:according to|from|per|as per|as stated (?:in|on)) (?:the |a |an )?(?:offline )?(?:wikipedia|"
+                   r"encyclopedia)\b", " ", answer or "", flags=re.I)
+        nums = {n.replace(",", "") for n in re.findall(r"\b\d[\d,]{2,}\b", a)}
+        names = {w for w in re.findall(r"(?<![.!?]\s)(?<!^)\b[A-Z][a-z]{2,}\b", a)} - {"Wikipedia", "The", "This"}
+        asked = (question or "").lower()
+        low = (block or "").lower().replace(",", "")
+        return sorted(n for n in nums if n not in asked.replace(",", "") and n not in low) + \
+            sorted(w for w in names if w.lower() not in asked and w.lower() not in low)
 
     @staticmethod
     def supported(block, answer, question=""):

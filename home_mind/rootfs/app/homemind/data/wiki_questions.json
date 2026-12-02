@@ -1,5 +1,5 @@
 {
- "about": "Wikipedia retrieval bench (0.58.0): general questions with the English Wikipedia article(s) that answer them and answer strings, any of which counts. Half tune, half test: tune on tune, report test.",
+ "about": "Wikipedia retrieval bench (0.58.0): general questions with the English Wikipedia article(s) that answer them and answer strings, any of which counts. Half tune, half test: tune on tune, report test. 0.60.0: known wrong answers ('wrong') for the stricter grader.",
  "questions": [
   {
    "id": "w001",
@@ -23,6 +23,10 @@
    ],
    "answer": [
     "Canberra"
+   ],
+   "wrong": [
+    "Sydney",
+    "Melbourne"
    ]
   },
   {
@@ -129,6 +133,9 @@
    ],
    "answer": [
     "Portuguese"
+   ],
+   "wrong": [
+    "Spanish"
    ]
   },
   {
@@ -141,6 +148,11 @@
    ],
    "answer": [
     "Nile"
+   ],
+   "wrong": [
+    "Congo",
+    "Niger",
+    "Zambezi"
    ]
   },
   {
@@ -181,6 +193,10 @@
    ],
    "answer": [
     "Bell"
+   ],
+   "wrong": [
+    "Edison",
+    "Meucci"
    ]
   },
   {
@@ -193,6 +209,10 @@
    ],
    "answer": [
     "Tereshkova"
+   ],
+   "wrong": [
+    "Sally Ride",
+    "Svetlana"
    ]
   },
   {
@@ -206,6 +226,10 @@
    ],
    "answer": [
     "Armstrong"
+   ],
+   "wrong": [
+    "Aldrin",
+    "Gagarin"
    ]
   },
   {
@@ -230,6 +254,9 @@
    ],
    "answer": [
     "Vatican"
+   ],
+   "wrong": [
+    "Monaco"
    ]
   },
   {
@@ -242,6 +269,11 @@
    ],
    "answer": [
     "Baikal"
+   ],
+   "wrong": [
+    "Tanganyika",
+    "Superior",
+    "Caspian"
    ]
   },
   {
@@ -254,6 +286,9 @@
    ],
    "answer": [
     "Mercury"
+   ],
+   "wrong": [
+    "Venus"
    ]
   },
   {
@@ -343,6 +378,11 @@
    ],
    "answer": [
     "Amazon"
+   ],
+   "wrong": [
+    "Paraná",
+    "Parana",
+    "Orinoco"
    ]
   },
   {
@@ -470,6 +510,11 @@
    ],
    "answer": [
     "Ottawa"
+   ],
+   "wrong": [
+    "Toronto",
+    "Montreal",
+    "Vancouver"
    ]
   },
   {
@@ -519,6 +564,9 @@
    ],
    "answer": [
     "Elizabeth"
+   ],
+   "wrong": [
+    "Victoria"
    ]
   },
   {
@@ -1234,6 +1282,12 @@
    ],
    "answer": [
     "Bandaranaike"
+   ],
+   "wrong": [
+    "Thatcher",
+    "Indira",
+    "Golda",
+    "Bhutto"
    ]
   },
   {
@@ -1260,6 +1314,10 @@
    ],
    "answer": [
     "Shepard"
+   ],
+   "wrong": [
+    "Glenn",
+    "Armstrong"
    ]
   },
   {
@@ -1272,6 +1330,10 @@
    ],
    "answer": [
     "Glenn"
+   ],
+   "wrong": [
+    "Shepard",
+    "Armstrong"
    ]
   },
   {
@@ -1287,6 +1349,9 @@
    "answer": [
     "Hillary",
     "Tenzing"
+   ],
+   "wrong": [
+    "Mallory"
    ]
   },
   {
@@ -1335,6 +1400,12 @@
    ],
    "answer": [
     "albatross"
+   ],
+   "wrong": [
+    "Andean condor",
+    "condor",
+    "frigatebird",
+    "Argentavis"
    ]
   },
   {
@@ -1465,6 +1536,11 @@
    ],
    "answer": [
     "Toronto"
+   ],
+   "wrong": [
+    "Montreal",
+    "Vancouver",
+    "Ottawa"
    ]
   },
   {
@@ -1515,6 +1591,9 @@
    ],
    "answer": [
     "Venus"
+   ],
+   "wrong": [
+    "Mercury"
    ]
   },
   {
@@ -1565,6 +1644,11 @@
    ],
    "answer": [
     "Russia"
+   ],
+   "wrong": [
+    "Canada",
+    "China",
+    "United States"
    ]
   },
   {
@@ -1577,6 +1661,10 @@
    ],
    "answer": [
     "Jupiter"
+   ],
+   "wrong": [
+    "Saturn",
+    "Mercury"
    ]
   },
   {
@@ -1590,6 +1678,10 @@
    ],
    "answer": [
     "Proxima"
+   ],
+   "wrong": [
+    "Sirius",
+    "Alpha Centauri A"
    ]
   },
   {
@@ -1676,6 +1768,9 @@
    ],
    "answer": [
     "Wellington"
+   ],
+   "wrong": [
+    "Auckland"
    ]
   },
   {
@@ -1713,6 +1808,11 @@
    ],
    "answer": [
     "Greenland"
+   ],
+   "wrong": [
+    "Australia",
+    "New Guinea",
+    "Borneo"
    ]
   },
   {
@@ -1815,6 +1915,9 @@
    ],
    "answer": [
     "Astana"
+   ],
+   "wrong": [
+    "Almaty"
    ]
   },
   {

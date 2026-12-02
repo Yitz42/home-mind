@@ -700,8 +700,10 @@ def general_question(question, ctx):
         return False
     # "should I walk or drive to get my car washed?" says "my" but asks how the world works: with common-sense lines
     # in hand and no note about it, it's answered like a general question
+    # a general question said with I/my/we ("I've always wondered, how tall is the Eiffel Tower?") is general too when
+    # Wikipedia passages came for it: they only come when the notes had nothing close (knowledge_wiki_personal, 0.60.0)
     if about_user(q) and not (BLOCK_TAG in c and everyday(q)) and not (GUIDES_TAG in c and guide_q(q)) and \
-            not (LIBRARY_TAG in c and library_q(q)):
+            not (LIBRARY_TAG in c and library_q(q)) and "REFERENCE (offline Wikipedia" not in c:
         return False
     return LOW_MATCH in c or "NOTHING in memory mentions" in c
 
@@ -745,6 +747,16 @@ def nothing_close(store, question, hits):
     if any(not any(n in words(h.get("title", "") + " " + h.get("body", "")) for h in hits) for n in names_in(fixed)):
         return True
     return not hits or weak_match(store, question, hits)
+
+
+def cite_note(block, answer, question):
+    """What the cite check tells the model about its answer (0.60.0): the names and numbers the passages don't hold."""
+    from .knowledge import Knowledge
+    miss = Knowledge.unsupported(block, answer, question)[:6]
+    return ("Check your answer against the REFERENCE passages: they never mention " + ", ".join(miss) + ". "
+            "Answer the question again in one or two sentences. Take the answer from the passages when they hold it. "
+            "If they don't, give your best answer from what you know, say you're not sure, and don't say it came "
+            "from Wikipedia.")
 
 
 DONT_KNOW = re.compile(r"\b(don'?t know|do not know|not sure|no (?:record|note|information)|nothing in memory|"
@@ -1096,10 +1108,17 @@ class Mind:
                 if gm in (None, "auto"):          # the router picks the answering model later, from the hits
                     chain, _ = self.routed(question, hits, voice)
                     gm = (chain or self._chain(None) or [None])[0]
+                # a general question said with I/my/we searches Wikipedia when the notes have nothing close
+                # (knowledge_wiki_personal, 0.60.0)
+                from .knowledge import about_user as _about_q
+                personal = bool(getattr(kn, "wiki_personal", False) and _about_q(question) and
+                                nothing_close(store, question, hits))
                 # the made-up answer for meaning search costs about 40 more tokens: typed questions only (0.58.0)
                 guesses, fake = await self._guess(gm, question, voice, hyde=bool(getattr(kn, "hyde", False))
-                                                  and not voice) if gm else ([], None)
-                ref = await asyncio.to_thread(kn.reference_lines, question, guesses, fake)
+                                                  and not voice, every=bool(getattr(kn, "wiki_guess_all", False)),
+                                                  personal=personal) if gm else ([], None)
+                ref = await asyncio.to_thread(kn.reference_lines, question, guesses, fake,
+                                              "framed" if personal else False)
             except Exception:  # noqa: BLE001
                 ref = ""
             if ref:
@@ -1166,13 +1185,14 @@ class Mind:
         "answer as one short sentence the way a Wikipedia article would state it. The sentence is only used to search, "
         "so give your best guess. Reply with JSON only: {\"titles\": [\"...\"], \"answer\": \"...\"}.")
 
-    async def _guess(self, model, question, voice=False, hyde=False, timeout=None):
+    async def _guess(self, model, question, voice=False, hyde=False, timeout=None, every=False, personal=False):
         """0.58.0: (titles, made-up answer). With hyde the same call also writes a one-sentence answer, which
         knowledge searches by meaning (HyDE); without it this is _guess_titles with no answer."""
         if not hyde:
-            return await self._guess_titles(model, question, voice, timeout=timeout), None
+            return await self._guess_titles(model, question, voice, timeout=timeout, every=every,
+                                            personal=personal), None
         from .knowledge import guess_worthy
-        if not guess_worthy(question):
+        if not guess_worthy(question, every, personal):
             return [], None
         try:
             r = await asyncio.wait_for(self.models.get(model).chat(
@@ -1188,7 +1208,7 @@ class Mind:
         log.info("title guesses for %r: %s; answer: %r", question[:80], titles, (fake or "")[:120])
         return titles, fake
 
-    async def _guess_titles(self, model, question, voice=False, timeout=None):
+    async def _guess_titles(self, model, question, voice=False, timeout=None, every=False, personal=False):
         """timeout: seconds for the guess (default 2.5 by voice, 6 typed); the wiki bench can allow more to measure a
         slower model's guesses apart from its speed (0.59.1)."""
         """0.57.0: the model's guesses at which articles answer a general fact question. They are only places to
@@ -1196,7 +1216,7 @@ class Mind:
         the answer is still checked against what the pages say. Search alone missed pages whose words differ from
         the question's ("first woman in space" never finds Tereshkova's article). A bad reply means no guesses."""
         from .knowledge import guess_worthy
-        if not guess_worthy(question):
+        if not guess_worthy(question, every, personal):
             return []
         try:
             r = await asyncio.wait_for(self.models.get(model).chat(
@@ -1977,6 +1997,7 @@ class Mind:
             sysmsg += VOICE_SYSTEM
         content = answer_content(store, question, ctx, self.ORDER) if use_brain else question
         errors, r, used = [], None, None
+        last_call = None                 # (model, system, messages) the answer came from: the cite check asks again
         escalated, kept = False, None
         streamed = []
         self._down = getattr(self, "_down", {})
@@ -2028,6 +2049,7 @@ class Mind:
                     coro = m_obj.chat(sysmsg, msgs)
                 r = await (asyncio.wait_for(coro, left) if left is not None else coro)
                 used = m
+                last_call = (m, m_obj, sysmsg, msgs)
                 if can_esc and (ss is None or not ss.emitted) and DONT_KNOW.search(r.get("text") or ""):
                     # the local model didn't know although good notes were found: the next model gets one try
                     escalated = True
@@ -2179,6 +2201,26 @@ class Mind:
                 arch.enqueue(original, owner=VIEWER.get(), ts=time.time())
             except Exception:  # noqa: BLE001 - background ingestion never breaks replies
                 pass
+        kn_c = getattr(self, "knowledge", None)
+        if (kn_c is not None and getattr(kn_c, "wiki_cite_check", False) and use_brain and not voice and not streamed
+                and last_call and last_call[0] == used and "REFERENCE (offline Wikipedia" in (ctx or "") and text
+                and not DONT_KNOW.search(text)):
+            # an answer naming people, places or numbers the passages never mention gets one more try, told which
+            # ("Woodrow Wilson" for the president when the Titanic sank) (knowledge_wiki_cite_check, 0.60.0)
+            from .knowledge import Knowledge as _KC
+            block = ctx[ctx.index("REFERENCE (offline Wikipedia"):].split("\n\n", 1)[0]
+            left = None if deadline is None else deadline - (time.time() - t0)
+            if not _KC.supported(block, text, question) and (left is None or left > 2):
+                _, c_obj, c_sys, c_msgs = last_call
+                try:
+                    c = c_obj.chat(c_sys, c_msgs + [{"role": "assistant", "content": text},
+                                                    {"role": "user", "content": cite_note(block, text, question)}])
+                    r5 = await (asyncio.wait_for(c, left) if left is not None else c)
+                    t5, n5 = read_answer(r5.get("text") or "", notes_first)
+                    if t5:
+                        text, named = t5, n5
+                except (asyncio.TimeoutError, Exception) as e:  # noqa: BLE001 - the first answer stands
+                    log.info("cite check: %s", e)
         if general and "REFERENCE (offline Wikipedia" in (ctx or "") and text and not DONT_KNOW.search(text) \
                 and not streamed:
             # a "biggest or highest" answer naming something the passages never mention was made up ("Tannenberg
@@ -2263,10 +2305,11 @@ class Mind:
 
     # ---- tests --------------------------------------------------------------------------------------------------------
     def start_test(self, suite, arm="brain", model=None, seed=None, n=None, ingest="raw", keyed=False, expand=False,
-                   order="default", notes_first=False, variant=None, split=None, guess_timeout=None, questions=None):
+                   order="default", notes_first=False, variant=None, split=None, guess_timeout=None, questions=None,
+                   switches=None):
         if suite == "wiki":
             return self._start_wiki(arm, model, n, variant or "now", split or "test", guess_timeout,
-                                    questions or "main")
+                                    questions or "main", switches)
         if suite in ("think", "think-wide", "project", "project-wide", "project-hard") and \
                 getattr(self, "thinker", None) is not None:
             if suite in ("project", "project-wide", "project-hard"):
@@ -2305,7 +2348,7 @@ class Mind:
         task.add_done_callback(lambda _t, rid=run["id"]: self.jobs.pop(rid, None))    # finished runs live in the db
         return run
 
-    def _start_wiki(self, arm, model, n, variant, split, guess_timeout=None, questions="main"):
+    def _start_wiki(self, arm, model, n, variant, split, guess_timeout=None, questions="main", switches=None):
         """The wiki bench (wikibench.py) in the background, saved like the other suites (0.58.0)."""
         from . import wikibench as WB
         kn = getattr(self, "knowledge", None)
@@ -2323,6 +2366,15 @@ class Mind:
             raise ValueError("the rerank variant needs the reranker's model: POST /api/knowledge/wiki_rerank downloads it")
         if kn is None or not getattr(kn, "archive", None):
             raise ValueError("the wiki suite needs offline Wikipedia downloaded")
+        if isinstance(switches, str):
+            switches = [x.strip() for x in switches.split(",") if x.strip()]
+        switches = sorted(set(switches or ()))
+        if set(switches) - set(WB.SWITCHES):
+            raise ValueError(f"switches for the wiki suite are {', '.join(WB.SWITCHES)}")
+        if "cite" in switches and WB.ARMS[arm] != "answer":
+            raise ValueError("the cite switch checks answers: arm model+brain")
+        if "guess_all" in switches and WB.ARMS[arm] == "brain":
+            raise ValueError("the guess_all switch needs a model to guess (arm guess or model+brain)")
         if questions not in WB.SETS:
             raise ValueError(f"questions for the wiki suite are {' or '.join(WB.SETS)}")
         if guess_timeout is not None and not 1 <= float(guess_timeout) <= 120:
@@ -2330,6 +2382,7 @@ class Mind:
         run = {"id": uuid.uuid4().hex[:10], "ts": time.time(), "suite": "wiki", "arm": arm,
                "model": model if WB.ARMS[arm] != "brain" else None, "seed": 0, "status": "running",
                "config": {"variant": variant, "split": split, "n": int(n) if n else None, "questions": questions,
+                          "switches": switches,
                           "guess_timeout": float(guess_timeout) if guess_timeout else None,
                           "meaning_ready": getattr(kn, "sense", None) is not None},
                "summary": {}, "details": []}
@@ -2344,7 +2397,7 @@ class Mind:
             try:
                 details, summary = await WB.bench(self, kn, run["model"], arm, variant, split, n, progress,
                                                   guess_timeout=float(guess_timeout) if guess_timeout else None,
-                                                  qset=questions)
+                                                  qset=questions, switches=switches)
                 run.update(details=details, summary=summary, status="done")
             except Exception as e:  # noqa: BLE001 - recorded on the run
                 run["status"] = "error"

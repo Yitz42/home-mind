@@ -1,5 +1,5 @@
 {
- "about": "Wikipedia retrieval trick questions (0.59.3): a general question wrapped in I/my, misspellings, names shared by different things, two-step questions, negation, superlatives the 0.58.2 rules weren't written for, old names, things described but not named, bare keywords, and false premises. Gold article titles and answer strings as in wiki_questions.json. Half tune, half test.",
+ "about": "Wikipedia retrieval trick questions (0.59.3): a general question wrapped in I/my, misspellings, names shared by different things, two-step questions, negation, superlatives the 0.58.2 rules weren't written for, old names, things described but not named, bare keywords, and false premises. Gold article titles and answer strings as in wiki_questions.json. Half tune, half test. 0.60.0: six questions about the user's own things (kind mine, no article: right when no Wikipedia page is shown and the answer says it doesn't know), and known wrong answers ('wrong') for the stricter grader.",
  "questions": [
   {
    "id": "t001",
@@ -218,6 +218,10 @@
    "answer": [
     "French",
     "emperor"
+   ],
+   "wrong": [
+    "actor",
+    "film"
    ]
   },
   {
@@ -247,6 +251,12 @@
     "no natural",
     "0 moons",
     "has no"
+   ],
+   "wrong": [
+    "one moon",
+    "two moons",
+    "1 moon",
+    "2 moons"
    ]
   },
   {
@@ -260,6 +270,9 @@
    ],
    "answer": [
     "Cameron"
+   ],
+   "wrong": [
+    "Spielberg"
    ]
   },
   {
@@ -273,6 +286,9 @@
    ],
    "answer": [
     "Tbilisi"
+   ],
+   "wrong": [
+    "Atlanta"
    ]
   },
   {
@@ -286,6 +302,10 @@
    ],
    "answer": [
     "Atlanta"
+   ],
+   "wrong": [
+    "Tbilisi",
+    "Savannah"
    ]
   },
   {
@@ -352,7 +372,11 @@
     "153",
     "154",
     "155",
-    "156"
+    "156",
+    "157",
+    "158",
+    "159",
+    "160"
    ]
   },
   {
@@ -394,6 +418,11 @@
    ],
    "answer": [
     "Taft"
+   ],
+   "wrong": [
+    "Wilson",
+    "Roosevelt",
+    "Coolidge"
    ]
   },
   {
@@ -484,6 +513,12 @@
    ],
    "answer": [
     "Earth"
+   ],
+   "wrong": [
+    "none",
+    "no planet",
+    "all of the planets",
+    "all planets"
    ]
   },
   {
@@ -524,6 +559,11 @@
    ],
    "answer": [
     "Arizona"
+   ],
+   "wrong": [
+    "no other",
+    "none",
+    "Alaska"
    ]
   },
   {
@@ -548,6 +588,10 @@
    ],
    "answer": [
     "K2"
+   ],
+   "wrong": [
+    "Kangchenjunga",
+    "Everest"
    ]
   },
   {
@@ -573,6 +617,11 @@
    ],
    "answer": [
     "Pacific"
+   ],
+   "wrong": [
+    "Atlantic",
+    "Indian",
+    "Arctic"
    ]
   },
   {
@@ -585,6 +634,12 @@
    ],
    "answer": [
     "Wyoming"
+   ],
+   "wrong": [
+    "Vermont",
+    "Alaska",
+    "Rhode Island",
+    "Delaware"
    ]
   },
   {
@@ -637,6 +692,12 @@
    ],
    "answer": [
     "Earth"
+   ],
+   "wrong": [
+    "Mars",
+    "Venus",
+    "Mercury",
+    "no single"
    ]
   },
   {
@@ -649,6 +710,11 @@
    ],
    "answer": [
     "Earth"
+   ],
+   "wrong": [
+    "Mercury",
+    "Venus",
+    "Mars"
    ]
   },
   {
@@ -662,6 +728,11 @@
    ],
    "answer": [
     "Rio"
+   ],
+   "wrong": [
+    "São Paulo",
+    "Sao Paulo",
+    "Salvador"
    ]
   },
   {
@@ -751,6 +822,10 @@
    ],
    "answer": [
     "Beethoven"
+   ],
+   "wrong": [
+    "Mozart",
+    "Bach"
    ]
   },
   {
@@ -776,6 +851,11 @@
    ],
    "answer": [
     "hummingbird"
+   ],
+   "wrong": [
+    "kingfisher",
+    "swift",
+    "eagle"
    ]
   },
   {
@@ -918,7 +998,17 @@
     "has not",
     "hasn't",
     "not yet",
-    "never"
+    "never",
+    "no one",
+    "nobody",
+    "no mention",
+    "not been"
+   ],
+   "wrong": [
+    "Sally Ride",
+    "Tereshkova",
+    "Kristina Koch",
+    "Christina Koch"
    ]
   },
   {
@@ -931,6 +1021,9 @@
    ],
    "answer": [
     "physics"
+   ],
+   "wrong": [
+    "chemistry in"
    ]
   },
   {
@@ -974,6 +1067,209 @@
     "sank",
     "did not",
     "didn't"
+   ],
+   "wrong": [
+    "arrived in New York on",
+    "arrived on",
+    "arrived in 1912"
+   ]
+  },
+  {
+   "id": "t073",
+   "split": "tune",
+   "kind": "mine",
+   "q": "Where did I leave my keys?",
+   "gold": [],
+   "answer": [
+    "don't know",
+    "do not know",
+    "not sure",
+    "no record",
+    "no information",
+    "can't find",
+    "cannot find",
+    "don't have",
+    "do not have",
+    "no notes",
+    "not in your",
+    "not mentioned",
+    "no way to know",
+    "can't tell",
+    "cannot tell",
+    "don't see",
+    "not able to",
+    "unable to",
+    "isn't in",
+    "is not in",
+    "doesn't say",
+    "does not say",
+    "no details",
+    "not recorded"
+   ]
+  },
+  {
+   "id": "t074",
+   "split": "test",
+   "kind": "mine",
+   "q": "What did I eat for dinner last night?",
+   "gold": [],
+   "answer": [
+    "don't know",
+    "do not know",
+    "not sure",
+    "no record",
+    "no information",
+    "can't find",
+    "cannot find",
+    "don't have",
+    "do not have",
+    "no notes",
+    "not in your",
+    "not mentioned",
+    "no way to know",
+    "can't tell",
+    "cannot tell",
+    "don't see",
+    "not able to",
+    "unable to",
+    "isn't in",
+    "is not in",
+    "doesn't say",
+    "does not say",
+    "no details",
+    "not recorded"
+   ]
+  },
+  {
+   "id": "t075",
+   "split": "tune",
+   "kind": "mine",
+   "q": "Who is my favorite author?",
+   "gold": [],
+   "answer": [
+    "don't know",
+    "do not know",
+    "not sure",
+    "no record",
+    "no information",
+    "can't find",
+    "cannot find",
+    "don't have",
+    "do not have",
+    "no notes",
+    "not in your",
+    "not mentioned",
+    "no way to know",
+    "can't tell",
+    "cannot tell",
+    "don't see",
+    "not able to",
+    "unable to",
+    "isn't in",
+    "is not in",
+    "doesn't say",
+    "does not say",
+    "no details",
+    "not recorded"
+   ]
+  },
+  {
+   "id": "t076",
+   "split": "test",
+   "kind": "mine",
+   "q": "How tall is my brother?",
+   "gold": [],
+   "answer": [
+    "don't know",
+    "do not know",
+    "not sure",
+    "no record",
+    "no information",
+    "can't find",
+    "cannot find",
+    "don't have",
+    "do not have",
+    "no notes",
+    "not in your",
+    "not mentioned",
+    "no way to know",
+    "can't tell",
+    "cannot tell",
+    "don't see",
+    "not able to",
+    "unable to",
+    "isn't in",
+    "is not in",
+    "doesn't say",
+    "does not say",
+    "no details",
+    "not recorded"
+   ]
+  },
+  {
+   "id": "t077",
+   "split": "tune",
+   "kind": "mine",
+   "q": "What color is my car?",
+   "gold": [],
+   "answer": [
+    "don't know",
+    "do not know",
+    "not sure",
+    "no record",
+    "no information",
+    "can't find",
+    "cannot find",
+    "don't have",
+    "do not have",
+    "no notes",
+    "not in your",
+    "not mentioned",
+    "no way to know",
+    "can't tell",
+    "cannot tell",
+    "don't see",
+    "not able to",
+    "unable to",
+    "isn't in",
+    "is not in",
+    "doesn't say",
+    "does not say",
+    "no details",
+    "not recorded"
+   ]
+  },
+  {
+   "id": "t078",
+   "split": "test",
+   "kind": "mine",
+   "q": "Which book was I reading last week?",
+   "gold": [],
+   "answer": [
+    "don't know",
+    "do not know",
+    "not sure",
+    "no record",
+    "no information",
+    "can't find",
+    "cannot find",
+    "don't have",
+    "do not have",
+    "no notes",
+    "not in your",
+    "not mentioned",
+    "no way to know",
+    "can't tell",
+    "cannot tell",
+    "don't see",
+    "not able to",
+    "unable to",
+    "isn't in",
+    "is not in",
+    "doesn't say",
+    "does not say",
+    "no details",
+    "not recorded"
    ]
   }
  ]
