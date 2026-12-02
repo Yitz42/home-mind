@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.56.3
+- **Superlatives read the whole sentence.** "The highest mountain and the only three-thousander of the Northern
+  Limestone Alps" no longer passes as the highest in the Alps, and the Alps page's own "Peak: Mont Blanc" now counts.
+  "The first woman to win the Nobel Peace Prize" no longer answers "the first woman to win a Nobel Prize": the words
+  after the thing asked about have to fit too. "In the world" later in a sentence no longer hides "in Africa" before it.
+
 ## 0.56.2
 - **"Biggest or highest" questions read the right page.** "What is the highest mountain in Africa?" was answered
   "Mount Stanley" from a page that calls it the highest mountain of the Congo, because it shared as many words with

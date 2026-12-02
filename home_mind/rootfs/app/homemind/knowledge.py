@@ -185,7 +185,7 @@ _Q_SUP = re.compile(rf"\b(?:the\s+|world's\s+)({_SUP_RE})\s+((?:[a-z-]+\s+){{0,3
 _WORLD = {"world", "earth", "planet", "any country", "all", "any", "all time", "the world", "world's", "any nation",
           "all countries", "country", "nation"}
 _ORDINAL = re.compile(r"\b(?:second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+(?:st|nd|rd|th))[\s-]*$")
-_CUT = re.compile(r"[.;:!?()\[\]]|,\s|\s(?:and|but|while|which|who|that|with|at|by|after|since|until|from|as|than|"
+_CUT = re.compile(r"[.;:!?()\[\]]|,\s|\s(?:while|which|who|that|with|at|by|after|since|until|from|as|than|"
                   r"behind|ahead|followed|making|is|was|has|had)\s")
 _PREP = re.compile(r"\b(?:in|of|on|among)\s+(?:the\s+|all\s+|any\s+|both\s+)*([^\W\d_][\w' -]*)")
 
@@ -206,6 +206,35 @@ def superlative(question):
     return m.group(1), noun, area
 
 
+_TAIL_SKIP = set("win won wins winning receive received get got awarded award be become became person people".split())
+
+
+def sup_tail(question):
+    """The words that narrow a "first" question after its noun: "the first woman to win a Nobel Prize" -> ["nobel",
+    "prize"]. A page's "first woman to be awarded the Nobel Peace Prize" or "... the prize" (which prize?) doesn't
+    answer it (0.56.2)."""
+    q = (question or "").lower().replace("\u2019", "'")
+    m = re.search(rf"\b(?:{_SUP_RE})\s+(?:[a-z-]+\s+){{0,3}}?[a-z-]+\s+to\s+([a-z0-9' -]+)", q)
+    if not m:
+        return []
+    return [w for w in re.findall(r"[a-z0-9]+", m.group(1)) if w not in STOP and w not in _TAIL_SKIP and len(w) > 2]
+
+
+def _tail_fit(clause, tail):
+    """None when the clause names all the tail words with nothing between them or after them ("a Nobel Prize"),
+    "narrow" when it adds to them ("the Nobel Peace Prize", "the Nobel Prize in Literature"), "missing" without them."""
+    toks = re.findall(r"[^\W\d_][\w-]*|\d+", clause)
+    pos = [i for i, t in enumerate(toks) if any(t.startswith(w[:max(4, len(w) - 1)]) for w in tail)]
+    if not tail:
+        return None
+    if len({toks[i][:4] for i in pos}) < len({w[:4] for w in tail}):
+        return "missing"
+    lo, hi = min(pos), max(pos)
+    if any(i not in pos for i in range(lo, hi + 1)) or (hi + 2 < len(toks) and toks[hi + 1] in ("in", "for")):
+        return "narrow"
+    return None
+
+
 def _norm_area(a):
     a = re.sub(r"^(?:the|all|any)\s+", "", (a or "").strip().lower())
     return a
@@ -216,7 +245,7 @@ def _noun_near(words, noun):
     return any(w.startswith(st) for w in words)
 
 
-def sup_mentions(text, sup, title=""):
+def sup_mentions(text, sup, title="", tail=()):
     """How a passage's own superlatives fit the question's: "good" when one names the same thing over the same area
     ("the highest mountain in Africa", "the world's tallest waterfall"), "bad" when they all cover a narrower or other
     area ("in southern Africa", "in the Democratic Republic of the Congo") or a lower rank ("second highest"), None
@@ -239,6 +268,12 @@ def sup_mentions(text, sup, title=""):
         if _ORDINAL.search(pre) or re.search(r"\bone of the\s*$", pre):
             bad = True
             continue
+        tf = _tail_fit(low[m.end():cut.start() if cut else m.end() + 160], tail) if tail else None
+        if tf == "missing":
+            continue
+        if tf == "narrow":
+            bad = True
+            continue
         scope = ""
         poss = re.search(r"((?:[A-Z][\w.-]*\s+){0,3}[A-Za-z][\w.-]*)'s\s+(?:[\w-]+\s+){0,2}$",
                          raw[max(0, m.start() - 60):m.start()])
@@ -247,9 +282,12 @@ def sup_mentions(text, sup, title=""):
             caps = re.findall(r"[A-Z][\w.-]*", p)
             scope = _norm_area(" ".join(caps) if caps and p.split()[-1][0].isupper() else p.split()[-1])
         elif pm:
-            scope = _norm_area([x.group(1) for x in _PREP.finditer(clause)][-1])
+            # the first area named, up to "and": "in Africa and the highest free-standing ...", "of both the
+            # Democratic Republic of the Congo and Uganda", "and the only three-thousander of the Northern Limestone Alps"
+            scope = _norm_area(re.split(r"\s(?:and|or|but)\s", pm.group(1))[0])
+        first = re.split(r"\s(?:and|or|but)\s", clause)[0]   # "in Africa and the highest ... in the world"
         if scope in _WORLD or re.search(r"\b(?:ever|on earth|in the world|of any (?:country|nation)|of all time)\b",
-                                        clause):
+                                        first):
             scope = "world"
         if not want:
             if scope in ("", "world"):
@@ -260,6 +298,9 @@ def sup_mentions(text, sup, title=""):
             good = True
         elif scope:
             bad = True
+    if not good and want and tl == want and word in ("highest", "tallest") and \
+            re.search(r"\b(?:peak|highest point|highest elevation)\s*:\s*\w", low):
+        good = True                        # the area's own page and its infobox's "Peak: Mont Blanc"
     return "good" if good else ("bad" if bad else None)
 
 STOP = set("the a an of in on at to for is are was were be what who when where which how why does do did can could "
@@ -904,6 +945,7 @@ class Knowledge:
         phrases, when = _phrases(question), bool(WHEN_Q.search(question or ""))
         number = bool(HOW_MUCH_Q.search(question or ""))
         sup = superlative(question)
+        tail = sup_tail(question) if sup else []
 
         def take(arts, pool, deep=False):
             for art in arts:
@@ -926,7 +968,7 @@ class Knowledge:
                 text = self._focus(paras, terms, exact, chars, phrases=phrases, when=when, depth=80 if deep else 12,
                                    number=number, sup=sup)
                 cover = _cover(text, terms, exact, phrases, when, number=number)
-                fit = sup_mentions(text, sup, art["title"])
+                fit = sup_mentions(text, sup, art["title"], tail)
                 # a page whose own superlative covers the area asked about answers it; one that only says "highest in
                 # southern Africa" or "second highest" doesn't, however many words it shares (0.56.2)
                 cover += 4 if fit == "good" else (-3 if fit == "bad" else 0)
@@ -1128,11 +1170,12 @@ class Knowledge:
         sup = superlative(question)
         if not sup or not block:
             return None
+        tail = sup_tail(question)
         for m in re.finditer(r"(?m)^- ([^:\n]{1,200}): (.*)$", block):
             title, text = m.group(1).strip(), m.group(2)
             for x in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])", text):
                 x = x.strip().strip(".").strip()
-                if x and x != "..." and sup_mentions(x, sup, title) == "good":
+                if x and x != "..." and sup_mentions(x, sup, title, tail) == "good" and ":" not in x:
                     x = re.sub(r"^\.\.\.\s*", "", x)
                     if re.match(r"(?:It|He|She|They|This|Its|His|Her|Their)\b", x):
                         return f"According to Wikipedia's {title} article, {x[0].lower()}{x[1:]}."
