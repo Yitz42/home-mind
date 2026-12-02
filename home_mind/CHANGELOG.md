@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.59.0
+- **A reranker for Wikipedia passages.** A small cross-encoder (cross-encoder/ms-marco-MiniLM-L6-v2, 22M parameters,
+  91 MB) reads each candidate passage together with the question and scores whether it answers it. With
+  `knowledge_wiki_rerank` on, that score orders the passages instead of word counts and the superlative rules; a
+  NARROWER mark stays on a passage as a hint for the answering model. It runs in numpy like the meaning search, on this
+  machine, about a dozen passages per question in one batch. Off until the `wiki` suite shows it helps: run it with
+  `"variant": "rerank"` (the model downloads with `POST /api/knowledge/wiki_rerank`, or in the window once the option is
+  on). The wiki suite's traces show each passage's reranker score.
+
 ## 0.58.2
 Wikipedia pages the model named correctly were being dropped. Fixes found with the 0.58.1 traces:
 - **"The longest river in the world" answers "the longest river in Africa"** when the page is about a river in

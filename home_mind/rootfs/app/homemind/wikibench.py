@@ -11,6 +11,7 @@ it runs where the ZIM is, through /api/tests with suite "wiki":
            rrf          mixed search: the lists merged by reciprocal rank before reading
            hyde         the model also writes a one-sentence made-up answer, searched by meaning
            both         rrf and hyde
+           rerank       the cross-encoder orders the passages (0.59.0; its model must be downloaded)
   split    tune or test (half the questions each; tune on tune, report test), or all
 
 Each question is scored on whether a page that answers it was among the passages shown (gold_shown) and, for
@@ -23,7 +24,7 @@ import re
 import time
 import unicodedata
 
-VARIANTS = ("old", "now", "rrf", "hyde", "both")
+VARIANTS = ("old", "now", "rrf", "hyde", "both", "rerank")
 ARMS = {"brain": "brain", "search": "brain", "guess": "guess", "model+brain": "answer", "answer": "answer"}
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "wiki_questions.json")
 
@@ -80,6 +81,9 @@ async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", 
         raise ValueError("the hyde variants need a model to write the made-up answer (arm guess or model+brain)")
     fusion, hyde = variant in ("rrf", "both"), variant in ("hyde", "both")
     fulltext = variant != "old"
+    rerank = variant == "rerank"
+    if rerank and getattr(kn, "ranker", None) is None:
+        raise ValueError("the rerank variant needs the reranker's model: POST /api/knowledge/wiki_rerank downloads it")
     details = []
     for q in questions(split, n):
         t0 = time.time()
@@ -93,7 +97,7 @@ async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", 
         t1 = time.time()
         trace = []
         ps = await asyncio.to_thread(kn.passages, q["q"], guesses=titles, hyde=fake, fusion=fusion, fulltext=fulltext,
-                                     trace=trace)
+                                     trace=trace, rerank=rerank)
         t2 = time.time()
         gold = await asyncio.to_thread(canonical, kn, q["gold"])
         shown = [p["title"] for p in ps]

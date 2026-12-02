@@ -328,6 +328,9 @@ configuration:
   knowledge_wiki_hyde:
     name: Wikipedia search with a made-up answer
     description: For typed fact questions, the model also writes a one-sentence answer that is searched by meaning (HyDE); pages it finds must share the question's words. About 40 more tokens per question. Off until the wiki test suite shows it helps.
+  knowledge_wiki_rerank:
+    name: Wikipedia reranker
+    description: Order Wikipedia passages with a small cross-encoder model that reads each passage with the question and scores whether it answers it (cross-encoder/ms-marco-MiniLM-L6-v2, 91 MB, downloaded in the window; runs on this machine). Off until the wiki test suite shows it helps.
   knowledge_window:
     name: Download window
     description: When the big Wikipedia download may run (HH:MM-HH:MM); it pauses outside and resumes the next night.

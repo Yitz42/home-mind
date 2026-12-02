@@ -2316,6 +2316,8 @@ class Mind:
             raise ValueError(f"arm {arm} needs a model")
         if variant in ("hyde", "both") and WB.ARMS[arm] == "brain":
             raise ValueError("the hyde variants need a model (arm guess or model+brain)")
+        if variant == "rerank" and getattr(kn, "ranker", None) is None:
+            raise ValueError("the rerank variant needs the reranker's model: POST /api/knowledge/wiki_rerank downloads it")
         if kn is None or not getattr(kn, "archive", None):
             raise ValueError("the wiki suite needs offline Wikipedia downloaded")
         run = {"id": uuid.uuid4().hex[:10], "ts": time.time(), "suite": "wiki", "arm": arm,

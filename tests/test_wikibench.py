@@ -249,6 +249,82 @@ async def main():
           any(t.get("dropped") == "not an article" for t in tr), tr)
     kn.sense = Sense([])
 
+    # ---- 0.59.0: the cross-encoder orders the passages --------------------------------------------------------------
+    class Ranker:                              # stands in for CrossEncoder: a score per passage, by its title
+        def __init__(self, prefs):
+            self.prefs, self.asked = prefs, []
+
+        def scores(self, q, passages):
+            self.asked.append((q, passages))
+            return [self.prefs.get(p.split(". ", 1)[0], 0.0) for p in passages]
+    q = "Which glowing plant grows in caves?"
+    kn.sense = Sense([])
+    for best in ("Glowfern", "Glowmoss"):
+        kn.ranker = Ranker({best: 5.0})
+        tr = []
+        ps = kn.passages(q, rerank=True, trace=tr)
+        check(f"rerank: the cross-encoder's best passage comes first ({best})", ps and ps[0]["title"] == best, ps)
+        check("rerank: it reads each passage with its title, after the question",
+              kn.ranker.asked and kn.ranker.asked[-1][0] == q and
+              any(x.startswith(best + ". ") for x in kn.ranker.asked[-1][1]), kn.ranker.asked)
+        check("rerank: the trace has each passage's score", any(t.get("rerank") == 5.0 for t in tr), tr)
+    kn.ranker = Ranker({"Helen Sharman": 3.0, "Valentina Tereshkova": 9.0})
+    kn.sense = Sense([{"title": "Helen Sharman", "text": "x", "score": 0.87},
+                      {"title": "Valentina Tereshkova", "text": "x", "score": 0.88}])
+    ps = kn.passages("Who was the first woman in space?", rerank=True)
+    check("rerank: a narrower page isn't dropped by rule, it keeps its mark and ranks by the score",
+          [p["title"] for p in ps[:2]] == ["Valentina Tereshkova", "Helen Sharman"] and ps[1].get("narrower"), ps)
+    kn.ranker = Ranker({"Helen Sharman": 9.0})
+    ps = kn.passages("Who was the first woman in space?", rerank=False)
+    check("rerank off: the rules decide as before", ps and ps[0]["title"] == "Valentina Tereshkova"
+          and all(p["title"] != "Helen Sharman" for p in ps), ps)
+    kn.want_rerank = True
+    ps = kn.passages("Who was the first woman in space?")
+    check("rerank: the option turns it on", ps and ps[0]["title"] == "Helen Sharman", ps)
+    kn.want_rerank = False
+
+    class Broken:
+        def scores(self, q, passages):
+            raise RuntimeError("bad weights")
+    kn.ranker = Broken()
+    ps = kn.passages("Who was the first woman in space?", rerank=True)
+    check("rerank: a failing model leaves the word order", ps and ps[0]["title"] == "Valentina Tereshkova", ps)
+    kn.ranker = None
+    check("rerank: no model, the rules decide", kn.passages("Who was the first woman in space?", rerank=True)[0]["title"]
+          == "Valentina Tereshkova")
+    kn.sense = Sense([])
+
+    # the real numpy model (tiny, random weights) loads from knowledge/rerank and runs inside passages()
+    import shutil
+    rd = os.path.join(kd, "rerank")
+    check("rerank: not ready before its files are in", not kn.ranker_files_ready())
+    shutil.copytree(os.path.join(HERE, "data", "rerank", "model"), rd)
+    kr = Knowledge(d, {"knowledge_wiki_rerank": True})
+    check("rerank: the model opens from knowledge/rerank", kr.ranker is not None and kr.summary()["wiki_rerank_ready"])
+    tr = []
+    ps = kr.passages("Which glowing plant grows in caves?", trace=tr)
+    check("rerank: the real model scores the passages", ps and all("rerank" in t for t in tr if t.get("shown")), tr)
+    shutil.rmtree(rd)
+
+    # download: start_now and the nightly tick fetch the three files; a bad file is an error, not a crash
+    got = []
+
+    async def fake_dl(url, dest, key, respect_window=False, headers=None):
+        got.append((url, key, respect_window))
+        src = os.path.join(HERE, "data", "rerank", "model", os.path.basename(dest))
+        shutil.copy(src, dest)
+        return True
+    kn._download = fake_dl
+    check("rerank: start_now runs the download", kn.start_now("wiki_rerank") == "started")
+    await kn._task
+    check("rerank: three files from the Hub, now, outside the window",
+          [u.rsplit("/", 1)[1] for u, _, _ in got] == ["config.json", "vocab.txt", "model.safetensors"]
+          and all(k == "wiki_rerank" and not w for _, k, w in got)
+          and got[0][0].startswith("https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2/resolve/main/"), got)
+    check("rerank: and the model is ready", kn.ranker is not None and kn.status["wiki_rerank"]["state"] == "ready")
+    shutil.rmtree(rd)
+    kn.ranker = None
+
     # ---- made-up answer (HyDE) --------------------------------------------------------------------------------------
     q = "Which cosmonaut was the first woman to orbit?"
     fake = "Valentina Tereshkova was the first woman in space, in 1963."
@@ -350,7 +426,8 @@ async def main():
     check("bench model+brain: the answer is scored against the answer strings",
           s["n"] == 3 and det[0]["correct"] and not det[1]["correct"] and "Tereshkova" in det[0]["answer"], det)
     check("bench: summary by kind and timings", set(s["by_type"]) == {"first", "paraphrase"} and "ms_search_avg" in s)
-    for bad in [dict(arm="nope"), dict(variant="fast"), dict(arm="brain", variant="hyde"), dict(arm="guess")]:
+    for bad in [dict(arm="nope"), dict(variant="fast"), dict(arm="brain", variant="hyde"), dict(arm="guess"),
+                dict(variant="rerank")]:
         try:
             await WB.bench(mind, kn, None, bad.get("arm", "brain"), bad.get("variant", "now"), "test")
             check(f"bench: refuses {bad}", False)
@@ -365,6 +442,7 @@ async def main():
           got["status"] == "done" and got["suite"] == "wiki" and got["config"]["variant"] == "both"
           and got["summary"]["n"] == 2 and len(got["details"]) == 2, got.get("summary"))
     for args, kw in [(("wiki", "brain"), {"variant": "hyde"}), (("wiki", "brain"), {"split": "train"}),
+                     (("wiki", "brain"), {"variant": "rerank"}),
                      (("wiki", "guess"), {})]:
         try:
             mind.start_test(*args, **kw)

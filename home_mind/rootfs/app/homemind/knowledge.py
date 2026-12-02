@@ -76,6 +76,9 @@ SENSE_INDEX = "https://huggingface.co/NeuML/txtai-wikipedia/resolve/main/"
 SENSE_INDEX_FILES = ["config.json", "documents", "embeddings"]
 SENSE_MODEL = "https://huggingface.co/intfloat/e5-base/resolve/main/"
 SENSE_MODEL_FILES = ["config.json", "vocab.txt", "model.safetensors"]
+RERANK_MODEL = "https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2/resolve/main/"
+RERANK_FILES = ["config.json", "vocab.txt", "model.safetensors"]
+RERANK_TOP = 12             # passages the reranker reads per question (0.59.0)
 SENSE_MIN = 0.83            # e5 scores sit high; nonsense tops out near 0.82 on the full index
 SENSE_SURE = 0.86           # at or above this a hit counts even when it shares no word with the question
 # mixed search (0.58.0): the searches' lists are merged by rank (reciprocal rank fusion, 1/(FUSE_K + rank)) before any
@@ -430,6 +433,10 @@ class Knowledge:
         self.fusion = o.get("knowledge_wiki_fusion") is True
         self.hyde = o.get("knowledge_wiki_hyde") is True
         self.fusion_weight = 0.0         # how much the merged rank adds to a page's cover (passages(fusion_weight=))
+        # 0.59.0: a cross-encoder orders the passages by whether they answer the question (off until the wiki bench
+        # says otherwise; its 91 MB model downloads inside the window once Wikipedia is in)
+        self.want_rerank = o.get("knowledge_wiki_rerank") is True
+        self.ranker = None
         self.sense_dir = os.path.join(self.dir, "wikisense")
         self.sense = None
         win = (o.get("knowledge_window") or "00:00-07:00").split("-")
@@ -441,6 +448,7 @@ class Knowledge:
         self.status = self._load()
         self._open_wiki()
         self._open_sense()
+        self._open_ranker()
         from .science import Science
         self.science = Science(self.dir, o, self.status, self._save, self.in_window, self._download)
         from .worldkb import World
@@ -475,6 +483,7 @@ class Knowledge:
         s["food_ready"] = self.food_ready()
         s["wiki_ready"] = self.archive is not None
         s["wiki_meaning_ready"] = self.sense is not None
+        s["wiki_rerank_ready"] = self.ranker is not None
         s["science_ready"] = self.science.ready()
         s["world_ready"] = self.world.parts_ready()
         s["guides_ready"] = self.guides.ready()
@@ -1043,6 +1052,59 @@ class Knowledge:
             self._save()
         return self.sense is not None
 
+    # ---- reranker (0.59.0) ------------------------------------------------------------------------------------------
+    def _ranker_dir(self):
+        return os.path.join(self.dir, "rerank")
+
+    def ranker_files_ready(self):
+        return all(os.path.exists(os.path.join(self._ranker_dir(), f)) for f in RERANK_FILES)
+
+    def _open_ranker(self):
+        if not self.ranker_files_ready():
+            return
+        try:
+            from .rerank import CrossEncoder
+            self.ranker = CrossEncoder(self._ranker_dir())
+            self.status.setdefault("wiki_rerank", {}).update(state="ready")
+        except Exception as e:  # noqa: BLE001
+            log.warning("wikipedia reranker: %s", e)
+            self.ranker = None
+            self.status.setdefault("wiki_rerank", {}).update(state="error", error=str(e)[:200])
+
+    async def get_ranker(self, force_window=False):
+        """Download the cross-encoder (config, vocabulary, weights; each resumable)."""
+        d = self._ranker_dir()
+        os.makedirs(d, exist_ok=True)
+        for name in RERANK_FILES:
+            dest = os.path.join(d, name)
+            if os.path.exists(dest):
+                continue
+            self.status.setdefault("wiki_rerank", {})["file"] = name
+            if not await self._download(RERANK_MODEL + name, dest, "wiki_rerank", respect_window=not force_window):
+                return False
+        self._open_ranker()
+        if self.ranker:
+            self.status["wiki_rerank"].update(state="ready", finished=time.time())
+            self._save()
+        return self.ranker is not None
+
+    def rerank(self, question, pool, trace=None):
+        """The pool's best RERANK_TOP passages in the cross-encoder's order, then the rest as they were. Its score
+        replaces word counts and superlative rules for the order; a NARROWER mark stays on a passage as a hint."""
+        top, rest = pool[:RERANK_TOP], pool[RERANK_TOP:]
+        try:
+            sc = self.ranker.scores(question, [f"{p['title']}. {p['text']}" for _, _, p in top])
+        except Exception as e:  # noqa: BLE001 - the word order still answers
+            log.warning("wikipedia rerank: %s", e)
+            return pool
+        if trace is not None:
+            for (_, _, p), v in zip(top, sc):
+                for t in trace:
+                    if t["title"] == p["title"] and "dropped" not in t:
+                        t["rerank"] = round(v, 3)
+        order = sorted(range(len(top)), key=lambda i: -sc[i])
+        return [top[i] for i in order] + rest
+
     def by_meaning(self, question, k=5, floor=SENSE_MIN, **kw):
         """Articles whose first paragraph is closest in meaning to the question: [{title, text, score}]."""
         if not self.sense:
@@ -1102,7 +1164,7 @@ class Knowledge:
         return " ".join(out)
 
     def passages(self, question, n=2, chars=700, personal_ok=False, guesses=(), hyde=None, fusion=None,
-                 fusion_weight=None, fulltext=True, trace=None):
+                 fusion_weight=None, fulltext=True, trace=None, rerank=None):
         """The best paragraphs for a general question: each article's intro, plus its paragraph that shares the most
         words with the question. If the first search finds nothing on topic, shorter search words are tried (the
         longest run of plain words, then the rarest single words). personal_ok: for a search a model words itself.
@@ -1111,6 +1173,8 @@ class Knowledge:
         hyde: a made-up one-sentence answer from the model; meaning search is run again with it, and what that finds
         must share the question's words like a word-search hit (0.58.0).
         fusion: merge the searches by rank before reading (None: the knowledge_wiki_fusion option) (0.58.0).
+        rerank: order the passages with the cross-encoder (None: the knowledge_wiki_rerank option, when its model is in)
+        (0.59.0).
         trace: a list that gets one entry per page looked at: where it came from, whether the word check let it in,
         its cover, its superlative fit and whether it was shown (0.58.1, for the wiki bench and /api/knowledge/search)."""
         if not self.archive or (not personal_ok and about_user(question)):
@@ -1230,7 +1294,12 @@ class Knowledge:
         # United States?" found "United States" by name, but "Millard Fillmore ... the 13th president of the United
         # States" by meaning, and only that one answers it (0.53.7). Ties keep the order they were found in.
         pool.sort(key=lambda x: (-x[0], x[1]))
-        if any(p["fit"] == "good" for _, _, p in pool):
+        rerank = self.want_rerank if rerank is None else rerank
+        if rerank and self.ranker is not None and pool:
+            # the cross-encoder reads each passage with the question; narrower pages keep their mark but aren't
+            # dropped by rule (0.59.0)
+            pool = self.rerank(question, pool, trace)
+        elif any(p["fit"] == "good" for _, _, p in pool):
             # with a page that answers it in hand, a page about a narrower area only misleads the model (0.56.2)
             pool = [x for x in pool if x[2]["fit"] != "bad"]
         out = [{k: v for k, v in p.items() if k != "fit"} for _, _, p in pool[:n]]
@@ -1588,6 +1657,10 @@ class Knowledge:
                 self.status.get("wiki_sense", {}).get("state") != "error":
             self._task = asyncio.create_task(self._run(self.get_sense(), "wiki_sense"))
             return
+        if self.want_rerank and self.archive and not self.ranker and self.in_window() and \
+                self.status.get("wiki_rerank", {}).get("state") != "error":
+            self._task = asyncio.create_task(self._run(self.get_ranker(), "wiki_rerank"))
+            return
         sc = self.status.get("science", {})
         if self.science.due() and self.in_window() and time.time() - (sc.get("tried") or 0) > 6 * 3600:
             self._task = asyncio.create_task(self._run(self.science.build(), "science"))
@@ -1643,6 +1716,7 @@ class Knowledge:
         if self._task and not self._task.done():
             return "busy"
         coro = self.build_food() if what == "food" else self.get_sense(force_window=True) if what == "wiki_sense" \
+            else self.get_ranker(force_window=True) if what == "wiki_rerank" \
             else self.science.build(force_window=True) if what == "science" \
             else self.science.compile() if what == "science_compile" \
             else self.world.build(force_window=True) if what == "world" \
