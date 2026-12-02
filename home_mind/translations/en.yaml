@@ -346,6 +346,9 @@ configuration:
   knowledge_books_count:
     name: How many books
     description: How many of Project Gutenberg's most downloaded English books to keep the text of (3000).
+  knowledge_papers:
+    name: Research papers
+    description: Harvest the titles, authors and abstracts of every arXiv paper (about 3.2 million, public domain metadata, about 6 GB kept), from arXiv's own metadata service one request every 3 seconds inside the download window, over a night or two and then weekly, for questions like "any papers on room-temperature superconductors?", by voice too. Kept out of backups.
   materials_project_key:
     name: Materials Project API key
     description: Optional. With your own free key from materialsproject.org, computed properties of stable inorganic materials (band gap, density, moduli, crystal structure) are added to the science data.

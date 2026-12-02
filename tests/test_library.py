@@ -401,7 +401,8 @@ def main():
     lib = k.library
     lib.geo_src = lambda: FakeGeo()
     lib.set_home(*HOME)
-    check("all three parts open", lib.parts_ready() == {"travel": True, "local": True, "books": True},
+    check("all three parts open (no papers harvested here)",
+          lib.parts_ready() == {"travel": True, "local": True, "books": True, "papers": False},
           lib.parts_ready())
     check("home kept in the status", k.status["library"]["home"] == [39.272, -76.732], k.status.get("library"))
 
@@ -462,7 +463,7 @@ def main():
     check("summary names the parts", k.summary()["library_ready"]["books"] is True)
 
     off = Knowledge(os.path.join(tmp, "k2"), {**opts, "knowledge_travel": False, "knowledge_local": False,
-                                               "knowledge_books": False})
+                                               "knowledge_books": False, "knowledge_papers": False})
     check("switched off: nothing due", not off.library.due())
     check("due while a part is missing", Knowledge(os.path.join(tmp, "k3"), opts).library.due())
 

@@ -140,6 +140,8 @@ jobs:
         run: python tests/test_guides.py
       - name: Travel, nearby places and books (Wikivoyage, OpenStreetMap, Project Gutenberg)
         run: python tests/test_library.py
+      - name: Research papers (arXiv abstracts over OAI-PMH)
+        run: python tests/test_papers.py
       - name: Wikipedia by meaning (numpy encoder and Faiss reader against txtai)
         run: python tests/test_wikisense.py
       - name: Recipe nutrition converter (tools)

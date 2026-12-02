@@ -13,6 +13,8 @@ Sources:
                domain in the US; the Project Gutenberg header and licence are stripped, so the texts aren't
                redistributed under its trademark. "Who wrote Middlemarch?" gets the catalog line, and the texts can be
                read page by page (GET /api/library/book) by a reader app.
+  arXiv        titles, authors and abstracts of every paper (CC0), harvested from arXiv's OAI-PMH one request every
+               three seconds (papers.py). "Any papers on room-temperature superconductors?" gets the best three.
 
 Everything is downloaded and compiled on this machine inside the download window; the lines go in a REFERENCE block
 of their own, by voice too.
@@ -56,7 +58,7 @@ GUT_HARVEST = "https://www.gutenberg.org/robot/harvest?filetypes[]=txt&langs[]=e
 GUT_BOOKS = 3000
 GUT_DELAY = 2.0
 GUT_MAX_HARVEST_PAGES = 2000
-PARTS = ("travel", "local", "books")
+PARTS = ("travel", "local", "books", "papers")
 
 STOP = set("the a an of in on at to for is are was were be what who whom whose when where which how why do does did "
            "i me my we our you your there here it its this that and or near nearest closest close by around any some "
@@ -680,18 +682,23 @@ class Books:
 # ==== the three together ===============================================================================================
 
 BLOCK_TAG = "REFERENCE (travel guide, nearby places and books"
-DATA_NOTE = "Wikivoyage, OpenStreetMap Maryland, Project Gutenberg"
+DATA_NOTE = "Wikivoyage, OpenStreetMap Maryland, Project Gutenberg, arXiv abstracts"
+
+
+def papers_wanted(question):
+    from .papers import wanted as w
+    return w(question)
 
 
 def wanted(question):
-    return travel_wanted(question) or local_wanted(question) or books_wanted(question)
+    return travel_wanted(question) or local_wanted(question) or books_wanted(question) or papers_wanted(question)
 
 
 def block(lines):
     if not lines:
         return ""
-    return (f"{BLOCK_TAG}: {DATA_NOTE}; general facts, not about the user; distances are straight-line):\n" +
-            "\n".join(lines))
+    return (f"{BLOCK_TAG}, and research papers: {DATA_NOTE}; general facts, not about the user; distances are "
+            f"straight-line; papers are arXiv preprint abstracts):\n" + "\n".join(lines))
 
 
 class Library:
@@ -702,15 +709,17 @@ class Library:
         self.text_dir = os.path.join(kdir, "books")
         self.local_path = os.path.join(kdir, "local.db")
         self.books_path = os.path.join(kdir, "books.db")
+        self.papers_path = os.path.join(kdir, "papers.db")
         self.want = {"travel": o.get("knowledge_travel", True) is not False,
                      "local": o.get("knowledge_local", True) is not False,
-                     "books": o.get("knowledge_books", True) is not False}
+                     "books": o.get("knowledge_books", True) is not False,
+                     "papers": o.get("knowledge_papers", True) is not False}
         self.book_count = int(o.get("knowledge_books_count") or GUT_BOOKS)
         self.status = status if status is not None else {}
         self._save = save or (lambda: None)
         self.in_window = in_window or (lambda: True)
         self.download = download
-        self.travel = self.local = self.books = None
+        self.travel = self.local = self.books = self.papers = None
         self.geo_src = None      # () -> worldkb.Geo, for town names in a question
         self.open()
 
@@ -737,14 +746,14 @@ class Library:
             if os.path.isdir(self.dir) else []
 
     def open(self):
-        for attr in ("local", "books"):
+        for attr in ("local", "books", "papers"):
             o = getattr(self, attr)
             if o is not None:
                 try:
                     o.db.close()
                 except Exception:  # noqa: BLE001
                     pass
-        self.travel = self.local = self.books = None
+        self.travel = self.local = self.books = self.papers = None
         files = self._voyage_files()
         if files:
             try:
@@ -761,9 +770,16 @@ class Library:
                 self.books = Books(self.books_path, self.text_dir)
             except Exception as e:  # noqa: BLE001
                 log.warning("books not opened: %s", e)
+        if os.path.exists(self.papers_path):
+            from .papers import Papers
+            try:
+                self.papers = Papers(self.papers_path)
+            except Exception as e:  # noqa: BLE001
+                log.warning("papers not opened: %s", e)
 
     def parts_ready(self):
-        return {"travel": self.travel is not None, "local": self.local is not None, "books": self.books is not None}
+        return {"travel": self.travel is not None, "local": self.local is not None, "books": self.books is not None,
+                "papers": self.papers is not None}
 
     def ready(self):
         return any(self.parts_ready().values())
@@ -774,6 +790,10 @@ class Library:
         pr = self.parts_ready()
         if any(self.want[p] and not pr[p] for p in PARTS) or self.st.get("pending"):
             return True
+        if self.want["papers"]:
+            from .papers import due as papers_due
+            if papers_due(self.papers_path, now):
+                return True
         return (now or time.time()) - (self.st.get("fetched") or 0) > REFRESH_DAYS * 86400
 
     def _town(self, question):
@@ -813,6 +833,8 @@ class Library:
                 out += self.travel.lines(q, names)
             if self.books is not None and books_wanted(q) and not out:
                 out += self.books.lines(q)
+            if self.papers is not None and papers_wanted(q) and not out:
+                out += self.papers.lines(q)
         except Exception as e:  # noqa: BLE001
             log.warning("library lines failed: %s", e)
         return out[:4]
@@ -1019,6 +1041,36 @@ class Library:
                    not_listed=len([b for b in todo if str(b) not in hv["links"]]))
         return True
 
+    async def _papers(self, rw):
+        """arXiv's titles, authors and abstracts (papers.py): a month of datestamps at a time the first time, what
+        changed since the last run after that."""
+        import aiohttp
+        from .papers import Harvester, state
+
+        async def get(url):
+            async with s.get(url, headers={"User-Agent": UA}) as r:
+                return r.status, dict(r.headers), await r.read()
+
+        def progress(**kw):
+            if "records" in kw:            # every page: keep the status write for the month boundaries
+                return
+            self._part("papers", **kw)
+            if self.papers is None and kw.get("papers"):
+                self.open()                 # answer from what's in while the rest comes
+
+        timeout = aiohttp.ClientTimeout(total=600, sock_read=300)
+        async with aiohttp.ClientSession(timeout=timeout) as s:
+            h = Harvester(self.papers_path, get, (lambda: self.in_window()) if rw else (lambda: True), progress)
+            ok = await h.run()
+        st = await asyncio.to_thread(state, self.papers_path)
+        if ok:
+            self._part("papers", state="ready", papers=st["papers"], since=st["full"], month=None, months_left=0)
+        else:
+            self._part("papers", state="paused until the download window", papers=st["papers"])
+        if self.papers is None and st["papers"]:
+            self.open()
+        return ok
+
     def _rank(self, bid):
         r = self.books.db.execute("SELECT downloads FROM books WHERE id = ?", (bid,)).fetchone()
         return -(r[0] if r else 0)
@@ -1041,6 +1093,10 @@ class Library:
             if refresh or not pr["books"]:
                 steps.append(("books", lambda: self._catalog(rw)))
             steps.append(("books_text", lambda: self._texts(rw)))
+        if self.want["papers"]:
+            from .papers import due as papers_due
+            if papers_due(self.papers_path):
+                steps.append(("papers", lambda: self._papers(rw)))
         for name, step in steps:
             try:
                 self._part(name, state="downloading")
