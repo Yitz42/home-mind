@@ -1267,6 +1267,10 @@ you turn them on are listed after the tables.
 | `knowledge_wikipedia` | on | Offline Wikipedia |
 | `knowledge_wiki_meaning` | on | Wikipedia by meaning |
 | `knowledge_wiki_fusion` | off | Wikipedia mixed search: the searches merged by rank before articles are read (see the `wiki` test suite) |
+| `knowledge_wiki_personal` | off | General questions said with I/my/we also search Wikipedia when the notes have nothing close (never questions about your own things) |
+| `knowledge_wiki_spell` | off | A misspelling close to a guessed article title counts as the title's word |
+| `knowledge_wiki_guess_all` | off | Article guesses for every general typed question |
+| `knowledge_wiki_cite_check` | off | Answers naming things the Wikipedia passages never mention get one more try |
 | `knowledge_wiki_rerank` | off | Wikipedia reranker: a cross-encoder orders the passages by whether they answer the question (91 MB model; see the `wiki` test suite) |
 | `knowledge_wiki_hyde` | off | Wikipedia search with a made-up answer (HyDE), typed fact questions only (see the `wiki` test suite) |
 | `knowledge_window` | `00:00-07:00` | Download window |

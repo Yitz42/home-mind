@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.60.0
+Fixes for the trick questions, each its own option (off until the wiki suite shows it helps), and a stricter grader.
+- **`knowledge_wiki_personal`:** a general question said with I/my/we ("I've always wondered, how tall is the Eiffel
+  Tower?") searches Wikipedia when the notes have nothing close. Only the part that asks something is searched ("how
+  tall is the Eiffel Tower?"), and the answer is treated as a general one. A question whose asking part is about the
+  user's own things ("where did I leave my keys?") never gets Wikipedia.
+- **`knowledge_wiki_spell`:** a question word close to a word in a guessed title ("Napolean" / "Napoleon Bonaparte")
+  counts as that word, so a misspelling doesn't drop the right page.
+- **`knowledge_wiki_guess_all`:** every general typed question gets article guesses, not only who/what/which shapes
+  ("Picasso birthplace", "Apart from Hawaii, which state ...").
+- **`knowledge_wiki_cite_check`:** a typed answer naming people, places or numbers the passages never mention is asked
+  once more, told which ("Woodrow Wilson" for the president when the Titanic sank).
+- **Wiki suite:** `"switches": "personal,spell,guess_all,cite"` turns them on per run. Answers are graded on their lead
+  sentence, with a right answer needed before any known wrong one (`accuracy`); the old any-string-anywhere check is
+  `accuracy_loose`. A question about the user with no reference is answered with the notes-only rule, as Home Mind
+  does. The trick set gains six questions about the user's own things (kind `mine`), and both sets list known wrong
+  answers.
+
 ## 0.59.3
 - **Trick questions for the wiki suite** (`"questions": "tricky"`): 72 questions in ten kinds, half tune and half
   test: general questions said with I/my/we, misspellings, names shared by different things (Mercury, Georgia, Java),

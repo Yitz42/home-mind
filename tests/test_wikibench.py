@@ -33,6 +33,8 @@ PAGES = [
     ("Glowmoss", "Glowmoss", "<p>Glowmoss is a glowing plant that grows in caves.</p>"),
     ("Laika", "Laika", "<p>Laika was a Soviet space dog who became the first animal to orbit the Earth, in 1957.</p>"),
     ("Kitchen_sponge", "Kitchen sponge", "<p>A kitchen sponge is a cleaning tool made of foam.</p>"),
+    ("Napoleon", "Napoleon", "<p>Napoleon Bonaparte was a French military leader who crowned himself Emperor of the "
+                             "French in 1804.</p>"),
     ("Time_management", "Time management",
      "<p>Time management is the process of planning how to divide time between activities.</p>"
      "<p>Good time management helps people work smarter.</p><p>It is studied in business and psychology.</p>"
@@ -325,6 +327,143 @@ async def main():
     shutil.rmtree(rd)
     kn.ranker = None
 
+    # ---- 0.60.0: the stricter grader ------------------------------------------------------------------------------
+    G = WB.grade
+    check("grade: the right answer in the lead passes", G("Earth is the third planet from the Sun.", ["Earth"],
+                                                          ["Venus", "Mercury"]))
+    check("grade: a wrong answer before the right one fails", not G(
+        "The order is Mercury, Venus, Earth and Mars, making Venus the third planet.", ["Earth"], ["Mercury", "Venus"]))
+    check("grade: the right one first, wrong ones after it, passes",
+          G("Earth is third, after Mercury and Venus.", ["Earth"], ["Mercury", "Venus"]))
+    check("grade: a right answer only in a later sentence fails", not G(
+        "The US president in April 1912 was Woodrow Wilson, according to Wikipedia. (Note: it was really Taft.)",
+        ["Taft"], ["Wilson"]))
+    check("grade: abbreviations don't end the lead", G("The U.S. president when it sank was William Howard Taft.",
+                                                        ["Taft"], ["Wilson"]))
+    check("grade: a short first sentence takes the next one too", G("Good question! Canberra is the capital.",
+                                                                     ["Canberra"], ["Sydney"]))
+    check("grade: accents and case", G("It was GABRIEL GARCÍA MÁRQUEZ.", ["Marquez"]))
+    check("grade: no answer, no pass", not G("", ["Canberra"]) and not G("I don't know.", ["Canberra"]))
+
+    # ---- 0.60.0: the four switches ----------------------------------------------------------------------------------
+    from homemind.knowledge import spell_from_titles
+    check("spell: a misspelling close to a guessed title word is mended",
+          spell_from_titles("Who was Napolean?", ["Napoleon Bonaparte"]) == {"napolean": "napoleon"})
+    check("spell: words in a title, short words and far words are left alone",
+          spell_from_titles("Who was Napoleon in 1805?", ["Napoleon"]) == {} and
+          spell_from_titles("Who wrote Romeo?", ["Juliet"]) == {} and
+          spell_from_titles("What is a kitchen sponge?", ["Seaweed"]) == {})
+    kn.sense = Sense([])
+    for spell, want in ((False, False), (True, True)):
+        tr = []
+        ps = kn.passages("Who was Napolean?", guesses=["Napoleon"], spell=spell, trace=tr)
+        check(f"spell={spell}: the guessed Napoleon page {'is' if want else 'is not'} kept for 'Napolean'",
+              any(p["title"] == "Napoleon" for p in ps) == want, (ps, tr))
+    check("spell: the trace says what was mended", any(t.get("src") == "spell" and "napolean -> napoleon" in
+                                                       t.get("dropped", "") for t in tr), tr)
+    kn.wiki_spell = True
+    check("spell: the option turns it on", any(p["title"] == "Napoleon" for p in
+                                               kn.passages("Who was Napolean?", guesses=["Napoleon"])))
+    kn.wiki_spell = False
+
+    gq = "I've always wondered, who was the first woman to fly in space?"
+    check("personal: a question said with I/my is kept from Wikipedia unless allowed",
+          kn.passages(gq) == [] and kn.passages(gq, personal_ok="framed")[0]["title"] == "Valentina Tereshkova",
+          kn.passages(gq, personal_ok="framed"))
+    from homemind.knowledge import core_question
+    cases = {"I've always wondered, how tall is the Eiffel Tower?": ("how tall is the Eiffel Tower?", False),
+             "Me and my friend were arguing: which is bigger, Texas or Alaska?": ("which is bigger, Texas or Alaska?",
+                                                                                False),
+             "I need to know who wrote the Declaration of Independence for my homework.":
+                 ("who wrote the Declaration of Independence.", False),
+             "Where did I leave my keys?": ("Where did I leave my keys?", True),
+             "Which book was I reading last week?": ("Which book was I reading last week?", True)}
+    got = {q: core_question(q) for q in cases}
+    check("personal: the asking part is searched, and a question about the user's own things stays theirs",
+          got == cases, {q: g for q, g in got.items() if g != cases[q]})
+    check("personal: a claim to check keeps its words", "Great Wall of China is visible from space" in
+          core_question("My teacher said the Great Wall of China is visible from space. Is that true?")[0])
+    check("personal: own things get no Wikipedia even when allowed",
+          kn.passages("Where did I leave my kitchen sponge?", personal_ok="framed") == [])
+    check("guess: a personal question gets no guess unless allowed, and then it does",
+          not guess_worthy(gq) and guess_worthy(gq, personal=True) and
+          not guess_worthy("Where did I leave my keys?", personal=True))
+    check("guess_all: any general question gets a guess, not only who/which shapes",
+          not guess_worthy("Picasso birthplace") and guess_worthy("Picasso birthplace", every=True) and
+          guess_worthy("Apart from Hawaii, which US state skips daylight saving?", every=True))
+    check("guess_all: still never for the house, codes or the user",
+          not any(guess_worthy(q, every=True) for q in ("turn off the kitchen light", "what's the wifi password",
+                                                         "where did I leave my keys")))
+    from homemind.mind import general_question, cite_note
+    from homemind.mind import LOW_MATCH
+    ref = "REFERENCE (offline Wikipedia, 2026-10 snapshot; general facts, not about the user):\n- X: y"
+    check("personal: with Wikipedia passages in hand, an I/my question is answered as a general one",
+          general_question(gq, LOW_MATCH + "\n\n" + ref) and not general_question(gq, LOW_MATCH))
+    check("cite: the unsupported names and numbers are listed for the second try",
+          Knowledge.unsupported(ref.replace("- X: y", "- Titanic: sank in 1912 under Captain Smith"),
+                                "Woodrow Wilson was president in 1912, according to Wikipedia.",
+                                "Who was president when the Titanic sank?") == ["Wilson"])
+    note = cite_note(ref, "The president was Woodrow Wilson.", "Who was president?")
+    check("cite: the note names them and asks again", "Woodrow" in note and "Wilson" in note and "again" in note,
+          note)
+
+    # the cite check through the whole answer path: the first answer names someone the passages never mention
+    from homemind.mind import Mind as _M
+
+    class Twice:
+        type, cfg, name = "ollama", {"url": "http://localhost:11434"}, "f"
+
+        def __init__(self):
+            self.calls = []
+
+        async def chat(self, system, messages, **k):
+            if "Wikipedia article titles" in system:            # the title guess: none, so only answers count
+                return {"text": '{"titles": []}', "ms": 1}
+            self.calls.append(messages)
+            if not any("never mention" in m.get("content", "") for m in messages):
+                return {"text": "The first woman in space was Sally Ride, according to Wikipedia.", "ms": 1}
+            return {"text": "Valentina Tereshkova was the first woman in space, in 1963.", "ms": 1}
+
+    class OneModel:
+        def __init__(self, m):
+            self.models = {"f": m}
+
+        def get(self, n):
+            return self.models[n]
+
+        def up(self, n):
+            return None
+    kn.sense = Sense([{"title": "Valentina Tereshkova", "text": "x", "score": 0.9}])
+    for on in (False, True):
+        tw = Twice()
+        mm = _M(tempfile.mkdtemp(), OneModel(tw))
+        mm.FALLBACK = []
+        mm.knowledge = kn
+        kn.wiki_cite_check = on
+        out = await mm.ask("Who was the first woman in space?", "f", fallback=False)
+        if on:
+            check("cite on: the answer naming someone the passages don't is asked again, and the second one stands",
+                  "Tereshkova" in out["answer"] and len(tw.calls) == 2 and
+                  "Sally" in tw.calls[1][-1]["content"], (out["answer"], len(tw.calls)))
+        else:
+            check("cite off: one answer, as before (the superlative check may still replace it)", len(tw.calls) == 1,
+                  (out["answer"], len(tw.calls)))
+    kn.wiki_cite_check = False
+    # personal through the answer path: Wikipedia only when the notes have nothing close
+    mm = _M(tempfile.mkdtemp(), OneModel(Twice()))
+    mm.knowledge = kn
+    _, _, ctx = await mm.context_for(mm.store, gq)
+    check("personal off: no Wikipedia for an I/my question", "REFERENCE (offline Wikipedia" not in ctx)
+    kn.wiki_personal = True
+    _, _, ctx = await mm.context_for(mm.store, gq)
+    check("personal on: Wikipedia comes when the notes have nothing close", "REFERENCE (offline Wikipedia" in ctx, ctx)
+    mm.store.remember(text="I've always wondered about the first woman in space: my notes say it was my aunt Valentina, "
+                           "first woman to fly in space on our street's rocket.", title="First woman in space")
+    _, _, ctx = await mm.context_for(mm.store, gq)
+    check("personal on: not when a note covers it", "REFERENCE (offline Wikipedia" not in ctx, ctx[:300])
+    kn.wiki_personal = False
+    kn.sense = Sense([])
+
     # ---- made-up answer (HyDE) --------------------------------------------------------------------------------------
     q = "Which cosmonaut was the first woman to orbit?"
     fake = "Valentina Tereshkova was the first woman in space, in 1963."
@@ -411,15 +550,20 @@ async def main():
     # 0.59.3: the trick questions
     tq = WB.questions("all", qset="tricky")
     tids = [q["id"] for q in tq]
-    check("tricky: 72 questions, ids unique and apart from the main set's",
-          len(tq) == 72 and len(set(tids)) == 72 and not set(tids) & set(ids), len(tq))
+    check("tricky: 78 questions, ids unique and apart from the main set's",
+          len(tq) == 78 and len(set(tids)) == 78 and not set(tids) & set(ids), len(tq))
     kinds = {q["kind"] for q in tq}
     check("tricky: every kind is in both halves",
-          all({q["split"] for q in tq if q["kind"] == k} == {"tune", "test"} for k in kinds) and len(kinds) == 10, kinds)
-    check("tricky: every one has an article and an answer", all(q["gold"] and q["answer"] for q in tq))
-    check("tricky: only the personal kind (general questions said with I, my, we) is worded about the user",
-          not any(about_user(q["q"]) for q in tq if q["kind"] != "personal"),
-          [q["q"] for q in tq if q["kind"] != "personal" and about_user(q["q"])])
+          all({q["split"] for q in tq if q["kind"] == k} == {"tune", "test"} for k in kinds) and len(kinds) == 11, kinds)
+    check("tricky: every one has an answer, and an article unless it's about the user's own things",
+          all(q["answer"] and (q["gold"] or q["kind"] == "mine") for q in tq) and
+          all(not q["gold"] for q in tq if q["kind"] == "mine"))
+    check("tricky: only the personal and mine kinds are worded about the user",
+          not any(about_user(q["q"]) for q in tq if q["kind"] not in ("personal", "mine")) and
+          all(about_user(q["q"]) for q in tq if q["kind"] == "mine"),
+          [q["q"] for q in tq if (q["kind"] not in ("personal", "mine")) == about_user(q["q"])])
+    check("wrong answers: never also a right one", all(not set(map(str.lower, q.get("wrong", ()))) &
+                                                       set(map(str.lower, q["answer"])) for q in tq + qs))
     try:
         WB.questions("all", qset="hard")
         check("tricky: an unknown set is refused", False)
@@ -457,6 +601,9 @@ async def main():
     check("bench model+brain: the answer is scored against the answer strings",
           s["n"] == 3 and det[0]["correct"] and not det[1]["correct"] and "Tereshkova" in det[0]["answer"], det)
     check("bench: summary by kind and timings", set(s["by_type"]) == {"first", "paraphrase"} and "ms_search_avg" in s)
+    det, s = await WB.bench(mind, kn, "small", "model+brain", "now", "all", switches=("cite", "spell"))
+    check("bench switches: answers carry the strict and the loose grade",
+          "accuracy_loose" in s and all("correct_loose" in x for x in det), s)
     for bad in [dict(arm="nope"), dict(variant="fast"), dict(arm="brain", variant="hyde"), dict(arm="guess"),
                 dict(variant="rerank")]:
         try:
@@ -472,6 +619,11 @@ async def main():
     got2 = mind.store.run(run2["id"])
     check("start_test: questions=tricky runs that set and says so",
           got2["status"] == "done" and got2["config"]["questions"] == "tricky" and got2["summary"]["n"] == 1, got2)
+    run3 = mind.start_test("wiki", "model+brain", "small", n=1, split="all", switches="spell, cite,personal")
+    await mind.jobs[run3["id"]]["task"]
+    check("start_test: switches are read from a comma list and recorded",
+          mind.store.run(run3["id"])["config"]["switches"] == ["cite", "personal", "spell"],
+          mind.store.run(run3["id"])["config"])
     run = mind.start_test("wiki", "model+brain", "small", n=2, variant="both", split="test", guess_timeout=30)
     await mind.jobs[run["id"]]["task"]
     got = mind.store.run(run["id"])
@@ -481,7 +633,8 @@ async def main():
           and got["summary"]["n"] == 2 and len(got["details"]) == 2, got.get("summary"))
     for args, kw in [(("wiki", "brain"), {"variant": "hyde"}), (("wiki", "brain"), {"split": "train"}),
                      (("wiki", "brain"), {"variant": "rerank"}), (("wiki", "brain"), {"guess_timeout": 500}),
-                     (("wiki", "brain"), {"questions": "hard"}),
+                     (("wiki", "brain"), {"questions": "hard"}), (("wiki", "brain"), {"switches": "fast"}),
+                     (("wiki", "guess", "small"), {"switches": "cite"}), (("wiki", "brain"), {"switches": "guess_all"}),
                      (("wiki", "guess"), {})]:
         try:
             mind.start_test(*args, **kw)
