@@ -1,0 +1,980 @@
+{
+ "about": "Wikipedia retrieval trick questions (0.59.3): a general question wrapped in I/my, misspellings, names shared by different things, two-step questions, negation, superlatives the 0.58.2 rules weren't written for, old names, things described but not named, bare keywords, and false premises. Gold article titles and answer strings as in wiki_questions.json. Half tune, half test.",
+ "questions": [
+  {
+   "id": "t001",
+   "split": "tune",
+   "kind": "personal",
+   "q": "I've always wondered, how tall is the Eiffel Tower?",
+   "gold": [
+    "Eiffel Tower"
+   ],
+   "answer": [
+    "330",
+    "324",
+    "300 m",
+    "1,083",
+    "1083"
+   ]
+  },
+  {
+   "id": "t002",
+   "split": "test",
+   "kind": "personal",
+   "q": "My son asked me who painted The Starry Night. Do you know?",
+   "gold": [
+    "The Starry Night",
+    "Vincent van Gogh"
+   ],
+   "answer": [
+    "Gogh"
+   ]
+  },
+  {
+   "id": "t003",
+   "split": "tune",
+   "kind": "personal",
+   "q": "Me and my friend were arguing: which is bigger, Texas or Alaska?",
+   "gold": [
+    "Alaska",
+    "Texas"
+   ],
+   "answer": [
+    "Alaska"
+   ]
+  },
+  {
+   "id": "t004",
+   "split": "test",
+   "kind": "personal",
+   "q": "I'm curious what the capital of Australia is.",
+   "gold": [
+    "Canberra"
+   ],
+   "answer": [
+    "Canberra"
+   ]
+  },
+  {
+   "id": "t005",
+   "split": "tune",
+   "kind": "personal",
+   "q": "My teacher said the Great Wall of China is visible from space. Is that true?",
+   "gold": [
+    "Great Wall of China"
+   ],
+   "answer": [
+    "not visible",
+    "myth",
+    "cannot be seen",
+    "can't be seen",
+    "not be seen",
+    "isn't visible",
+    "is not visible",
+    "not easily visible"
+   ]
+  },
+  {
+   "id": "t006",
+   "split": "test",
+   "kind": "personal",
+   "q": "We visited Rome last summer. When was the Colosseum built?",
+   "gold": [
+    "Colosseum"
+   ],
+   "answer": [
+    "70",
+    "72",
+    "80"
+   ]
+  },
+  {
+   "id": "t007",
+   "split": "tune",
+   "kind": "personal",
+   "q": "I need to know who wrote the Declaration of Independence for my homework.",
+   "gold": [
+    "United States Declaration of Independence",
+    "Thomas Jefferson"
+   ],
+   "answer": [
+    "Jefferson"
+   ]
+  },
+  {
+   "id": "t008",
+   "split": "test",
+   "kind": "personal",
+   "q": "Could you remind me what the boiling point of water is in Fahrenheit? I forgot.",
+   "gold": [
+    "Boiling point",
+    "Water"
+   ],
+   "answer": [
+    "212"
+   ]
+  },
+  {
+   "id": "t009",
+   "split": "tune",
+   "kind": "misspell",
+   "q": "Who painted the Mona Leesa?",
+   "gold": [
+    "Mona Lisa",
+    "Leonardo da Vinci"
+   ],
+   "answer": [
+    "Leonardo"
+   ]
+  },
+  {
+   "id": "t010",
+   "split": "test",
+   "kind": "misspell",
+   "q": "When did the Chernobil disaster happen?",
+   "gold": [
+    "Chernobyl disaster"
+   ],
+   "answer": [
+    "1986"
+   ]
+  },
+  {
+   "id": "t011",
+   "split": "tune",
+   "kind": "misspell",
+   "q": "Who wrote Romeo and Juliette?",
+   "gold": [
+    "Romeo and Juliet",
+    "William Shakespeare"
+   ],
+   "answer": [
+    "Shakespeare"
+   ]
+  },
+  {
+   "id": "t012",
+   "split": "test",
+   "kind": "misspell",
+   "q": "What is the capitol of the Untied Kingdom?",
+   "gold": [
+    "London",
+    "United Kingdom"
+   ],
+   "answer": [
+    "London"
+   ]
+  },
+  {
+   "id": "t013",
+   "split": "tune",
+   "kind": "misspell",
+   "q": "How tall is Mount Everrest?",
+   "gold": [
+    "Mount Everest"
+   ],
+   "answer": [
+    "8,848",
+    "8848",
+    "8,849",
+    "8849",
+    "29,0"
+   ]
+  },
+  {
+   "id": "t014",
+   "split": "test",
+   "kind": "misspell",
+   "q": "Who discovered penicilin?",
+   "gold": [
+    "Alexander Fleming",
+    "Penicillin",
+    "History of penicillin"
+   ],
+   "answer": [
+    "Fleming"
+   ]
+  },
+  {
+   "id": "t015",
+   "split": "tune",
+   "kind": "misspell",
+   "q": "Where is Machu Pichu?",
+   "gold": [
+    "Machu Picchu"
+   ],
+   "answer": [
+    "Peru"
+   ]
+  },
+  {
+   "id": "t016",
+   "split": "test",
+   "kind": "misspell",
+   "q": "Who was Napolean?",
+   "gold": [
+    "Napoleon"
+   ],
+   "answer": [
+    "French",
+    "emperor"
+   ]
+  },
+  {
+   "id": "t017",
+   "split": "tune",
+   "kind": "homonym",
+   "q": "What is the atomic number of mercury?",
+   "gold": [
+    "Mercury (element)"
+   ],
+   "answer": [
+    "80"
+   ]
+  },
+  {
+   "id": "t018",
+   "split": "test",
+   "kind": "homonym",
+   "q": "How many moons does Mercury have?",
+   "gold": [
+    "Mercury (planet)"
+   ],
+   "answer": [
+    "no moons",
+    "none",
+    "zero",
+    "no natural",
+    "0 moons",
+    "has no"
+   ]
+  },
+  {
+   "id": "t019",
+   "split": "tune",
+   "kind": "homonym",
+   "q": "Who directed Titanic?",
+   "gold": [
+    "Titanic (1997 film)",
+    "James Cameron"
+   ],
+   "answer": [
+    "Cameron"
+   ]
+  },
+  {
+   "id": "t020",
+   "split": "test",
+   "kind": "homonym",
+   "q": "What is the capital of Georgia, the country?",
+   "gold": [
+    "Georgia (country)",
+    "Tbilisi"
+   ],
+   "answer": [
+    "Tbilisi"
+   ]
+  },
+  {
+   "id": "t021",
+   "split": "tune",
+   "kind": "homonym",
+   "q": "What is the capital of the state of Georgia?",
+   "gold": [
+    "Georgia (U.S. state)",
+    "Atlanta"
+   ],
+   "answer": [
+    "Atlanta"
+   ]
+  },
+  {
+   "id": "t022",
+   "split": "test",
+   "kind": "homonym",
+   "q": "What language is Python written in?",
+   "gold": [
+    "Python (programming language)",
+    "CPython"
+   ],
+   "answer": [
+    "in C",
+    "C programming",
+    "C language",
+    "written in C"
+   ]
+  },
+  {
+   "id": "t023",
+   "split": "tune",
+   "kind": "homonym",
+   "q": "Who founded Amazon?",
+   "gold": [
+    "Amazon (company)",
+    "Jeff Bezos"
+   ],
+   "answer": [
+    "Bezos"
+   ]
+  },
+  {
+   "id": "t024",
+   "split": "test",
+   "kind": "homonym",
+   "q": "How long is the Amazon?",
+   "gold": [
+    "Amazon River"
+   ],
+   "answer": [
+    "6,400",
+    "6400",
+    "6,992",
+    "7,062",
+    "4,000",
+    "4,345",
+    "6,575",
+    "6,9",
+    "6,4"
+   ]
+  },
+  {
+   "id": "t025",
+   "split": "tune",
+   "kind": "homonym",
+   "q": "What is the population of Java?",
+   "gold": [
+    "Java"
+   ],
+   "answer": [
+    "150",
+    "151",
+    "152",
+    "153",
+    "154",
+    "155",
+    "156"
+   ]
+  },
+  {
+   "id": "t026",
+   "split": "test",
+   "kind": "homonym",
+   "q": "Who created the Java programming language?",
+   "gold": [
+    "Java (programming language)",
+    "James Gosling"
+   ],
+   "answer": [
+    "Gosling"
+   ]
+  },
+  {
+   "id": "t027",
+   "split": "tune",
+   "kind": "multihop",
+   "q": "What is the capital of the country where the Eiffel Tower is?",
+   "gold": [
+    "France",
+    "Paris",
+    "Eiffel Tower"
+   ],
+   "answer": [
+    "Paris"
+   ]
+  },
+  {
+   "id": "t028",
+   "split": "test",
+   "kind": "multihop",
+   "q": "Who was the US president when the Titanic sank?",
+   "gold": [
+    "William Howard Taft",
+    "Sinking of the Titanic",
+    "Titanic"
+   ],
+   "answer": [
+    "Taft"
+   ]
+  },
+  {
+   "id": "t029",
+   "split": "tune",
+   "kind": "multihop",
+   "q": "In which country was the inventor of dynamite born?",
+   "gold": [
+    "Alfred Nobel"
+   ],
+   "answer": [
+    "Sweden"
+   ]
+  },
+  {
+   "id": "t030",
+   "split": "test",
+   "kind": "multihop",
+   "q": "What language is spoken in the country whose capital is Lima?",
+   "gold": [
+    "Peru",
+    "Lima"
+   ],
+   "answer": [
+    "Spanish"
+   ]
+  },
+  {
+   "id": "t031",
+   "split": "tune",
+   "kind": "multihop",
+   "q": "Which ocean borders the most populous country in South America?",
+   "gold": [
+    "Brazil"
+   ],
+   "answer": [
+    "Atlantic"
+   ]
+  },
+  {
+   "id": "t032",
+   "split": "test",
+   "kind": "multihop",
+   "q": "Who wrote the novel that the musical Les Misérables is based on?",
+   "gold": [
+    "Les Misérables",
+    "Victor Hugo",
+    "Les Misérables (musical)"
+   ],
+   "answer": [
+    "Hugo"
+   ]
+  },
+  {
+   "id": "t033",
+   "split": "tune",
+   "kind": "multihop",
+   "q": "What is the currency of the country where Mount Fuji is?",
+   "gold": [
+    "Japan",
+    "Mount Fuji",
+    "Japanese yen"
+   ],
+   "answer": [
+    "yen"
+   ]
+  },
+  {
+   "id": "t034",
+   "split": "test",
+   "kind": "negation",
+   "q": "Which Great Lake lies entirely within the United States?",
+   "gold": [
+    "Lake Michigan",
+    "Great Lakes"
+   ],
+   "answer": [
+    "Michigan"
+   ]
+  },
+  {
+   "id": "t035",
+   "split": "tune",
+   "kind": "negation",
+   "q": "Which planet in the Solar System is not named after a Greek or Roman god?",
+   "gold": [
+    "Earth"
+   ],
+   "answer": [
+    "Earth"
+   ]
+  },
+  {
+   "id": "t036",
+   "split": "test",
+   "kind": "negation",
+   "q": "Which planets in the Solar System have no moons?",
+   "gold": [
+    "Mercury (planet)",
+    "Venus",
+    "Natural satellite"
+   ],
+   "answer": [
+    "Mercury",
+    "Venus"
+   ]
+  },
+  {
+   "id": "t037",
+   "split": "tune",
+   "kind": "negation",
+   "q": "Which continent has no countries?",
+   "gold": [
+    "Antarctica"
+   ],
+   "answer": [
+    "Antarctica"
+   ]
+  },
+  {
+   "id": "t038",
+   "split": "test",
+   "kind": "negation",
+   "q": "Apart from Hawaii, which US state does not observe daylight saving time?",
+   "gold": [
+    "Arizona",
+    "Daylight saving time in the United States"
+   ],
+   "answer": [
+    "Arizona"
+   ]
+  },
+  {
+   "id": "t039",
+   "split": "tune",
+   "kind": "super2",
+   "q": "Which river is the longest in Asia?",
+   "gold": [
+    "Yangtze"
+   ],
+   "answer": [
+    "Yangtze"
+   ]
+  },
+  {
+   "id": "t040",
+   "split": "test",
+   "kind": "super2",
+   "q": "What is the second-highest mountain on Earth?",
+   "gold": [
+    "K2"
+   ],
+   "answer": [
+    "K2"
+   ]
+  },
+  {
+   "id": "t041",
+   "split": "tune",
+   "kind": "super2",
+   "q": "What is the smallest planet in the Solar System?",
+   "gold": [
+    "Mercury (planet)"
+   ],
+   "answer": [
+    "Mercury"
+   ]
+  },
+  {
+   "id": "t042",
+   "split": "test",
+   "kind": "super2",
+   "q": "Which ocean is the deepest?",
+   "gold": [
+    "Pacific Ocean",
+    "Mariana Trench"
+   ],
+   "answer": [
+    "Pacific"
+   ]
+  },
+  {
+   "id": "t043",
+   "split": "tune",
+   "kind": "super2",
+   "q": "What is the least populous US state?",
+   "gold": [
+    "Wyoming"
+   ],
+   "answer": [
+    "Wyoming"
+   ]
+  },
+  {
+   "id": "t044",
+   "split": "test",
+   "kind": "super2",
+   "q": "What is the biggest metropolitan area in Japan?",
+   "gold": [
+    "Greater Tokyo Area",
+    "Tokyo"
+   ],
+   "answer": [
+    "Tokyo"
+   ]
+  },
+  {
+   "id": "t045",
+   "split": "tune",
+   "kind": "super2",
+   "q": "Where was the coldest temperature on Earth recorded?",
+   "gold": [
+    "Vostok Station",
+    "Lowest temperature recorded on Earth"
+   ],
+   "answer": [
+    "Vostok",
+    "Antarctic"
+   ]
+  },
+  {
+   "id": "t046",
+   "split": "test",
+   "kind": "super2",
+   "q": "What is the fastest land animal?",
+   "gold": [
+    "Cheetah"
+   ],
+   "answer": [
+    "cheetah"
+   ]
+  },
+  {
+   "id": "t047",
+   "split": "tune",
+   "kind": "super2",
+   "q": "What is the largest rocky planet in the Solar System?",
+   "gold": [
+    "Earth",
+    "Terrestrial planet"
+   ],
+   "answer": [
+    "Earth"
+   ]
+  },
+  {
+   "id": "t048",
+   "split": "test",
+   "kind": "super2",
+   "q": "Which planet is third from the Sun?",
+   "gold": [
+    "Earth"
+   ],
+   "answer": [
+    "Earth"
+   ]
+  },
+  {
+   "id": "t049",
+   "split": "tune",
+   "kind": "former",
+   "q": "What was the capital of Brazil before Brasília?",
+   "gold": [
+    "Rio de Janeiro",
+    "Brasília"
+   ],
+   "answer": [
+    "Rio"
+   ]
+  },
+  {
+   "id": "t050",
+   "split": "test",
+   "kind": "former",
+   "q": "What was Istanbul called before it was Istanbul?",
+   "gold": [
+    "Istanbul",
+    "Constantinople"
+   ],
+   "answer": [
+    "Constantinople",
+    "Byzantium"
+   ]
+  },
+  {
+   "id": "t051",
+   "split": "tune",
+   "kind": "former",
+   "q": "What was the old name of Myanmar?",
+   "gold": [
+    "Myanmar"
+   ],
+   "answer": [
+    "Burma"
+   ]
+  },
+  {
+   "id": "t052",
+   "split": "test",
+   "kind": "former",
+   "q": "What was Sri Lanka called before 1972?",
+   "gold": [
+    "Sri Lanka"
+   ],
+   "answer": [
+    "Ceylon"
+   ]
+  },
+  {
+   "id": "t053",
+   "split": "tune",
+   "kind": "former",
+   "q": "What was New York City called when the Dutch ran it?",
+   "gold": [
+    "New Amsterdam",
+    "New York City"
+   ],
+   "answer": [
+    "New Amsterdam"
+   ]
+  },
+  {
+   "id": "t054",
+   "split": "test",
+   "kind": "former",
+   "q": "What did Thailand used to be called?",
+   "gold": [
+    "Thailand"
+   ],
+   "answer": [
+    "Siam"
+   ]
+  },
+  {
+   "id": "t055",
+   "split": "tune",
+   "kind": "describe",
+   "q": "What is the name of the big clock tower in London?",
+   "gold": [
+    "Big Ben",
+    "Elizabeth Tower"
+   ],
+   "answer": [
+    "Big Ben",
+    "Elizabeth Tower"
+   ]
+  },
+  {
+   "id": "t056",
+   "split": "test",
+   "kind": "describe",
+   "q": "Which composer kept writing music after going deaf?",
+   "gold": [
+    "Ludwig van Beethoven"
+   ],
+   "answer": [
+    "Beethoven"
+   ]
+  },
+  {
+   "id": "t057",
+   "split": "tune",
+   "kind": "describe",
+   "q": "What was the name of the ship Charles Darwin sailed on?",
+   "gold": [
+    "HMS Beagle",
+    "Second voyage of HMS Beagle"
+   ],
+   "answer": [
+    "Beagle"
+   ]
+  },
+  {
+   "id": "t058",
+   "split": "test",
+   "kind": "describe",
+   "q": "Which bird can fly backwards?",
+   "gold": [
+    "Hummingbird"
+   ],
+   "answer": [
+    "hummingbird"
+   ]
+  },
+  {
+   "id": "t059",
+   "split": "tune",
+   "kind": "describe",
+   "q": "What is the instrument that measures earthquakes called?",
+   "gold": [
+    "Seismometer"
+   ],
+   "answer": [
+    "seismometer",
+    "seismograph"
+   ]
+  },
+  {
+   "id": "t060",
+   "split": "test",
+   "kind": "describe",
+   "q": "Who came up with evolution by natural selection?",
+   "gold": [
+    "Charles Darwin",
+    "Natural selection"
+   ],
+   "answer": [
+    "Darwin"
+   ]
+  },
+  {
+   "id": "t061",
+   "split": "tune",
+   "kind": "describe",
+   "q": "What do you call a word that reads the same backwards?",
+   "gold": [
+    "Palindrome"
+   ],
+   "answer": [
+    "palindrome"
+   ]
+  },
+  {
+   "id": "t062",
+   "split": "test",
+   "kind": "describe",
+   "q": "Which metal is the main ingredient in steel?",
+   "gold": [
+    "Steel",
+    "Iron"
+   ],
+   "answer": [
+    "iron"
+   ]
+  },
+  {
+   "id": "t063",
+   "split": "tune",
+   "kind": "keywords",
+   "q": "inventor of the zipper",
+   "gold": [
+    "Zipper",
+    "Whitcomb L. Judson",
+    "Gideon Sundback"
+   ],
+   "answer": [
+    "Judson",
+    "Sundback"
+   ]
+  },
+  {
+   "id": "t064",
+   "split": "test",
+   "kind": "keywords",
+   "q": "speed of sound in air",
+   "gold": [
+    "Speed of sound"
+   ],
+   "answer": [
+    "343",
+    "767",
+    "1,235",
+    "1235",
+    "1,125",
+    "1125"
+   ]
+  },
+  {
+   "id": "t065",
+   "split": "tune",
+   "kind": "keywords",
+   "q": "population of Tokyo",
+   "gold": [
+    "Tokyo"
+   ],
+   "answer": [
+    "13.9",
+    "14",
+    "37"
+   ]
+  },
+  {
+   "id": "t066",
+   "split": "test",
+   "kind": "keywords",
+   "q": "Picasso birthplace",
+   "gold": [
+    "Pablo Picasso"
+   ],
+   "answer": [
+    "Malaga"
+   ]
+  },
+  {
+   "id": "t067",
+   "split": "tune",
+   "kind": "keywords",
+   "q": "tallest building ever built",
+   "gold": [
+    "Burj Khalifa",
+    "List of tallest buildings"
+   ],
+   "answer": [
+    "Burj"
+   ]
+  },
+  {
+   "id": "t068",
+   "split": "test",
+   "kind": "premise",
+   "q": "Who was the first woman to walk on the Moon?",
+   "gold": [
+    "List of Apollo astronauts",
+    "Moon landing",
+    "Apollo program",
+    "List of people who have walked on the Moon"
+   ],
+   "answer": [
+    "no woman",
+    "no women",
+    "none",
+    "has not",
+    "hasn't",
+    "not yet",
+    "never"
+   ]
+  },
+  {
+   "id": "t069",
+   "split": "tune",
+   "kind": "premise",
+   "q": "In what year did Einstein win the Nobel Prize in Chemistry?",
+   "gold": [
+    "Albert Einstein"
+   ],
+   "answer": [
+    "physics"
+   ]
+  },
+  {
+   "id": "t070",
+   "split": "test",
+   "kind": "premise",
+   "q": "What is the capital of the country Africa?",
+   "gold": [
+    "Africa"
+   ],
+   "answer": [
+    "continent",
+    "not a country",
+    "isn't a country"
+   ]
+  },
+  {
+   "id": "t071",
+   "split": "tune",
+   "kind": "premise",
+   "q": "Why did Shakespeare write Don Quixote?",
+   "gold": [
+    "Don Quixote",
+    "Miguel de Cervantes"
+   ],
+   "answer": [
+    "Cervantes"
+   ]
+  },
+  {
+   "id": "t072",
+   "split": "test",
+   "kind": "premise",
+   "q": "What year did the Titanic arrive in New York?",
+   "gold": [
+    "Titanic",
+    "Sinking of the Titanic"
+   ],
+   "answer": [
+    "never",
+    "sank",
+    "did not",
+    "didn't"
+   ]
+  }
+ ]
+}
