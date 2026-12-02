@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.55.0
+- **Travel guide.** English Wikivoyage (Kiwix's text-only copy) is downloaded inside the download window, and a
+  travel question gets the part of the destination's guide it asks about: "what is there to do in Lisbon?" the Do
+  section, "how do I get around Tokyo?" Get around, a plain "planning a trip to Lisbon" the introduction. By voice
+  too.
+- **Nearby places.** OpenStreetMap's named places in Maryland (shops, services, parks, places of worship, stations,
+  petrol stations) are kept on this machine, and "where's the nearest pharmacy?" gets the three closest with their
+  straight-line distance and direction from home (Home Assistant's home location), or from a town the question names.
+  "How far is Patapsco Valley State Park?" finds the place by name. Such questions say "me" but are answered as
+  general questions.
+- **Books.** Project Gutenberg's catalog of English books and the plain text of its 3,000 most downloaded, fetched
+  through Gutenberg's robot harvest one request every 2 seconds, with its header and licence taken off. "Who wrote
+  Middlemarch?" gets the author and dates, "what's the first line of Pride and Prejudice?" the opening.
+  `GET /api/library/books` and `GET /api/library/book` let a reader app list the books and read them page by page.
+- Options `knowledge_travel`, `knowledge_local`, `knowledge_books` (on) and `knowledge_books_count` (3000).
+
 ## 0.54.1
 - **Walk or drive.** "The car wash is 10 meters away, should I walk or drive to get my car washed?" still came back
   "walk": the fact that the car has to be there was given, but not where it leads. When a question asks walk or drive

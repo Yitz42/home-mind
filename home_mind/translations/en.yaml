@@ -334,6 +334,18 @@ configuration:
   knowledge_guides:
     name: Survival and emergency guides
     description: Download the US Army survival manual (FM 21-76), FEMA's Ready.gov "Are You Ready?" guide and CDC's natural disaster pages (public domain, about 10 MB, inside the download window), for questions about power outages, storms, safe water, first aid and surviving outdoors, by voice too. Kept out of backups.
+  knowledge_travel:
+    name: Travel guide
+    description: Download English Wikivoyage (text only, about 200 MB, inside the download window), for questions about what to see, do and eat at a destination and how to get around, by voice too. Kept out of backups.
+  knowledge_local:
+    name: Nearby places
+    description: Download OpenStreetMap's named places in Maryland (about 300 MB to download, 15 MB kept), so "where's the nearest pharmacy?" gets the closest ones from your Home Assistant home location, by voice too. Kept out of backups.
+  knowledge_books:
+    name: Books
+    description: Download Project Gutenberg's catalog and the text of its most downloaded books (about 1 GB, one request every 2 seconds, inside the download window), for questions about books and for reading them in a reader app. Kept out of backups.
+  knowledge_books_count:
+    name: How many books
+    description: How many of Project Gutenberg's most downloaded English books to keep the text of (3000).
   materials_project_key:
     name: Materials Project API key
     description: Optional. With your own free key from materialsproject.org, computed properties of stable inorganic materials (band gap, density, moduli, crystal structure) are added to the science data.

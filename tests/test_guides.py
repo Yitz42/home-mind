@@ -93,7 +93,7 @@ def main():
     with open(os.path.join(raw, "cdc", "natural-disasters-power-outage.html"), "w") as f:
         f.write(CDC)
     k = Knowledge(kdir, {"knowledge_window": "00:00-23:59", "knowledge_food": False, "knowledge_wikipedia": False,
-                         "knowledge_science": False, "knowledge_world": False})
+                         "knowledge_science": False, "knowledge_world": False, "knowledge_travel": False, "knowledge_local": False, "knowledge_books": False})
     check("nothing built yet", not k.guides.ready() and k.guides.due())
     check("compiled from the raw files", asyncio.run(k.guides.compile()) and k.guides.ready())
     check("counts kept", k.status["guides"]["counts"]["army"] == 3 and k.status["guides"]["counts"]["cdc"] == 2,
@@ -121,7 +121,7 @@ def main():
     # the clock
     k2 = Knowledge(tempfile.mkdtemp(), {"knowledge_window": "00:00-23:59", "knowledge_food": False,
                                         "knowledge_wikipedia": False, "knowledge_science": False,
-                                        "knowledge_world": False})
+                                        "knowledge_world": False, "knowledge_travel": False, "knowledge_local": False, "knowledge_books": False})
     started = []
 
     async def fake_build(force_window=False):
