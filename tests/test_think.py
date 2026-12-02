@@ -231,6 +231,27 @@ check("superlative: a second area after 'and' is read, and the world only in the
       _SM("The Alps are a mountain system in Europe. Highest point Peak: Mont Blanc.", _SL, "Alps") == "good" and
       _SM("It is the highest mountain in Africa and the highest free-standing mountain above sea level in the world.",
           _SA) == "good")
+import re as _re  # noqa: E402
+
+
+def _SQ(text, q):
+    why = []
+    fit = _SM(text, _SUPQ(q), "", _STAIL(q), qwords=set(_re.findall(r"[a-z0-9]+", q.lower())), why=why)
+    return fit, why
+
+
+check("superlative: a word the question doesn't have makes the claim narrower, and says which (0.57.0)",
+      _SQ("The liver is the largest internal organ in the human body.", "What is the largest organ in the human body?")
+      == ("bad", ["largest internal organ"]) and
+      _SQ("Helen Sharman was the first British woman in space.", "Who was the first woman in space?")
+      == ("bad", ["first british woman"]) and
+      _SQ("The ocean sunfish is the largest bony fish.", "What is the largest fish?")[0] == "bad" and
+      _SQ("The skin is the largest organ of the human body.", "What is the largest organ in the human body?")
+      == ("good", []) and
+      _SQ("The African bush elephant is the largest living land animal.", "What is the largest land animal?")
+      == ("good", []) and
+      _SQ("Mount Kilimanjaro is the highest mountain in Africa.", "What is the tallest mountain in Africa?")
+      == ("good", []))
 _SB = ("REFERENCE (offline Wikipedia, 2026 snapshot; general facts, not about the user):\n"
        "- Angel Falls: Angel Falls is a waterfall in Venezuela. It is the world's tallest uninterrupted waterfall.")
 check("superlative: a made-up name isn't held, and the passage sentence answers instead",

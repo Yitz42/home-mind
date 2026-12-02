@@ -207,6 +207,29 @@ async def main():
     ref = k2.reference_lines("What is a chickpea?")
     assert ref.startswith("REFERENCE (offline Wikipedia, 2026-10") and "legume" in ref, ref
     assert k2.passages("quantum chromodynamics lattice") == [] or True  # nothing relevant: nothing (or harmless)
+    # 0.57.0: the model's guessed titles are opened by name, and kept only when the page holds the question's words
+    q = "Which annual legume is grown for edible seeds high in protein?"
+    ps = k2.passages(q, guesses=["Chickpea", "Iceland"])
+    assert any(p["title"] == "Chickpea" for p in ps) and all(p["title"] != "Iceland" for p in ps), ps
+    assert k2.passages("where did I put my tower key?", guesses=["Eiffel Tower"]) == []   # never for the user's things
+    real = k2.passages
+    k2.passages = lambda question, guesses=(), **kw: [
+        {"title": "Liver", "text": "The liver is the largest internal organ.", "narrower": "largest internal organ"},
+        {"title": "Skin", "text": "The skin is the largest organ of the body."}]
+    ref = k2.reference_lines("What is the largest organ?")
+    k2.passages = real
+    assert '- Liver: The liver is the largest internal organ. [NARROWER: this page says "largest internal organ"' in ref
+    assert "- Skin: The skin is the largest organ of the body.\n" in ref + "\n" and ref.count("NARROWER") == 1, ref
+    from homemind.knowledge import Knowledge as _K, guess_worthy
+    blk = ("REFERENCE (offline Wikipedia, 2026-10 snapshot; general facts, not about the user):\n"
+           "- Helen Sharman: Helen Sharman was the first British woman in space.\n"
+           "- Valentina Tereshkova: Valentina Tereshkova was the first woman to fly in space, in 1963.")
+    src = _K.sources(blk, "Valentina Tereshkova, in 1963, according to Wikipedia.", "Who was the first woman in space?")
+    assert [x["title"] for x in src] == ["Wikipedia: Valentina Tereshkova"], src      # not the first page shown
+    assert _K.sources(blk, "Sally Ride, according to Wikipedia.", "Who was the first woman in space?") == []
+    assert guess_worthy("Who was the first woman in space?") and guess_worthy("Who invented the light bulb?")
+    assert not guess_worthy("Which lights are on?") and not guess_worthy("What did I eat yesterday?")
+    assert not guess_worthy("Why did the nightlight turn on?") and not guess_worthy("What is the kitchen temperature?")
 
     # general questions that only say "I" or "me" get a passage; questions about the user's own things don't
     from homemind.knowledge import about_user

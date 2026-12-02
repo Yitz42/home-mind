@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.57.0
+- **Fact questions look where the answer is, not only where the words are.** For a general "who/what/which" question,
+  the model first names the two or three Wikipedia articles it thinks answer it ("Valentina Tereshkova" for "Who was
+  the first woman in space?"). Those pages are opened alongside the search and kept only when they hold the
+  question's words, so a guess is checked, never trusted.
+- **Narrower claims are marked.** A page that says "the largest internal organ" or "the first British woman" is
+  labelled as answering a smaller question than the one asked, and the model is told not to give its subject as the
+  answer.
+- **The source line credits the page that holds the answer**, not the first page shown, and none when no page does.
+
 ## 0.56.3
 - **Superlatives read the whole sentence.** "The highest mountain and the only three-thousander of the Northern
   Limestone Alps" no longer passes as the highest in the Alps, and the Alps page's own "Peak: Mont Blanc" now counts.
