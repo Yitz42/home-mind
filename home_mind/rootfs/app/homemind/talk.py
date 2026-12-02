@@ -161,7 +161,8 @@ class Talk:
         out = {"answer": res.get("answer") or "", "choices": choices, "expects": expects, "via": res.get("via"),
                "conversation_id": cid}
         for k in ("deep", "model", "quick", "compare_id", "red_flag", "checkin", "checkin_asked", "confirm_needed",
-                  "private", "handoff", "error", "sources", "pantry", "meals", "week_plan", "automation_draft"):
+                  "private", "handoff", "error", "sources", "pantry", "meals", "week_plan", "automation_draft",
+                  "file", "files"):
             if res.get(k) is not None:
                 out[k] = res[k]
         if missing:

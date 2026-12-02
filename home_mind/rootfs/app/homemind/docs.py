@@ -28,7 +28,10 @@ CREATE TRIGGER IF NOT EXISTS doc_ad AFTER DELETE ON doc_sections BEGIN
   INSERT INTO doc_fts(doc_fts, rowid, heading, text) VALUES('delete', old.id, old.heading, old.text);
 END;
 """
-EXTS = (".pdf", ".txt", ".md", ".markdown", ".html", ".htm")
+EXTS = (".pdf", ".txt", ".md", ".markdown", ".html", ".htm",
+        ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".csv", ".tsv", ".json", ".rtf", ".eml")   # 0.56: office files too
+OFFICE = (".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp")
+MAX_TEXT = 2_000_000      # characters read from one file (a huge spreadsheet is cut, not a crash)
 MAX_SECTION = 1500
 MIN_SCORE = 2.0          # bm25 (negated): weaker matches than this aren't shown
 
@@ -59,6 +62,98 @@ def _stem(w):
     return w
 
 
+def _xml_text(xml, para_tags):
+    """Text of an Office XML part: a new line at each paragraph / row / cell end, every tag dropped."""
+    xml = re.sub(r"(?i)</(?:" + "|".join(para_tags) + r")>", "\n", xml)
+    xml = re.sub(r"(?i)<(?:w:tab|text:tab|w:br|text:line-break)\b[^>]*/?>", " ", xml)
+    return html.unescape(re.sub(r"<[^>]+>", "", xml))
+
+
+def office_text(name, data):
+    """Plain text of a Word, Excel or PowerPoint file (or the OpenDocument kinds), read from its zip: no extra
+    library. Word: paragraphs, headings marked '# ' so they become sections. Excel: each sheet's rows, cells joined by
+    ' | '. PowerPoint: one section per slide."""
+    import zipfile
+    low = name.lower()
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise ValueError(f"{name}: not a valid {low.rsplit('.', 1)[-1]} file") from None
+    names = z.namelist()
+
+    def rd(n):
+        info = z.getinfo(n)
+        if info.file_size > 50 * 1024 * 1024:       # a zip bomb, or a part too big to be text worth reading
+            return ""
+        return z.read(n).decode("utf-8", "replace")
+    if low.endswith(".docx"):
+        xml = rd("word/document.xml") if "word/document.xml" in names else ""
+        xml = re.sub(r'(?s)<w:p\b(?:(?!</w:p>).)*?<w:pStyle w:val="(?:Heading|Title)[^"]*"/>', lambda m: m.group(0) + "# ",
+                     xml)
+        return _xml_text(xml, ["w:p", "w:tr"])
+    if low.endswith(".xlsx"):
+        shared = []
+        if "xl/sharedStrings.xml" in names:
+            for si in re.findall(r"(?s)<si>(.*?)</si>", rd("xl/sharedStrings.xml")):
+                shared.append(html.unescape("".join(re.findall(r"(?s)<t[^>]*>(.*?)</t>", si))))
+        sheet_names = re.findall(r'<sheet [^>]*name="([^"]+)"', rd("xl/workbook.xml")) if "xl/workbook.xml" in names else []
+        sheets = sorted((n for n in names if re.match(r"xl/worksheets/sheet\d+\.xml$", n)),
+                        key=lambda n: int(re.search(r"(\d+)", n.rsplit("/", 1)[-1]).group(1)))
+        out = []
+        for i, sn in enumerate(sheets):
+            out.append("# " + (html.unescape(sheet_names[i]) if i < len(sheet_names) else f"Sheet {i + 1}"))
+            for row in re.findall(r"(?s)<row\b[^>]*>(.*?)</row>", rd(sn)):
+                cells = []
+                for attrs, body in re.findall(r"(?s)<c\b([^>]*)>(.*?)</c>", row):
+                    v = re.search(r"(?s)<v>(.*?)</v>", body)
+                    t = re.search(r'\bt="(\w+)"', attrs)
+                    if t and t.group(1) == "s" and v:
+                        try:
+                            cells.append(shared[int(v.group(1))])
+                        except (ValueError, IndexError):
+                            pass
+                    elif t and t.group(1) == "inlineStr":
+                        cells.append(html.unescape("".join(re.findall(r"(?s)<t[^>]*>(.*?)</t>", body))))
+                    elif v:
+                        cells.append(html.unescape(v.group(1)))
+                if any(c.strip() for c in cells):
+                    out.append(" | ".join(c.strip() for c in cells))
+        return "\n".join(out)
+    if low.endswith(".pptx"):
+        slides = sorted((n for n in names if re.match(r"ppt/slides/slide\d+\.xml$", n)),
+                        key=lambda n: int(re.search(r"(\d+)\.xml$", n).group(1)))
+        return "\n".join(f"# Slide {i}\n" + _xml_text(rd(n), ["a:p"]) for i, n in enumerate(slides, 1))
+    # OpenDocument (.odt, .ods, .odp)
+    xml = rd("content.xml") if "content.xml" in names else ""
+    xml = re.sub(r"(?i)<text:h\b[^>]*>", "\n# ", xml)
+    xml = re.sub(r"(?i)<draw:page\b[^>]*draw:name=\"([^\"]*)\"[^>]*>", lambda m: "\n# " + m.group(1) + "\n", xml)
+    xml = re.sub(r"(?i)<table:table\b[^>]*table:name=\"([^\"]*)\"[^>]*>", lambda m: "\n# " + m.group(1) + "\n", xml)
+    xml = re.sub(r"(?i)</table:table-cell>", " | ", xml)
+    return _xml_text(xml, ["text:p", "text:h", "table:table-row"])
+
+
+def _rtf_text(text):
+    """Rough plain text from RTF: control words and groups like the font table dropped."""
+    text = re.sub(r"(?s)\{\\\*[^{}]*\}|\{\\(?:fonttbl|colortbl|stylesheet|info)(?:[^{}]|\{[^{}]*\})*\}", "", text)
+    text = re.sub(r"\\(?:par|line)\b ?", "\n", text)
+    text = re.sub(r"\\'([0-9a-f]{2})", lambda m: bytes([int(m.group(1), 16)]).decode("cp1252", "replace"), text)
+    text = re.sub(r"\\[a-zA-Z]+-?\d* ?|[{}]", "", text)
+    return text
+
+
+def _eml_text(data):
+    """Subject, sender, date and the plain-text body of a saved email (.eml)."""
+    from email import policy
+    from email.parser import BytesParser
+    m = BytesParser(policy=policy.default).parsebytes(data)
+    head = "\n".join(f"{k}: {m[k]}" for k in ("Subject", "From", "To", "Date") if m[k])
+    body = m.get_body(preferencelist=("plain", "html"))
+    txt = body.get_content() if body is not None else ""
+    if body is not None and body.get_content_type() == "text/html":
+        txt = html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style).*?</\1>", " ", txt)))
+    return f"# {m['Subject'] or 'Email'}\n{head}\n\n{txt}"
+
+
 def pages_of(name, data):
     """[(page, heading, text)] from a file's bytes."""
     low = name.lower()
@@ -86,7 +181,22 @@ def pages_of(name, data):
                 first = next((x.strip() for x in t.splitlines() if len(x.strip()) > 3), "")[:80]
                 out.append((i, first, t))
         return out
-    text = decode(data)
+    if low.endswith(OFFICE):
+        text = office_text(name, data)
+    elif low.endswith(".eml"):
+        text = _eml_text(data)
+    else:
+        text = decode(data)
+    if low.endswith(".rtf"):
+        text = _rtf_text(text)
+    elif low.endswith((".csv", ".tsv")):
+        import csv
+        rows = csv.reader(io.StringIO(text[:MAX_TEXT]), delimiter="\t" if low.endswith(".tsv") else ",")
+        try:
+            text = "\n".join(" | ".join(c.strip() for c in r) for r in rows if any(c.strip() for c in r))
+        except csv.Error:
+            pass                            # not really a CSV: read as plain text
+    text = text[:MAX_TEXT]
     if low.endswith((".html", ".htm")):
         text = re.sub(r"(?is)<(script|style).*?</\1>", " ", text)
         text = re.sub(r"(?i)<(h[1-4])[^>]*>", "\n# ", text)
@@ -167,9 +277,10 @@ class Docs:
             return {"added": 0}
         added, changed, seen = 0, 0, set()
         top = os.path.join(self.folder, "")
-        for root, _, files in os.walk(self.folder):
+        for root, dirs, files in os.walk(self.folder):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]      # the files' .trash (drive.py) isn't read
             for f in files:
-                if not f.lower().endswith(EXTS):
+                if f.startswith((".", "~$")) or not f.lower().endswith(EXTS):
                     continue
                 p = os.path.join(root, f)
                 seen.add(p)
