@@ -106,6 +106,15 @@ after = s.fix_typos("What is the official language of Andorra and where is the E
 check("search: real topics aren't repaired by sound", "Andorra" in after and "Channel" in after, (before, after))
 check("search: a real name one letter off is still repaired", "Kathy" in s.fix_typos("What is Cathy's locker code?"),
       s.fix_typos("What is Cathy's locker code?"))
+s.remember("Home office printer needs toner")
+s.REAL_NAME = lambda w: w.lower() in {"rome", "cathy"}
+check("search: a real topic one letter off a note word is repaired without the atlas",
+      "Home" in s.fix_typos("What should I see in Rome?"), s.fix_typos("What should I see in Rome?"))
+s.REAL_PLACE = lambda w: w.lower() == "rome"
+check("search: a real city isn't repaired to a note word (Rome isn't Home)",
+      s.fix_typos("What should I see in Rome?") == "What should I see in Rome?", s.fix_typos("What should I see in Rome?"))
+check("search: a real name that isn't a place still is", "Kathy" in s.fix_typos("What is Cathy's locker code?"))
+s.REAL_PLACE = None
 s.REAL_NAME = None
 check("search: without the encyclopedia, sound repair is unchanged", s.fix_typos("Where is Shawn's bike?")
       == "Where is Sean's bike?", s.fix_typos("Where is Shawn's bike?"))

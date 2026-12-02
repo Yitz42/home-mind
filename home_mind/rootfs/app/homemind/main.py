@@ -431,6 +431,7 @@ class App:
             self.knowledge.library.set_home(*self._home_at)   # "nearest pharmacy" is measured from home
         self.mind.knowledge = self.knowledge
         self.mind.store.REAL_NAME = self.knowledge.has_title   # real topics aren't "repaired" to note words (0.53.3)
+        self.mind.store.REAL_PLACE = self.knowledge.is_place   # nor are real places ("Rome" isn't "Home") (0.55.3)
         self.pantry.knowledge = self.knowledge
         from .think import Thinker
         self.thinker = Thinker(self.mind, self.opts, knowledge=self.knowledge)   # general tasks (think.py)

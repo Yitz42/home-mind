@@ -108,6 +108,20 @@ def main():
     check("power out, says 'my' -> CDC food", top(q) == "What to Do During a Power Outage - Keep food safe", top(q))
     check("generator in the garage -> carbon monoxide",
           "carbon monoxide" in (top("Can I run a generator in the garage?") or ""))
+    sc = [("x", "Survival Planning And Survival Kits", "People who live in snow regions carry a shovel, salt and a blanket. "
+                                                       "Finally, emergency planning is essential for any kit."),
+          ("y", "16 Ready.gov", "Vehicle: keep a kit of emergency supplies in your car: water, food, a flashlight.")]
+    import sqlite3 as _sq
+    db = _sq.connect(os.path.join(kdir, "phrase.db"))
+    db.execute("CREATE TABLE passages (id INTEGER PRIMARY KEY, source TEXT, title TEXT, section TEXT, text TEXT)")
+    db.execute("CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT)")
+    db.executemany("INSERT INTO passages (source, title, section, text) VALUES (?, 'T', ?, ?)", sc)
+    db.execute("INSERT INTO meta VALUES ('fts', 'false')")
+    db.commit()
+    db.close()
+    ph = g.GuideDB(os.path.join(kdir, "phrase.db")).search("What should I put in an emergency kit?")
+    check("emergency kit: the passage with the words together wins", ph and ph[0]["source"] == "y",
+          [p["source"] for p in ph])
     check("not an emergency question: nothing", k.guide_passages("What's the capital of France?") == [])
     check("codes: nothing", k.guide_passages("What's the code for my emergency kit locker?") == [])
     ref = k.reference_lines(q)

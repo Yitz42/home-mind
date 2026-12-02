@@ -240,6 +240,7 @@ class Knowledge:
         s["world_ready"] = self.world.parts_ready()
         s["guides_ready"] = self.guides.ready()
         s["library_ready"] = self.library.parts_ready()
+        s["library_on"] = dict(self.library.want)
         return s
 
     def in_window(self, now=None):
@@ -645,6 +646,11 @@ class Knowledge:
             if len(out) >= limit:
                 break
         return out
+
+    def is_place(self, word):
+        """A country, region or sizeable city by GeoNames: the typo repair leaves these as they are."""
+        geo = getattr(self.world, "geo", None)
+        return bool(geo is not None and geo.known(word))
 
     def has_title(self, word):
         """Is there an article with exactly this title ("Phaistos", "Andorra", "Channel")? Asked by the typo repair
