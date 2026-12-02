@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.53.4
+- **Word problems with spelled-out numbers are worked out, not guessed.** "When I was nine, my partner would have been
+  one-third my age. Now I'm twenty-six. How old is my partner?" went to a one-shot answer (32, then 19) because the
+  think path only counted digits. Numbers written as words ("twenty-six", "one-third", "twice") now count, age
+  questions ("how old", "years old", "older") count as math, and the think path's CALC answers 20.
+- **Two-hop questions go to the think path.** "What is the capital of a country that borders Spain and Germany?" got
+  "no country borders both" from a one-shot answer; a question that hangs on a description ("of a country that…",
+  "the author of the book that…") now goes to the think path, whose lookups answer Paris. Questions about you or your
+  things are left to memory as before.
+- **Sibling riddles are answered by code.** "Alice has four brothers and she also has a sister. How many sisters do
+  Alice's brothers have?" got "one"; code now counts the family and answers 2 (Alice and her sister), instantly, by
+  voice too. It answers only when a pronoun says whether the person is a girl or a boy.
+- General questions only call a premise false when the model is sure of it.
+
 ## 0.53.3
 - **"What time is it?" and "what's the date?" are answered by the clock**, with no model, so they work even when the
   GPU computer is asleep.

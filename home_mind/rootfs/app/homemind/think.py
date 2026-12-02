@@ -111,6 +111,42 @@ def numbers(text):
     return out
 
 
+UNITS_W = {"zero": 0, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+           "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
+           "seventeen": 17, "eighteen": 18, "nineteen": 19}
+TENS_W = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
+FRACT_W = {"half": 2, "halves": 2, "third": 3, "thirds": 3, "quarter": 4, "quarters": 4, "fourth": 4, "fourths": 4,
+           "fifth": 5, "fifths": 5, "tenth": 10, "tenths": 10}
+_NUMERATOR = r"(one|a|two|three|four|five|six|seven|eight|nine)"
+SPELLED = re.compile(
+    rf"\b(?:{_NUMERATOR}[\s-]+)?({'|'.join(FRACT_W)})\b|"
+    rf"\b({'|'.join(TENS_W)})(?:[\s-]+(one|{'|'.join(k for k in UNITS_W if UNITS_W[k] < 10 and k != 'zero')}))?\b|"
+    rf"\b({'|'.join(UNITS_W)})\b|\b(twice|double|triple|thrice)\b", re.I)
+
+
+def spelled_numbers(text):
+    """Numbers written as words: "twenty-six" 26, "one-third" 1/3, "two thirds" 2/3, "nine" 9, "twice" 2. A bare "one"
+    is left out ("which one", "one of them"); "half an hour" counts as 0.5 (0.53.4)."""
+    out = []
+    small = dict(UNITS_W, one=1, a=1)
+    for m in SPELLED.finditer(text or ""):
+        num, fr, tens, unit, alone, mult = (g.lower() if g else g for g in m.groups())
+        if fr:
+            out.append(small.get(num or "a", 1) / FRACT_W[fr])
+        elif tens:
+            out.append(TENS_W[tens] + (small.get(unit, 0) if unit else 0))
+        elif alone:
+            out.append(float(UNITS_W[alone]))
+        elif mult:
+            out.append({"twice": 2.0, "double": 2.0, "triple": 3.0, "thrice": 3.0}[mult])
+    return [float(x) for x in out]
+
+
+def number_count(text):
+    """How many numbers a task gives, in digits or in words."""
+    return len(re.findall(r"\d+(?:[.,]\d+)?", text or "")) + len(spelled_numbers(text))
+
+
 def _known(n, known):
     for k in known:
         if abs(n - k) < 1e-9 * max(1.0, abs(k)):
@@ -132,7 +168,8 @@ MEMORY_Q = re.compile(r"^(?:where(?:'s| is| are| did| do| was)|what(?:'s| is| wa
 COMPUTE = re.compile(r"\b(?:calculate|compute|solve|how many|how much|percent|percentage|average|mean|median|total|sum|"
                      r"difference|times|divided|multiplied|plus|minus|square root|squared|cubed|per|rate|ratio|convert|"
                      r"discount|tip|tax|interest|split|each|altogether|left over|remaining|left|cost|costs|price|"
-                     r"faster|slower|longer|farther|further|cheaper|more than|less than|twice|half)\b|%|[-+*/×÷^]\s*\d", re.I)
+                     r"faster|slower|longer|farther|further|cheaper|more than|less than|twice|half|how old|years? old|"
+                     r"(?:my|his|her|their|your|our) age|ages?|older|younger|thirds?|quarters?)\b|%|[-+*/×÷^]\s*\d", re.I)
 DATEQ = re.compile(r"\b(?:days? (?:until|till|between|from|since|after|before|left)|weeks? (?:until|from|after|before|"
                    r"between)|what day (?:of the week )?(?:is|was|will)|weekday|what (?:date|time) (?:is|will|was|would)|"
                    r"minutes? (?:after|before|between|from|later)|hours? (?:after|before|between|from|later))\b", re.I)
@@ -145,6 +182,12 @@ TASK = re.compile(r"^(?:please\s+)?(?:(?:can|could|would) you\s+)?(?:help me\s+)
                   r"ballpark|who is (?:the )?(?:taller|older|faster|shorter|younger|tallest|shortest|oldest|youngest|"
                   r"fastest|slowest)|which is (?:the )?(?:bigger|cheaper|larger|smaller|better|faster|biggest|cheapest|"
                   r"largest|smallest|best|fastest))\b", re.I)
+
+
+# A question that hangs on a description ("the capital of a country that borders Spain and Germany", "the author of
+# the book that ..."): two hops a one-shot answer from a small model gets wrong, the think path's LOOKUPs get right
+MULTI_HOP = re.compile(r"\b(?:of|in|from|for|by)\s+(?:a|an|the|some|any)\s+(?:[\w-]+\s+){0,2}?(?:that|which|who|whose)\s+"
+                       r"(?!(?:i|we|my|our)\b)\w+|\bborders?\s+(?:both|between)\b", re.I)
 
 
 def wants(question):
@@ -171,7 +214,13 @@ def wants(question):
     digits = len(re.findall(r"\d+(?:[.,]\d+)?", q))
     if digits >= 2 and COMPUTE.search(q):
         return "compute"
+    # a word problem with its numbers spelled out ("When I was nine, my partner was one-third my age..."), asked as a
+    # question: the think path's CALC gets it right where a plain answer guesses (0.53.4)
+    if number_count(q) >= 2 and COMPUTE.search(q) and QUESTION.search(q):
+        return "compute"
     if TASK.search(q):
+        return "task"
+    if not personal and QUESTION.search(q) and MULTI_HOP.search(q):
         return "task"
     return None
 
@@ -448,7 +497,7 @@ WORDNUM = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "ei
 def check_kind(task, skill):
     if skill and skill.get("check") in CHECKS:
         return skill["check"]
-    if len(re.findall(r"\d+(?:\.\d+)?", task or "")) >= 2 and COMPUTE.search(task or ""):
+    if number_count(task) >= 2 and COMPUTE.search(task or ""):
         return "number"
     return "text"
 
@@ -486,7 +535,7 @@ def check_answer(task, answer, kind, results, tools_used):
             return (f"The task gives {conv[0]} but asks for {conv[1]}: convert with CONVERT (e.g. CONVERT: 2 {conv[0]} "
                     f"to {conv[1]}), never a factor from memory, then ANSWER.")
         comp = set(numbers(" ".join(r for t, r in results if t in ("CALC", "DATE", "CONVERT"))))
-        data = set(numbers(task)) | set(numbers(" ".join(r for t, r in results if t in ("RECALL", "LOOKUP")))) | CONSTANTS
+        data = set(numbers(task)) | set(spelled_numbers(task)) | set(numbers(" ".join(r for t, r in results if t in ("RECALL", "LOOKUP")))) | CONSTANTS
         if not comp:
             return ("Work the number out with CALC (every step, even easy ones), then ANSWER with the result.")
         if not any(_known(n, comp) for n in nums[:20]):
