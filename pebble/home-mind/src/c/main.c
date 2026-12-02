@@ -183,6 +183,7 @@ typedef void (*BackFn)(void);
 #if defined(PBL_TOUCH)
 #define TOUCH_SLOP 10
 static struct { GPoint start, last; bool down, moved; } s_touch;
+static bool s_touch_unarmed_ok;   // the timer alert takes any touch
 static TapFn s_on_tap;
 static DragFn s_on_drag;
 static BackFn s_on_back;
@@ -193,6 +194,8 @@ static void touch_handler(const TouchEvent *e, void *ctx) {
   GPoint p = GPoint(e->x, e->y);
   switch (e->type) {
     case TouchEvent_Touchdown:
+      // A brush against a sleeping screen isn't a tap, except to stop a timer alert.
+      if (e->non_navigational && !s_touch_unarmed_ok) { s_touch.down = false; break; }
       s_touch.start = s_touch.last = p;
       s_touch.down = true;
       s_touch.moved = false;
@@ -218,6 +221,7 @@ static void touch_handler(const TouchEvent *e, void *ctx) {
 }
 
 static void touch_on(TapFn tap, DragFn drag, BackFn back) {
+  s_touch_unarmed_ok = false;
   s_on_tap = tap;
   s_on_drag = drag;
   s_on_back = back;
@@ -471,7 +475,12 @@ static void alert_tap(GPoint p) {
   else alert_done(NULL, NULL);
 }
 
-static void alert_appear(Window *w) { touch_on(alert_tap, NULL, NULL); }
+static void alert_appear(Window *w) {
+  touch_on(alert_tap, NULL, NULL);
+#if defined(PBL_TOUCH)
+  s_touch_unarmed_ok = true;
+#endif
+}
 
 static void alert_clicks(void *ctx) {
   window_single_click_subscribe(BUTTON_ID_SELECT, alert_done);

@@ -24,6 +24,13 @@ iPhone, see ../ha-claude), otherwise through `/api/stt/<entity>`.
   commands handle them ("Remind me to …", "Schedule …", "Remember: …", "Idea: …").
 - **Journal** is saved word for word to `calendar.mind_journal`.
 
+## Touch (Pebble Time 2)
+Menus scroll and open by tap and swipe (the system's touch navigation). On the answer screen,
+drag to scroll, tap to talk again (or tap to finish while it's listening), and swipe right to go
+back. In the timer picker, tap + or -, and tap the number to start. On a timer alert, tap anywhere
+to stop it, or tap +1 minute. A brush against a sleeping screen is ignored except on the alert.
+Turn touch off in the watch's Settings → Display → Touch and everything works by buttons as before.
+
 ## Files
 - `src/c/main.c` watch UI; `src/c/mic_stream.*` mic stream shim
 - `src/pkjs/index.js` phone side; `voice.js` what to do with what you said; `config.js` settings page
