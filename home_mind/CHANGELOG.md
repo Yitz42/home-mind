@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.59.1
+- **See what's loaded, and unload it.** System › Models has a new **Loaded in memory** card. It lists what each Ollama
+  computer holds now (its `/api/ps`), with each model's size and whether it runs on the GPU, partly on the GPU or on
+  the CPU. A model not fully on the GPU answers many times slower; on Dec 2 every title guess timed out at 6 s that
+  way. **Unload** frees one model and **Unload all** frees everything (Ollama `keep_alive: 0`). Nothing is deleted:
+  the next question loads the model again.
+- API: `GET /api/models/loaded`; `POST /api/models/unload` with `{"name": <Home Mind model name or Ollama model id>}`,
+  or no name for everything. A llama.cpp server (type `openai`, like Bonsai) can't be unloaded this way: stop it on
+  its own computer.
+- Tests: `tests/test_unload.py` (a fake Ollama server), added to CI.
+
 ## 0.59.0
 - **A reranker for Wikipedia passages.** A small cross-encoder (cross-encoder/ms-marco-MiniLM-L6-v2, 22M parameters,
   91 MB) reads each candidate passage together with the question and scores whether it answers it. With

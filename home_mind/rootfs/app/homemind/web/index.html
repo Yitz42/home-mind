@@ -955,6 +955,8 @@
       <div class="ck-col">
         <div class="ck-card"><div class="row"><h2 style="margin:0;flex:1">Connected models</h2> <button class="go" style="min-height:30px;padding:4px 10px;font-size:12px" onclick="checkModels()">Check all</button></div><table id="mlist"></table>
           <p class="mute" style="font-size:12px;margin:6px 0 0">Add or change models in Settings › Apps › Home Mind › Configuration.</p></div>
+        <div class="ck-card"><div class="row"><h2 style="margin:0;flex:1">Loaded in memory</h2> <button style="min-height:30px;padding:4px 10px;font-size:12px" onclick="loadedModels()">Refresh</button> <button class="go" style="min-height:30px;padding:4px 10px;font-size:12px" onclick="unloadModel('')">Unload all</button></div><table id="mloaded"></table>
+          <p class="mute" style="font-size:12px;margin:6px 0 0">What each Ollama computer holds now. A model not fully on the GPU answers many times slower. Unloading frees the GPU; nothing is deleted, and the next question loads it again.</p><p id="mloaded_msg" class="mute" style="font-size:12px;margin:4px 0 0"></p></div>
         <div class="ck-card"><h2>Use, last 30 days</h2><table id="usage"></table></div>
         <div class="ck-card"><h2>Ask tester</h2><div class="row"><select id="a_model" aria-label="model"></select> <label class="mute"><input type="checkbox" id="a_brain" checked> use brain</label></div>
           <div class="row"><input id="a_q" placeholder="Question" style="flex:1"> <button class="go" onclick="ask()">Ask</button></div><pre id="a_out" class="hide"></pre></div>
@@ -2713,7 +2715,7 @@ async function load(t) {
     const ms = await api('api/models'); $('#t_model').innerHTML = '<option value="">(model)</option>' + ms.map(m => `<option>${esc(m.name)}</option>`).join('');
     runs(); cmp();
   }
-  if (t === 'models') { tokens(); trainerLoad();
+  if (t === 'models') { tokens(); trainerLoad(); loadedModels();
     const ms = await api('api/models');
     const pc = m => !m.host ? '<span class="mute">—</span>' : m.up === true ? '<span class="ok">up</span>' : m.up === false ? `<span class="bad">away</span> <span class="mute">since ${esc(new Date(m.up_since * 1000).toLocaleTimeString())}</span>` : '<span class="mute">checking</span>';
     $('#mlist').innerHTML = '<tr><th>name</th><th>type</th><th>where</th><th>computer</th><th>check</th></tr>' + ms.map(m => `<tr><td>${esc(m.name)}</td><td>${esc(m.type)}</td><td class="mute">${esc(m.url || m.entity_id || '')} ${esc(m.model || '')}</td><td>${pc(m)}</td><td id="chk_${esc(m.name)}"></td></tr>`).join('') + (ms.some(m => m.type !== 'mock') ? '' : '<tr><td class="mute" colspan="5">no models yet (mock only copies the best note): add one under Settings › Apps › Home Mind › Configuration › Models (type ha_ai_task, ollama, openai or anthropic; see the Documentation tab)</td></tr>');
@@ -4089,6 +4091,25 @@ async function runs() {
   $('#runs').innerHTML = '<tr><th>when</th><th>suite</th><th>arm</th><th>model</th><th>ingest</th><th>accuracy</th><th>found first</th><th>in top 5</th><th>stale on top</th><th>status</th></tr>' + rs.map(r => `<tr><td class="mute">${ago(r.ts)}</td><td>${esc(r.suite)}</td><td>${esc(r.arm)}</td><td>${esc(r.model || '')}</td><td class="mute">${esc(r.config.ingest)}${r.config.keyed ? ' · keyed' : ''}${r.config.expand ? ' · expand' : ''}</td><td class="num">${pct(r.summary.accuracy)}</td><td class="num">${pct(r.summary.hit1)}</td><td class="num">${pct(r.summary.hit5)}</td><td class="num">${pct(r.summary.stale_above)}</td><td><a onclick="showRun(${jsq(r.id)})" class="${r.status === 'error' ? 'bad' : ''}">${esc(r.status)}</a></td></tr>`).join('');
 }
 async function showRun(id) { const r = await api('api/runs/' + id); $('#runcard').classList.remove('hide'); $('#runid').textContent = id; $('#run').textContent = JSON.stringify({summary: r.summary, config: r.config, seed: r.seed, wrong: r.details.filter(d => !d.correct)}, null, 1); }
+async function loadedModels() {
+  const r = await api('api/models/loaded'), el = $('#mloaded');
+  if (!el) return;
+  if (r.error) { el.innerHTML = `<tr><td class="bad">${esc(r.error)}</td></tr>`; return; }
+  const rows = [];
+  (r.hosts || []).forEach(h => {
+    if (h.error) { rows.push(`<tr><td colspan="4">${esc(h.url)} <span class="bad">${esc(h.error)}</span></td></tr>`); return; }
+    if (!h.models.length) rows.push(`<tr><td colspan="4" class="mute">${esc(h.url)}: nothing loaded</td></tr>`);
+    h.models.forEach(m => rows.push(`<tr><td>${esc(m.model)}</td><td class="num">${esc(m.size_gb)} GB</td><td>${m.where === 'GPU' ? '<span class="ok">GPU</span>' : `<span class="bad">${esc(m.where)}</span>`}</td><td><button style="min-height:26px;padding:2px 8px;font-size:12px" onclick="unloadModel(${jsq(m.model)})">Unload</button></td></tr>`));
+  });
+  el.innerHTML = '<tr><th>model</th><th class="num">size</th><th>where</th><th></th></tr>' + (rows.join('') || '<tr><td colspan="4" class="mute">no Ollama models connected</td></tr>');
+}
+async function unloadModel(name) {
+  const msg = $('#mloaded_msg');
+  if (msg) msg.textContent = 'Unloading…';
+  const r = await api('api/models/unload', name ? {name} : {});
+  if (msg) msg.textContent = r.error ? r.error : (r.unloaded || []).map(u => `${u.model}: ${u.unloaded ? 'unloaded' : 'failed (' + (u.error || '') + ')'}`).join('; ') || 'nothing was loaded';
+  loadedModels();
+}
 async function checkModels() { const rs = await api('api/models/check', {}); rs.forEach(r => { const el = document.getElementById('chk_' + r.name); if (el) el.innerHTML = r.ok ? `<span class="ok">ok</span> <span class="mute">${esc(r.ms)} ms</span>` : `<span class="bad">${esc(r.error)}</span>`; }); }
 let _trPoll = null;
 async function trainerLoad() {

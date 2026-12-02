@@ -671,3 +671,73 @@ class Models:
 
     async def check_all(self):
         return await asyncio.gather(*(m.check() for m in self.models.values()))
+
+    # ---- what's loaded on the Ollama computers, and unloading it (0.59.1) ----------------------------------------
+    def ollama_hosts(self):
+        """Each Ollama server once: base url -> the Home Mind model names that use it."""
+        out = {}
+        for m in self.models.values():
+            if m.type == "ollama":
+                url = (m.cfg.get("url") or "http://localhost:11434").rstrip("/")
+                out.setdefault(url, []).append(m.name)
+        return out
+
+    async def _ollama(self, method, url, body=None, timeout=10):
+        t = aiohttp.ClientTimeout(total=timeout, sock_connect=4)
+        async with self.session.request(method, url, json=body, timeout=t) as r:
+            text = await r.text()
+            if r.status >= 400:
+                raise ModelError(f"HTTP {r.status}: {text[:200]}")
+            import json
+            return json.loads(text) if text.strip() else {}
+
+    async def loaded(self):
+        """What each Ollama computer has in memory now (its /api/ps): the model, its size, and how much of it is on
+        the GPU. A model partly or wholly on the CPU answers many times slower."""
+        out = []
+        for url, names in self.ollama_hosts().items():
+            try:
+                ps = await self._ollama("GET", url + "/api/ps")
+            except Exception as e:  # noqa: BLE001 - asleep, off, old Ollama
+                out.append({"url": url, "names": names, "error": str(e) or type(e).__name__, "models": []})
+                continue
+            ms = []
+            for x in ps.get("models") or []:
+                size, vram = int(x.get("size") or 0), int(x.get("size_vram") or 0)
+                ms.append({"model": x.get("model") or x.get("name"), "size_gb": round(size / 1e9, 2),
+                           "gpu_share": round(vram / size, 2) if size else None,
+                           "where": "GPU" if size and vram >= size else "CPU" if not vram else
+                           f"{round(100 * vram / size)}% GPU", "until": x.get("expires_at")})
+            out.append({"url": url, "names": names, "models": ms})
+        return out
+
+    async def unload(self, which=None):
+        """Unload from memory (Ollama keep_alive 0; nothing is deleted, the next call loads it again). which: a
+        Home Mind model name, an Ollama model id, or None / "all" for everything loaded on every Ollama computer."""
+        targets = []                                 # (base url, ollama model id)
+        if which and which != "all":
+            m = self.models.get(which)
+            if m is not None:
+                if m.type != "ollama":
+                    raise ModelError(f"{which} is a {m.type} model: only Ollama models can be unloaded from here "
+                                     "(stop a llama.cpp server on its own computer)")
+                targets.append(((m.cfg.get("url") or "http://localhost:11434").rstrip("/"), m.cfg.get("model", "")))
+        hosts = await self.loaded()
+        for h in hosts:
+            for x in h["models"]:
+                if not which or which == "all" or x["model"] == which or (
+                        targets and x["model"] == targets[0][1] and h["url"] == targets[0][0]):
+                    if (h["url"], x["model"]) not in targets:
+                        targets.append((h["url"], x["model"]))
+        if which and which != "all" and not targets:
+            raise ModelError(f"nothing named {which!r} is loaded (loaded: "
+                             f"{', '.join(x['model'] for h in hosts for x in h['models']) or 'nothing'})")
+        done = []
+        for url, mid in targets:
+            try:
+                await self._ollama("POST", url + "/api/generate", {"model": mid, "keep_alive": 0}, timeout=30)
+                done.append({"url": url, "model": mid, "unloaded": True})
+            except Exception as e:  # noqa: BLE001
+                done.append({"url": url, "model": mid, "unloaded": False, "error": str(e) or type(e).__name__})
+        log.info("unloaded: %s", [(d["model"], d["unloaded"]) for d in done])
+        return {"unloaded": done, "loaded": await self.loaded()}

@@ -3053,6 +3053,21 @@ def build(app_state):
     async def models_check(_):
         return J(await A.models.check_all())
 
+    @r.get("/api/models/loaded")
+    async def models_loaded(_):
+        """What each Ollama computer has in memory, and how much of each model is on its GPU (0.59.1)."""
+        return J({"hosts": await A.models.loaded()})
+
+    @r.post("/api/models/unload")
+    async def models_unload(q):
+        """{"name": a Home Mind model name or an Ollama model id; leave it out (or "all") for everything}: frees the
+        GPU. Nothing is deleted: the next call loads the model again (0.59.1)."""
+        b = await read_body(q, optional=True, name=str)
+        try:
+            return J(await A.models.unload(b.get("name") or None))
+        except ModelError as e:
+            return J({"error": str(e)}, status=400)
+
     @r.post("/api/converse")
     async def converse(q):
         """One voice turn for the bridge's conversation agent: {"text", "conversation_id"?, "user_id"?, "device_id"?,
