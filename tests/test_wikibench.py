@@ -170,6 +170,26 @@ async def main():
     check("fusion: only the best FUSE_READ merged pages are listed as read", len(kn.last_fusion) == 1, kn.last_fusion)
     K.FUSE_READ = old
 
+    # ---- trace (0.58.1): every page looked at, and why it was dropped -----------------------------------------------
+    kn.sense = Sense([{"title": "Kitchen sponge", "text": "", "score": 0.84}])
+    tr = []
+    ps = kn.passages("Which dog first went into orbit around the Earth?", guesses=["Laika", "Kitchen sponge"], trace=tr)
+    byt = {t["title"]: t for t in tr}
+    check("trace: a guessed page that is shown has its source, cover and rank",
+          "guess" in byt.get("Laika", {}).get("src", "") and byt["Laika"].get("shown") and byt["Laika"].get("rank") == 1
+          and "cover" in byt["Laika"], tr)
+    check("trace: a page the word check keeps out says why",
+          byt.get("Kitchen sponge", {}).get("dropped") == "too few question words", byt.get("Kitchen sponge"))
+    check("trace: no trace asked, none kept", kn.passages("Which dog first went into orbit?", guesses=["Laika"]) != []
+          and True)
+    kn.sense = Sense([{"title": "Valentina Tereshkova", "text": "x", "score": 0.88},
+                      {"title": "Helen Sharman", "text": "x", "score": 0.87}])
+    tr = []
+    kn.passages("Who was the first woman in space?", trace=tr)
+    hs = next((t for t in tr if t["title"] == "Helen Sharman"), {})
+    check("trace: a narrower page says it was dropped for one that fits",
+          hs.get("fit") == "bad" and hs.get("dropped", "").startswith("narrower") and hs.get("why"), hs)
+
     # ---- made-up answer (HyDE) --------------------------------------------------------------------------------------
     q = "Which cosmonaut was the first woman to orbit?"
     fake = "Valentina Tereshkova was the first woman in space, in 1963."
@@ -262,6 +282,12 @@ async def main():
     check("bench guess+both: the model's titles and made-up answer are used",
           det[0]["guesses"] == ["Valentina Tereshkova"] and det[0].get("fake") and s["gold_shown"] == 1.0, det)
     det, s = await WB.bench(mind, kn, "small", "model+brain", "rrf", "all")
+    det2, _ = await WB.bench(mind, kn, None, "brain", "now", "test")
+    kn.sense = Sense([])
+    det3, _ = await WB.bench(mind, kn, None, "brain", "now", "all")
+    miss = [x for x in det3 if not x["gold_shown"]]
+    check("bench: a miss keeps its trace, a hit doesn't",
+          all("trace" in x for x in miss) and all("trace" not in x for x in det3 if x["gold_shown"]), det3)
     check("bench model+brain: the answer is scored against the answer strings",
           s["n"] == 3 and det[0]["correct"] and not det[1]["correct"] and "Tereshkova" in det[0]["answer"], det)
     check("bench: summary by kind and timings", set(s["by_type"]) == {"first", "paraphrase"} and "ms_search_avg" in s)

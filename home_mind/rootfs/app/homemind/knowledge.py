@@ -1072,7 +1072,7 @@ class Knowledge:
         return " ".join(out)
 
     def passages(self, question, n=2, chars=700, personal_ok=False, guesses=(), hyde=None, fusion=None,
-                 fusion_weight=None, fulltext=True):
+                 fusion_weight=None, fulltext=True, trace=None):
         """The best paragraphs for a general question: each article's intro, plus its paragraph that shares the most
         words with the question. If the first search finds nothing on topic, shorter search words are tried (the
         longest run of plain words, then the rarest single words). personal_ok: for a search a model words itself.
@@ -1080,7 +1080,9 @@ class Knowledge:
         when they hold the question's words, so a guess is checked, never taken on trust (0.57.0).
         hyde: a made-up one-sentence answer from the model; meaning search is run again with it, and what that finds
         must share the question's words like a word-search hit (0.58.0).
-        fusion: merge the searches by rank before reading (None: the knowledge_wiki_fusion option) (0.58.0)."""
+        fusion: merge the searches by rank before reading (None: the knowledge_wiki_fusion option) (0.58.0).
+        trace: a list that gets one entry per page looked at: where it came from, whether the word check let it in,
+        its cover, its superlative fit and whether it was shown (0.58.1, for the wiki bench and /api/knowledge/search)."""
         if not self.archive or (not personal_ok and about_user(question)):
             return []
         terms = {w for w in re.findall(r"[a-z0-9]+", (question or "").lower()) if w not in STOP and len(w) > 2}
@@ -1103,23 +1105,34 @@ class Knowledge:
         fusion_weight = self.fusion_weight if fusion_weight is None else fusion_weight
         hyde = hyde if isinstance(hyde, str) and 8 < len(hyde.strip()) < 600 else None
 
-        def take(arts, pool, deep=False, bonus=0):
+        def drop(art, src, why):
+            if trace is not None:
+                trace.append({"title": art["title"], "src": src, "dropped": why})
+
+        def take(arts, pool, deep=False, bonus=0, src=""):
             for art in arts:
                 key = art.get("path") or art["title"]
                 if key in seen:
+                    if trace is not None:
+                        for t in trace:
+                            if t["title"] == art["title"] and src and src not in t["src"]:
+                                t["src"] += "+" + src
                     continue
                 seen.add(key)
                 paras = art["text"]
                 if not paras or "(disambiguation)" in art["title"].lower() or \
                         re.search(r"\bmay (?:also )?refer to\b", paras[0][:300], re.I):
+                    drop(art, src, "a list of other pages")
                     continue                               # a list of other articles, not an answer
                 title_terms = set(re.findall(r"[a-z0-9]+", art["title"].lower()))
                 body = " ".join(paras[:3]).lower()
                 score = art.get("score")
                 if score is not None:                      # found by meaning: one shared word, or a very close match
                     if score < SENSE_SURE and not (terms & title_terms) and not any(t in body for t in terms):
+                        drop(art, src, "no question word")
                         continue
                 elif not (terms & title_terms) and sum(1 for t in terms if t in body) < max(1, len(terms) // 2):
+                    drop(art, src, "too few question words")
                     continue                               # off-topic hit
                 text = self._focus(paras, terms, exact, chars, phrases=phrases, when=when, depth=80 if deep else 12,
                                    number=number, sup=sup)
@@ -1133,6 +1146,9 @@ class Knowledge:
                 if fit == "bad" and why:
                     p["narrower"] = why[0]
                 pool.append((cover + bonus, len(pool), p))
+                if trace is not None:
+                    trace.append({"title": art["title"], "src": src, "cover": cover + bonus, "fit": fit,
+                                  **({"why": why[0]} if why else {}), "text": text[:300]})
 
         words = [w for w in re.findall(r"[A-Za-z0-9'-]+", question) if w.lower() not in STOP and len(w) > 2]
         caps = " ".join(w for w in words if w[0].isupper())          # names are the best title search
@@ -1142,25 +1158,25 @@ class Knowledge:
         if fusion:
             self._fused(question, caps, words, guesses, hyde, sup, take, pool, fusion_weight, fulltext)
         else:
-            take(self.search(caps, limit=2, **ft) if caps else [], pool, deep=True)
+            take(self.search(caps, limit=2, **ft) if caps else [], pool, deep=True, src="name")
             for g in guesses:
                 # the model's own answer, checked against its page: the search finds pages about the topic ("Reis
                 # telephone"), the guess finds the page about the answer ("Alexander Graham Bell") (0.57.0)
-                take(self.by_title(g), pool, bonus=1)
+                take(self.by_title(g), pool, bonus=1, src="guess")
             # a superlative question reads more pages: the one that answers it is often fourth or fifth by meaning,
             # behind pages about the highest mountain of one country (0.56.2)
-            take(self.meaning_articles(question, k=n + (9 if sup else 3)), pool)
+            take(self.meaning_articles(question, k=n + (9 if sup else 3)), pool, src="meaning")
             if hyde:
-                take(self.meaning_articles(question, k=n + 3, hyde=hyde), pool)
-            take(self.search(" ".join(words), limit=n + 1, **ft), pool)
+                take(self.meaning_articles(question, k=n + 3, hyde=hyde), pool, src="hyde")
+            take(self.search(" ".join(words), limit=n + 1, **ft), pool, src="word")
         if sup:
             word, noun, area = sup
             plural = noun if noun.endswith("s") else noun + "s"
             take(self.search(f"List of {word} {plural}" + (f" in {area}" if area else ""), limit=1, **ft),
-                 pool)
+                 pool, src="list")
         if not pool:
             for q in self.retry_queries(question)[:4]:
-                take(self.search(q, limit=2, **ft), pool)
+                take(self.search(q, limit=2, **ft), pool, src="retry")
                 if pool:
                     break
         # the passages that hold the most of the question's words come first: "Who was the 13th president of the
@@ -1171,6 +1187,16 @@ class Knowledge:
             # with a page that answers it in hand, a page about a narrower area only misleads the model (0.56.2)
             pool = [x for x in pool if x[2]["fit"] != "bad"]
         out = [{k: v for k, v in p.items() if k != "fit"} for _, _, p in pool[:n]]
+        if trace is not None:
+            kept = [p["title"] for _, _, p in pool]
+            for t in trace:
+                if "dropped" in t:
+                    continue
+                if t["title"] not in kept:
+                    t["dropped"] = "narrower, and a page that fits was found"
+                else:
+                    t["rank"] = kept.index(t["title"]) + 1
+                    t["shown"] = t["rank"] <= n
         return out
 
     @staticmethod
@@ -1290,7 +1316,8 @@ class Knowledge:
                 continue
             if c["score"] is not None:                      # found by meaning: the lenient gate, as before
                 art = dict(art, score=c["score"])
-            take([art], pool, deep=c["deep"], bonus=c["bonus"] + weight * fused[key] / top)
+            take([art], pool, deep=c["deep"], bonus=c["bonus"] + weight * fused[key] / top,
+                 src="+".join(n for n, ks in lists if key in ks))
         self.last_fusion = [(cands[k]["title"], round(fused[k], 4), [n for n, ks in lists if k in ks])
                             for k in order[:read]]
 
