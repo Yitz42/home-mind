@@ -2142,6 +2142,30 @@ async function ttConnect() {
 }
 async function ttSync() { $('#tt_msg').textContent = 'Syncing…'; const r = await api('api/ticktick/sync', {}); if (r.error) { $('#tt_msg').textContent = r.error; return; } loadTT(); }
 async function ttOff() { if (!confirm('Disconnect TickTick? Home Mind forgets the tasks it copied; they stay in TickTick.')) return; await api('api/ticktick/disconnect', {}); loadTT(); }
+// the other offline databases on the System card: one row each, with what's in it or why it isn't there
+function refParts(k) {
+  const n = v => Number(v || 0).toLocaleString();
+  const row = (ok, title, sub) => `<div><span class="dot" style="margin-top:6px;background:${ok ? 'var(--ok)' : 'var(--food)'}"></span><div><div>${esc(title)}</div><div class="mute" style="font-size:12px">${esc(sub)}</div></div></div>`;
+  const st = (p, def) => p ? (p.state === 'error' ? 'error: ' + String(p.error || '').slice(0, 90) : (p.state || def)) : def;
+  const out = [], sc = k.science || {}, wo = (k.world || {}).parts || {}, wr = k.world_ready || {}, gu = k.guides || {}, lib = k.library || {},
+    lp = lib.parts || {}, lr = k.library_ready || {}, on = k.library_on || {};
+  if (sc.state) out.push(row(k.science_ready, 'Science constants and materials', k.science_ready ? 'ready' : st(sc, 'not built')));
+  if (Object.keys(wo).length) {
+    const c = wo.conceptnet || {}, g = wo.geonames || {}, w = wo.words || {}, wn = w.wordnet || {}, wt = w.wiktionary || {};
+    out.push(row(wr.conceptnet, 'ConceptNet common sense', wr.conceptnet ? `${n(c.edges)} facts · ready` : st(c, 'not built')));
+    out.push(row(wr.geonames, 'GeoNames places', wr.geonames ? `${n(g.countries)} countries · ${n(g.places)} cities and towns · ready` : st(g, 'not built')));
+    out.push(row(wr.words, 'WordNet and Wiktionary', wr.words ? `${n(wn.lemmas)} WordNet words · ${n(wt.kept)} Wiktionary entries · ready` : st(w, 'not built')));
+  }
+  if (gu.state) {
+    const c = gu.counts || {}, cdc = (gu.parts || {}).cdc || {};
+    out.push(row(k.guides_ready, 'Survival and emergency guides', k.guides_ready ? `Army FM 21-76 · Ready.gov · ${n(c.passages)} passages${cdc.state === 'error' ? ' · CDC refused the download' : ''}` : st(gu, 'not built')));
+  }
+  if (lp.travel || lr.travel) out.push(row(lr.travel, 'Wikivoyage travel guide', lr.travel ? 'ready' : st(lp.travel, 'not built')));
+  if (lp.local || lr.local) out.push(row(lr.local, 'OpenStreetMap places (Maryland)', lr.local ? `${n((lp.local || {}).pois)} places · ready` : st(lp.local, 'not built')));
+  if (lp.books || lr.books || on.books === false) out.push(row(lr.books, 'Project Gutenberg books', lr.books ? `${n((lp.books || {}).catalog)} books in the catalog · ${n((lp.books || {}).texts)} texts` : on.books === false ? 'off' : st(lp.books, 'not built')));
+  return out.join('');
+}
+
 async function loadMore() {
   loadPersona();
   loadTT();
@@ -2168,6 +2192,7 @@ async function loadMore() {
   const refRow = (ok, title, sub) => `<div><span class="dot" style="margin-top:6px;background:${ok ? 'var(--ok)' : 'var(--food)'}"></span><div><div>${title}</div><div class="mute" style="font-size:12px">${sub}</div></div></div>`;
   $('#mo_ref').innerHTML = refRow(k.food_ready, 'USDA food data', k.food_ready ? `${Number(fd.foods || 0).toLocaleString()} foods · ready` : esc(fd.state || 'not built'))
     + refRow(k.wiki_ready, 'Wikipedia (text only)', k.wiki_ready ? 'ready' : wdl.total ? `downloading · ${Math.round(100 * (wdl.done || 0) / wdl.total)}%` : esc(wk.state || 'not started') + ' · downloads overnight')
+    + refParts(k)
     + `<div class="kv"><span>Disk free</span><b>${nf(k.disk_free_gb)} GB</b></div>`;
   const ev = await api('api/events?limit=15');
   $('#events').innerHTML = Array.isArray(ev) ? (ev.map(e => `<div class="li"><div class="main"><div class="t">${esc(e.type)} <span class="sub">· ${ago(e.ts)}</span></div><div class="sub">${esc(String(e.data ?? '').slice(0, 140))}</div></div></div>`).join('') || '<span class="mute">nothing yet: searches, answers and changes show here</span>') : `<span class="bad">${esc(ev.error)}</span>`;

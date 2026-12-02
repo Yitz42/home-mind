@@ -355,6 +355,10 @@ def main():
     lines = tr.lines("What should I see when I visit Lisbon?")
     check("travel: See keeps the sight names, found from the capitalised word",
           lines and lines[0].startswith("- Lisbon, See [Wikivoyage]:") and "Belém Tower" in lines[0], lines)
+    q = "What should I see in Lisbon?"
+    lines = tr.lines(q) if L.travel_wanted(q) else []
+    check("travel: 'what should I see in' is a travel question", lines and lines[0].startswith("- Lisbon, See"), lines)
+    check("travel: 'what should I do during a tornado' isn't", not L.travel_wanted("What should I do during a tornado?"))
     lines = tr.lines("How do I get around Lisbon on my trip?", ["Lisbon"])
     check("travel: Get around", lines and "Tram 28" in lines[0], lines)
     lines = tr.lines("Planning a trip to Lisbon", ["Lisbon"])

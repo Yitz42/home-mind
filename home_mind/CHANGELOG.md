@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.55.3
+- **System › Offline reference lists every database.** Besides the USDA food data and Wikipedia, the card now shows
+  the science tables, ConceptNet, GeoNames, WordNet and Wiktionary, the survival guides, the Wikivoyage travel guide,
+  the Maryland places and the Gutenberg books (or "off"), each with what's in it or why it isn't there. An earlier
+  download error no longer stays on a part once it's ready.
+- **"What should I see in Rome?"** is a travel question now (so are "what can we eat in…", "places to visit",
+  "must-see"), and a real city or country in a question is never "repaired" to a word from your notes: Rome was
+  being read as Home.
+- **Emergency kit.** A guide passage that has the question's words together ("a kit of emergency supplies") now
+  comes before one that only has them apart, so "what should I put in an emergency kit?" gets Ready.gov's list.
+
 ## 0.56.0
 - **Files: your own drive.** A new Files page keeps any file (PDFs, photos, Word, Excel, PowerPoint, anything) in
   folders on your Home Assistant, in the documents folder (`/share/home-mind/docs` by default), so it's also on the

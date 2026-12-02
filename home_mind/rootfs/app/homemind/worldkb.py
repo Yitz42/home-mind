@@ -677,6 +677,15 @@ class Geo:
         found.sort(key=lambda x: x[3])
         return found
 
+    def known(self, word, min_pop=50_000):
+        """Is this one word a country, a region or a sizeable city ("Rome", "Peru", "Ohio")?"""
+        n = norm(word or "")
+        if not n or " " in n:
+            return False
+        row = self.db.execute("SELECT 1 FROM names WHERE norm = ? AND (kind != 'place' OR pop >= ?) LIMIT 1",
+                              (n, min_pop)).fetchone()
+        return row is not None
+
     def country(self, iso):
         return self.db.execute("SELECT iso, name, capital, area, population, continent, currency, currency_code, "
                                "phone, tld, languages, neighbours FROM countries WHERE iso = ?", (iso,)).fetchone()

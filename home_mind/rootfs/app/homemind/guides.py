@@ -411,12 +411,18 @@ class GuideDB:
                                    [f"%{w}%" for w in ws[:8]]).fetchall()
         # how many of the question's words each passage holds decides; bm25 breaks ties
         stems = {w: w[:5] for w in ws}
+        # two of the question's words side by side in the passage ("emergency kit", "a kit of emergency supplies",
+        # "emergency supply kit") count as a phrase: the passage is about that, not about each word apart
+        pairs = [re.compile(rf"\b{re.escape(stems[a])}\w*(?:\W+\w+){{0,2}}?\W+{re.escape(stems[b])}|"
+                            rf"\b{re.escape(stems[b])}\w*(?:\W+\w+){{0,2}}?\W+{re.escape(stems[a])}")
+                 for a, b in zip(ws, ws[1:])]
         scored = []
         for pid, src, title, sec, text, rank in rows:
             low = (sec + " " + text).lower()
             hit = sum(1 for w in ws if stems[w] in low)
             in_sec = sum(1 for w in ws if stems[w] in sec.lower())
-            scored.append((hit + 0.5 * in_sec, -rank, pid, src, title, sec, text))
+            phrase = sum(1 for rx in pairs if rx.search(low))
+            scored.append((hit + 0.5 * in_sec + phrase, -rank, pid, src, title, sec, text))
         scored.sort(key=lambda x: (-x[0], -x[1]))
         need = 1 if len(ws) <= 2 else 2
         out, per_src = [], {}

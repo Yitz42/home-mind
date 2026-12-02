@@ -136,6 +136,10 @@ def main():
                                                                              "words": True}, k.world.parts_ready())
     check("status saved", k.status["world"]["state"] == "ready" and k.summary()["world_ready"]["words"],
           k.status.get("world"))
+    geo = k.world.geo
+    check("known places: a big city and a country, not a word or a small town",
+          geo.known("Paris") and geo.known("Germany") and not geo.known("toner") and not geo.known("Paris France"))
+    check("knowledge: is_place asks GeoNames", k.is_place("Paris") and not k.is_place("Kathy"))
     cs = k.world.cs
     check("ConceptNet: English edges only, skipped datasets and relations left out",
           cs.db.execute("SELECT COUNT(*) FROM edges").fetchone()[0] == len(CN) - 3)

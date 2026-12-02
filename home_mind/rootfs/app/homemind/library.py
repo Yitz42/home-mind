@@ -363,7 +363,9 @@ class Local:
 TRAVEL_CUE = re.compile(r"\b(?:visit|visiting|trip|travel(?:l?ing)?|vacation|holiday|things to (?:do|see)|what to "
                         r"(?:do|see|eat)|what is there to (?:do|see)|sights?|sightseeing|tourists?|attractions?|"
                         r"itinerary|get around|getting around|get to|best time to (?:go|visit)|where (?:to|should i) "
-                        r"(?:stay|eat|go)|day trip|worth seeing|travel guide|neighbou?rhoods?|stay safe)\b", re.I)
+                        r"(?:stay|eat|go)|day trip|worth seeing|travel guide|neighbou?rhoods?|stay safe|"
+                        r"what (?:should|can|could) (?:i|we) (?:see|visit|eat)|(?:should|can|could) (?:i|we) do in|"
+                        r"places to (?:see|visit)|must[- ]see)\b", re.I)
 SECTION_WORDS = [
     ("See", r"\b(?:see|sights?|sightseeing|attractions?|worth seeing|landmarks?|museums?)\b"),
     ("Do", r"\b(?:(?:things|what|is there) to do|activities|fun)\b"),
@@ -816,7 +818,10 @@ class Library:
         return out[:4]
 
     def _part(self, name, **kw):
-        self.st.setdefault("parts", {}).setdefault(name, {}).update(kw)
+        p = self.st.setdefault("parts", {}).setdefault(name, {})
+        if kw.get("state") in ("ready", "downloading") and "error" not in kw:
+            p.pop("error", None)            # an earlier try's error no longer holds
+        p.update(kw)
         self._save()
 
     async def _get(self, s, url):

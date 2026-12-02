@@ -1401,7 +1401,7 @@ class Store:
             return self._fix_typos(query)
         # one question repairs its words four or five times (search, context, checks): the same answer until a note
         # changes, without reading the word list, the index and the search keys again
-        key = (self._gen, self.FIX_SOUNDS, self.STRICT_THING, self.REAL_NAME is not None)
+        key = (self._gen, self.FIX_SOUNDS, self.STRICT_THING, self.REAL_NAME is not None, self.REAL_PLACE is not None)
         memo = self._fix_memo
         if memo is None or memo[0] != key:
             memo = self._fix_memo = (key, {})
@@ -1464,6 +1464,12 @@ class Store:
                     real = bool(self.REAL_NAME(w))
                 except Exception:  # noqa: BLE001
                     real = False
+            if real and self.REAL_PLACE is not None:
+                try:
+                    if self.REAL_PLACE(w):
+                        return w    # "Rome" is the city, not "Home" one letter away (0.55.3)
+                except Exception:  # noqa: BLE001
+                    pass
             if real:
                 best = sorted((edit_distance(lw, x, 1), -n, x) for x, n in pool.items()
                               if x.isalpha() and abs(len(x) - len(lw)) <= 1)
@@ -1655,6 +1661,7 @@ class Store:
     CLUSTER = True       # newest first among results that match the query on the same distinctive words
     STRICT_THING = True  # repair a name only to one that has the thing the question names
     REAL_NAME = None     # callable(word) -> True when the word is a real topic (a Wikipedia title): set by the app
+    REAL_PLACE = None    # callable(word) -> True for a country, region or city of 50,000+ (GeoNames): never repaired
     CLUSTER_KINDS = ("fact",)  # only facts are replaced by newer ones; notes and ideas add up
     CLUSTER_OVERLAP = 0.6      # share of matched words two facts must have in common to be versions of one thing
     RARE_SHARE = 0.1     # a word is distinctive if it is in at most this share of items (or at most 3)
