@@ -103,6 +103,21 @@ check("riddles by code: letters in the days and months, a letter in a word, all 
           "A farmer has 17 sheep and all but 9 die. How many are left?")] ==
       ["All 7 days of the week have the letter D.", "3: Tuesday, Thursday, Saturday.",
        '3. There are 3 Rs in "strawberry".', '9. "All but nine" means 9 are left.', '9. "All but 9" means 9 are left.'])
+check("age puzzles by code: the gap between two ages never changes",
+      [TT.direct(q, TODAY) and TT.direct(q, TODAY)[0].split(".")[0] for q in (
+          "When I was nine, my partner would have been one-third my age. Now I'm twenty-six. How old is my partner?",
+          "When I was 6 my sister was half my age. Now I am 70, how old is my sister?",
+          "When I was ten, my brother was twice my age. I am 30 now. How old is my brother?",
+          "When I was 8, my cousin was three quarters of my age. Now I'm 40. How old is my cousin?")] ==
+      ["20", "67", "40", "38"])
+check("age puzzles: not a puzzle, no answer by code",
+      TT.ages("When I was nine my dad was 30. How old is my dad?") is None and TT.ages("How old is my dad?") is None
+      and TT.ages("When I was 6 my sister was half my age. Now I am 70, how old is my brother?") is None)
+check("weekdays in a year or a month, by code",
+      [TT.direct(q, TODAY)[0] for q in ("How many Sundays were there in 2017?", "How many Fridays in March 2027?",
+                                         "how many mondays are there in 2027")] ==
+      ["53. There were 53 Sundays in 2017.", "4. There are 4 Fridays in March 2027.", "52. There are 52 Mondays in 2027."])
+check("letter in a word with a bare capital", TT.direct("How many S in assassin?", TODAY)[0].startswith("4."))
 AGE = "When I was nine, my partner would have been one-third my age. Now I'm twenty-six. How old is my partner?"
 check("check_kind: spelled-out numbers make a number task", T.check_kind(AGE, None) == "number")
 check("check: a spelled-out number from the task may be repeated in the answer",
@@ -116,7 +131,7 @@ GENERAL = {"What is 17.5% of 368?": "code", "A shelf has 14 boxes of 23 screws, 
            "think: what should a sourdough schedule look like": "forced",
            "what time will it be 45 minutes after 11:30": "code",
            "When I was nine, my partner would have been one-third my age. Now I'm twenty-six. How old is my partner?":
-           "compute",
+           "code", "When I was nine my partner was three. Now I'm twenty-six. How old is my partner?": "compute",
            "Tom is twice as old as Ann. In five years Ann will be twenty. How old is Tom?": "compute",
            "What is the capital of a country that borders between Spain and Germany?": "task",
            "Who is the author of the book that inspired Blade Runner?": "task"}

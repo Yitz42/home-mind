@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.53.5
+- **Age puzzles are answered by code, fast enough for the watch.** "When I was nine, my partner would have been
+  one-third my age. Now I'm twenty-six. How old is my partner?" ran out of time by voice and fell back to "I don't
+  know". The gap between two ages never changes, so code now answers 20 at once ("half my age", "twice my age",
+  "three quarters of my age" too).
+- **Weekdays in a year or a month are counted by code.** "How many Sundays were there in 2017?" got 52; it's 53.
+- **The typo repair leaves number words alone.** "nine" no longer becomes "Nile" and "many" no longer becomes "may"
+  when memory has no note with those words.
+
 ## 0.53.4
 - **Word problems with spelled-out numbers are worked out, not guessed.** "When I was nine, my partner would have been
   one-third my age. Now I'm twenty-six. How old is my partner?" went to a one-shot answer (32, then 19) because the

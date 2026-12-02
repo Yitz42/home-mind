@@ -60,6 +60,10 @@ s.remember("Charge the ebike battery every Sunday")
 s.remember("Bake bread on Saturday")
 check("search: a key word is not taken for a typo", s.fix_typos("where is the bike charger") ==
       "where is the bike charger", s.fix_typos("where is the bike charger"))
+s.remember("Cruise on the Nile in May")
+check("search: number words and 'many' are not repaired into stored words",
+      s.fix_typos("How many sheep when I was nine") == "How many sheep when I was nine",
+      s.fix_typos("How many sheep when I was nine"))
 res = s.recall("bike")
 check("search: a key word finds its note", res and "ebike" in res[0]["body"], [d["title"] for d in res])
 

@@ -23,6 +23,11 @@ import unicodedata
 STOP = set("""a an the of to in on at for and or is are was were be been it its this that these those with
 from by as what which who whom whose when where why how do does did can could should would will i me my we our you
 your he she they them his her their there here about into over under than then so if not no yes any some all""".split())
+# ordinary words the typo repair leaves alone even when no note holds them ("nine" was turned into "nile", "many"
+# into "may"): number words and a few question words (0.53.5)
+TYPO_KEEP = set("""one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen
+seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion
+half third thirds quarter quarters twice double triple many much more most less least few""".split())
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -1415,7 +1420,8 @@ class Store:
             w = m.group(0)
             lw = fold(w).lower()
             short = 3 if lw in names else 4         # names can be short ("Lsk" for "Losk")
-            if lw in STOP or len(lw) < short or lw in vocab or not lw.isalpha() or lw in getattr(self, "_gone", ()):
+            if lw in STOP or lw in TYPO_KEEP or len(lw) < short or lw in vocab or not lw.isalpha() or \
+                    lw in getattr(self, "_gone", ()):
                 return w
             if lw not in names and any(v.startswith(lw[:4]) for v in vocab):
                 return w        # an ordinary word with a known start ("changes", "changed"): search matches endings
