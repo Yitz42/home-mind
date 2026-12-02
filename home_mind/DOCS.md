@@ -29,8 +29,8 @@ AI Task entity `ai_task.claude_ai_task`. If you don't have that entity, change o
 Models) and add your own (see **Models** below). The panel's Overview shows a **Getting started** card until the basics
 are in place: a model, the bridge, and a first note.
 
-- **No model answers** (none set up, the computer is off, a wrong entity or key): every question still gets the best
-  matching note, marked "No model answered". The panel's Ask box lists each model's error; Models › Check all shows
+- **No model answers** (none set up, the computer is off, a wrong entity or key): the answer says the models aren't
+  answering, with a note only when one clearly matches the question. The time and date still work. The panel's Ask box lists each model's error; Models › Check all shows
   them too.
 - **Not inside Home Assistant** (running the tests or the app on its own): house watching, phone notifications and
   the `ha_ai_task` / `ha_conversation` models are off; memory, search and the other models work.

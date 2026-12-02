@@ -122,7 +122,7 @@ async def main():
     await m.ask("Which Bexbel box holds spare fuses number 3?", "plain", fallback=False)
     check("default order unchanged", "BEST MATCH" not in plain.sent[-1][1])
 
-    # no model answers: the brain's own answer says when it is a low match
+    # no model answers: it says so, and a low match isn't read back as if it answered (0.53.3)
     class Down:
         type, cfg = "down", {}
 
@@ -130,10 +130,26 @@ async def main():
             raise RuntimeError("off")
     m.models.models["down"] = Down()
     r = await m.ask("Where are the spare smoke detector batteries kept?", "down", fallback=False)
-    check("brain fallback says it isn't sure", r.get("fallback") == "brain" and r["weak"] and "clearly matches" in r["answer"],
+    check("brain fallback says it isn't sure", r.get("fallback") == "brain" and r["weak"] and "aren't answering" in r["answer"]
+          and "This note matches" not in r["answer"],
           r["answer"])
     r = await m.ask("What's the Kosk locker code?", "down", fallback=False)
     check("brain fallback gives the newest note", "4417" in r["answer"] and r["sources"][0]["id"] == new["id"], r)
+
+    # general questions (0.53.3): knowledge allowed and false premises corrected; personal ones stay strict
+    await m.ask("Why is Sydney the capital of Australia?", "plain", fallback=False)
+    sys_g = plain.sent[-1][0]
+    check("general question: the strict don't-know rule is relaxed", "GENERAL QUESTION" in sys_g
+          and "If the notes do not hold the answer, say you don't know." not in sys_g, sys_g[-300:])
+    check("general question: no LOW MATCH telling it to refuse", M.LOW_MATCH not in plain.sent[-1][1])
+    await m.ask("What's the Kosk locker code?", "plain", fallback=False)
+    check("a stored fact: not a general question", "GENERAL QUESTION" not in plain.sent[-1][0])
+    await m.ask("What's my Zorbin locker code?", "plain", fallback=False)
+    check("about the user: stays strict", "GENERAL QUESTION" not in plain.sent[-1][0])
+    await m.ask("What's the Zorbin gate code?", "plain", fallback=False)
+    check("a code nobody filed: stays strict", "GENERAL QUESTION" not in plain.sent[-1][0])
+    check("general_question: a schedule question stays strict",
+          not M.general_question("When is the ENME 403 final?", M.LOW_MATCH))
 
     # unit pieces
     check("read_answer without the format keeps the text", M.read_answer("Just 4417.", True) == ("Just 4417.", []))

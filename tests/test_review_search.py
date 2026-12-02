@@ -91,6 +91,21 @@ check("search: curly apostrophe finds the thing asked about", "2222" in res[0]["
       all(d.get("newer") != res[-1]["id"] for d in res if "locker" in d["body"]),
       [(d["body"], d.get("newer")) for d in res])
 
+# 0.53.3: a real topic (a Wikipedia title) isn't "repaired" by sound to a word from the notes
+s = Store(":memory:")
+for body in ("Light Chanukah candles at sundown", "Another reminder: physics desk lamp is broken",
+             "Kathy's locker code is 1234", "Sean's bike is in the shed"):
+    s.remember(body)
+before = s.fix_typos("What is the official language of Andorra and where is the English Channel?")
+s.REAL_NAME = lambda w: w.lower() in {"andorra", "channel", "phaistos", "disc", "cathy", "shawn"}
+after = s.fix_typos("What is the official language of Andorra and where is the English Channel?")
+check("search: real topics aren't repaired by sound", "Andorra" in after and "Channel" in after, (before, after))
+check("search: a real name one letter off is still repaired", "Kathy" in s.fix_typos("What is Cathy's locker code?"),
+      s.fix_typos("What is Cathy's locker code?"))
+s.REAL_NAME = None
+check("search: without the encyclopedia, sound repair is unchanged", s.fix_typos("Where is Shawn's bike?")
+      == "Where is Sean's bike?", s.fix_typos("Where is Shawn's bike?"))
+
 if FAILS:
     print(f"{len(FAILS)} FAILED")
     sys.exit(1)

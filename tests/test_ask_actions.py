@@ -307,9 +307,22 @@ async def main():
     check("Talk.turn still routes house device commands to App.do",
           rt_dev.get("via") == "do" and done_calls == ["turn off the desk lamp"], (rt_dev, done_calls))
 
+    # The time and date come from the clock, with no model (0.53.3)
+    now = datetime(2026, 12, 1, 20, 37)
+    for q in ("What time is it?", "what's the time right now", "Hey, what time is it now?"):
+        check(f"clock: {q}", AA.clock_answer(q, now) == "It's 8:37 PM.", AA.clock_answer(q, now))
+    for q in ("What's the date today?", "what day is it", "What's today's date?"):
+        check(f"clock: {q}", AA.clock_answer(q, now) == "It's Tuesday, December 1.", AA.clock_answer(q, now))
+    for q in ("What time is my dentist appointment?", "what's the date of the exam", "What time does Target close?",
+              "what day is trash day"):
+        check(f"clock leaves alone: {q}", AA.clock_answer(q, now) is None, AA.clock_answer(q, now))
+    rc = await AA.dispatch(object(), {"question": "What time is it?"}, "Dana", now_dt=now)
+    check("dispatch answers the time by code", rc and rc.get("via") == "action" and rc["answer"] == "It's 8:37 PM.", rc)
+
     print()
     print("all passed" if not FAILS else f"{len(FAILS)} failed: {', '.join(FAILS)}")
     sys.exit(1 if FAILS else 0)
 
 
 run(main())
+

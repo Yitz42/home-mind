@@ -1396,7 +1396,7 @@ class Store:
             return self._fix_typos(query)
         # one question repairs its words four or five times (search, context, checks): the same answer until a note
         # changes, without reading the word list, the index and the search keys again
-        key = (self._gen, self.FIX_SOUNDS, self.STRICT_THING)
+        key = (self._gen, self.FIX_SOUNDS, self.STRICT_THING, self.REAL_NAME is not None)
         memo = self._fix_memo
         if memo is None or memo[0] != key:
             memo = self._fix_memo = (key, {})
@@ -1449,8 +1449,21 @@ class Store:
                                if v[0] == lw[0] and abs(len(v) - len(lw)) <= cap))
                 return best[0][3] if best and best[0][0] <= cap else None
 
-            # spelling first (a dropped letter changes the sound), then sound ("Shawn" -> "Sean")
-            v = by_spelling() or by_sound()
+            # spelling first (a dropped letter changes the sound), then sound ("Shawn" -> "Sean"). A word that is a
+            # real topic ("Phaistos", "Andorra", "Channel") is only repaired one letter away ("Cathy" -> "Kathy"),
+            # never by sound: "Phaistos Disc" isn't "Physics Desk" and "English Channel" isn't "Chanukah" (0.53.3)
+            real = False
+            if lw in names and self.REAL_NAME is not None:
+                try:
+                    real = bool(self.REAL_NAME(w))
+                except Exception:  # noqa: BLE001
+                    real = False
+            if real:
+                best = sorted((edit_distance(lw, x, 1), -n, x) for x, n in pool.items()
+                              if x.isalpha() and abs(len(x) - len(lw)) <= 1)
+                v = best[0][2] if best and best[0][0] <= 1 else None
+            else:
+                v = by_spelling() or by_sound()
             if v and lw in names and nxt and owners and v not in owners and self.STRICT_THING:
                 # the question says what the thing is ("Orvok fern") and the candidate has no such thing (Harvok
                 # has a locker): an unknown name, not a typo
@@ -1635,6 +1648,7 @@ class Store:
     COVER_POW = 0.0      # weight by distinctive-word coverage (tested: no gain over BM25, so off)
     CLUSTER = True       # newest first among results that match the query on the same distinctive words
     STRICT_THING = True  # repair a name only to one that has the thing the question names
+    REAL_NAME = None     # callable(word) -> True when the word is a real topic (a Wikipedia title): set by the app
     CLUSTER_KINDS = ("fact",)  # only facts are replaced by newer ones; notes and ideas add up
     CLUSTER_OVERLAP = 0.6      # share of matched words two facts must have in common to be versions of one thing
     RARE_SHARE = 0.1     # a word is distinctive if it is in at most this share of items (or at most 3)

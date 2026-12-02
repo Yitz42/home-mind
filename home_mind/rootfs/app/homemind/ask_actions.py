@@ -1006,10 +1006,37 @@ async def _handle_system(app, text, who):
     return None
 
 
+# ---- 0. The time and the date (no model needed) ---------------------------------------------------------------
+CLOCK_RX = re.compile(
+    r"^\s*(?:(?:hey|ok(?:ay)?|so)[,\s]+)?(?:(?:can|could)\s+you\s+tell\s+me\s+)?(?:"
+    r"what\s+time\s+is\s+it|what(?:'s|\s+is)\s+the\s+time|"
+    r"what(?:'s|\s+is)\s+(?:the\s+|today'?s\s+)?date|what\s+date\s+is\s+it|"
+    r"what\s+day\s+is\s+(?:it|today)|what(?:'s|\s+is)\s+today"
+    r")(?:\s+(?:now|right\s+now|today|please))*\s*[?.!]*\s*$",
+    re.I,
+)
+
+
+def clock_answer(text, now_dt=None):
+    """'What time is it?' -> "It's 8:37 PM." and 'what's the date' -> "It's Tuesday, December 1." or None."""
+    m = CLOCK_RX.match(text or "")
+    if not m:
+        return None
+    now = now_dt or datetime.now().astimezone()
+    if re.search(r"\btime\b", text, re.I):
+        return f"It's {now.strftime('%I:%M %p').lstrip('0')}."
+    return f"It's {now.strftime('%A, %B')} {now.day}."
+
+
 async def dispatch(app, b, who, other=None, scope="admin", now_dt=None):
     """Try to handle `b['question']` as a direct Ask action. Returns a reply dict or None if it's a normal question."""
     from .tokens import allows
-    if other or who == "" or b.get("use_brain") is False:
+    if other or b.get("use_brain") is False:
+        return None
+    said = clock_answer(b.get("question") or "", now_dt)
+    if said:
+        return {"answer": said, "hits": [], "model": None, "via": "action"}
+    if who == "":
         return None
     text = _strip_polite_q(b.get("question") or "")
     if not text or len(text) > 400 or _QUESTION_START.match(text):

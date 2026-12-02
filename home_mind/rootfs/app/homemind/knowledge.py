@@ -555,6 +555,28 @@ class Knowledge:
                 break
         return out
 
+    def has_title(self, word):
+        """Is there an article with exactly this title ("Phaistos", "Andorra", "Channel")? Asked by the typo repair
+        for every unknown name, so it's a direct lookup (no search) and remembered."""
+        if not self.archive or not word:
+            return False
+        memo = self.__dict__.setdefault("_titles", {})
+        w = word.strip()
+        if w in memo:
+            return memo[w]
+        ok = False
+        for p in {w, w.capitalize(), "A/" + w, "A/" + w.capitalize()}:
+            try:
+                self.archive.get_entry_by_path(p)
+                ok = True
+                break
+            except Exception:  # noqa: BLE001
+                continue
+        if len(memo) > 5000:
+            memo.clear()
+        memo[w] = ok
+        return ok
+
     def article(self, title):
         """The ZIM article with this title (txtai's ids are article titles), or None."""
         if not self.archive or not title:

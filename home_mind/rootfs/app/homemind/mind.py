@@ -629,6 +629,29 @@ WHEN_WORDS = re.compile(r"\b(?:(?:\d+|an?|one|two|three|four|five|six|seven|eigh
                         r"months?|years?) ago|yesterday|(?:last|this|this past|since) (?:week|month|year|morning|night|"
                         r"monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b", re.I)
 WEAK_COVER = 0.35       # the best note holds less than this share of the question's word weight: a low match
+# A general question (not about the user) that the notes don't cover: Wikipedia and the model's own knowledge may
+# answer it, and a false premise is corrected. Personal questions keep the strict "say you don't know" rule (0.53.3).
+GENERAL_SYSTEM = (" GENERAL QUESTION: this isn't about the user's own life and the notes don't cover it, so answer "
+                  "from the REFERENCE passages if they cover it, otherwise from your own general knowledge (say if "
+                  "you're not sure). If the question assumes something false (a wrong field, place, date or number), "
+                  "say what is actually true. Never make up facts about the user, the people they know, their codes "
+                  "or their plans.")
+GENERAL_MATCH = "GENERAL QUESTION: the notes below are about other things; this is answered from general knowledge."
+CODEISH_Q = re.compile(r"\b(?:code|password|pin|combo|combination|locker|wifi|wi-fi|login|account|address|phone|"
+                       r"birthday|appointment|schedule|class(?:es)?|exam|final|meeting|shift)\b", re.I)
+
+
+def general_question(question, ctx):
+    """A general-knowledge question the notes don't cover: not about the user, the memory match is low or names
+    something memory doesn't have, and it doesn't ask for a code, an appointment or the like."""
+    from .knowledge import about_user
+    q = question or ""
+    if about_user(q) or CODEISH_Q.search(q):
+        return False
+    c = ctx or ""
+    return LOW_MATCH in c or "NOTHING in memory mentions" in c
+
+
 LOW_MATCH = ("LOW MATCH: the notes below share few words with the question and may be about something else. If none "
              "of them plainly answers it, say you don't know.")
 
@@ -1789,6 +1812,10 @@ class Mind:
         if use_brain and "REFERENCE (offline Wikipedia" in (ctx or ""):
             sysmsg += (" REFERENCE passages come from an offline encyclopedia: use them for general facts the memory "
                        "notes don't cover, never for facts about the user, and say an answer came from Wikipedia.")
+        general = bool(use_brain and system is None and general_question(question, ctx))
+        if general:
+            sysmsg = sysmsg.replace("If the notes do not hold the answer, say you don't know. ", "") + GENERAL_SYSTEM
+            ctx = (ctx or "").replace(LOW_MATCH, GENERAL_MATCH)
         proc_text = "\n".join(f"- {p['title']}: {p['body']}" for p in procs)
         notes_first = bool(use_brain and self.NOTES_FIRST and not voice and system is None and not open_ended)
         if voice:
@@ -1871,9 +1898,11 @@ class Mind:
         if r is None:
             best = hits[0] if hits else None
             said = best_note(hits, voice)
-            ans = (f"No model answered, and nothing in memory clearly matches. The closest note: {said}"
-                   if best and weak else f"No model answered, so here is the best matching note: {said}" if best
-                   else "No model answered, and nothing in memory matched.")
+            # Say plainly that the models are down; a note only when it clearly matches the question.
+            ans = ("My models aren't answering right now." if voice else
+                   "My models aren't answering right now, so I can't answer that. The computer that runs them "
+                   "may be asleep, off, or its Ollama stopped.") \
+                + (f" This note matches what you asked: {said}" if best and not weak else "")
             store.log("ask", None, question=question, model=None, ids=[h["id"] for h in hits], answer=ans[:500],
                       errors=errors)
             return {"answer": ans, "hits": hits, "procedures": [p["id"] for p in procs], "model": None,
