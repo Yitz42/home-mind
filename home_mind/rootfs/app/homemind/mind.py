@@ -678,18 +678,20 @@ def general_question(question, ctx):
     something memory doesn't have, and it doesn't ask for a code, an appointment or the like."""
     from .knowledge import about_user
     from .worldkb import BLOCK_TAG, everyday
+    from .guides import wanted as guide_q
     q = question or ""
     c = ctx or ""
     if CODEISH_Q.search(q):
         return False
     # "should I walk or drive to get my car washed?" says "my" but asks how the world works: with common-sense lines
     # in hand and no note about it, it's answered like a general question
-    if about_user(q) and not (BLOCK_TAG in c and everyday(q)):
+    if about_user(q) and not (BLOCK_TAG in c and everyday(q)) and not (GUIDES_TAG in c and guide_q(q)):
         return False
     return LOW_MATCH in c or "NOTHING in memory mentions" in c
 
 
 WORLD_TAG = "REFERENCE DATA (common sense, places and words"   # worldkb.BLOCK_TAG
+GUIDES_TAG = "REFERENCE (survival and emergency guides"         # guides.BLOCK_TAG
 LOW_MATCH = ("LOW MATCH: the notes below share few words with the question and may be about something else. If none "
              "of them plainly answers it, say you don't know.")
 
@@ -1856,17 +1858,24 @@ class Mind:
                        "question, think about what physically has to happen (what must go where, which way up a "
                        "thing works) and give the practical answer plainly; for places and words, answer from the "
                        "lines.")
+        if use_brain and GUIDES_TAG in (ctx or ""):
+            sysmsg += (" REFERENCE passages from survival and emergency guides (US Army, Ready.gov, CDC) are safety "
+                       "advice: give the steps that fit the question plainly, and for a life-threatening emergency "
+                       "say to call 911 first.")
         general = bool(use_brain and system is None and general_question(question, ctx))
         if general:
             sysmsg = sysmsg.replace("If the notes do not hold the answer, say you don't know. ", "") + GENERAL_SYSTEM
             ctx = (ctx or "").replace(LOW_MATCH, GENERAL_MATCH)
         elif use_brain and system is None and ("REFERENCE (offline Wikipedia" in (ctx or "") or
-                                               WORLD_TAG in (ctx or "")) and not CODEISH_Q.search(question or ""):
+                                               WORLD_TAG in (ctx or "") or GUIDES_TAG in (ctx or "")) and \
+                not CODEISH_Q.search(question or ""):
             # notes that mention the subject ("UMBC" in a note about classes) made "When was UMBC founded?" a notes-only
             # question, and the model said the notes don't hold it while the passage did (0.53.7)
             from .knowledge import about_user as _about
             from .worldkb import everyday as _everyday
-            if not _about(question) or (WORLD_TAG in (ctx or "") and _everyday(question)):
+            from .guides import wanted as _guide_q
+            if not _about(question) or (WORLD_TAG in (ctx or "") and _everyday(question)) or \
+                    (GUIDES_TAG in (ctx or "") and _guide_q(question)):
                 sysmsg = sysmsg.replace("If the notes do not hold the answer, say you don't know. ",
                                         "If neither the notes nor the REFERENCE passages or lines hold the answer, "
                                         "say you don't know. ")

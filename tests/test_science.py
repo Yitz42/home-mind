@@ -294,7 +294,7 @@ def main():
     assert "error" in kn.lookup("zzzz qqqq")
 
     # --- when it runs ------------------------------------------------------------------------------------------------
-    k = Knowledge(tempfile.mkdtemp(), {"knowledge_window": "00:00-23:59", "knowledge_world": False, "knowledge_food": False,
+    k = Knowledge(tempfile.mkdtemp(), {"knowledge_window": "00:00-23:59", "knowledge_world": False, "knowledge_guides": False, "knowledge_food": False,
                                        "knowledge_wikipedia": False})
     started = []
 

@@ -331,6 +331,9 @@ configuration:
   knowledge_world:
     name: Common sense, places and words
     description: Download ConceptNet's everyday common sense, GeoNames' countries, states and towns, and English definitions, synonyms and word forms from WordNet and Wiktionary (about 3.5 GB to download, about 1 GB kept; inside the download window), so everyday, geography and word questions are answered right, by voice too. Kept out of backups.
+  knowledge_guides:
+    name: Survival and emergency guides
+    description: Download the US Army survival manual (FM 21-76), FEMA's Ready.gov "Are You Ready?" guide and CDC's natural disaster pages (public domain, about 10 MB, inside the download window), for questions about power outages, storms, safe water, first aid and surviving outdoors, by voice too. Kept out of backups.
   materials_project_key:
     name: Materials Project API key
     description: Optional. With your own free key from materialsproject.org, computed properties of stable inorganic materials (band gap, density, moduli, crystal structure) are added to the science data.

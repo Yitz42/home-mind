@@ -4991,10 +4991,22 @@ def build(app_state):
                        reference=await asyncio.to_thread(kn.reference_lines, qq))
         return J(out)
 
+    @r.get("/api/knowledge/guides")
+    async def knowledge_guides(q):
+        qq = q.query.get("q", "")
+        kn = A.knowledge
+        out = {"ready": kn.guides.ready(), "status": kn.status.get("guides", {})}
+        if qq:
+            from .guides import wanted
+            out.update(wanted=wanted(qq), passages=await asyncio.to_thread(kn.guides.db.search, qq, 3)
+                       if kn.guides.ready() else [])
+        return J(out)
+
     @r.post("/api/knowledge/{op}")
     async def knowledge_op(q):
         op = q.match_info["op"]
-        if op in ("food", "wiki", "wiki_sense", "science", "science_compile", "world", "world_compile"):
+        if op in ("food", "wiki", "wiki_sense", "science", "science_compile", "world", "world_compile", "guides",
+                  "guides_compile"):
             return J({"state": A.knowledge.start_now(op)})
         return J({"error": "unknown"}, status=404)
 

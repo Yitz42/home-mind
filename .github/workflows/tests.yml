@@ -134,6 +134,8 @@ jobs:
         run: python tests/test_science.py
       - name: Common sense, places and words (ConceptNet, GeoNames, WordNet, Wiktionary)
         run: python tests/test_worldkb.py
+      - name: Survival and emergency guides (Army FM 21-76, Ready.gov, CDC)
+        run: python tests/test_guides.py
       - name: Wikipedia by meaning (numpy encoder and Faiss reader against txtai)
         run: python tests/test_wikisense.py
       - name: Recipe nutrition converter (tools)

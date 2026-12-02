@@ -31,6 +31,10 @@ Common sense, places and words (worldkb.py: ConceptNet, GeoNames, Open English W
   voice too. Common sense is added only to everyday how/should/which questions, also ones that say "my" ("should I
   walk or drive to get my car washed").
 
+Survival and emergency guides (guides.py: US Army FM 21-76, Ready.gov "Are You Ready?", CDC disaster pages)
+  Public-domain guides cut into passages and indexed in guides.db. A question about an emergency, a disaster or
+  surviving outdoors gets the best two passages in a REFERENCE block of their own, by voice too.
+
 Everything lives in /data/knowledge, which is left out of Home Assistant backups (it can be downloaded again).
 """
 import asyncio
@@ -196,6 +200,8 @@ class Knowledge:
         self.science = Science(self.dir, o, self.status, self._save, self.in_window, self._download)
         from .worldkb import World
         self.world = World(self.dir, o, self.status, self._save, self.in_window, self._download)
+        from .guides import Guides
+        self.guides = Guides(self.dir, o, self.status, self._save, self.in_window, self._download)
 
     # ---- status --------------------------------------------------------------------------------------------------
     def _load(self):
@@ -223,6 +229,7 @@ class Knowledge:
         s["wiki_meaning_ready"] = self.sense is not None
         s["science_ready"] = self.science.ready()
         s["world_ready"] = self.world.parts_ready()
+        s["guides_ready"] = self.guides.ready()
         return s
 
     def in_window(self, now=None):
@@ -917,13 +924,21 @@ class Knowledge:
             return []
         return self.world.lines(question)
 
+    def guide_passages(self, question, personal_ok=False):
+        """Survival and emergency guide passages (guides.py), for questions about emergencies, disasters and
+        surviving outdoors, which may say "my" ("my power is out"). Never for codes, passwords and the like."""
+        if not self.guides.ready() or (not personal_ok and CODEISH.search(question or "")):
+            return []
+        return self.guides.lines(question)
+
     def data_ready(self):
-        return self.science.ready() or self.world.ready()
+        return self.science.ready() or self.world.ready() or self.guides.ready()
 
     def data_lines(self, question, personal_ok=False):
         """Exact values and statements from the science data (science.py) and the common sense, places and words data
         (worldkb.py), as '- label [source]: ...' lines."""
-        return self.science_lines(question, personal_ok) + self.world_lines(question, personal_ok)
+        return self.science_lines(question, personal_ok) + self.world_lines(question, personal_ok) + \
+            [f"- {p['title']}, {p['section']}: {p['text']}" for p in self.guide_passages(question, personal_ok)]
 
     def lookup(self, query, n=3):
         """For a model's own search (the look-up tool, Claude over MCP): exact data lines when the science data has
@@ -940,7 +955,9 @@ class Knowledge:
     def reference_lines(self, question):
         from .science import block
         from .worldkb import block as world_block
-        parts = [block(self.science_lines(question)), world_block(self.world_lines(question))]
+        from .guides import block as guides_block
+        parts = [block(self.science_lines(question)), world_block(self.world_lines(question)),
+                 guides_block(self.guide_passages(question))]
         ps = self.passages(question)
         if ps:
             parts.append(f"REFERENCE (offline Wikipedia, {getattr(self, 'wiki_date', '')} snapshot; general facts, "
@@ -1006,6 +1023,10 @@ class Knowledge:
         wo = self.status.get("world", {})
         if self.world.due() and self.in_window() and time.time() - (wo.get("tried") or 0) > 6 * 3600:
             self._task = asyncio.create_task(self._run(self.world.build(), "world"))
+            return
+        gu = self.status.get("guides", {})
+        if self.guides.due() and self.in_window() and time.time() - (gu.get("tried") or 0) > 6 * 3600:
+            self._task = asyncio.create_task(self._run(self.guides.build(), "guides"))
 
     # ---- keeping Wikipedia fresh ----------------------------------------------------------------------------------
     def wiki_age_days(self, now=None):
@@ -1049,7 +1070,9 @@ class Knowledge:
             else self.science.build(force_window=True) if what == "science" \
             else self.science.compile() if what == "science_compile" \
             else self.world.build(force_window=True) if what == "world" \
-            else self.world.compile() if what == "world_compile" else self.get_wiki(force_window=True)
+            else self.world.compile() if what == "world_compile" \
+            else self.guides.build(force_window=True) if what == "guides" \
+            else self.guides.compile() if what == "guides_compile" else self.get_wiki(force_window=True)
         self._task = asyncio.create_task(self._run(coro, what))
         return "started"
 
