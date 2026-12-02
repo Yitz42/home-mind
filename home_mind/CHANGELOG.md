@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.57.3
+
+- Wikipedia: "Most Muslims are immigrants ..." no longer counts as an answer to "Which country has the most Muslims?". Only "the most" or "X's most" ranks.
+
 ## 0.57.2
 
 - Wikipedia: a guessed article is opened by its exact title ("Laika" is the dog, not "Laika, LLC"), falling back to search for a list page or a miss.
