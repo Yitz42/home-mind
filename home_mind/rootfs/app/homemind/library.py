@@ -1054,17 +1054,20 @@ class Library:
         def progress(**kw):
             if "records" in kw:            # every page: keep the status write for the month boundaries
                 return
+            if "waiting" in kw and (self.st.get("parts", {}).get("papers", {}).get("waiting") == kw["waiting"]):
+                return
             self._part("papers", **kw)
             if self.papers is None and kw.get("papers"):
                 self.open()                 # answer from what's in while the rest comes
 
-        timeout = aiohttp.ClientTimeout(total=600, sock_read=300)
+        timeout = aiohttp.ClientTimeout(total=600, sock_connect=30, sock_read=180)
         async with aiohttp.ClientSession(timeout=timeout) as s:
             h = Harvester(self.papers_path, get, (lambda: self.in_window()) if rw else (lambda: True), progress)
             ok = await h.run()
         st = await asyncio.to_thread(state, self.papers_path)
         if ok:
-            self._part("papers", state="ready", papers=st["papers"], since=st["full"], month=None, months_left=0)
+            self._part("papers", state="ready", papers=st["papers"], since=st["full"], month=None, months_left=0,
+                       waiting=None)
         else:
             self._part("papers", state="paused until the download window", papers=st["papers"])
         if self.papers is None and st["papers"]:

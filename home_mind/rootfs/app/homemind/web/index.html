@@ -2165,7 +2165,7 @@ function refParts(k) {
   if (lp.books || lr.books || on.books === false) out.push(row(lr.books, 'Project Gutenberg books', lr.books ? `${n((lp.books || {}).catalog)} books in the catalog · ${n((lp.books || {}).texts)} texts` : on.books === false ? 'off' : st(lp.books, 'not built')));
   if (lp.papers || lr.papers || on.papers === false) {
     const p = lp.papers || {};
-    const sub = on.papers === false ? 'off' : p.state === 'harvesting' ? `${n(p.papers)} papers so far · harvesting ${p.month || ''}, ${n(p.months_left)} months to go`
+    const sub = on.papers === false ? 'off' : p.state === 'harvesting' ? `${n(p.papers)} papers so far · harvesting ${p.month || ''}, ${n(p.months_left)} months to go${p.waiting ? ' · ' + p.waiting : ''}`
       : p.state === 'error' ? st(p, '') : lr.papers ? `${n(p.papers)} papers${p.state && p.state !== 'ready' ? ' · ' + p.state : ' · ready'}` : st(p, 'not built');
     out.push(row(lr.papers && p.state !== 'harvesting' && !String(p.state || '').startsWith('paused'), 'arXiv abstracts', sub));
   }

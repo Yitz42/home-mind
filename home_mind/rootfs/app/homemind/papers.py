@@ -189,8 +189,11 @@ class Harvester:
                 status, headers, body = await self.get(url)
             except (OSError, asyncio.TimeoutError) as e:
                 self._last = self.clock()
+                why = f"{type(e).__name__}: {e}".strip(": ")[:120]
+                log.warning("arXiv didn't answer (try %d): %s", attempt + 1, why)
                 if attempt >= 4:
-                    raise RuntimeError(f"arXiv didn't answer: {e}") from e
+                    raise RuntimeError(f"arXiv didn't answer: {why}") from e
+                self.progress(waiting=f"no answer from arXiv ({why}); trying again")
                 await self.sleep(30 * (attempt + 1))
                 continue
             self._last = self.clock()
@@ -199,8 +202,12 @@ class Harvester:
                     ra = int((headers or {}).get("Retry-After") or 60)
                 except ValueError:
                     ra = 60
-                await self.sleep(min(max(ra, DELAY), 3600))
+                ra = min(max(ra, DELAY), 3600)
+                log.info("arXiv answered %d, waiting %d s as it asks", status, ra)
+                self.progress(waiting=f"arXiv asked to wait {int(ra)} s")
+                await self.sleep(ra)
                 continue
+            self.progress(waiting=None)
             if status != 200:
                 raise RuntimeError(f"arXiv answered HTTP {status}")
             return body

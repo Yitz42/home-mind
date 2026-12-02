@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.57.6
+- **The arXiv harvest says when it's waiting.** When arXiv asks it to wait, or doesn't answer, the System card's arXiv
+  row and the log say so, and a connection that doesn't open gives up after 30 seconds instead of ten minutes.
+
 ## 0.57.5
 - **The arXiv harvest starts.** arXiv refused the first month ("start date too early": its records begin on
   16 September 2005, not the 1st) and would have refused the current month for reaching past today. The months now
