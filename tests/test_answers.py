@@ -136,6 +136,21 @@ async def main():
     r = await m.ask("What's the Kosk locker code?", "down", fallback=False)
     check("brain fallback gives the newest note", "4417" in r["answer"] and r["sources"][0]["id"] == new["id"], r)
 
+    # general questions (0.53.3): knowledge allowed and false premises corrected; personal ones stay strict
+    await m.ask("Why is Sydney the capital of Australia?", "plain", fallback=False)
+    sys_g = plain.sent[-1][0]
+    check("general question: the strict don't-know rule is relaxed", "GENERAL QUESTION" in sys_g
+          and "If the notes do not hold the answer, say you don't know." not in sys_g, sys_g[-300:])
+    check("general question: no LOW MATCH telling it to refuse", M.LOW_MATCH not in plain.sent[-1][1])
+    await m.ask("What's the Kosk locker code?", "plain", fallback=False)
+    check("a stored fact: not a general question", "GENERAL QUESTION" not in plain.sent[-1][0])
+    await m.ask("What's my Zorbin locker code?", "plain", fallback=False)
+    check("about the user: stays strict", "GENERAL QUESTION" not in plain.sent[-1][0])
+    await m.ask("What's the Zorbin gate code?", "plain", fallback=False)
+    check("a code nobody filed: stays strict", "GENERAL QUESTION" not in plain.sent[-1][0])
+    check("general_question: a schedule question stays strict",
+          not M.general_question("When is the ENME 403 final?", M.LOW_MATCH))
+
     # unit pieces
     check("read_answer without the format keeps the text", M.read_answer("Just 4417.", True) == ("Just 4417.", []))
     check("read_answer finds ids", M.read_answer("NOTES: #3, #9\nANSWER: Yes.", True) == ("Yes.", [3, 9]))

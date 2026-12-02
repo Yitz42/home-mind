@@ -3,6 +3,13 @@
 ## 0.53.3
 - **"What time is it?" and "what's the date?" are answered by the clock**, with no model, so they work even when the
   GPU computer is asleep.
+- **General questions use what's known.** A question that isn't about you and that your notes don't cover ("Why is
+  Sydney the capital of Australia?") may be answered from offline Wikipedia or the model's own knowledge, and a wrong
+  assumption in it is corrected. Questions about you, codes, classes and appointments keep the strict rule: if the
+  notes don't say, it says it doesn't know.
+- **Real topics aren't "repaired" to words from your notes.** The sound-alike repair (for misheard names: "Cathy" ->
+  "Kathy") now leaves alone a word that is a Wikipedia title, except for a one-letter fix: "Phaistos Disc" no longer
+  becomes "Physics Desk", "English Channel" no longer becomes "English Chanukah", "Andorra" no longer "Another".
 - **When no model answers, it says so** ("My models aren't answering right now…") instead of reading back an
   unrelated note. A note is added only when it clearly matches the question.
 

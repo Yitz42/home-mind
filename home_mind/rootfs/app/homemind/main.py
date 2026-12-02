@@ -424,6 +424,7 @@ class App:
         self.mind.pantry = self.pantry
         self.knowledge = Knowledge(DATA, self.opts)
         self.mind.knowledge = self.knowledge
+        self.mind.store.REAL_NAME = self.knowledge.has_title   # real topics aren't "repaired" to note words (0.53.3)
         self.pantry.knowledge = self.knowledge
         from .think import Thinker
         self.thinker = Thinker(self.mind, self.opts, knowledge=self.knowledge)   # general tasks (think.py)
