@@ -116,7 +116,9 @@ _HOMEISH = re.compile(r"\b(?:turn(?:ed)?|lights|light (?:is |was )?(?:on|off)|la
                       r"living room|garage|basement|today|tonight|tomorrow|yesterday|weather|forecast|remind|timer|"
                       r"alarm|list|calendar|battery|nightlight|tv|vacuum|camera)\b", re.I)
 _FACTY = re.compile(r"\b(?:first|invent\w*|discover\w*|found(?:ed|er)|wrote|written|painted|composed|capital|"
-                    r"named|called|known as|record|won|holds?)\b", re.I)
+                    r"named|called|known as|record|won|holds?|develop(?:ed|er)|propos\w*|creat(?:ed|or)|design(?:ed|er)|"
+                    r"reclassified|reign\w*|coined|sculpted|built|led)\b", re.I)
+_ENTITY_Q = re.compile(r"^\s*(?:who|which)\b", re.I)     # the answer is a name: worth a title guess (0.58.2)
 
 
 def guess_worthy(question):
@@ -125,7 +127,7 @@ def guess_worthy(question):
     q = (question or "").strip()
     if not GUESS_Q.search(q) or about_user(q) or CODEISH.search(q) or _HOMEISH.search(q):
         return False
-    return bool(superlative(q) or _FACTY.search(q) or re.search(r"(?<!^)\b[A-Z][a-z]{2,}", q))
+    return bool(superlative(q) or _FACTY.search(q) or _ENTITY_Q.search(q) or re.search(r"(?<!^)\b[A-Z][a-z]{2,}", q))
 PERSONAL_WORDS = {"my", "me", "i", "i'm", "i've", "i'd", "mine", "our", "we", "us", "myself", "you", "your"}
 VERB_WORDS = set("eat eats eating drink take taking make makes use using get safe good bad okay ok work works happen "
                  "happens mean means know tell explain need should would will have has had been being".split())
@@ -206,6 +208,9 @@ _ENDS = r"(?=\s*(?:[?.!,;:]|$)|\s+(?:and|by|ever|today|that|to|still|currently|n
         r"after|from|it|but|outside|since|until|or|has|had|have|according|while|where|when|than)\b)"
 _Q_SUP = re.compile(rf"\b(?:the\s+|world's\s+)({_SUP_RE})\s+((?:[a-z-]+\s+){{0,3}}?[a-z-]+?)"
                     rf"(?:\s+(?:in|of|on)\s+(?:the\s+|all\s+)?([a-z][a-z' -]*?))?{_ENDS}")
+NOT_ARTICLE = re.compile(r"^(?:Portal|Wikipedia|Template|Category|Help|Draft|File|Module|Talk|User|Book|"
+                         r"TimedText|MediaWiki):", re.I)
+_PLACES = {"city", "town", "metropolis", "municipality", "settlement", "urban"}
 _WORLD = {"world", "earth", "planet", "any country", "all", "any", "all time", "the world", "world's", "any nation",
           "all countries", "country", "nation"}
 _ORDINAL = re.compile(r"\b(?:second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+(?:st|nd|rd|th))[\s-]*$")
@@ -293,7 +298,16 @@ def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None):
     low = raw.lower()
     want, tl = _norm_area(area), _norm_area(title)
     good = bad = False
-    for m in re.finditer(rf"\b(?:{'|'.join(SUPER.get(word, (word,)))})\b", low):
+    forms = list(SUPER.get(word, (word,)))
+    if word in ("largest", "biggest") and noun in _PLACES:
+        forms.append("most populous")      # "the most populous city in Canada" is its largest (0.58.2)
+    if word.endswith("est") and word not in ("highest", "lowest") and len(word) > 5:
+        # "the highest hardness of any natural material" is the hardest one (0.58.2)
+        base = word[:-3] + ("" if word[-4] != word[-5] else "")
+        forms.append(f"highest {base[:-1] if base.endswith(base[-1] * 2) else base}ness")
+    # the area's name near the start (its first sentences): where the page's subject is (0.58.2)
+    home = low[:500]
+    for m in re.finditer(rf"\b(?:{'|'.join(re.escape(f) for f in forms)})\b", low):
         pre = low[max(0, m.start() - 60):m.start()]
         if m.group(0) == "most" and not re.search(r"(?:\bthe|'s)\s*$", pre):
             continue                       # "Most Muslims are immigrants" counts heads; "the most Muslims" ranks (0.57.3)
@@ -302,6 +316,18 @@ def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None):
         pm = _PREP.search(clause)
         head = re.findall(r"[^\W\d_][\w-]*", clause[:pm.start()] if pm else clause)[:6]
         implied = False
+        # "of any natural material", "of all living birds": the class compared within, not a narrower area (0.58.2)
+        klass = False
+        if pm and re.match(r"(?:of|among)\s+(?:any|all)\b", pm.group(0)) and not re.search(r"\s(?:in|of|on)\s",
+                                                                                         pm.group(0)[6:]):
+            kw = [w for w in re.findall(r"[^\W\d_][\w-]*", pm.group(0))[2:6] if w not in STOP]
+            # only a class of the thing asked about ("of any living bird" for "which bird", "of any natural
+            # material"), never one narrowed to a place ("of any state or territory in Australia")
+            klass = bool(kw) and (_noun_near(kw, noun) or (qwords is not None and any(
+                any(w.startswith(q[:max(4, len(q) - 1)]) for q in qwords if len(q) > 3) for w in kw)))
+        if not _noun_near(head, noun) and klass and \
+                _noun_near(re.findall(r"[^\W\d_][\w-]*", pm.group(0))[:6], noun):
+            head = [noun]                  # "the highest hardness of any natural material": the noun is the class
         if not _noun_near(head, noun):
             if word == "first" and tail and head[:1] == ["to"]:
                 implied = True             # the page's subject is the noun: Laika "... the first to orbit the Earth"
@@ -334,7 +360,9 @@ def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None):
         scope = ""
         poss = re.search(r"((?:[A-Z][\w.-]*\s+){0,3}[A-Za-z][\w.-]*)'s\s+(?:[\w-]+\s+){0,2}$",
                          raw[max(0, m.start() - 60):m.start()])
-        if poss:
+        if klass:
+            scope = "world"
+        elif poss:
             p = poss.group(1)
             caps = re.findall(r"[A-Z][\w.-]*", p)
             scope = _norm_area(" ".join(caps) if caps and p.split()[-1][0].isupper() else p.split()[-1])
@@ -355,6 +383,8 @@ def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None):
                 bad = True
         elif scope == want or (not scope and tl == want) or scope.rstrip("s") == want.rstrip("s"):
             good = True
+        elif scope == "world" and re.search(rf"\b{re.escape(want)}\b", home):
+            good = True                    # the world's longest river, in Africa, is Africa's longest too (0.58.2)
         elif scope:
             bad = True
     if not good and want and tl == want and word in ("highest", "tallest") and \
@@ -1109,9 +1139,16 @@ class Knowledge:
             if trace is not None:
                 trace.append({"title": art["title"], "src": src, "dropped": why})
 
+        thin = set()            # pages dropped on their intro alone: a guess of the same page looks at all of it
+
         def take(arts, pool, deep=False, bonus=0, src=""):
             for art in arts:
                 key = art.get("path") or art["title"]
+                if key in thin and "guess" in src:
+                    seen.discard(key)
+                    thin.discard(key)
+                    if trace is not None:
+                        trace[:] = [t for t in trace if t["title"] != art["title"]]
                 if key in seen:
                     if trace is not None:
                         for t in trace:
@@ -1124,18 +1161,28 @@ class Knowledge:
                         re.search(r"\bmay (?:also )?refer to\b", paras[0][:300], re.I):
                     drop(art, src, "a list of other pages")
                     continue                               # a list of other articles, not an answer
+                if NOT_ARTICLE.match(art["title"]):
+                    drop(art, src, "not an article")       # "Portal:Africa/Featured article/9" (0.58.2)
+                    continue
                 title_terms = set(re.findall(r"[a-z0-9]+", art["title"].lower()))
-                body = " ".join(paras[:3]).lower()
+                guessed = "guess" in src
+                # a page the model named is checked against all of it: "Time management" names Eisenhower's
+                # matrix in a later section, not in its intro (0.58.2)
+                body = " ".join(paras if guessed else paras[:3]).lower()
                 score = art.get("score")
                 if score is not None:                      # found by meaning: one shared word, or a very close match
                     if score < SENSE_SURE and not (terms & title_terms) and not any(t in body for t in terms):
                         drop(art, src, "no question word")
+                        if not guessed:
+                            thin.add(key)
                         continue
                 elif not (terms & title_terms) and sum(1 for t in terms if t in body) < max(1, len(terms) // 2):
                     drop(art, src, "too few question words")
+                    if not guessed:
+                        thin.add(key)
                     continue                               # off-topic hit
-                text = self._focus(paras, terms, exact, chars, phrases=phrases, when=when, depth=80 if deep else 12,
-                                   number=number, sup=sup)
+                text = self._focus(paras, terms, exact, chars, phrases=phrases, when=when,
+                                   depth=80 if deep or guessed else 12, number=number, sup=sup)
                 cover = _cover(text, terms, exact, phrases, when, number=number)
                 why = []
                 fit = sup_mentions(text, sup, art["title"], tail, qwords=qwords, why=why)

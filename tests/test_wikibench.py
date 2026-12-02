@@ -33,6 +33,13 @@ PAGES = [
     ("Glowmoss", "Glowmoss", "<p>Glowmoss is a glowing plant that grows in caves.</p>"),
     ("Laika", "Laika", "<p>Laika was a Soviet space dog who became the first animal to orbit the Earth, in 1957.</p>"),
     ("Kitchen_sponge", "Kitchen sponge", "<p>A kitchen sponge is a cleaning tool made of foam.</p>"),
+    ("Time_management", "Time management",
+     "<p>Time management is the process of planning how to divide time between activities.</p>"
+     "<p>Good time management helps people work smarter.</p><p>It is studied in business and psychology.</p>"
+     "<p>Many tools and apps exist for it.</p>"
+     "<p>The Eisenhower matrix sorts tasks into four boxes by whether they are urgent and important.</p>"),
+    ("Portal:Space/Featured_article/3", "Portal:Space/Featured article/3",
+     "<p>Valentina Tereshkova was the first woman to fly in space, and this portal page features her.</p>"),
 ]
 
 
@@ -189,6 +196,58 @@ async def main():
     hs = next((t for t in tr if t["title"] == "Helen Sharman"), {})
     check("trace: a narrower page says it was dropped for one that fits",
           hs.get("fit") == "bad" and hs.get("dropped", "").startswith("narrower") and hs.get("why"), hs)
+
+    # ---- 0.58.2: fixes found with the traces ---------------------------------------------------------------------------
+    import re as _re
+    from homemind.knowledge import sup_mentions, superlative, sup_tail, guess_worthy
+
+    def fit(q, text, title=""):
+        return sup_mentions(text, superlative(q), title, sup_tail(q),
+                            qwords=set(_re.findall(r"[a-z0-9]+", q.lower())))
+    nile = ("The Nile is a major north-flowing river in northeast Africa which empties into the Mediterranean Sea. At "
+            "7,088 kilometers (4,404 mi) long, it is the longest river in the world, although the volume of water")
+    check("fix: the world's longest river, in Africa, answers 'longest river in Africa'",
+          fit("What is the longest river in Africa?", nile, "Nile") == "good")
+    check("fix: ... but the world's highest mountain, in Asia, doesn't answer 'highest mountain in Africa'",
+          fit("What is the highest mountain in Africa?", "Mount Everest is the highest mountain in the world, in the "
+              "Himalayas of Asia.", "Mount Everest") == "bad")
+    amazon = ("The Amazon River (UK: /x/; Portuguese: rio Amazonas) in South America is the largest river by discharge "
+              "volume of water in the world, and the second-longest or longest river system in the world.")
+    check("fix: 'second-longest or longest river ... in the world', in South America, answers South America",
+          fit("What is the longest river in South America?", amazon, "Amazon River") == "good")
+    check("fix: 'the most populous city in Canada' answers 'the largest city in Canada'",
+          fit("What is the largest city in Canada?", "Toronto is the most populous city in Canada and the capital "
+              "city of the Canadian province of Ontario.", "Toronto") == "good")
+    check("fix: ... but 'most populous country' doesn't answer 'largest country' (that's by area)",
+          fit("What is the largest country by area?", "India is the most populous country in the world.") is None)
+    check("fix: 'the highest hardness of any natural material' answers 'the hardest natural material'",
+          fit("What is the hardest natural material?", "Diamond has the highest hardness and thermal conductivity "
+              "of any natural material.", "Diamond") == "good")
+    check("fix: 'the largest wingspan of any living bird' is the comparison class, not a narrower area",
+          fit("Which bird has the largest wingspan?", "The snowy albatross has the largest wingspan of any living "
+              "bird.", "Snowy albatross") == "good")
+    check("fix: a bridge's own superlative says nothing about rivers",
+          fit("What is the longest river in Africa?", "The Athi River Super Bridge is the longest bridge on the "
+              "Mombasa-Nairobi Standard Gauge Railway.") is None)
+    check("fix: who/which questions and 'developed', 'proposed', 'reclassified' ask for title guesses",
+          all(guess_worthy(q) for q in ("Who developed the theory of general relativity?",
+                                        "Which scientist proposed the three laws of motion?",
+                                        "Which planet was reclassified as a dwarf planet in 2006?")))
+    check("fix: ... but not questions about the house or the user",
+          not any(guess_worthy(q) for q in ("Which room is the lamp in?", "who is at the door?",
+                                            "Which code did I set for my locker?")))
+    kn.sense = Sense([])
+    tr = []
+    ps = kn.passages("What is the Eisenhower matrix?", guesses=["Time management"], trace=tr)
+    check("fix: a guessed page is checked against all of it, not only its intro",
+          ps and ps[0]["title"] == "Time management" and "urgent and important" in ps[0]["text"], (ps, tr))
+    kn.sense = Sense([{"title": "Portal:Space/Featured article/3", "text": "x", "score": 0.95}])
+    tr = []
+    ps = kn.passages("Who was the first woman in space?", trace=tr)
+    check("fix: portal and other non-article pages are skipped",
+          all(not p["title"].startswith("Portal:") for p in ps) and
+          any(t.get("dropped") == "not an article" for t in tr), tr)
+    kn.sense = Sense([])
 
     # ---- made-up answer (HyDE) --------------------------------------------------------------------------------------
     q = "Which cosmonaut was the first woman to orbit?"
