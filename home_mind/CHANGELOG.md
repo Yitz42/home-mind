@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.56.2
+- **"Biggest or highest" questions read the right page.** "What is the highest mountain in Africa?" was answered
+  "Mount Stanley" from a page that calls it the highest mountain of the Congo, because it shared as many words with
+  the question as Kilimanjaro's page. Now a question with a superlative (highest, tallest, largest, longest, oldest,
+  first, most…) knows the area it asks about (Africa, the Alps, the world when it names none), reads more pages, and
+  a page counts only when its own superlative covers that area: "in southern Africa", "of Switzerland", "second
+  highest" or "the tallest dog" don't answer it, and drop out once a page that does is found.
+- **No made-up names.** When the answer to such a question names something the Wikipedia passages never mention
+  ("Tannenberg Falls, Germany"), the passage sentence that answers it is said instead; with none, the answer says it
+  couldn't be confirmed. These answers aren't streamed by voice, so they're checked before they're spoken.
+
 ## 0.56.1
 - **System › Offline reference lists every database.** Besides the USDA food data and Wikipedia, the card now shows
   the science tables, ConceptNet, GeoNames, WordNet and Wiktionary, the survival guides, the Wikivoyage travel guide,

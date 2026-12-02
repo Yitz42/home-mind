@@ -1905,7 +1905,10 @@ class Mind:
             any((h.get("meta") or {}).get("scope") == "personal" for h in hits)
             or any(g.get("scope") == "personal" for g in graph_links)
         )
-        stream_ok = bool(on_sentence and voice and not notes_first and not has_personal and not privacy.bulk(question))
+        from .knowledge import superlative as _sup_q
+        # a "biggest or highest" answer is checked against its passages before it's said, so it isn't streamed (0.56.2)
+        stream_ok = bool(on_sentence and voice and not notes_first and not has_personal and not privacy.bulk(question)
+                         and not (general and _sup_q(question)))
         for i, m in enumerate(chain):
             m_obj = self.models.get(m)
             content = cloud_safe(plain, question, m_obj, store) if use_brain else plain
@@ -2092,6 +2095,18 @@ class Mind:
                 arch.enqueue(original, owner=VIEWER.get(), ts=time.time())
             except Exception:  # noqa: BLE001 - background ingestion never breaks replies
                 pass
+        if general and "REFERENCE (offline Wikipedia" in (ctx or "") and text and not DONT_KNOW.search(text) \
+                and not streamed:
+            # a "biggest or highest" answer naming something the passages never mention was made up ("Tannenberg
+            # Falls, Germany, 1,215 m"): the passage sentence that answers it is said instead, and with none, the
+            # answer says it couldn't be checked (0.56.2)
+            from .knowledge import Knowledge as _KS, superlative as _sup
+            if _sup(question):
+                block = ctx[ctx.index("REFERENCE (offline Wikipedia"):].split("\n\n", 1)[0]
+                if not _KS.names_held(block, text, question):
+                    line = _KS.superlative_answer(block, question)
+                    text = line or ("I couldn't confirm this in Wikipedia, but " + unclaim_wiki(text)[0].lower() +
+                                    unclaim_wiki(text)[1:])
         if use_brain and re.search(r"wikipedia", text or "", re.I) and "REFERENCE (offline Wikipedia" in (ctx or ""):
             from .knowledge import Knowledge as _K
             block = ctx[ctx.index("REFERENCE (offline Wikipedia"):].split("\n\n", 1)[0]

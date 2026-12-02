@@ -164,6 +164,104 @@ def _cover(text, terms, exact, phrases=(), when=False, light=(), number=False):
     return n
 
 
+# ---- "biggest or highest" questions (0.56.2) --------------------------------------------------------------------------
+# "What is the highest mountain in Africa?" shares as many words with "Mount Stanley ... the highest mountain in the
+# Democratic Republic of the Congo" and "Thabana Ntlenyana is the highest mountain in southern Africa" as with
+# Kilimanjaro, so word counts alone chose a narrower page. A superlative question names an area (Africa; the world
+# when it names none), and a page answers it only when its own superlative covers that same area.
+SUPER = {
+    "highest": ("highest", "tallest"), "tallest": ("tallest", "highest"), "largest": ("largest", "biggest"),
+    "biggest": ("biggest", "largest"), "longest": ("longest",), "deepest": ("deepest",), "oldest": ("oldest",),
+    "smallest": ("smallest",), "heaviest": ("heaviest",), "fastest": ("fastest",), "hardest": ("hardest",),
+    "lowest": ("lowest",), "hottest": ("hottest",), "coldest": ("coldest",), "driest": ("driest",),
+    "wettest": ("wettest",), "busiest": ("busiest",), "first": ("first",), "most": ("most",),
+    "youngest": ("youngest",), "shortest": ("shortest",), "widest": ("widest",), "richest": ("richest",),
+}
+_SUP_RE = "|".join(sorted(SUPER, key=len, reverse=True))
+_ENDS = r"(?=\s*(?:[?.!,;:]|$)|\s+(?:and|by|ever|today|that|to|still|currently|now|alive|who|which|with|for|as|is|was|" \
+        r"after|from|it|but|outside|since|until|or|has|had|have|according|while|where|when|than)\b)"
+_Q_SUP = re.compile(rf"\b(?:the\s+|world's\s+)({_SUP_RE})\s+((?:[a-z-]+\s+){{0,3}}?[a-z-]+?)"
+                    rf"(?:\s+(?:in|of|on)\s+(?:the\s+|all\s+)?([a-z][a-z' -]*?))?{_ENDS}")
+_WORLD = {"world", "earth", "planet", "any country", "all", "any", "all time", "the world", "world's", "any nation",
+          "all countries", "country", "nation"}
+_ORDINAL = re.compile(r"\b(?:second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+(?:st|nd|rd|th))[\s-]*$")
+_CUT = re.compile(r"[.;:!?()\[\]]|,\s|\s(?:and|but|while|which|who|that|with|at|by|after|since|until|from|as|than|"
+                  r"behind|ahead|followed|making|is|was|has|had)\s")
+_PREP = re.compile(r"\b(?:in|of|on|among)\s+(?:the\s+|all\s+|any\s+|both\s+)*([^\W\d_][\w' -]*)")
+
+def superlative(question):
+    """(word, noun, area) for a "biggest or highest" question, or None. area is None for the whole world:
+    "What is the highest mountain in Africa?" -> ("highest", "mountain", "africa"); "Who was the first woman to win a
+    Nobel Prize?" -> ("first", "woman", None)."""
+    q = (question or "").lower().replace("’", "'")
+    m = _Q_SUP.search(q)
+    if not m:
+        return None
+    noun = m.group(2).split()[-1]
+    if noun in STOP or noun in SUPER:
+        return None
+    area = (m.group(3) or "").strip() or None
+    if area and (area in _WORLD or area.replace("the ", "") in _WORLD):
+        area = None
+    return m.group(1), noun, area
+
+
+def _norm_area(a):
+    a = re.sub(r"^(?:the|all|any)\s+", "", (a or "").strip().lower())
+    return a
+
+
+def _noun_near(words, noun):
+    st = _stem(noun)[:max(4, len(_stem(noun)) - 1)]
+    return any(w.startswith(st) for w in words)
+
+
+def sup_mentions(text, sup, title=""):
+    """How a passage's own superlatives fit the question's: "good" when one names the same thing over the same area
+    ("the highest mountain in Africa", "the world's tallest waterfall"), "bad" when they all cover a narrower or other
+    area ("in southern Africa", "in the Democratic Republic of the Congo") or a lower rank ("second highest"), None
+    when it has none about the thing asked."""
+    if not sup:
+        return None
+    word, noun, area = sup
+    raw = (text or "").replace("\u2019", "'")
+    low = raw.lower()
+    want, tl = _norm_area(area), _norm_area(title)
+    good = bad = False
+    for m in re.finditer(rf"\b(?:{'|'.join(SUPER.get(word, (word,)))})\b", low):
+        pre = low[max(0, m.start() - 60):m.start()]
+        cut = _CUT.search(low, m.end(), m.end() + 160)
+        clause = low[m.end():cut.start() if cut else m.end() + 160]
+        pm = _PREP.search(clause)
+        head = re.findall(r"[^\W\d_][\w-]*", clause[:pm.start()] if pm else clause)[:6]
+        if not _noun_near(head, noun):
+            continue                       # "the tallest dog" doesn't answer "the tallest animal"
+        if _ORDINAL.search(pre) or re.search(r"\bone of the\s*$", pre):
+            bad = True
+            continue
+        scope = ""
+        poss = re.search(r"((?:[A-Z][\w.-]*\s+){0,3}[A-Za-z][\w.-]*)'s\s+(?:[\w-]+\s+){0,2}$",
+                         raw[max(0, m.start() - 60):m.start()])
+        if poss:
+            p = poss.group(1)
+            caps = re.findall(r"[A-Z][\w.-]*", p)
+            scope = _norm_area(" ".join(caps) if caps and p.split()[-1][0].isupper() else p.split()[-1])
+        elif pm:
+            scope = _norm_area([x.group(1) for x in _PREP.finditer(clause)][-1])
+        if scope in _WORLD or re.search(r"\b(?:ever|on earth|in the world|of any (?:country|nation)|of all time)\b",
+                                        clause):
+            scope = "world"
+        if not want:
+            if scope in ("", "world"):
+                good = True
+            else:
+                bad = True
+        elif scope == want or (not scope and tl == want) or scope.rstrip("s") == want.rstrip("s"):
+            good = True
+        elif scope:
+            bad = True
+    return "good" if good else ("bad" if bad else None)
+
 STOP = set("the a an of in on at to for is are was were be what who when where which how why does do did can could "
            "and or with from by about as it its that this than then there their into much many".split())
 
@@ -805,6 +903,7 @@ class Knowledge:
         exact = {t for t in terms if re.search(r"\d", t)}
         phrases, when = _phrases(question), bool(WHEN_Q.search(question or ""))
         number = bool(HOW_MUCH_Q.search(question or ""))
+        sup = superlative(question)
 
         def take(arts, pool, deep=False):
             for art in arts:
@@ -825,9 +924,13 @@ class Knowledge:
                 elif not (terms & title_terms) and sum(1 for t in terms if t in body) < max(1, len(terms) // 2):
                     continue                               # off-topic hit
                 text = self._focus(paras, terms, exact, chars, phrases=phrases, when=when, depth=80 if deep else 12,
-                                   number=number)
+                                   number=number, sup=sup)
                 cover = _cover(text, terms, exact, phrases, when, number=number)
-                pool.append((cover, len(pool), {"title": art["title"], "text": text}))
+                fit = sup_mentions(text, sup, art["title"])
+                # a page whose own superlative covers the area asked about answers it; one that only says "highest in
+                # southern Africa" or "second highest" doesn't, however many words it shares (0.56.2)
+                cover += 4 if fit == "good" else (-3 if fit == "bad" else 0)
+                pool.append((cover, len(pool), {"title": art["title"], "text": text, "fit": fit}))
 
         words = [w for w in re.findall(r"[A-Za-z0-9'-]+", question) if w.lower() not in STOP and len(w) > 2]
         caps = " ".join(w for w in words if w[0].isupper())          # names are the best title search
@@ -835,8 +938,14 @@ class Knowledge:
         # the article a name in the question points at is read to the end: "highest mountain in Spain" is answered
         # far down in Spain's geography, not in its intro (0.53.8)
         take(self.search(caps, limit=2) if caps else [], pool, deep=True)
-        take(self.meaning_articles(question, k=n + 3), pool)
+        # a superlative question reads more pages: the one that answers it is often fourth or fifth by meaning,
+        # behind pages about the highest mountain of one country (0.56.2)
+        take(self.meaning_articles(question, k=n + (9 if sup else 3)), pool)
         take(self.search(" ".join(words), limit=n + 1), pool)
+        if sup:
+            word, noun, area = sup
+            plural = noun if noun.endswith("s") else noun + "s"
+            take(self.search(f"List of {word} {plural}" + (f" in {area}" if area else ""), limit=1), pool)
         if not pool:
             for q in self.retry_queries(question)[:4]:
                 take(self.search(q, limit=2), pool)
@@ -846,11 +955,14 @@ class Knowledge:
         # United States?" found "United States" by name, but "Millard Fillmore ... the 13th president of the United
         # States" by meaning, and only that one answers it (0.53.7). Ties keep the order they were found in.
         pool.sort(key=lambda x: (-x[0], x[1]))
-        out = [p for _, _, p in pool[:n]]
+        if any(p["fit"] == "good" for _, _, p in pool):
+            # with a page that answers it in hand, a page about a narrower area only misleads the model (0.56.2)
+            pool = [x for x in pool if x[2]["fit"] != "bad"]
+        out = [{k: v for k, v in p.items() if k != "fit"} for _, _, p in pool[:n]]
         return out
 
     @staticmethod
-    def _focus(paras, terms, exact, chars, phrases=(), when=False, depth=12, number=False):
+    def _focus(paras, terms, exact, chars, phrases=(), when=False, depth=12, number=False, sup=None):
         """The article's first sentence, then its sentences that hold the most question words, in article order, up
         to chars. A long intro used to fill the whole passage: "highest mountain in Spain" got Spain's borders and
         never the sentence naming Teide (0.53.7)."""
@@ -865,7 +977,8 @@ class Knowledge:
         light = {t for t in terms if _has(first[2].lower(), t)}
 
         def score(x):
-            return _cover(x, terms, exact, phrases, when, light, number)
+            return _cover(x, terms, exact, phrases, when, light, number) + \
+                (3 if sup and sup_mentions(x, sup) == "good" else 0)
         if len(paras[0]) <= chars // 2:
             # a short intro goes in whole, as before
             head = [x for x in sents if x[0] == 0]
@@ -1006,6 +1119,43 @@ class Knowledge:
         low = (answer or "").lower()
         used = [t for t in titles if any(w in low for w in re.findall(r"[a-z0-9]{3,}", t.lower()))]
         return [{"title": f"Wikipedia: {t}", "kind": "wikipedia"} for t in (used or titles[:1])[:2]]
+
+    @staticmethod
+    def superlative_answer(block, question):
+        """The passage sentence that answers a "biggest or highest" question, said as an answer: "According to
+        Wikipedia's Mount Kilimanjaro article, it is the highest mountain in Africa ...". For when the model named
+        something the passages never mention, as with "Tannenberg Falls" (0.56.2). None when no sentence fits."""
+        sup = superlative(question)
+        if not sup or not block:
+            return None
+        for m in re.finditer(r"(?m)^- ([^:\n]{1,200}): (.*)$", block):
+            title, text = m.group(1).strip(), m.group(2)
+            for x in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])", text):
+                x = x.strip().strip(".").strip()
+                if x and x != "..." and sup_mentions(x, sup, title) == "good":
+                    x = re.sub(r"^\.\.\.\s*", "", x)
+                    if re.match(r"(?:It|He|She|They|This|Its|His|Her|Their)\b", x):
+                        return f"According to Wikipedia's {title} article, {x[0].lower()}{x[1:]}."
+                    return f"According to Wikipedia, {x}."
+        return None
+
+    @staticmethod
+    def names_held(block, answer, question=""):
+        """Stricter than supported(), for a "biggest or highest" answer whose subject is the whole answer: every name
+        it uses, the first word of a sentence too, must be in the passages ("Tannenberg Falls, Germany" shares only
+        "Falls" with them) (0.56.2). One miss is let go in an answer with four names or more."""
+        a = re.sub(r"\b(?:according to|from|per|as per) (?:the |a |an )?(?:offline )?(?:wikipedia|encyclopedia)\b",
+                   " ", answer or "", flags=re.I)
+        skip = {"according", "the", "this", "that", "it", "its", "in", "at", "an", "yes", "no", "wikipedia", "to",
+                "as", "while", "however", "although", "with", "and", "but", "there", "they", "she", "he", "his",
+                "her", "their", "currently", "today", "based", "from", "on", "of", "for", "by", "general", "knowledge"}
+        asked = (question or "").lower()
+        names = {w for w in re.findall(r"\b[A-Z][\w'-]{2,}\b", a) if w.lower() not in skip and w.lower() not in asked}
+        if not names:
+            return True
+        low = (block or "").lower()
+        miss = sum(1 for w in names if w.lower().rstrip("'s") not in low)
+        return miss == 0 or (len(names) >= 4 and miss <= 1)
 
     @staticmethod
     def supported(block, answer, question=""):

@@ -68,6 +68,12 @@ def make_zim(path):
         c.add_item(Page("Eiffel_Tower_(disambiguation)", "Eiffel Tower (disambiguation)",
                         "<p>The Eiffel Tower is a landmark in Paris. Eiffel Tower may also refer to other towers "
                         "built after it, such as the replica in Las Vegas or the Tokyo Tower.</p>"))
+        c.add_item(Page("Mount_Stanley", "Mount Stanley",
+                        "<p>Mount Stanley is a mountain in the Rwenzori range. It is the highest mountain of the "
+                        "Democratic Republic of the Congo and Uganda, and the third-highest mountain in Africa.</p>"))
+        c.add_item(Page("Mount_Kilimanjaro", "Mount Kilimanjaro",
+                        "<p>Mount Kilimanjaro is a dormant volcano in Tanzania. It is the highest mountain in Africa, "
+                        "at 5,895 metres.</p>"))
         c.add_item(Page("Chickpea", "Chickpea",
                         "<p>The chickpea or garbanzo bean is an annual legume of the family Fabaceae, grown for its "
                         "edible seeds which are high in protein.</p><p>Chickpeas are a key ingredient in hummus and "
@@ -190,6 +196,13 @@ async def main():
     assert ps and "330 metres" in ps[0]["text"], ps                     # intro + the paragraph with the answer
     ps = k2.passages("What is the population of Iceland?")              # the infobox holds the number (0.53.9)
     assert ps and ps[0]["title"] == "Iceland" and "2025 estimate: 389,444" in ps[0]["text"], ps
+    # by meaning, the narrower page comes first; its own superlative is for another area, so it drops out (0.56.2)
+    k2.meaning_articles = lambda q, k=5: [dict(k2.article("Mount Stanley"), score=0.88),
+                                          dict(k2.article("Mount Kilimanjaro"), score=0.87)]
+    ps = k2.passages("What is the highest mountain in Africa?", n=2)
+    del k2.meaning_articles
+    assert ps and ps[0]["title"] == "Mount Kilimanjaro" and all(p["title"] != "Mount Stanley" for p in ps), ps
+    assert "fit" not in ps[0], ps
     assert k2.passages("where did I put my tower key?") == []           # about the user: no encyclopedia
     ref = k2.reference_lines("What is a chickpea?")
     assert ref.startswith("REFERENCE (offline Wikipedia, 2026-10") and "legume" in ref, ref
