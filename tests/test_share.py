@@ -6,6 +6,7 @@ and model comparison on a schedule (#34). No network needed.
 import asyncio
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -49,7 +50,9 @@ def export_import():
     data = portable.export(a, app_version="t")
     s = json.dumps(data)
     check("export is JSON with a format tag", data["format"] == "home-mind-export" and data["counts"]["items"] >= 5)
-    check("secrets leave masked", "4821" not in s, [i["body"] for i in data["items"] if "PIN" in i["body"]])
+    # the PIN on its own, not as digits inside a timestamp or an id ("1796184821.3" made this fail now and then)
+    check("secrets leave masked", not re.search(r"(?<!\d)4821(?!\d)", s),
+          [i["body"] for i in data["items"] if "PIN" in i["body"]])
     check("house readings are left out", "Kitchen temperature" not in s)
     check("links travel with the notes", data["counts"]["links"] >= 1, data["counts"])
     check("secrets can be asked for", "4821" in json.dumps(portable.export(a, secrets=True)))
