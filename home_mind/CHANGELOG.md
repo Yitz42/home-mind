@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.58.0
+- **Wikipedia's word search works again.** With libzim 4 (what the add-on installs), full-text results come back as
+  objects, not paths, and every one was skipped, so the word search only ever returned the two title matches. A
+  question worded differently from an article's title ("Which cosmonaut flew Vostok 6?") now finds it by the words in
+  its body.
+- **A Wikipedia test with real questions.** The new `wiki` suite asks 147 general questions (half for tuning, half held
+  out) whose answering articles are known, and scores whether one of them was shown and, with a model, whether the
+  answer is right, with timings. Arms: `brain` (search only), `guess` (a model names articles first) and
+  `model+brain` (the model answers). Variants: `old` (word search before this fix), `now`, `rrf`, `hyde` and `both`.
+  Run it from `/api/tests` or the MCP `mind_run_test` tool with `"suite": "wiki"`.
+- **Two ways to search, off until the wiki suite shows they help:**
+  - Mixed search (`knowledge_wiki_fusion`): the name, guess, meaning and word searches give ranked titles that are
+    merged by reciprocal rank before any article is read; the usual word, superlative and narrower checks still decide
+    what is shown.
+  - Search with a made-up answer (`knowledge_wiki_hyde`, HyDE): the title-guess call also writes one sentence
+    answering the question, which is embedded as an article paragraph, averaged with the question and searched by
+    meaning. What it finds must share the question's words. Typed questions only (about 40 more tokens).
+
 ## 0.57.7
 - **"Are there any papers on dark energy?" gets papers.** "Are there any…" also reads like a question about a place
   nearby, and it got the nearest "energy" business 27 miles away. A question that asks for papers now gets the arXiv

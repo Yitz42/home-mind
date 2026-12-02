@@ -308,15 +308,23 @@ class WikiSense:
         with open(os.path.join(index_dir, "config.json")) as f:
             self.config = json.load(f)
         self.prefix = (self.config.get("instructions") or {}).get("query", "query: ")
+        # articles were embedded as "passage: ...": a written-out fake answer is a passage too (0.58.0)
+        self.data_prefix = (self.config.get("instructions") or {}).get("data", "passage: ")
         self.ann = IvfSq8(os.path.join(index_dir, "embeddings"))
         self.db_path = os.path.join(index_dir, "documents")
         self.encoder = Encoder(model_dir)
         nlist = self.ann.nlist
         self.nprobe = max(6, min(64, round(nlist / 32)))
 
-    def search(self, question, k=5, nprobe=None):
+    def search(self, question, k=5, nprobe=None, hyde=None):
+        """hyde: a short made-up answer written like an article (0.58.0). It is embedded as a passage and averaged with
+        the question's vector, as the HyDE paper does with its question, so a wrong guess can't pull the search
+        entirely off the question."""
         t0 = time.time()
         q = self.encoder.embed(self.prefix + (question or ""))
+        if hyde:
+            v = q + self.encoder.embed(self.data_prefix + hyde)
+            q = (v / (np.linalg.norm(v) or 1.0)).astype(np.float32)
         t1 = time.time()
         hits = self.ann.search(q, k=k, nprobe=nprobe or self.nprobe)
         t2 = time.time()

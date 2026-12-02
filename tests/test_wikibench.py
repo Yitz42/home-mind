@@ -1,0 +1,302 @@
+"""0.58.0: mixed search (the searches merged by reciprocal rank), searching with a made-up answer (HyDE), and the wiki
+bench that measures them on real questions. A tiny ZIM made here and scripted stand-ins for the meaning index and the
+model; the real comparison runs on the Home Assistant machine, where Wikipedia is."""
+import asyncio
+import json
+import os
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "home_mind", "rootfs", "app"))
+from homemind import knowledge as K  # noqa: E402
+from homemind import wikibench as WB  # noqa: E402
+from homemind import mind as M  # noqa: E402
+from homemind.knowledge import Knowledge, about_user  # noqa: E402
+
+FAILS = []
+
+
+def check(name, ok, info=None):
+    print(("ok   " if ok else "FAIL ") + name + ("" if ok or info is None else f"  {info}"))
+    if not ok:
+        FAILS.append(name)
+
+
+PAGES = [
+    ("Valentina_Tereshkova", "Valentina Tereshkova",
+     "<p>Valentina Tereshkova is a Russian former cosmonaut. In 1963 she became the first woman to fly in space, "
+     "aboard Vostok 6.</p>"),
+    ("Helen_Sharman", "Helen Sharman",
+     "<p>Helen Sharman is a British chemist who became the first British woman in space in 1991.</p>"),
+    ("Glowfern", "Glowfern", "<p>Glowfern is a glowing plant that grows in caves.</p>"),
+    ("Glowmoss", "Glowmoss", "<p>Glowmoss is a glowing plant that grows in caves.</p>"),
+    ("Laika", "Laika", "<p>Laika was a Soviet space dog who became the first animal to orbit the Earth, in 1957.</p>"),
+    ("Kitchen_sponge", "Kitchen sponge", "<p>A kitchen sponge is a cleaning tool made of foam.</p>"),
+]
+
+
+def make_zim(path):
+    from libzim.writer import Creator, Item, StringProvider, Hint
+
+    class Page(Item):
+        def __init__(self, p, title, body):
+            super().__init__()
+            self.p, self.t, self.b = p, title, body
+
+        def get_path(self):
+            return self.p
+
+        def get_title(self):
+            return self.t
+
+        def get_mimetype(self):
+            return "text/html"
+
+        def get_contentprovider(self):
+            # libzim leaves very short pages out of its full-text index: a second paragraph makes them searchable
+            filler = ("<p>This article is part of a small test encyclopedia. It has a history section, a description "
+                      "section and references, written so the search index has enough text to keep the page. "
+                      "Further reading and external links follow in the usual order for an encyclopedia article.</p>")
+            return StringProvider(f"<html><head><title>{self.t}</title></head><body>{self.b}{filler}</body></html>")
+
+        def get_hints(self):
+            return {Hint.FRONT_ARTICLE: True}
+
+    with Creator(path).config_indexing(True, "eng") as c:
+        c.set_mainpath(PAGES[0][0])
+        c.add_metadata("Title", "test")
+        c.add_metadata("Language", "eng")
+        for p in PAGES:
+            c.add_item(Page(*p))
+
+
+class Sense:                                  # stands in for WikiSense; remembers each search and its made-up answer
+    def __init__(self, hits, hyde_hits=None):
+        self.hits, self.hyde_hits, self.asked = hits, hyde_hits or [], []
+
+    def search(self, q, k=5, hyde=None, **kw):
+        self.asked.append((q, hyde))
+        return (self.hyde_hits if hyde else self.hits)[:k]
+
+
+class Fake:
+    def __init__(self, fn):
+        self.fn, self.calls = fn, []
+        self.type, self.cfg, self.name = "ollama", {"url": "http://localhost:11434"}, "small"
+
+    def endpoint(self):
+        return ("localhost", 11434)
+
+    async def chat(self, system, messages, max_tokens=800, temperature=0.2, cache_until=None):
+        self.calls.append({"system": system, "messages": messages, "max_tokens": max_tokens})
+        return {"text": self.fn(system, messages), "ms": 1}
+
+
+class Models:
+    def __init__(self, m):
+        self.models = {"small": m}
+
+    def get(self, n):
+        return self.models[n]
+
+    def up(self, n):
+        return None
+
+
+async def main():
+    d = tempfile.mkdtemp()
+    kd = os.path.join(d, "knowledge")
+    os.makedirs(kd)
+    make_zim(os.path.join(kd, "wikipedia_en_all_nopic_2026-10.zim"))
+    kn = Knowledge(d, {})
+    check("options: mixed search and made-up answers are off unless switched on", not kn.fusion and not kn.hyde)
+    check("options: they read from the add-on options",
+          Knowledge(tempfile.mkdtemp(), {"knowledge_wiki_fusion": True, "knowledge_wiki_hyde": True}).fusion)
+
+    # ---- libzim 4's full-text results are objects, not paths: before 0.58.0 every one was skipped -------------------
+    check("search: the full-text index is used (a word only in the body finds the page)",
+          [a["title"] for a in kn.search("cosmonaut", 3)] == ["Valentina Tereshkova"], kn.search("cosmonaut", 3))
+    check("search: fulltext=False is the old title-only search", kn.search("cosmonaut", 3, fulltext=False) == [])
+    check("passages: so a question in other words than the title finds it",
+          any(p["title"] == "Valentina Tereshkova" for p in kn.passages("Which cosmonaut flew Vostok 6?")))
+
+    # ---- ranked(): titles in search order, nothing read ------------------------------------------------------------
+    opened = []
+    real_text = kn._text
+    kn._text = lambda raw: (opened.append(1), real_text(raw))[1]
+    r = kn.ranked("glowing plant caves", 5)
+    check("ranked: titles and paths from the word search", {x["title"] for x in r} >= {"Glowfern", "Glowmoss"}, r)
+    check("ranked: no article is read", opened == [], len(opened))
+    kn._text = real_text
+
+    # ---- mixed search -------------------------------------------------------------------------------------------------
+    q = "Which glowing plant grows in caves?"
+    kn.sense = Sense([{"title": "Glowmoss", "text": "Glowmoss is a glowing plant that grows in caves.", "score": 0.9}])
+    ps = kn.passages(q, fusion=True)
+    lf = getattr(kn, "last_fusion", [])
+    check("fusion: a page found by meaning and by words ranks above one found by words alone",
+          lf and lf[0][0] == "Glowmoss" and set(lf[0][2]) >= {"meaning", "word"}, lf)
+    check("fusion: the same tie in cover is broken by the merged rank", ps and ps[0]["title"] == "Glowmoss", ps)
+    kn.sense = Sense([{"title": "Glowfern", "text": "Glowfern is a glowing plant that grows in caves.", "score": 0.9}])
+    ps = kn.passages(q, fusion=True)
+    check("fusion: and the other way round", ps and ps[0]["title"] == "Glowfern", ps)
+
+    kn.sense = Sense([{"title": "Valentina Tereshkova", "text": "Valentina Tereshkova is a Russian former cosmonaut.",
+                       "score": 0.88},
+                      {"title": "Helen Sharman", "text": "Helen Sharman is a British chemist.", "score": 0.87}])
+    for fusion in (False, True):
+        ps = kn.passages("Who was the first woman in space?", fusion=fusion)
+        check(f"fusion={fusion}: the narrower page still drops out (first British woman)",
+              ps and ps[0]["title"] == "Valentina Tereshkova" and all(p["title"] != "Helen Sharman" for p in ps), ps)
+    ps = kn.passages("Which annual legume?", fusion=True, guesses=["Laika"])
+    check("fusion: a guessed page that doesn't hold the question's words is still dropped",
+          all(p["title"] != "Laika" for p in ps), ps)
+    kn.sense = Sense([])
+    ps = kn.passages("Which dog first went into orbit around the Earth?", fusion=True, guesses=["Laika"])
+    check("fusion: a guessed page that holds them is kept", ps and ps[0]["title"] == "Laika", ps)
+    check("fusion: never for the user's own things", kn.passages("where did I put my kitchen sponge?", fusion=True) == [])
+    kn.fusion = True
+    ps = kn.passages("Which glowing plant grows in caves?")
+    check("fusion: the option turns it on for every search", getattr(kn, "last_fusion", None) and ps, ps)
+    kn.fusion = False
+    kn.last_fusion = None
+    kn.passages("Which glowing plant grows in caves?")
+    check("fusion: off, the old path runs", kn.last_fusion is None)
+    old = K.FUSE_READ
+    K.FUSE_READ = 1
+    kn.sense = Sense([{"title": t, "text": "", "score": 0.84} for t in ("Kitchen sponge", "Helen Sharman", "Laika")])
+    kn.passages("Which glowing plant grows in caves?", fusion=True)
+    check("fusion: only the best FUSE_READ merged pages are listed as read", len(kn.last_fusion) == 1, kn.last_fusion)
+    K.FUSE_READ = old
+
+    # ---- made-up answer (HyDE) --------------------------------------------------------------------------------------
+    q = "Which cosmonaut was the first woman to orbit?"
+    fake = "Valentina Tereshkova was the first woman in space, in 1963."
+    kn.sense = Sense([], hyde_hits=[{"title": "Valentina Tereshkova", "text": "", "score": 0.91},
+                                    {"title": "Kitchen sponge", "text": "", "score": 0.95}])
+    for fusion in (False, True):
+        kn.sense.asked = []
+        ps = kn.passages(q, hyde=fake, fusion=fusion)
+        check(f"hyde fusion={fusion}: meaning search is run with the made-up answer",
+              (q, fake) in kn.sense.asked and (q, None) in kn.sense.asked, kn.sense.asked)
+        check(f"hyde fusion={fusion}: a page it finds that holds the question's words is kept",
+              any(p["title"] == "Valentina Tereshkova" for p in ps), ps)
+        check(f"hyde fusion={fusion}: a page it finds that doesn't is dropped, however close",
+              all(p["title"] != "Kitchen sponge" for p in ps), ps)
+    kn.sense.asked = []
+    kn.passages(q, hyde="ok")
+    check("hyde: a reply too short to be a sentence isn't searched", all(h is None for _, h in kn.sense.asked))
+    kn.sense = None
+    check("hyde: no meaning index, nothing breaks", isinstance(kn.passages(q, hyde=fake, fusion=True), list))
+    ref = kn.reference_lines("Which cosmonaut was the first woman in space?", (), fake)
+    check("reference_lines passes the made-up answer on", "REFERENCE (offline Wikipedia" in ref, ref[:200])
+
+    # the real encoder: the made-up answer is embedded as a passage and averaged with the question
+    from homemind.wikisense import WikiSense
+    data = os.path.join(HERE, "data", "wikisense")
+    ws = WikiSense(os.path.join(data, "index"), os.path.join(data, "model"))
+    seen = []
+    real_embed = ws.encoder.embed
+    ws.encoder.embed = lambda t: (seen.append(t), real_embed(t))[1]
+    a = ws.search("salmon egg", k=3)
+    b = ws.search("salmon egg", k=3, hyde="Salmon eggs are laid in gravel nests in rivers.")
+    check("wikisense: the made-up answer gets the index's passage prefix",
+          ws.data_prefix == "passage: " and seen[-1] == "passage: Salmon eggs are laid in gravel nests in rivers."
+          and seen[-2] == "query: salmon egg", seen)
+    check("wikisense: and changes the search", a and b and [x["score"] for x in a] != [x["score"] for x in b], (a, b))
+
+    # ---- the guess call writes the made-up answer ---------------------------------------------------------------------
+    def reply(system, messages):
+        if "Wikipedia article titles" in system:
+            return ('{"titles": ["Valentina Tereshkova"], "answer": "Valentina Tereshkova was the first woman in space."}'
+                    if "answer" in system.split("Reply with JSON")[1] else '{"titles": ["Valentina Tereshkova"]}')
+        return "Valentina Tereshkova, in 1963, according to Wikipedia."
+    small = Fake(reply)
+    mind = M.Mind(tempfile.mkdtemp(), Models(small))
+    t, f = await mind._guess("small", "Who was the first woman in space?", False, hyde=True)
+    check("guess: titles and a one-sentence answer from one call", t == ["Valentina Tereshkova"] and
+          f and f.startswith("Valentina") and len(small.calls) == 1 and small.calls[0]["max_tokens"] >= 120, (t, f))
+    t, f = await mind._guess("small", "Who was the first woman in space?", False, hyde=False)
+    check("guess: without hyde, titles only (as before)", t == ["Valentina Tereshkova"] and f is None, (t, f))
+    t, f = await mind._guess("small", "where did I put my keys?", False, hyde=True)
+    check("guess: not for questions that aren't general facts", t == [] and f is None)
+    small.fn = lambda s, m: "not json"
+    t, f = await mind._guess("small", "Who was the first woman in space?", False, hyde=True)
+    check("guess: a bad reply means no guesses and no answer", t == [] and f is None)
+    small.fn = reply
+
+    # ---- the question set ---------------------------------------------------------------------------------------------
+    qs = WB.questions("all")
+    ids = [q["id"] for q in qs]
+    check("questions: 147, ids unique", len(qs) == 147 and len(set(ids)) == len(ids), len(qs))
+    tune, test = WB.questions("tune"), WB.questions("test")
+    check("questions: tune and test split them in half, with no overlap",
+          abs(len(tune) - len(test)) <= 1 and not {q["id"] for q in tune} & {q["id"] for q in test})
+    check("questions: every one has an article and an answer, and is a general question",
+          all(q["gold"] and q["answer"] and not about_user(q["q"]) for q in qs),
+          [q["q"] for q in qs if about_user(q["q"])])
+    check("questions: every kind is in both halves",
+          {q["kind"] for q in tune} == {q["kind"] for q in test} == {"fact", "first", "super", "paraphrase", "explain",
+                                                                      "obscure"})
+    check("answer check: accents and case don't matter, word starts do",
+          WB.names_it("It was Gabriel García Márquez.", ["Marquez"]) and WB.names_it("BÍRÓ", ["Biro"]) and
+          not WB.names_it("Nobelium", ["Nobel prize"]) and not WB.names_it("Maribel", ["Bell"]))
+
+    # ---- the bench on the tiny ZIM ------------------------------------------------------------------------------------
+    qfile = os.path.join(tempfile.mkdtemp(), "q.json")
+    json.dump({"questions": [
+        {"id": "t1", "split": "test", "kind": "first", "q": "Who was the first woman in space?",
+         "gold": ["Valentina Tereshkova"], "answer": ["Tereshkova"]},
+        {"id": "t2", "split": "test", "kind": "paraphrase", "q": "Which glowing plant grows in caves?",
+         "gold": ["Glowfern", "Glowmoss"], "answer": ["Glow"]},
+        {"id": "t3", "split": "tune", "kind": "first", "q": "Who was the first animal to orbit the Earth?",
+         "gold": ["Laika"], "answer": ["Laika"]}]}, open(qfile, "w"))
+    WB.PATH = qfile
+    mind.knowledge = kn
+    kn.sense = Sense([])
+    det, s = await WB.bench(mind, kn, None, "brain", "now", "test")
+    check("bench brain: search only, scored on whether an answering page was shown",
+          s["n"] == 2 and s["gold_shown"] == 1.0 and s["accuracy"] == 1.0 and "guesses" not in det[0], (s, det))
+    det, s = await WB.bench(mind, kn, "small", "guess", "both", "test")
+    check("bench guess+both: the model's titles and made-up answer are used",
+          det[0]["guesses"] == ["Valentina Tereshkova"] and det[0].get("fake") and s["gold_shown"] == 1.0, det)
+    det, s = await WB.bench(mind, kn, "small", "model+brain", "rrf", "all")
+    check("bench model+brain: the answer is scored against the answer strings",
+          s["n"] == 3 and det[0]["correct"] and not det[1]["correct"] and "Tereshkova" in det[0]["answer"], det)
+    check("bench: summary by kind and timings", set(s["by_type"]) == {"first", "paraphrase"} and "ms_search_avg" in s)
+    for bad in [dict(arm="nope"), dict(variant="fast"), dict(arm="brain", variant="hyde"), dict(arm="guess")]:
+        try:
+            await WB.bench(mind, kn, None, bad.get("arm", "brain"), bad.get("variant", "now"), "test")
+            check(f"bench: refuses {bad}", False)
+        except ValueError:
+            check(f"bench: refuses {bad}", True)
+
+    # ---- through start_test, as /api/tests and the MCP tool call it ----------------------------------------------------
+    run = mind.start_test("wiki", "model+brain", "small", n=2, variant="both", split="test")
+    await mind.jobs[run["id"]]["task"]
+    got = mind.store.run(run["id"])
+    check("start_test: a wiki run is saved like the other suites",
+          got["status"] == "done" and got["suite"] == "wiki" and got["config"]["variant"] == "both"
+          and got["summary"]["n"] == 2 and len(got["details"]) == 2, got.get("summary"))
+    for args, kw in [(("wiki", "brain"), {"variant": "hyde"}), (("wiki", "brain"), {"split": "train"}),
+                     (("wiki", "guess"), {})]:
+        try:
+            mind.start_test(*args, **kw)
+            check(f"start_test: refuses {args} {kw}", False)
+        except ValueError:
+            check(f"start_test: refuses {args} {kw}", True)
+    mind.knowledge = None
+    try:
+        mind.start_test("wiki", "brain")
+        check("start_test: no Wikipedia, a clear error", False)
+    except ValueError as e:
+        check("start_test: no Wikipedia, a clear error", "Wikipedia" in str(e), str(e))
+
+    if FAILS:
+        print(f"{len(FAILS)} FAILED")
+        sys.exit(1)
+    print("WIKIBENCH OK")
+
+
+asyncio.run(main())

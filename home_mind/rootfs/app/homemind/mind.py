@@ -1096,8 +1096,10 @@ class Mind:
                 if gm in (None, "auto"):          # the router picks the answering model later, from the hits
                     chain, _ = self.routed(question, hits, voice)
                     gm = (chain or self._chain(None) or [None])[0]
-                guesses = await self._guess_titles(gm, question, voice) if gm else []
-                ref = await asyncio.to_thread(kn.reference_lines, question, guesses)
+                # the made-up answer for meaning search costs about 40 more tokens: typed questions only (0.58.0)
+                guesses, fake = await self._guess(gm, question, voice, hyde=bool(getattr(kn, "hyde", False))
+                                                  and not voice) if gm else ([], None)
+                ref = await asyncio.to_thread(kn.reference_lines, question, guesses, fake)
             except Exception:  # noqa: BLE001
                 ref = ""
             if ref:
@@ -1157,6 +1159,34 @@ class Mind:
     GUESS_SYSTEM = ("Name up to 3 exact English Wikipedia article titles most likely to answer the question, the "
                     "article about the answer itself first (for \"Who was the first woman in space?\": "
                     "\"Valentina Tereshkova\"). Reply with JSON only: {\"titles\": [\"...\"]}.")
+
+    GUESS_HYDE_SYSTEM = (
+        "Name up to 3 exact English Wikipedia article titles most likely to answer the question, the article about the "
+        "answer itself first (for \"Who was the first woman in space?\": \"Valentina Tereshkova\"), and write the "
+        "answer as one short sentence the way a Wikipedia article would state it. The sentence is only used to search, "
+        "so give your best guess. Reply with JSON only: {\"titles\": [\"...\"], \"answer\": \"...\"}.")
+
+    async def _guess(self, model, question, voice=False, hyde=False):
+        """0.58.0: (titles, made-up answer). With hyde the same call also writes a one-sentence answer, which
+        knowledge searches by meaning (HyDE); without it this is _guess_titles with no answer."""
+        if not hyde:
+            return await self._guess_titles(model, question, voice), None
+        from .knowledge import guess_worthy
+        if not guess_worthy(question):
+            return [], None
+        try:
+            r = await asyncio.wait_for(self.models.get(model).chat(
+                self.GUESS_HYDE_SYSTEM, [{"role": "user", "content": question}], max_tokens=140, temperature=0),
+                2.5 if voice else 8)
+            j = parse_json(r["text"]) or {}
+        except Exception as e:  # noqa: BLE001
+            log.info("title guess: %s", e)
+            return [], None
+        titles = [str(t).strip() for t in (j.get("titles") or []) if isinstance(t, str) and t.strip()][:3]
+        fake = j.get("answer") if isinstance(j.get("answer"), str) else None
+        fake = fake.strip()[:500] if fake and fake.strip() else None
+        log.info("title guesses for %r: %s; answer: %r", question[:80], titles, (fake or "")[:120])
+        return titles, fake
 
     async def _guess_titles(self, model, question, voice=False):
         """0.57.0: the model's guesses at which articles answer a general fact question. They are only places to
@@ -2231,7 +2261,9 @@ class Mind:
 
     # ---- tests --------------------------------------------------------------------------------------------------------
     def start_test(self, suite, arm="brain", model=None, seed=None, n=None, ingest="raw", keyed=False, expand=False,
-                   order="default", notes_first=False):
+                   order="default", notes_first=False, variant=None, split=None):
+        if suite == "wiki":
+            return self._start_wiki(arm, model, n, variant or "now", split or "test")
         if suite in ("think", "think-wide", "project", "project-wide", "project-hard") and \
                 getattr(self, "thinker", None) is not None:
             if suite in ("project", "project-wide", "project-hard"):
@@ -2268,6 +2300,49 @@ class Mind:
         task = asyncio.get_running_loop().create_task(self._run_test(run))
         self.jobs[run["id"]] = {"task": task, "run": run}
         task.add_done_callback(lambda _t, rid=run["id"]: self.jobs.pop(rid, None))    # finished runs live in the db
+        return run
+
+    def _start_wiki(self, arm, model, n, variant, split):
+        """The wiki bench (wikibench.py) in the background, saved like the other suites (0.58.0)."""
+        from . import wikibench as WB
+        kn = getattr(self, "knowledge", None)
+        if WB.ARMS.get(arm) is None:
+            raise ValueError(f"arm for the wiki suite is one of {', '.join(WB.ARMS)}")
+        if variant not in WB.VARIANTS:
+            raise ValueError(f"variant for the wiki suite is one of {', '.join(WB.VARIANTS)}")
+        if split not in ("tune", "test", "all"):
+            raise ValueError("split for the wiki suite is tune, test or all")
+        if WB.ARMS[arm] != "brain" and not model:
+            raise ValueError(f"arm {arm} needs a model")
+        if variant in ("hyde", "both") and WB.ARMS[arm] == "brain":
+            raise ValueError("the hyde variants need a model (arm guess or model+brain)")
+        if kn is None or not getattr(kn, "archive", None):
+            raise ValueError("the wiki suite needs offline Wikipedia downloaded")
+        run = {"id": uuid.uuid4().hex[:10], "ts": time.time(), "suite": "wiki", "arm": arm,
+               "model": model if WB.ARMS[arm] != "brain" else None, "seed": 0, "status": "running",
+               "config": {"variant": variant, "split": split, "n": int(n) if n else None,
+                          "meaning_ready": getattr(kn, "sense", None) is not None},
+               "summary": {}, "details": []}
+        self.store.save_run(run)
+
+        def progress(details):
+            run["details"] = details
+            if len(details) % 10 == 0:
+                self.store.save_run(run)
+
+        async def go():
+            try:
+                details, summary = await WB.bench(self, kn, run["model"], arm, variant, split, n, progress)
+                run.update(details=details, summary=summary, status="done")
+            except Exception as e:  # noqa: BLE001 - recorded on the run
+                run["status"] = "error"
+                run["summary"]["error"] = f"{type(e).__name__}: {e}"[:500]
+            self.store.save_run(run)
+            self.store.log("test", None, run=run["id"], suite="wiki", arm=arm, model=run["model"],
+                           status=run["status"], summary=run["summary"])
+        task = asyncio.get_running_loop().create_task(go())
+        self.jobs[run["id"]] = {"task": task, "run": run}
+        task.add_done_callback(lambda _t, rid=run["id"]: self.jobs.pop(rid, None))
         return run
 
     async def run_test_now(self, *a, **kw):

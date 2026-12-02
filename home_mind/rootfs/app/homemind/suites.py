@@ -2132,4 +2132,9 @@ SUITE_INFO = {
     "hard2": "counting, lists, comparing, summaries; last week, this morning, dates, since, weeks ago, before X, first "
              "time, scheduled changes; implied and group changes, units, negatives; injection, guesses vs stated, "
              "corrections, forget; scored per type",
+    "wiki": "offline Wikipedia on 147 real general questions with the articles that answer them (wikibench.py): "
+            "arm brain (search only), guess (a model names the articles first) or model+brain (the model answers); "
+            "variant old (word search before the 0.58.0 fix), now, rrf (searches merged by rank), hyde (searched with "
+            "a made-up answer) or both; split tune or test. Scores gold_shown (an answering page was shown) and, for "
+            "model+brain, the answer",
 }

@@ -1,0 +1,1874 @@
+{
+ "about": "Wikipedia retrieval bench (0.58.0): general questions with the English Wikipedia article(s) that answer them and answer strings, any of which counts. Half tune, half test: tune on tune, report test.",
+ "questions": [
+  {
+   "id": "w001",
+   "split": "tune",
+   "kind": "fact",
+   "q": "When was the Golden Gate Bridge opened?",
+   "gold": [
+    "Golden Gate Bridge"
+   ],
+   "answer": [
+    "1937"
+   ]
+  },
+  {
+   "id": "w002",
+   "split": "test",
+   "kind": "fact",
+   "q": "What is the capital of Australia?",
+   "gold": [
+    "Canberra"
+   ],
+   "answer": [
+    "Canberra"
+   ]
+  },
+  {
+   "id": "w003",
+   "split": "tune",
+   "kind": "fact",
+   "q": "How tall is Mount Everest?",
+   "gold": [
+    "Mount Everest"
+   ],
+   "answer": [
+    "8,848",
+    "8848",
+    "8,849",
+    "8849",
+    "29,0"
+   ]
+  },
+  {
+   "id": "w004",
+   "split": "test",
+   "kind": "fact",
+   "q": "Who wrote Pride and Prejudice?",
+   "gold": [
+    "Pride and Prejudice",
+    "Jane Austen"
+   ],
+   "answer": [
+    "Austen"
+   ]
+  },
+  {
+   "id": "w005",
+   "split": "tune",
+   "kind": "fact",
+   "q": "What year did the Berlin Wall fall?",
+   "gold": [
+    "Berlin Wall",
+    "Fall of the Berlin Wall"
+   ],
+   "answer": [
+    "1989"
+   ]
+  },
+  {
+   "id": "w006",
+   "split": "test",
+   "kind": "fact",
+   "q": "Who painted the Mona Lisa?",
+   "gold": [
+    "Mona Lisa",
+    "Leonardo da Vinci"
+   ],
+   "answer": [
+    "Leonardo"
+   ]
+  },
+  {
+   "id": "w007",
+   "split": "tune",
+   "kind": "fact",
+   "q": "What is the chemical symbol for gold?",
+   "gold": [
+    "Gold"
+   ],
+   "answer": [
+    "Au"
+   ]
+  },
+  {
+   "id": "w008",
+   "split": "test",
+   "kind": "fact",
+   "q": "How many bones are in the adult human body?",
+   "gold": [
+    "Human skeleton",
+    "List of bones of the human skeleton"
+   ],
+   "answer": [
+    "206"
+   ]
+  },
+  {
+   "id": "w009",
+   "split": "tune",
+   "kind": "fact",
+   "q": "Who was the 16th president of the United States?",
+   "gold": [
+    "Abraham Lincoln"
+   ],
+   "answer": [
+    "Lincoln"
+   ]
+  },
+  {
+   "id": "w010",
+   "split": "test",
+   "kind": "fact",
+   "q": "What language is spoken in Brazil?",
+   "gold": [
+    "Brazil",
+    "Portuguese language",
+    "Brazilian Portuguese"
+   ],
+   "answer": [
+    "Portuguese"
+   ]
+  },
+  {
+   "id": "w011",
+   "split": "tune",
+   "kind": "super",
+   "q": "What is the longest river in Africa?",
+   "gold": [
+    "Nile"
+   ],
+   "answer": [
+    "Nile"
+   ]
+  },
+  {
+   "id": "w012",
+   "split": "test",
+   "kind": "super",
+   "q": "What is the largest planet in the Solar System?",
+   "gold": [
+    "Jupiter"
+   ],
+   "answer": [
+    "Jupiter"
+   ]
+  },
+  {
+   "id": "w013",
+   "split": "tune",
+   "kind": "first",
+   "q": "Who discovered penicillin?",
+   "gold": [
+    "Alexander Fleming",
+    "Penicillin",
+    "History of penicillin"
+   ],
+   "answer": [
+    "Fleming"
+   ]
+  },
+  {
+   "id": "w014",
+   "split": "test",
+   "kind": "first",
+   "q": "Who invented the telephone?",
+   "gold": [
+    "Alexander Graham Bell",
+    "Invention of the telephone",
+    "Telephone"
+   ],
+   "answer": [
+    "Bell"
+   ]
+  },
+  {
+   "id": "w015",
+   "split": "tune",
+   "kind": "first",
+   "q": "Who was the first woman in space?",
+   "gold": [
+    "Valentina Tereshkova"
+   ],
+   "answer": [
+    "Tereshkova"
+   ]
+  },
+  {
+   "id": "w016",
+   "split": "test",
+   "kind": "first",
+   "q": "Who was the first person to walk on the Moon?",
+   "gold": [
+    "Neil Armstrong",
+    "Apollo 11"
+   ],
+   "answer": [
+    "Armstrong"
+   ]
+  },
+  {
+   "id": "w017",
+   "split": "tune",
+   "kind": "super",
+   "q": "What is the highest mountain in Africa?",
+   "gold": [
+    "Mount Kilimanjaro"
+   ],
+   "answer": [
+    "Kilimanjaro"
+   ]
+  },
+  {
+   "id": "w018",
+   "split": "test",
+   "kind": "super",
+   "q": "What is the smallest country in the world?",
+   "gold": [
+    "Vatican City"
+   ],
+   "answer": [
+    "Vatican"
+   ]
+  },
+  {
+   "id": "w019",
+   "split": "tune",
+   "kind": "super",
+   "q": "What is the deepest lake in the world?",
+   "gold": [
+    "Lake Baikal"
+   ],
+   "answer": [
+    "Baikal"
+   ]
+  },
+  {
+   "id": "w020",
+   "split": "test",
+   "kind": "paraphrase",
+   "q": "Which planet is closest to the Sun?",
+   "gold": [
+    "Mercury (planet)"
+   ],
+   "answer": [
+    "Mercury"
+   ]
+  },
+  {
+   "id": "w021",
+   "split": "tune",
+   "kind": "paraphrase",
+   "q": "What is the hardest natural material?",
+   "gold": [
+    "Diamond"
+   ],
+   "answer": [
+    "diamond"
+   ]
+  },
+  {
+   "id": "w022",
+   "split": "test",
+   "kind": "fact",
+   "q": "When did the Titanic sink?",
+   "gold": [
+    "Titanic",
+    "Sinking of the Titanic"
+   ],
+   "answer": [
+    "1912"
+   ]
+  },
+  {
+   "id": "w023",
+   "split": "tune",
+   "kind": "fact",
+   "q": "Who composed The Four Seasons?",
+   "gold": [
+    "The Four Seasons (Vivaldi)",
+    "Antonio Vivaldi"
+   ],
+   "answer": [
+    "Vivaldi"
+   ]
+  },
+  {
+   "id": "w024",
+   "split": "test",
+   "kind": "fact",
+   "q": "What is the currency of Japan?",
+   "gold": [
+    "Japanese yen",
+    "Japan"
+   ],
+   "answer": [
+    "yen"
+   ]
+  },
+  {
+   "id": "w025",
+   "split": "tune",
+   "kind": "fact",
+   "q": "Who developed the theory of general relativity?",
+   "gold": [
+    "General relativity",
+    "Albert Einstein"
+   ],
+   "answer": [
+    "Einstein"
+   ]
+  },
+  {
+   "id": "w026",
+   "split": "test",
+   "kind": "super",
+   "q": "What is the tallest building in the world?",
+   "gold": [
+    "Burj Khalifa",
+    "List of tallest buildings"
+   ],
+   "answer": [
+    "Burj Khalifa"
+   ]
+  },
+  {
+   "id": "w027",
+   "split": "tune",
+   "kind": "super",
+   "q": "What is the longest river in South America?",
+   "gold": [
+    "Amazon River"
+   ],
+   "answer": [
+    "Amazon"
+   ]
+  },
+  {
+   "id": "w028",
+   "split": "test",
+   "kind": "first",
+   "q": "Who was the first emperor of Rome?",
+   "gold": [
+    "Augustus"
+   ],
+   "answer": [
+    "Augustus"
+   ]
+  },
+  {
+   "id": "w029",
+   "split": "tune",
+   "kind": "fact",
+   "q": "In what year did World War I begin?",
+   "gold": [
+    "World War I"
+   ],
+   "answer": [
+    "1914"
+   ]
+  },
+  {
+   "id": "w030",
+   "split": "test",
+   "kind": "fact",
+   "q": "Where is Machu Picchu?",
+   "gold": [
+    "Machu Picchu"
+   ],
+   "answer": [
+    "Peru"
+   ]
+  },
+  {
+   "id": "w031",
+   "split": "tune",
+   "kind": "fact",
+   "q": "Who founded Microsoft?",
+   "gold": [
+    "Microsoft",
+    "Bill Gates"
+   ],
+   "answer": [
+    "Gates",
+    "Allen"
+   ]
+  },
+  {
+   "id": "w032",
+   "split": "test",
+   "kind": "fact",
+   "q": "What is the speed of light in a vacuum?",
+   "gold": [
+    "Speed of light"
+   ],
+   "answer": [
+    "299,792",
+    "299792",
+    "300,000",
+    "186,000",
+    "186,282"
+   ]
+  },
+  {
+   "id": "w033",
+   "split": "tune",
+   "kind": "fact",
+   "q": "Who wrote One Hundred Years of Solitude?",
+   "gold": [
+    "One Hundred Years of Solitude",
+    "Gabriel García Márquez"
+   ],
+   "answer": [
+    "Marquez"
+   ]
+  },
+  {
+   "id": "w034",
+   "split": "test",
+   "kind": "super",
+   "q": "What is the largest ocean?",
+   "gold": [
+    "Pacific Ocean"
+   ],
+   "answer": [
+    "Pacific"
+   ]
+  },
+  {
+   "id": "w035",
+   "split": "tune",
+   "kind": "fact",
+   "q": "When was UMBC founded?",
+   "gold": [
+    "University of Maryland, Baltimore County"
+   ],
+   "answer": [
+    "1966"
+   ]
+  },
+  {
+   "id": "w036",
+   "split": "test",
+   "kind": "fact",
+   "q": "Which element has atomic number 1?",
+   "gold": [
+    "Hydrogen"
+   ],
+   "answer": [
+    "hydrogen"
+   ]
+  },
+  {
+   "id": "w037",
+   "split": "tune",
+   "kind": "fact",
+   "q": "What is the capital of Canada?",
+   "gold": [
+    "Ottawa"
+   ],
+   "answer": [
+    "Ottawa"
+   ]
+  },
+  {
+   "id": "w038",
+   "split": "test",
+   "kind": "first",
+   "q": "Who was the first woman to win a Nobel Prize?",
+   "gold": [
+    "Marie Curie"
+   ],
+   "answer": [
+    "Curie"
+   ]
+  },
+  {
+   "id": "w039",
+   "split": "tune",
+   "kind": "paraphrase",
+   "q": "Which scientist proposed the three laws of motion?",
+   "gold": [
+    "Isaac Newton",
+    "Newton's laws of motion"
+   ],
+   "answer": [
+    "Newton"
+   ]
+  },
+  {
+   "id": "w040",
+   "split": "test",
+   "kind": "paraphrase",
+   "q": "Which planet is called the red planet?",
+   "gold": [
+    "Mars"
+   ],
+   "answer": [
+    "Mars"
+   ]
+  },
+  {
+   "id": "w041",
+   "split": "tune",
+   "kind": "paraphrase",
+   "q": "Which queen reigned over the United Kingdom for 70 years?",
+   "gold": [
+    "Elizabeth II"
+   ],
+   "answer": [
+    "Elizabeth"
+   ]
+  },
+  {
+   "id": "w042",
+   "split": "test",
+   "kind": "paraphrase",
+   "q": "What organ pumps blood through the body?",
+   "gold": [
+    "Heart"
+   ],
+   "answer": [
+    "heart"
+   ]
+  },
+  {
+   "id": "w043",
+   "split": "tune",
+   "kind": "paraphrase",
+   "q": "What gas do plants take in from the air for photosynthesis?",
+   "gold": [
+    "Photosynthesis",
+    "Carbon dioxide"
+   ],
+   "answer": [
+    "carbon dioxide",
+    "CO2",
+    "CO₂"
+   ]
+  },
+  {
+   "id": "w044",
+   "split": "test",
+   "kind": "paraphrase",
+   "q": "Which ship sank after hitting an iceberg in 1912?",
+   "gold": [
+    "Titanic",
+    "Sinking of the Titanic"
+   ],
+   "answer": [
+    "Titanic"
+   ]
+  },
+  {
+   "id": "w045",
+   "split": "tune",
+   "kind": "paraphrase",
+   "q": "Who was the British prime minister during most of World War II?",
+   "gold": [
+    "Winston Churchill"
+   ],
+   "answer": [
+    "Churchill"
+   ]
+  },
+  {
+   "id": "w046",
+   "split": "test",
+   "kind": "paraphrase",
+   "q": "What is the name of the galaxy we live in?",
+   "gold": [
+    "Milky Way"
+   ],
+   "answer": [
+    "Milky Way"
+   ]
+  },
+  {
+   "id": "w047",
+   "split": "tune",
+   "kind": "paraphrase",
+   "q": "Who painted the ceiling of the Sistine Chapel?",
+   "gold": [
+    "Michelangelo",
+    "Sistine Chapel ceiling"
+   ],
+   "answer": [
+    "Michelangelo"
+   ]
+  },
+  {
+   "id": "w048",
+   "split": "test",
+   "kind": "super",
+   "q": "Which animal is the largest that has ever lived?",
+   "gold": [
+    "Blue whale"
+   ],
+   "answer": [
+    "blue whale"
+   ]
+  },
+  {
+   "id": "w049",
+   "split": "tune",
+   "kind": "paraphrase",
+   "q": "Who is known as the father of the computer?",
+   "gold": [
+    "Charles Babbage"
+   ],
+   "answer": [
+    "Babbage"
+   ]
+  },
+  {
+   "id": "w050",
+   "split": "test",
+   "kind": "paraphrase",
+   "q": "What is the fear of spiders called?",
+   "gold": [
+    "Arachnophobia"
+   ],
+   "answer": [
+    "arachnophobia"
+   ]
+  },
+  {
+   "id": "w051",
+   "split": "tune",
+   "kind": "paraphrase",
+   "q": "Which instrument measures air pressure?",
+   "gold": [
+    "Barometer"
+   ],
+   "answer": [
+    "barometer"
+   ]
+  },
+  {
+   "id": "w052",
+   "split": "test",
+   "kind": "paraphrase",
+   "q": "What is a baby kangaroo called?",
+   "gold": [
+    "Kangaroo",
+    "Joey (marsupial)"
+   ],
+   "answer": [
+    "joey"
+   ]
+  },
+  {
+   "id": "w053",
+   "split": "tune",
+   "kind": "paraphrase",
+   "q": "Which Roman city was buried by Mount Vesuvius in 79 AD?",
+   "gold": [
+    "Pompeii",
+    "Eruption of Mount Vesuvius in 79 AD"
+   ],
+   "answer": [
+    "Pompeii"
+   ]
+  },
+  {
+   "id": "w054",
+   "split": "test",
+   "kind": "paraphrase",
+   "q": "Who wrote the plays Hamlet and Macbeth?",
+   "gold": [
+    "William Shakespeare"
+   ],
+   "answer": [
+    "Shakespeare"
+   ]
+  },
+  {
+   "id": "w055",
+   "split": "tune",
+   "kind": "paraphrase",
+   "q": "What is the study of earthquakes called?",
+   "gold": [
+    "Seismology"
+   ],
+   "answer": [
+    "seismology"
+   ]
+  },
+  {
+   "id": "w056",
+   "split": "test",
+   "kind": "paraphrase",
+   "q": "Which country gave the Statue of Liberty to the United States?",
+   "gold": [
+    "Statue of Liberty"
+   ],
+   "answer": [
+    "France"
+   ]
+  },
+  {
+   "id": "w057",
+   "split": "tune",
+   "kind": "super",
+   "q": "What is the longest bone in the human body?",
+   "gold": [
+    "Femur"
+   ],
+   "answer": [
+    "femur"
+   ]
+  },
+  {
+   "id": "w058",
+   "split": "test",
+   "kind": "paraphrase",
+   "q": "Which metal is liquid at room temperature?",
+   "gold": [
+    "Mercury (element)"
+   ],
+   "answer": [
+    "mercury"
+   ]
+  },
+  {
+   "id": "w059",
+   "split": "tune",
+   "kind": "first",
+   "q": "Who was the first person to reach the South Pole?",
+   "gold": [
+    "Roald Amundsen",
+    "Amundsen's South Pole expedition",
+    "South Pole"
+   ],
+   "answer": [
+    "Amundsen"
+   ]
+  },
+  {
+   "id": "w060",
+   "split": "test",
+   "kind": "paraphrase",
+   "q": "Which mountain range separates Europe and Asia?",
+   "gold": [
+    "Ural Mountains"
+   ],
+   "answer": [
+    "Ural"
+   ]
+  },
+  {
+   "id": "w061",
+   "split": "tune",
+   "kind": "paraphrase",
+   "q": "What sea lies between Africa and Europe?",
+   "gold": [
+    "Mediterranean Sea"
+   ],
+   "answer": [
+    "Mediterranean"
+   ]
+  },
+  {
+   "id": "w062",
+   "split": "test",
+   "kind": "paraphrase",
+   "q": "Who led India's nonviolent independence movement?",
+   "gold": [
+    "Mahatma Gandhi"
+   ],
+   "answer": [
+    "Gandhi"
+   ]
+  },
+  {
+   "id": "w063",
+   "split": "tune",
+   "kind": "paraphrase",
+   "q": "What is the process called by which a cell divides into two identical cells?",
+   "gold": [
+    "Mitosis"
+   ],
+   "answer": [
+    "mitosis"
+   ]
+  },
+  {
+   "id": "w064",
+   "split": "test",
+   "kind": "paraphrase",
+   "q": "Which planet has the most prominent rings?",
+   "gold": [
+    "Saturn"
+   ],
+   "answer": [
+    "Saturn"
+   ]
+  },
+  {
+   "id": "w065",
+   "split": "tune",
+   "kind": "first",
+   "q": "Who invented the World Wide Web?",
+   "gold": [
+    "Tim Berners-Lee",
+    "World Wide Web"
+   ],
+   "answer": [
+    "Berners-Lee",
+    "Berners Lee"
+   ]
+  },
+  {
+   "id": "w066",
+   "split": "test",
+   "kind": "paraphrase",
+   "q": "Which vitamin does the skin make from sunlight?",
+   "gold": [
+    "Vitamin D"
+   ],
+   "answer": [
+    "vitamin D"
+   ]
+  },
+  {
+   "id": "w067",
+   "split": "tune",
+   "kind": "paraphrase",
+   "q": "Which civilization built Machu Picchu?",
+   "gold": [
+    "Machu Picchu",
+    "Inca Empire"
+   ],
+   "answer": [
+    "Inca"
+   ]
+  },
+  {
+   "id": "w068",
+   "split": "test",
+   "kind": "explain",
+   "q": "How does a heat pump work?",
+   "gold": [
+    "Heat pump"
+   ],
+   "answer": [
+    "refrigerant",
+    "transfer",
+    "moves heat",
+    "heat from"
+   ]
+  },
+  {
+   "id": "w069",
+   "split": "tune",
+   "kind": "explain",
+   "q": "Why is the sky blue?",
+   "gold": [
+    "Rayleigh scattering",
+    "Diffuse sky radiation"
+   ],
+   "answer": [
+    "scatter"
+   ]
+  },
+  {
+   "id": "w070",
+   "split": "test",
+   "kind": "explain",
+   "q": "What is a black hole?",
+   "gold": [
+    "Black hole"
+   ],
+   "answer": [
+    "gravity",
+    "gravitation"
+   ]
+  },
+  {
+   "id": "w071",
+   "split": "tune",
+   "kind": "explain",
+   "q": "What causes the seasons on Earth?",
+   "gold": [
+    "Season",
+    "Axial tilt"
+   ],
+   "answer": [
+    "tilt"
+   ]
+  },
+  {
+   "id": "w072",
+   "split": "test",
+   "kind": "explain",
+   "q": "What is inflation in economics?",
+   "gold": [
+    "Inflation"
+   ],
+   "answer": [
+    "price"
+   ]
+  },
+  {
+   "id": "w073",
+   "split": "tune",
+   "kind": "explain",
+   "q": "How do vaccines work?",
+   "gold": [
+    "Vaccine",
+    "Vaccination"
+   ],
+   "answer": [
+    "immune"
+   ]
+  },
+  {
+   "id": "w074",
+   "split": "test",
+   "kind": "explain",
+   "q": "What is photosynthesis?",
+   "gold": [
+    "Photosynthesis"
+   ],
+   "answer": [
+    "light"
+   ]
+  },
+  {
+   "id": "w075",
+   "split": "tune",
+   "kind": "explain",
+   "q": "What causes ocean tides?",
+   "gold": [
+    "Tide"
+   ],
+   "answer": [
+    "moon",
+    "gravit"
+   ]
+  },
+  {
+   "id": "w076",
+   "split": "test",
+   "kind": "explain",
+   "q": "What is a sourdough starter?",
+   "gold": [
+    "Sourdough",
+    "Sourdough starter"
+   ],
+   "answer": [
+    "yeast",
+    "ferment",
+    "lactobacill"
+   ]
+  },
+  {
+   "id": "w077",
+   "split": "tune",
+   "kind": "explain",
+   "q": "How does a microwave oven heat food?",
+   "gold": [
+    "Microwave oven"
+   ],
+   "answer": [
+    "water",
+    "dielectric",
+    "microwave radiation"
+   ]
+  },
+  {
+   "id": "w078",
+   "split": "test",
+   "kind": "explain",
+   "q": "What is the greenhouse effect?",
+   "gold": [
+    "Greenhouse effect"
+   ],
+   "answer": [
+    "heat",
+    "infrared"
+   ]
+  },
+  {
+   "id": "w079",
+   "split": "tune",
+   "kind": "explain",
+   "q": "What is an allergy?",
+   "gold": [
+    "Allergy"
+   ],
+   "answer": [
+    "immune"
+   ]
+  },
+  {
+   "id": "w080",
+   "split": "test",
+   "kind": "explain",
+   "q": "What does a capacitor do?",
+   "gold": [
+    "Capacitor"
+   ],
+   "answer": [
+    "charge",
+    "energy"
+   ]
+  },
+  {
+   "id": "w081",
+   "split": "tune",
+   "kind": "explain",
+   "q": "What is LoRa?",
+   "gold": [
+    "LoRa"
+   ],
+   "answer": [
+    "long range",
+    "long-range",
+    "radio",
+    "low-power",
+    "low power"
+   ]
+  },
+  {
+   "id": "w082",
+   "split": "test",
+   "kind": "explain",
+   "q": "What is 3D printing?",
+   "gold": [
+    "3D printing"
+   ],
+   "answer": [
+    "layer"
+   ]
+  },
+  {
+   "id": "w083",
+   "split": "tune",
+   "kind": "explain",
+   "q": "What is a circadian rhythm?",
+   "gold": [
+    "Circadian rhythm"
+   ],
+   "answer": [
+    "24"
+   ]
+  },
+  {
+   "id": "w084",
+   "split": "test",
+   "kind": "explain",
+   "q": "What is humidity?",
+   "gold": [
+    "Humidity"
+   ],
+   "answer": [
+    "water vapor",
+    "water vapour"
+   ]
+  },
+  {
+   "id": "w085",
+   "split": "tune",
+   "kind": "explain",
+   "q": "What is a ternary computer?",
+   "gold": [
+    "Ternary computer"
+   ],
+   "answer": [
+    "three",
+    "ternary",
+    "trit"
+   ]
+  },
+  {
+   "id": "w086",
+   "split": "test",
+   "kind": "explain",
+   "q": "What does HRV mean in fitness tracking?",
+   "gold": [
+    "Heart rate variability"
+   ],
+   "answer": [
+    "heart rate variability",
+    "variation"
+   ]
+  },
+  {
+   "id": "w087",
+   "split": "tune",
+   "kind": "explain",
+   "q": "What is the Eisenhower matrix?",
+   "gold": [
+    "Eisenhower matrix",
+    "Time management",
+    "Eisenhower method"
+   ],
+   "answer": [
+    "urgent",
+    "important"
+   ]
+  },
+  {
+   "id": "w088",
+   "split": "test",
+   "kind": "obscure",
+   "q": "What is the Phaistos Disc?",
+   "gold": [
+    "Phaistos Disc"
+   ],
+   "answer": [
+    "Crete",
+    "clay"
+   ]
+  },
+  {
+   "id": "w089",
+   "split": "tune",
+   "kind": "first",
+   "q": "Who was the first woman to walk in space?",
+   "gold": [
+    "Svetlana Savitskaya"
+   ],
+   "answer": [
+    "Savitskaya"
+   ]
+  },
+  {
+   "id": "w090",
+   "split": "test",
+   "kind": "obscure",
+   "q": "Who designed the Brooklyn Bridge?",
+   "gold": [
+    "Brooklyn Bridge",
+    "John A. Roebling"
+   ],
+   "answer": [
+    "Roebling"
+   ]
+  },
+  {
+   "id": "w091",
+   "split": "tune",
+   "kind": "obscure",
+   "q": "What is the capital of Bhutan?",
+   "gold": [
+    "Thimphu"
+   ],
+   "answer": [
+    "Thimphu"
+   ]
+  },
+  {
+   "id": "w092",
+   "split": "test",
+   "kind": "super",
+   "q": "What is the highest mountain in Spain?",
+   "gold": [
+    "Teide"
+   ],
+   "answer": [
+    "Teide"
+   ]
+  },
+  {
+   "id": "w093",
+   "split": "tune",
+   "kind": "obscure",
+   "q": "Who was the 13th president of the United States?",
+   "gold": [
+    "Millard Fillmore"
+   ],
+   "answer": [
+    "Fillmore"
+   ]
+  },
+  {
+   "id": "w094",
+   "split": "test",
+   "kind": "obscure",
+   "q": "What is the official language of Andorra?",
+   "gold": [
+    "Andorra",
+    "Catalan language"
+   ],
+   "answer": [
+    "Catalan"
+   ]
+  },
+  {
+   "id": "w095",
+   "split": "tune",
+   "kind": "first",
+   "q": "Who invented the ballpoint pen?",
+   "gold": [
+    "László Bíró",
+    "Ballpoint pen"
+   ],
+   "answer": [
+    "Biro"
+   ]
+  },
+  {
+   "id": "w096",
+   "split": "test",
+   "kind": "obscure",
+   "q": "What is the national animal of Scotland?",
+   "gold": [
+    "Unicorn",
+    "National symbols of Scotland"
+   ],
+   "answer": [
+    "unicorn"
+   ]
+  },
+  {
+   "id": "w097",
+   "split": "tune",
+   "kind": "first",
+   "q": "Who was the world's first female prime minister?",
+   "gold": [
+    "Sirimavo Bandaranaike"
+   ],
+   "answer": [
+    "Bandaranaike"
+   ]
+  },
+  {
+   "id": "w098",
+   "split": "test",
+   "kind": "super",
+   "q": "What is the deepest point in the ocean?",
+   "gold": [
+    "Challenger Deep",
+    "Mariana Trench"
+   ],
+   "answer": [
+    "Challenger Deep",
+    "Mariana"
+   ]
+  },
+  {
+   "id": "w099",
+   "split": "tune",
+   "kind": "first",
+   "q": "Who was the first American in space?",
+   "gold": [
+    "Alan Shepard"
+   ],
+   "answer": [
+    "Shepard"
+   ]
+  },
+  {
+   "id": "w100",
+   "split": "test",
+   "kind": "first",
+   "q": "Who was the first American to orbit the Earth?",
+   "gold": [
+    "John Glenn"
+   ],
+   "answer": [
+    "Glenn"
+   ]
+  },
+  {
+   "id": "w101",
+   "split": "tune",
+   "kind": "first",
+   "q": "Who first climbed Mount Everest?",
+   "gold": [
+    "Edmund Hillary",
+    "Tenzing Norgay",
+    "1953 British Mount Everest expedition"
+   ],
+   "answer": [
+    "Hillary",
+    "Tenzing"
+   ]
+  },
+  {
+   "id": "w102",
+   "split": "test",
+   "kind": "first",
+   "q": "Who was the first person to perform a spacewalk?",
+   "gold": [
+    "Alexei Leonov"
+   ],
+   "answer": [
+    "Leonov"
+   ]
+  },
+  {
+   "id": "w103",
+   "split": "tune",
+   "kind": "super",
+   "q": "What is the tallest waterfall in the world?",
+   "gold": [
+    "Angel Falls"
+   ],
+   "answer": [
+    "Angel Falls"
+   ]
+  },
+  {
+   "id": "w104",
+   "split": "test",
+   "kind": "super",
+   "q": "What is the largest lake in Africa?",
+   "gold": [
+    "Lake Victoria"
+   ],
+   "answer": [
+    "Victoria"
+   ]
+  },
+  {
+   "id": "w105",
+   "split": "tune",
+   "kind": "super",
+   "q": "Which bird has the largest wingspan?",
+   "gold": [
+    "Wandering albatross"
+   ],
+   "answer": [
+    "albatross"
+   ]
+  },
+  {
+   "id": "w106",
+   "split": "test",
+   "kind": "obscure",
+   "q": "What is the capital of Mongolia?",
+   "gold": [
+    "Ulaanbaatar"
+   ],
+   "answer": [
+    "Ulaanbaatar",
+    "Ulan Bator"
+   ]
+  },
+  {
+   "id": "w107",
+   "split": "tune",
+   "kind": "obscure",
+   "q": "Who wrote The Tale of Genji?",
+   "gold": [
+    "The Tale of Genji",
+    "Murasaki Shikibu"
+   ],
+   "answer": [
+    "Murasaki"
+   ]
+  },
+  {
+   "id": "w108",
+   "split": "test",
+   "kind": "super",
+   "q": "What is the longest river in Europe?",
+   "gold": [
+    "Volga"
+   ],
+   "answer": [
+    "Volga"
+   ]
+  },
+  {
+   "id": "w109",
+   "split": "tune",
+   "kind": "super",
+   "q": "What is the largest moon of Saturn?",
+   "gold": [
+    "Titan (moon)"
+   ],
+   "answer": [
+    "Titan"
+   ]
+  },
+  {
+   "id": "w110",
+   "split": "test",
+   "kind": "first",
+   "q": "Who discovered the double helix structure of DNA in 1953?",
+   "gold": [
+    "Francis Crick",
+    "James Watson",
+    "Nucleic acid double helix",
+    "Molecular Structure of Nucleic Acids"
+   ],
+   "answer": [
+    "Watson",
+    "Crick",
+    "Franklin"
+   ]
+  },
+  {
+   "id": "w111",
+   "split": "tune",
+   "kind": "first",
+   "q": "Which dog was the first animal to orbit the Earth?",
+   "gold": [
+    "Laika"
+   ],
+   "answer": [
+    "Laika"
+   ]
+  },
+  {
+   "id": "w112",
+   "split": "test",
+   "kind": "first",
+   "q": "What was the first artificial satellite?",
+   "gold": [
+    "Sputnik 1"
+   ],
+   "answer": [
+    "Sputnik"
+   ]
+  },
+  {
+   "id": "w113",
+   "split": "tune",
+   "kind": "first",
+   "q": "Who was the first woman to fly solo across the Atlantic?",
+   "gold": [
+    "Amelia Earhart"
+   ],
+   "answer": [
+    "Earhart"
+   ]
+  },
+  {
+   "id": "w114",
+   "split": "test",
+   "kind": "super",
+   "q": "Which language has the most native speakers?",
+   "gold": [
+    "Mandarin Chinese",
+    "List of languages by number of native speakers",
+    "Chinese language"
+   ],
+   "answer": [
+    "Mandarin",
+    "Chinese"
+   ]
+  },
+  {
+   "id": "w115",
+   "split": "tune",
+   "kind": "super",
+   "q": "What is the largest city in Canada?",
+   "gold": [
+    "Toronto"
+   ],
+   "answer": [
+    "Toronto"
+   ]
+  },
+  {
+   "id": "w116",
+   "split": "test",
+   "kind": "fact",
+   "q": "When did the Chernobyl disaster happen?",
+   "gold": [
+    "Chernobyl disaster"
+   ],
+   "answer": [
+    "1986"
+   ]
+  },
+  {
+   "id": "w117",
+   "split": "tune",
+   "kind": "first",
+   "q": "Who invented the printing press in Europe?",
+   "gold": [
+    "Johannes Gutenberg",
+    "Printing press"
+   ],
+   "answer": [
+    "Gutenberg"
+   ]
+  },
+  {
+   "id": "w118",
+   "split": "test",
+   "kind": "obscure",
+   "q": "Which river flows through Baghdad?",
+   "gold": [
+    "Tigris",
+    "Baghdad"
+   ],
+   "answer": [
+    "Tigris"
+   ]
+  },
+  {
+   "id": "w119",
+   "split": "tune",
+   "kind": "super",
+   "q": "What is the hottest planet in the Solar System?",
+   "gold": [
+    "Venus"
+   ],
+   "answer": [
+    "Venus"
+   ]
+  },
+  {
+   "id": "w120",
+   "split": "test",
+   "kind": "obscure",
+   "q": "What year was the University of Bologna founded?",
+   "gold": [
+    "University of Bologna"
+   ],
+   "answer": [
+    "1088"
+   ]
+  },
+  {
+   "id": "w121",
+   "split": "tune",
+   "kind": "first",
+   "q": "Who invented the light bulb?",
+   "gold": [
+    "Incandescent light bulb",
+    "Thomas Edison"
+   ],
+   "answer": [
+    "Edison",
+    "Swan"
+   ]
+  },
+  {
+   "id": "w122",
+   "split": "test",
+   "kind": "first",
+   "q": "Who was the first Black president of South Africa?",
+   "gold": [
+    "Nelson Mandela"
+   ],
+   "answer": [
+    "Mandela"
+   ]
+  },
+  {
+   "id": "w123",
+   "split": "tune",
+   "kind": "super",
+   "q": "What is the largest country by area?",
+   "gold": [
+    "Russia"
+   ],
+   "answer": [
+    "Russia"
+   ]
+  },
+  {
+   "id": "w124",
+   "split": "test",
+   "kind": "super",
+   "q": "Which planet has the shortest day?",
+   "gold": [
+    "Jupiter"
+   ],
+   "answer": [
+    "Jupiter"
+   ]
+  },
+  {
+   "id": "w125",
+   "split": "tune",
+   "kind": "super",
+   "q": "What is the closest star to the Sun?",
+   "gold": [
+    "Proxima Centauri",
+    "Alpha Centauri"
+   ],
+   "answer": [
+    "Proxima"
+   ]
+  },
+  {
+   "id": "w126",
+   "split": "test",
+   "kind": "fact",
+   "q": "Who wrote the Odyssey?",
+   "gold": [
+    "Odyssey",
+    "Homer"
+   ],
+   "answer": [
+    "Homer"
+   ]
+  },
+  {
+   "id": "w127",
+   "split": "tune",
+   "kind": "first",
+   "q": "Who is considered the first computer programmer?",
+   "gold": [
+    "Ada Lovelace"
+   ],
+   "answer": [
+    "Lovelace"
+   ]
+  },
+  {
+   "id": "w128",
+   "split": "test",
+   "kind": "fact",
+   "q": "What instrument did Jimi Hendrix play?",
+   "gold": [
+    "Jimi Hendrix"
+   ],
+   "answer": [
+    "guitar"
+   ]
+  },
+  {
+   "id": "w129",
+   "split": "tune",
+   "kind": "obscure",
+   "q": "Where is the Atacama Desert?",
+   "gold": [
+    "Atacama Desert"
+   ],
+   "answer": [
+    "Chile"
+   ]
+  },
+  {
+   "id": "w130",
+   "split": "test",
+   "kind": "paraphrase",
+   "q": "What hormone does the pancreas produce to lower blood sugar?",
+   "gold": [
+    "Pancreas",
+    "Insulin"
+   ],
+   "answer": [
+    "insulin"
+   ]
+  },
+  {
+   "id": "w131",
+   "split": "tune",
+   "kind": "paraphrase",
+   "q": "What is the main ingredient in hummus?",
+   "gold": [
+    "Hummus"
+   ],
+   "answer": [
+    "chickpea"
+   ]
+  },
+  {
+   "id": "w132",
+   "split": "test",
+   "kind": "fact",
+   "q": "What is the capital of New Zealand?",
+   "gold": [
+    "Wellington"
+   ],
+   "answer": [
+    "Wellington"
+   ]
+  },
+  {
+   "id": "w133",
+   "split": "tune",
+   "kind": "paraphrase",
+   "q": "Who was the Greek god of the sea?",
+   "gold": [
+    "Poseidon"
+   ],
+   "answer": [
+    "Poseidon"
+   ]
+  },
+  {
+   "id": "w134",
+   "split": "test",
+   "kind": "fact",
+   "q": "Who painted The Starry Night?",
+   "gold": [
+    "The Starry Night",
+    "Vincent van Gogh"
+   ],
+   "answer": [
+    "van Gogh"
+   ]
+  },
+  {
+   "id": "w135",
+   "split": "tune",
+   "kind": "super",
+   "q": "What is the largest island in the world?",
+   "gold": [
+    "Greenland"
+   ],
+   "answer": [
+    "Greenland"
+   ]
+  },
+  {
+   "id": "w136",
+   "split": "test",
+   "kind": "paraphrase",
+   "q": "Which bone protects the brain?",
+   "gold": [
+    "Skull"
+   ],
+   "answer": [
+    "skull",
+    "cranium"
+   ]
+  },
+  {
+   "id": "w137",
+   "split": "tune",
+   "kind": "paraphrase",
+   "q": "What disease do Anopheles mosquitoes spread?",
+   "gold": [
+    "Malaria",
+    "Anopheles"
+   ],
+   "answer": [
+    "malaria"
+   ]
+  },
+  {
+   "id": "w138",
+   "split": "test",
+   "kind": "first",
+   "q": "Who invented dynamite?",
+   "gold": [
+    "Alfred Nobel",
+    "Dynamite"
+   ],
+   "answer": [
+    "Nobel"
+   ]
+  },
+  {
+   "id": "w139",
+   "split": "tune",
+   "kind": "fact",
+   "q": "When did the Apollo 13 accident happen?",
+   "gold": [
+    "Apollo 13"
+   ],
+   "answer": [
+    "1970"
+   ]
+  },
+  {
+   "id": "w140",
+   "split": "test",
+   "kind": "paraphrase",
+   "q": "Who sculpted the statue of David in Florence?",
+   "gold": [
+    "David (Michelangelo)",
+    "Michelangelo"
+   ],
+   "answer": [
+    "Michelangelo"
+   ]
+  },
+  {
+   "id": "w141",
+   "split": "tune",
+   "kind": "paraphrase",
+   "q": "Which planet was reclassified as a dwarf planet in 2006?",
+   "gold": [
+    "Pluto"
+   ],
+   "answer": [
+    "Pluto"
+   ]
+  },
+  {
+   "id": "w142",
+   "split": "test",
+   "kind": "explain",
+   "q": "What is the Rosetta Stone?",
+   "gold": [
+    "Rosetta Stone"
+   ],
+   "answer": [
+    "hieroglyph",
+    "decree",
+    "Egypt"
+   ]
+  },
+  {
+   "id": "w143",
+   "split": "tune",
+   "kind": "obscure",
+   "q": "What is the capital of Kazakhstan?",
+   "gold": [
+    "Astana"
+   ],
+   "answer": [
+    "Astana"
+   ]
+  },
+  {
+   "id": "w144",
+   "split": "test",
+   "kind": "paraphrase",
+   "q": "Which scientist is said to have thought of gravity after an apple fell?",
+   "gold": [
+    "Isaac Newton"
+   ],
+   "answer": [
+    "Newton"
+   ]
+  },
+  {
+   "id": "w145",
+   "split": "tune",
+   "kind": "fact",
+   "q": "What is the main language of Iran?",
+   "gold": [
+    "Persian language",
+    "Iran"
+   ],
+   "answer": [
+    "Persian",
+    "Farsi"
+   ]
+  },
+  {
+   "id": "w146",
+   "split": "test",
+   "kind": "super",
+   "q": "What is the tallest animal?",
+   "gold": [
+    "Giraffe"
+   ],
+   "answer": [
+    "giraffe"
+   ]
+  },
+  {
+   "id": "w147",
+   "split": "tune",
+   "kind": "first",
+   "q": "Who led the first voyage around the world?",
+   "gold": [
+    "Ferdinand Magellan",
+    "Magellan expedition",
+    "Juan Sebastián Elcano"
+   ],
+   "answer": [
+    "Magellan",
+    "Elcano"
+   ]
+  }
+ ]
+}
