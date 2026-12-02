@@ -1206,6 +1206,8 @@ class Knowledge:
         and the answer says it came from Wikipedia. Articles whose title words the answer uses come first; up to two."""
         if not ctx or "REFERENCE (offline Wikipedia" not in ctx or not re.search(r"wikipedia", answer or "", re.I):
             return []
+        if re.search(r"\bcouldn'?t (?:confirm|find)\b|\bnot (?:in|confirmed by) wikipedia\b", answer or "", re.I):
+            return []                             # "I couldn't confirm this in Wikipedia" credits no page (0.57.1)
         block = ctx[ctx.index("REFERENCE (offline Wikipedia"):].split("\n\n", 1)[0]
         titles = [m.group(1).strip() for m in re.finditer(r"(?m)^- ([^:\n]{1,200}): ", block)]
         if not titles:
@@ -1229,6 +1231,22 @@ class Knowledge:
         low = (answer or "").lower()
         used = [t for t in titles if any(w in low for w in re.findall(r"[a-z0-9]{3,}", t.lower()))]
         return [{"title": f"Wikipedia: {t}", "kind": "wikipedia"} for t in (used or titles[:1])[:2]]
+
+    @staticmethod
+    def narrower_answer(answer, question):
+        """Does the answer itself make a smaller claim than the question asks: a rank ("third-largest") or a word the
+        question doesn't have ("largest internal organ") on the superlative it asks about? (0.57.1)"""
+        sup = superlative(question)
+        if not sup or not answer:
+            return False
+        a = re.sub(r",?\s*\b(?:according to|from|per|as per) (?:the |a |an )?(?:offline )?(?:wikipedia|encyclopedia)"
+                   r"(?:'s [^,.]*? article)?\b", "", answer, flags=re.I)
+        rank = r"\b(?:second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+(?:st|nd|rd|th))"
+        if re.search(rf"{rank}[- ](?:{_SUP_RE})\b", a, re.I) and not re.search(rank, question or "", re.I):
+            return True                           # "the third-largest number of Muslims" answers no "most" question
+        qwords = set(re.findall(r"[a-z0-9]+", (question or "").lower()))
+        why = []                                  # only a rank or an extra word counts here, not an area read loosely
+        return sup_mentions(a, sup, "", sup_tail(question), qwords=qwords, why=why) == "bad" and bool(why)
 
     @staticmethod
     def superlative_answer(block, question):

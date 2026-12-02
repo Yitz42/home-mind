@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.57.1
+- **The title guesses now actually run.** 0.57.0 only asked for them when a model was named in the request; an
+  ordinary question, whose model the router picks, never got them. The router's pick is now used for the guess too.
+- **An answer that makes a smaller claim is caught.** "India has the third-largest number of Muslims" or "the liver is
+  the largest internal organ" is replaced by a page line that answers the question, or says plainly that Wikipedia
+  only said the smaller thing.
+- **"I couldn't confirm this in Wikipedia" no longer comes with a Wikipedia source line.**
+
 ## 0.57.0
 - **Fact questions look where the answer is, not only where the words are.** For a general "who/what/which" question,
   the model first names the two or three Wikipedia articles it thinks answer it ("Valentina Tereshkova" for "Who was

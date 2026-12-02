@@ -1078,7 +1078,11 @@ class Mind:
         kn = getattr(self, "knowledge", None)
         if kn and store is self.store:
             try:
-                guesses = await self._guess_titles(model, question, voice) if model else []
+                gm = model
+                if gm in (None, "auto"):          # the router picks the answering model later, from the hits
+                    chain, _ = self.routed(question, hits, voice)
+                    gm = (chain or self._chain(None) or [None])[0]
+                guesses = await self._guess_titles(gm, question, voice) if gm else []
                 ref = await asyncio.to_thread(kn.reference_lines, question, guesses)
             except Exception:  # noqa: BLE001
                 ref = ""
@@ -1156,7 +1160,9 @@ class Mind:
         except Exception as e:  # noqa: BLE001
             log.info("title guess: %s", e)
             return []
-        return [str(t).strip() for t in titles if isinstance(t, str) and t.strip()][:3]
+        titles = [str(t).strip() for t in titles if isinstance(t, str) and t.strip()][:3]
+        log.info("title guesses for %r: %s", question[:80], titles)
+        return titles
 
     async def _rerank(self, name, question, hits, n=10):
         """#54: a model re-orders the top notes (a cross-encoder's job, done by a small LLM: option rerank_model).
@@ -2135,6 +2141,14 @@ class Mind:
                     line = _KS.superlative_answer(block, question)
                     text = line or ("I couldn't confirm this in Wikipedia, but " + unclaim_wiki(text)[0].lower() +
                                     unclaim_wiki(text)[1:])
+                elif _KS.narrower_answer(text, question):
+                    # the answer itself makes the smaller claim ("India has the third-largest number of Muslims",
+                    # "the liver is the largest internal organ"): a page's line that answers the question asked, or
+                    # what the page did say, plainly as less than the answer (0.57.1)
+                    line = _KS.superlative_answer(block, question)
+                    said = unclaim_wiki(text).rstrip(".")
+                    text = line or ("I couldn't find the answer to that in Wikipedia. It only says that " +
+                                    said[0].lower() + said[1:] + ".")
         if use_brain and re.search(r"wikipedia", text or "", re.I) and "REFERENCE (offline Wikipedia" in (ctx or ""):
             from .knowledge import Knowledge as _K
             block = ctx[ctx.index("REFERENCE (offline Wikipedia"):].split("\n\n", 1)[0]

@@ -228,6 +228,18 @@ async def main():
     assert [x["title"] for x in src] == ["Wikipedia: Valentina Tereshkova"], src      # not the first page shown
     assert _K.sources(blk, "Sally Ride, according to Wikipedia.", "Who was the first woman in space?") == []
     assert guess_worthy("Who was the first woman in space?") and guess_worthy("Who invented the light bulb?")
+    # 0.57.1: an answer that itself makes the smaller claim is caught; a right answer with an area word is not
+    assert _K.narrower_answer("India has the third-largest number of Muslims, according to Wikipedia.",
+                              "Which country has the most Muslims?")
+    assert _K.narrower_answer("The liver is the largest internal organ.", "What is the largest organ of the human body?")
+    assert not _K.narrower_answer("K2 is the second-highest mountain in the world.",
+                                  "What is the second highest mountain in the world?")
+    assert not _K.narrower_answer("Mount Kilimanjaro is the highest mountain in Africa according to Wikipedia.",
+                                  "What is the highest mountain in Africa?")
+    assert not _K.narrower_answer("Mount Kosciuszko is the highest mountain in mainland Australia.",
+                                  "What is the highest mountain in Australia?")
+    assert _K.sources(blk, "I couldn't confirm this in Wikipedia, but Valentina Tereshkova was.",
+                      "Who was the first woman in space?") == []
     assert not guess_worthy("Which lights are on?") and not guess_worthy("What did I eat yesterday?")
     assert not guess_worthy("Why did the nightlight turn on?") and not guess_worthy("What is the kitchen temperature?")
 
