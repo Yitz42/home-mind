@@ -534,12 +534,126 @@ _HAS_OP = re.compile(r"\d\s*(?:[-+*/x×÷^%]|\*\*)\s*[\d(.]|\b(?:sqrt|cbrt|squar
                      re.I)
 
 
+_SIB_N = {"no": 0, "zero": 0, "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+          "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12}
+_SIB_COUNT = re.compile(r"\b(\d{1,2}|" + "|".join(_SIB_N) + r")\s+(?:other\s+|older\s+|younger\s+)?(brothers?|sisters?)\b",
+                        re.I)
+_SIB_ASK = re.compile(r"how many (brothers|sisters) (?:does|do|did|has|have) (?:each of )?([A-Z][a-z]+)'s (brothers?|sisters?)"
+                      r"(?: each)? (?:have|got)\b", re.I)
+
+
+def siblings(question):
+    """The sibling riddle, by code: "Alice has four brothers and she also has a sister. How many sisters do Alice's
+    brothers have?" -> 2 (Alice and her sister). Needs the person's sex from a pronoun (she / he); else None (0.53.4)."""
+    q = (question or "").replace("’", "'")
+    m = _SIB_ASK.search(q)
+    if not m:
+        return None
+    want, name, rel = m.group(1).lower(), m.group(2), m.group(3).lower().rstrip("s")
+    setup = q[:m.start()]
+    if not re.search(rf"\b{re.escape(name)}\b", setup):
+        return None
+    if re.search(r"\b(?:she|her|herself)\b", setup, re.I):
+        female = True
+    elif re.search(r"\b(?:he|his|him|himself)\b", setup, re.I):
+        female = False
+    else:
+        return None
+    b = s = 0
+    for cm in _SIB_COUNT.finditer(setup):
+        n = cm.group(1).lower()
+        n = int(n) if n.isdigit() else _SIB_N[n]
+        if cm.group(2).lower().startswith("brother"):
+            b += n
+        else:
+            s += n
+    if not b and not s:
+        return None
+    if rel == "brother" and not b or rel == "sister" and not s:
+        return None
+    # the family: brothers = b (+1 if the person is a boy), sisters = s (+1 if a girl); a sibling doesn't count itself
+    boys, girls = b + (0 if female else 1), s + (1 if female else 0)
+    n = (boys if want == "brothers" else girls) - (1 if want.rstrip("s") == rel else 0)
+    pron = "herself" if female else "himself"
+    counted = (want == "sisters") == female
+    word = want if n != 1 else want[:-1]
+    tail = f", counting {name} {pron}" if counted else ""
+    return f"{n} {word}. Each of {name}'s {rel}s has {n} {word}{tail}."
+
+
+_WEEK = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_YEAR = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
+         "December")
+_LETTER_SET = re.compile(r"how many (days(?: of the week| in a week| in the week)?|months(?: of the year| in a year)?) "
+                         r"(?:have|has|contain|contains|include|includes|are there with|with|have got)\s+"
+                         r"(?:the |a |an )?(?:letter\s+)?[\"']?([a-z])[\"']?\b(?:\s*(?:in|in them|in their names?|in it))?"
+                         r"\s*$", re.I)
+_LETTER_WORD = re.compile(r"how many (?:times (?:does |is )?(?:the letter )?[\"']?([a-z])[\"']? (?:appear |show up |occur )?in|"
+                          r"(?:letter )?[\"']?([a-z])[\"']?(?:'s|s)? (?:are )?(?:there )?in) (?:the word |the name )?[\"']?"
+                          r"([a-z]{2,30})[\"']?$", re.I)
+_ALL_BUT = re.compile(r"\ball but (\d{1,6}|[a-z]+(?:[\s-][a-z]+)?) (?:of them |of the \w+ )?(?:died|dies?|ran away|runs? away|escaped|escape[sd]?|"
+                      r"were sold|were eaten|left|got out|flew away|broke|were lost|are gone|were taken|sank|melted)\b"
+                      r".*\bhow many\b.*\b(?:left|remain|remaining|alive|still there|survived?|are there now|does (?:he|she|"
+                      r"they) have)\b", re.I | re.S)
+
+
+def _small_number(w):
+    w = (w or "").lower().strip()
+    if w.isdigit():
+        return int(w)
+    units = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+             "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
+             "seventeen": 17, "eighteen": 18, "nineteen": 19}
+    tens = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80,
+            "ninety": 90}
+    parts = re.split(r"[\s-]+", w)
+    if len(parts) == 1:
+        return units.get(parts[0], tens.get(parts[0]))
+    if len(parts) == 2 and parts[0] in tens and parts[1] in units and units[parts[1]] < 10:
+        return tens[parts[0]] + units[parts[1]]
+    return None
+
+
+def riddle(question):
+    """Trick questions code can count: letters in the days or months ("how many days of the week have a D?" 7), a
+    letter in a word ("how many r's in strawberry" 3), "all but nine died, how many are left?" 9 (0.53.4)."""
+    q = (question or "").replace("\u2019", "'").strip().rstrip("?.! ")
+    m = _LETTER_SET.search(q)
+    if m:
+        names = _WEEK if m.group(1).lower().startswith("day") else _YEAR
+        ch = m.group(2).lower()
+        hit = [n for n in names if ch in n.lower()]
+        what = "days of the week" if names is _WEEK else "months"
+        if len(hit) == len(names):
+            return f"All {len(hit)} {what} have the letter {ch.upper()}."
+        if not hit:
+            return f"None of the {what} has the letter {ch.upper()}."
+        return f"{len(hit)}: {', '.join(hit)}."
+    m = _LETTER_WORD.search(q)
+    if m:
+        ch, word = (m.group(1) or m.group(2)).lower(), m.group(3)
+        n = word.lower().count(ch)
+        return f"{n}. There {'is' if n == 1 else 'are'} {n} {ch.upper()}{'' if n == 1 else 's'} in \"{word}\"."
+    m = _ALL_BUT.search(q)
+    if m:
+        n = _small_number(m.group(1))
+        if n is not None:
+            return f"{n}. \"All but {m.group(1)}\" means {n} are left."
+    return None
+
+
 def direct(question, today=None):
     """(answer, tool) when code alone can answer the whole question, else None."""
     q = (question or "").strip().replace("’", "'")
     if not q or len(q) > 200:
         return None
     ql = q.lower().rstrip("?.! ")
+    sib = siblings(q)
+    if sib:
+        return sib, "family"
+    rd = riddle(q)
+    if rd:
+        return rd, "riddle"
     # conversions: "convert 3.4 lb to g", "3.4 lb in grams", "how many grams in 3.4 pounds", "what is 350 F in C"
     m = re.fullmatch(r"(?:convert |what(?:'s| is) |how much is )?(-?\d[\d,]*(?:\.\d+)?)\s*(" + _UPAT + r")\s+"
                      r"(?:to|in|into|as)\s+(" + _UPAT + r")", ql)

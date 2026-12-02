@@ -81,18 +81,53 @@ check("direct: word problems and memory questions are left alone",
                                                 "where is the drill?", "how many days since I watered the fern?",
                                                 "what's 5 more than my locker code?")))
 
+check("spelled numbers: compounds, fractions, multipliers; a bare 'one' is left out",
+      T.spelled_numbers("When I was nine, she was one-third my age; now I'm twenty-six, twice that, two thirds") ==
+      [9.0, 1 / 3, 26.0, 2.0, 2 / 3] and T.spelled_numbers("which one of them") == [],
+      T.spelled_numbers("When I was nine, she was one-third my age; now I'm twenty-six, twice that, two thirds"))
+ALICE = "Alice has four brothers and she also has a sister. How many sisters does Alice's brothers have?"
+check("family riddle: answered by code, counting the person herself",
+      TT.direct(ALICE, TODAY) == ("2 sisters. Each of Alice's brothers has 2 sisters, counting Alice herself.", "family")
+      and T.wants(ALICE) == "code", TT.direct(ALICE, TODAY))
+check("family riddle: a boy's sisters have him as a brother; his brother's sisters are only the sisters",
+      TT.siblings("Bob has two sisters and he has one brother. How many brothers do Bob's sisters have?")
+      .startswith("2 brothers") and
+      TT.siblings("Bob has two sisters and he has one brother. How many sisters does Bob's brother have?")
+      .startswith("2 sisters"))
+check("family riddle: no pronoun, no guess", TT.siblings("Sam has two brothers. How many sisters do Sam's brothers have?")
+      is None)
+check("riddles by code: letters in the days and months, a letter in a word, all but N",
+      [TT.direct(q, TODAY) and TT.direct(q, TODAY)[0] for q in (
+          "How many days of the week have the letter D in them?", "How many days have the letter T?",
+          "How many r's in the word strawberry?", "The farmer had seventeen sheep, all but nine died. How many left?",
+          "A farmer has 17 sheep and all but 9 die. How many are left?")] ==
+      ["All 7 days of the week have the letter D.", "3: Tuesday, Thursday, Saturday.",
+       '3. There are 3 Rs in "strawberry".', '9. "All but nine" means 9 are left.', '9. "All but 9" means 9 are left.'])
+AGE = "When I was nine, my partner would have been one-third my age. Now I'm twenty-six. How old is my partner?"
+check("check_kind: spelled-out numbers make a number task", T.check_kind(AGE, None) == "number")
+check("check: a spelled-out number from the task may be repeated in the answer",
+      T.check_answer(AGE, "You were 9 then; your partner is 20.", "number", [("CALC", "20")], ["CALC"]) is None)
+
 # ---- which questions come here ---------------------------------------------------------------------------------------
 GENERAL = {"What is 17.5% of 368?": "code", "A shelf has 14 boxes of 23 screws, 57 are used. How many are left?": "compute",
            "Write an email to my professor asking for an extension": "task",
            "Help me plan tomorrow: class 10 to 12, gym and groceries": "task", "How does a heat pump work?": "task",
            "give me 5 names for a watch app": "task", "Bexil is taller than Toram. Who is the tallest?": "task",
            "think: what should a sourdough schedule look like": "forced",
-           "what time will it be 45 minutes after 11:30": "code"}
+           "what time will it be 45 minutes after 11:30": "code",
+           "When I was nine, my partner would have been one-third my age. Now I'm twenty-six. How old is my partner?":
+           "compute",
+           "Tom is twice as old as Ann. In five years Ann will be twenty. How old is Tom?": "compute",
+           "What is the capital of a country that borders between Spain and Germany?": "task",
+           "Who is the author of the book that inspired Blade Runner?": "task"}
 MEMORY = ["where is the drill?", "what is the wifi password?", "how much protein did I eat yesterday?",
           "why is my fog worse lately?", "turn off the kitchen light", "how many lockers do I have",
           "I slept 6 hours", "remind me to call mom at 5", "what time is it", "log 500 ml water",
           "how many days since I watered the fern", "what did I have for dinner yesterday",
-          "what's the code for the Kosk locker?", "did I take my meds today"]
+          "what's the code for the Kosk locker?", "did I take my meds today",
+          "My dad is sixty-two and my mom is fifty-nine", "I am two years older than my sister, who is twenty-six.",
+          "which one is cheaper", "how old is my dad", "What is the name of the guy who fixed our sink?",
+          "What is the capital of France?"]
 got = {q: T.wants(q) for q in GENERAL}
 check("wants: general tasks come here, with why", got == GENERAL, {q: v for q, v in got.items() if v != GENERAL[q]})
 check("wants: memory, house, logging and private data questions don't",
