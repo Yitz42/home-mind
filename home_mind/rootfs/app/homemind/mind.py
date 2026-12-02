@@ -677,13 +677,19 @@ def general_question(question, ctx):
     """A general-knowledge question the notes don't cover: not about the user, the memory match is low or names
     something memory doesn't have, and it doesn't ask for a code, an appointment or the like."""
     from .knowledge import about_user
+    from .worldkb import BLOCK_TAG, everyday
     q = question or ""
-    if about_user(q) or CODEISH_Q.search(q):
-        return False
     c = ctx or ""
+    if CODEISH_Q.search(q):
+        return False
+    # "should I walk or drive to get my car washed?" says "my" but asks how the world works: with common-sense lines
+    # in hand and no note about it, it's answered like a general question
+    if about_user(q) and not (BLOCK_TAG in c and everyday(q)):
+        return False
     return LOW_MATCH in c or "NOTHING in memory mentions" in c
 
 
+WORLD_TAG = "REFERENCE DATA (common sense, places and words"   # worldkb.BLOCK_TAG
 LOW_MATCH = ("LOW MATCH: the notes below share few words with the question and may be about something else. If none "
              "of them plainly answers it, say you don't know.")
 
@@ -1845,19 +1851,25 @@ class Mind:
             sysmsg += (" REFERENCE passages come from an offline encyclopedia: use them for general facts the memory "
                        "notes don't cover, never for facts about the user, and end an answer taken from them with "
                        "'according to Wikipedia'.")
+        if use_brain and WORLD_TAG in (ctx or ""):
+            sysmsg += (" REFERENCE DATA lines on common sense, places and words are general facts: for an everyday "
+                       "question, think about what physically has to happen (what must go where, which way up a "
+                       "thing works) and give the practical answer plainly; for places and words, answer from the "
+                       "lines.")
         general = bool(use_brain and system is None and general_question(question, ctx))
         if general:
             sysmsg = sysmsg.replace("If the notes do not hold the answer, say you don't know. ", "") + GENERAL_SYSTEM
             ctx = (ctx or "").replace(LOW_MATCH, GENERAL_MATCH)
-        elif use_brain and system is None and "REFERENCE (offline Wikipedia" in (ctx or "") and \
-                not CODEISH_Q.search(question or ""):
+        elif use_brain and system is None and ("REFERENCE (offline Wikipedia" in (ctx or "") or
+                                               WORLD_TAG in (ctx or "")) and not CODEISH_Q.search(question or ""):
             # notes that mention the subject ("UMBC" in a note about classes) made "When was UMBC founded?" a notes-only
             # question, and the model said the notes don't hold it while the passage did (0.53.7)
             from .knowledge import about_user as _about
-            if not _about(question):
+            from .worldkb import everyday as _everyday
+            if not _about(question) or (WORLD_TAG in (ctx or "") and _everyday(question)):
                 sysmsg = sysmsg.replace("If the notes do not hold the answer, say you don't know. ",
-                                        "If neither the notes nor the REFERENCE passages hold the answer, say you "
-                                        "don't know. ")
+                                        "If neither the notes nor the REFERENCE passages or lines hold the answer, "
+                                        "say you don't know. ")
         proc_text = "\n".join(f"- {p['title']}: {p['body']}" for p in procs)
         notes_first = bool(use_brain and self.NOTES_FIRST and not voice and system is None and not open_ended)
         if voice:

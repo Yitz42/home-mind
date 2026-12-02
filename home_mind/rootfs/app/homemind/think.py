@@ -769,7 +769,7 @@ class Thinker:
             return ctx[:1600]
         if kind == "LOOKUP":
             kn = self.knowledge
-            sci = getattr(getattr(kn, "science", None), "ready", lambda: False)() if kn is not None else False
+            sci = getattr(kn, "data_ready", lambda: False)() if kn is not None else False
             if kn is None or (not getattr(kn, "archive", None) and not sci):
                 return "no encyclopedia on this machine yet: answer from what you know and say you aren't certain"
             try:

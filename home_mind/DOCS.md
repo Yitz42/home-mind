@@ -42,6 +42,7 @@ are in place: a model, the bridge, and a first note.
   *Offline Wikipedia* (about 50 GB, downloaded at night): turn those two off if disk space is short.
 - **Offline Wikipedia** answers general questions ("how tall is the Eiffel Tower?", "can I eat raw cookie dough?") with the best two passages, and the answer's source line names the article. Questions about your own things ("where did I put my keys?") never get a passage. Once the ZIM is in, a search index of every article's first paragraph (NeuML's txtai-wikipedia, built with the e5-base model) and the model itself are downloaded the same way (about 9.5 GB, `knowledge_wiki_meaning`), so questions find their articles by meaning before the word search; it runs on the Home Assistant machine with nothing sent out. When the whole question finds nothing, shorter search words are tried. Claude reaches it as `mind_wiki`, and the look-up model (`tool_model`) as its `wikipedia` tool. A snapshot older than six months is replaced by the newest one, downloaded the same way at night (about 50 GB more disk while it downloads; the old one stays in use until it's done).
 - **Science data** answers math, science and engineering questions with exact values and statements: "density of aluminum", "specific heat of water", "speed of light", "molar mass of NaCl", "state the Pythagorean theorem". The Home Assistant machine downloads and compiles, inside the download window: the NIST CODATA physical constants; a science subset of Wikidata (elements, compounds and materials with a Wikipedia article and their measured properties such as density, melting and boiling point, heat capacity, thermal conductivity and moduli; physics quantities with their defining formulas; units with their SI value); ProofWiki's theorems and definitions (from the published NaturalProofs copy, about 20,000 pages, CC BY-SA); and the NIST WebBook's phase-change and thermochemistry tables for the 1,500 most common compounds, one page every 5 seconds as the site asks. With your own free Materials Project API key in `materials_project_key`, computed properties of stable inorganic materials (band gap, density, moduli, crystal structure) are added too. Questions match by names, chemical formulas and CAS numbers plus property words; the lines go before the Wikipedia passages and the source line names them ("NIST CODATA 2022: speed of light in vacuum"). About 100 MB of disk. `POST /api/knowledge/science` starts it now (outside the window too), `GET /api/knowledge/science?q=…` shows what a question matches. Option `knowledge_science` (on).
+- **Common sense, places and words** help with everyday, geography and word questions, by voice too. The Home Assistant machine downloads and compiles, inside the download window: ConceptNet 5.7's English common sense ("a car wash washes cars", "a cup holds liquids", "a banana has a peel"; CC BY-SA 4.0), GeoNames' countries, states and every town of 5,000 people or more (capital, population, area, currency, languages, borders; CC BY 4.0), Open English WordNet 2025 (definitions, synonyms, antonyms; CC BY 4.0) and Wiktionary's English entries as extracted by kaikki.org (word forms like plurals and past tenses, pronunciation; CC BY-SA). Geography lines come for questions about countries, states and towns ("which country borders both Spain and Germany?" gets "France (capital Paris)"; "how far is Baltimore from Annapolis?" gets the straight-line distance), word lines for definitions, synonyms, antonyms, word forms and pronunciation, and common-sense lines only for everyday how/should/which questions, including ones that say "my" ("the car wash is 10 meters away, should I walk or drive to get my car washed?" gets that the car itself has to go there). Never for codes, passwords, appointments and the like. About 3.5 GB to download and 1 GB kept. `POST /api/knowledge/world` starts it now (outside the window too), `POST /api/knowledge/world_compile` rebuilds from what's downloaded, `GET /api/knowledge/world?q=…` shows the lines a question gets. Option `knowledge_world` (on).
 
 ## Controlling the house
 
@@ -1241,6 +1242,7 @@ you turn them on are listed after the tables.
 | `knowledge_wiki_meaning` | on | Wikipedia by meaning |
 | `knowledge_window` | `00:00-07:00` | Download window |
 | `knowledge_science` | on | Science data (Wikidata, NIST, ProofWiki) |
+| `knowledge_world` | on | Common sense, places and words (ConceptNet, GeoNames, WordNet, Wiktionary) |
 | `materials_project_key` | empty | Your Materials Project API key (optional) |
 | `log_level` | `info` | Log level |
 
@@ -1323,7 +1325,7 @@ you turn them on are listed after the tables.
 - `think` (on): a general task the small model can't solve goes to the consultant, a cloud model unless you name a
   local one, with the question, what the tools returned (notes found by `RECALL` with secret values hidden) and, once
   in a while, a request to write a skill (`think_learn_daily`). Private questions follow `private_to_cloud`.
-- `knowledge_wikipedia` (on): about 50 GB of disk; `knowledge_wiki_meaning` (on): about 9.5 GB more; `knowledge_food` (on): about 450 MB. `knowledge_science` (on): about 100 MB, with about 300 MB of raw downloads kept for rebuilding.
+- `knowledge_wikipedia` (on): about 50 GB of disk; `knowledge_wiki_meaning` (on): about 9.5 GB more; `knowledge_food` (on): about 450 MB. `knowledge_science` (on): about 100 MB, with about 300 MB of raw downloads kept for rebuilding. `knowledge_world` (on): about 1 GB of databases, with about 3.5 GB of raw downloads kept for rebuilding.
 - Deleting for good (purge, `POST /api/item/{id}/purge`, `mind_purge_about`) can't be undone; see **Trust and privacy**.
 
 ## Bedroom comfort
@@ -1414,7 +1416,8 @@ note), 502 (a model failed) or 500.
 | GET | `/api/knowledge/food` | read | look a food up (`q`) |
 | GET | `/api/knowledge/search` | read | search offline Wikipedia (`q`, `n`; `passages=1` for what models see, `meaning=1` for the by-meaning hits and their scores) |
 | GET | `/api/knowledge/science` | read | science data state, or what a question (`q`) matches and the lines models see |
-| POST | `/api/knowledge/{op}` | write | `food`, `wiki`, `wiki_sense` or `science`: start that download now; `science_compile`: rebuild the science database from what is downloaded |
+| GET | `/api/knowledge/world` | read | common sense, places and words state, or the lines a question (`q`) gets |
+| POST | `/api/knowledge/{op}` | write | `food`, `wiki`, `wiki_sense`, `science` or `world`: start that download now; `science_compile` or `world_compile`: rebuild those databases from what is downloaded |
 | GET | `/api/home` | read | the house as Home Mind sees it (watched things, control list) |
 | POST | `/api/home/act` | admin | switch one thing (`entity_id`, `action`, `value?`, `confirm?`) |
 | POST | `/api/do` | admin | do what a sentence asks (`text`); never confirms locks |
