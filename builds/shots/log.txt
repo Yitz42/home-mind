@@ -1,0 +1,118 @@
++ S=/home/runner/work/home-mind/home-mind/out/shots
++ pebble install --emulator emery build/demo.pbw
+Installing app...
+App install succeeded.
++ shot 1-card 10
++ sleep 10
++ pebble screenshot --emulator emery --no-open /home/runner/work/home-mind/home-mind/out/shots/1-card.png
+N/A%[=                                                      ]   0.0 B/s 0:00:00
+N/A%[=                                                    ] 575.9 KiB/s 0:00:00
+N/A%[=                                                    ] 472.5 KiB/s 0:00:00
+Saved screenshot to /home/runner/work/home-mind/home-mind/out/shots/1-card.png
++ btn down
++ pebble emu-button --emulator emery click down
++ sleep 1
++ shot 2-create-row
++ sleep 2
++ pebble screenshot --emulator emery --no-open /home/runner/work/home-mind/home-mind/out/shots/2-create-row.png
+N/A%[=                                                      ]   0.0 B/s 0:00:00
+N/A%[=                                                    ] 166.3 KiB/s 0:00:00
+N/A%[=                                                    ] 417.8 KiB/s 0:00:00
+Saved screenshot to /home/runner/work/home-mind/home-mind/out/shots/2-create-row.png
++ btn select
++ pebble emu-button --emulator emery click select
++ sleep 1
++ shot 3-create-menu
++ sleep 2
++ pebble screenshot --emulator emery --no-open /home/runner/work/home-mind/home-mind/out/shots/3-create-menu.png
+N/A%[=                                                      ]   0.0 B/s 0:00:00
+N/A%[=                                                    ] 106.5 KiB/s 0:00:00
+N/A%[=                                                    ] 417.5 KiB/s 0:00:00
+Saved screenshot to /home/runner/work/home-mind/home-mind/out/shots/3-create-menu.png
++ btn select
++ pebble emu-button --emulator emery click select
++ sleep 1
++ shot 4-picker
++ sleep 2
++ pebble screenshot --emulator emery --no-open /home/runner/work/home-mind/home-mind/out/shots/4-picker.png
+N/A%[=                                                      ]   0.0 B/s 0:00:00
+N/A%[=                                                    ] 142.2 KiB/s 0:00:00
+N/A%[=                                                    ] 414.0 KiB/s 0:00:00
+Saved screenshot to /home/runner/work/home-mind/home-mind/out/shots/4-picker.png
++ btn down
++ pebble emu-button --emulator emery click down
++ sleep 1
++ btn down
++ pebble emu-button --emulator emery click down
++ sleep 1
++ btn down
++ pebble emu-button --emulator emery click down
++ sleep 1
++ btn down
++ pebble emu-button --emulator emery click down
++ sleep 1
++ shot 5-picker-1min
++ sleep 2
++ pebble screenshot --emulator emery --no-open /home/runner/work/home-mind/home-mind/out/shots/5-picker-1min.png
+N/A%[=                                                      ]   0.0 B/s 0:00:00
+N/A%[=                                                    ] 141.9 KiB/s 0:00:00
+N/A%[=                                                    ] 415.4 KiB/s 0:00:00
+Saved screenshot to /home/runner/work/home-mind/home-mind/out/shots/5-picker-1min.png
++ btn select
++ pebble emu-button --emulator emery click select
++ sleep 1
++ shot 6-card-timer
++ sleep 2
++ pebble screenshot --emulator emery --no-open /home/runner/work/home-mind/home-mind/out/shots/6-card-timer.png
+N/A%[=                                                      ]   0.0 B/s 0:00:00
+N/A%[=                                                    ]  94.0 KiB/s 0:00:00
+N/A%[=                                                    ] 415.9 KiB/s 0:00:00
+Saved screenshot to /home/runner/work/home-mind/home-mind/out/shots/6-card-timer.png
++ btn down
++ pebble emu-button --emulator emery click down
++ sleep 1
++ btn down
++ pebble emu-button --emulator emery click down
++ sleep 1
++ btn down
++ pebble emu-button --emulator emery click down
++ sleep 1
++ btn select
++ pebble emu-button --emulator emery click select
++ sleep 1
++ shot 7-ask-reply 4
++ sleep 4
++ pebble screenshot --emulator emery --no-open /home/runner/work/home-mind/home-mind/out/shots/7-ask-reply.png
+N/A%[=                                                      ]   0.0 B/s 0:00:00
+N/A%[=                                                    ] 119.1 KiB/s 0:00:00
+N/A%[=                                                    ] 420.1 KiB/s 0:00:00
+Saved screenshot to /home/runner/work/home-mind/home-mind/out/shots/7-ask-reply.png
++ btn back
++ pebble emu-button --emulator emery click back
++ sleep 1
++ shot 8-card-back
++ sleep 2
++ pebble screenshot --emulator emery --no-open /home/runner/work/home-mind/home-mind/out/shots/8-card-back.png
+N/A%[=                                                      ]   0.0 B/s 0:00:00
+N/A%[=                                                    ]  94.3 KiB/s 0:00:00
+N/A%[=                                                    ] 417.6 KiB/s 0:00:00
+Saved screenshot to /home/runner/work/home-mind/home-mind/out/shots/8-card-back.png
++ sleep 50
++ shot 9-alert 8
++ sleep 8
++ pebble screenshot --emulator emery --no-open /home/runner/work/home-mind/home-mind/out/shots/9-alert.png
+N/A%[=                                                      ]   0.0 B/s 0:00:00
+N/A%[=                                                    ] 117.8 KiB/s 0:00:00
+N/A%[=                                                    ] 417.0 KiB/s 0:00:00
+Saved screenshot to /home/runner/work/home-mind/home-mind/out/shots/9-alert.png
++ btn select
++ pebble emu-button --emulator emery click select
++ sleep 1
++ shot 10-after-alert
++ sleep 2
++ pebble screenshot --emulator emery --no-open /home/runner/work/home-mind/home-mind/out/shots/10-after-alert.png
+N/A%[=                                                      ]   0.0 B/s 0:00:00
+N/A%[=                                                    ] 130.8 KiB/s 0:00:00
+N/A%[=                                                    ] 419.1 KiB/s 0:00:00
+Saved screenshot to /home/runner/work/home-mind/home-mind/out/shots/10-after-alert.png
++ grep -rhn -i touch /home/runner/.local/share/pebble-sdk/SDKs/4.44/sdk-core/pebble/emery/include/pebble.h /home/runner/.local/share/pebble-sdk/SDKs/current/sdk-core/pebble/emery/include/pebble.h

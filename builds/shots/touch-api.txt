@@ -1,0 +1,102 @@
+991://! @addtogroup TouchService
+994:/** @brief Touch event type */
+995:typedef enum TouchEventType {
+996:  /** A finger touched the screen. */
+997:  TouchEvent_Touchdown,
+999:  TouchEvent_Liftoff,
+1000:  /** The finger moved while touching the screen. */
+1001:  TouchEvent_PositionUpdate,
+1002:} TouchEventType;
+1004:/** @brief Touch event data, carried directly in PebbleTouchEvent */
+1005:typedef struct TouchEvent {
+1007:  TouchEventType type : 8;
+1009:   * true when the touch must not drive navigation: the interaction session
+1010:   * was inactive at Touchdown (unarmed contact on the idle watchface).
+1011:   * Latched on Touchdown and carried across the whole gesture.
+1018:} TouchEvent;
+1020://! Callback for touch events.
+1021://! @param event The touch event data
+1023:typedef void (*TouchServiceHandler)(const TouchEvent *event, void *context);
+1025://! Subscribe to touch events. The touch sensor is enabled while subscribed.
+1026://! @param handler Callback invoked for each touch event
+1028:void touch_service_subscribe(TouchServiceHandler handler, void *context);
+1030://! Unsubscribe from touch events. The touch sensor is disabled if no other subscribers remain.
+1031:void touch_service_unsubscribe(void);
+1033://! @return true if touch input is currently being delivered to apps.
+1034://! Returns false on platforms without a touchscreen, or when touch has been
+1036://! window appear) to avoid looking broken when touch is unavailable.
+1037:bool touch_service_is_enabled(void);
+1039://! Opt this app into (or out of) touch navigation: the system gesture bridge that maps
+1041://! default and receive no touch navigation even when the user has enabled it system-wide; call
+1042://! this with \a enable true to participate. Takes effect immediately when touch navigation is
+1044://! @param enable true to participate in touch navigation, false to stop participating.
+1045:void app_touch_navigation_enable(bool enable);
+1047://! @} // group TouchService
+4241:  //! white, the destination image will be painted black. Other parts will be left untouched.
+4249:  //!   painted white. Other parts will be left untouched.
+5713://! \brief Low-level touch-gesture recognizers for building fully custom touch
+5714://! interactions on touch-capable hardware.
+5716://! A recognizer watches the raw touch stream for one gesture — a tap, a pan
+5724://! For an ordinary scrollable list you do not need recognizers at all: on touch
+5725://! hardware \ref MenuLayer already scrolls by touch. Reach for recognizers to
+5728://! not scroll by touch on its own; you drive it with a pan recognizer, as below.
+5731://! A \ref ScrollLayer holds your own content but does not scroll by touch by
+5771://! a window opts out of it with window_set_touch_bridge_disabled() (added by the
+5772://! touch-bridge change) so its own recognizers receive the touch stream.
+5849://! Get the total movement of the pan since the touchdown point. Component-wise.
+5851://! @return total delta from touchdown
+6022://! Disable the system touch-navigation bridge for a window. With the bridge disabled the system
+6023://! recognizer set fails on Touchdown for this window, handing every touch to the recognizers the
+6024://! app attached, so an app can take over touch input instead of the built-in button emulation.
+6027:void window_set_touch_bridge_disabled(Window *window, bool disabled);
+991://! @addtogroup TouchService
+994:/** @brief Touch event type */
+995:typedef enum TouchEventType {
+996:  /** A finger touched the screen. */
+997:  TouchEvent_Touchdown,
+999:  TouchEvent_Liftoff,
+1000:  /** The finger moved while touching the screen. */
+1001:  TouchEvent_PositionUpdate,
+1002:} TouchEventType;
+1004:/** @brief Touch event data, carried directly in PebbleTouchEvent */
+1005:typedef struct TouchEvent {
+1007:  TouchEventType type : 8;
+1009:   * true when the touch must not drive navigation: the interaction session
+1010:   * was inactive at Touchdown (unarmed contact on the idle watchface).
+1011:   * Latched on Touchdown and carried across the whole gesture.
+1018:} TouchEvent;
+1020://! Callback for touch events.
+1021://! @param event The touch event data
+1023:typedef void (*TouchServiceHandler)(const TouchEvent *event, void *context);
+1025://! Subscribe to touch events. The touch sensor is enabled while subscribed.
+1026://! @param handler Callback invoked for each touch event
+1028:void touch_service_subscribe(TouchServiceHandler handler, void *context);
+1030://! Unsubscribe from touch events. The touch sensor is disabled if no other subscribers remain.
+1031:void touch_service_unsubscribe(void);
+1033://! @return true if touch input is currently being delivered to apps.
+1034://! Returns false on platforms without a touchscreen, or when touch has been
+1036://! window appear) to avoid looking broken when touch is unavailable.
+1037:bool touch_service_is_enabled(void);
+1039://! Opt this app into (or out of) touch navigation: the system gesture bridge that maps
+1041://! default and receive no touch navigation even when the user has enabled it system-wide; call
+1042://! this with \a enable true to participate. Takes effect immediately when touch navigation is
+1044://! @param enable true to participate in touch navigation, false to stop participating.
+1045:void app_touch_navigation_enable(bool enable);
+1047://! @} // group TouchService
+4241:  //! white, the destination image will be painted black. Other parts will be left untouched.
+4249:  //!   painted white. Other parts will be left untouched.
+5713://! \brief Low-level touch-gesture recognizers for building fully custom touch
+5714://! interactions on touch-capable hardware.
+5716://! A recognizer watches the raw touch stream for one gesture — a tap, a pan
+5724://! For an ordinary scrollable list you do not need recognizers at all: on touch
+5725://! hardware \ref MenuLayer already scrolls by touch. Reach for recognizers to
+5728://! not scroll by touch on its own; you drive it with a pan recognizer, as below.
+5731://! A \ref ScrollLayer holds your own content but does not scroll by touch by
+5771://! a window opts out of it with window_set_touch_bridge_disabled() (added by the
+5772://! touch-bridge change) so its own recognizers receive the touch stream.
+5849://! Get the total movement of the pan since the touchdown point. Component-wise.
+5851://! @return total delta from touchdown
+6022://! Disable the system touch-navigation bridge for a window. With the bridge disabled the system
+6023://! recognizer set fails on Touchdown for this window, handing every touch to the recognizers the
+6024://! app attached, so an app can take over touch input instead of the built-in button emulation.
+6027:void window_set_touch_bridge_disabled(Window *window, bool disabled);
