@@ -79,9 +79,9 @@ class Clock:
 
 
 def main():
-    check("the months start at arXiv's earliest datestamp",
-          P.months(dt.date(2005, 11, 3)) == [("2005-09-01", "2005-09-30"), ("2005-10-01", "2005-10-31"),
-                                              ("2005-11-01", "2005-11-30")], P.months(dt.date(2005, 11, 3)))
+    check("the months start at arXiv's earliest datestamp and stop at today",
+          P.months(dt.date(2005, 11, 3)) == [("2005-09-16", "2005-09-30"), ("2005-10-01", "2005-10-31"),
+                                              ("2005-11-01", "2005-11-03")], P.months(dt.date(2005, 11, 3)))
     check("a leap February", ("2024-02-01", "2024-02-29") in P.months(dt.date(2024, 3, 1)))
 
     recs, dels, tok, err = P.parse_page(page([LK99, gone("1111.0001")], token="abc"))
@@ -101,11 +101,11 @@ def main():
     today = dt.date(2005, 11, 20)
     base = P.OAI + "?verb=ListRecords&metadataPrefix=arXiv"
     pages = {
-        base + "&from=2005-09-01&until=2005-09-30": [(200, {}, page([LK99], token="t1"))],
+        base + "&from=2005-09-16&until=2005-09-30": [(200, {}, page([LK99], token="t1"))],
         P.OAI + "?verb=ListRecords&resumptionToken=t1": [(503, {"Retry-After": "20"}, b""),
                                                          (200, {}, page([GRAPHENE], token=""))],
         base + "&from=2005-10-01&until=2005-10-31": [(200, {}, error("noRecordsMatch"))],
-        base + "&from=2005-11-01&until=2005-11-30": [(200, {}, page([DARK]))],
+        base + "&from=2005-11-01&until=2005-11-20": [(200, {}, page([DARK]))],
     }
     asked = []
     clock = Clock()
@@ -126,7 +126,7 @@ def main():
     ok = asyncio.run(h.run())
     check("window closed: paused, nothing marked done", ok is False and P.state(path)["full"] is None and
           P.state(path)["papers"] == 1, P.state(path))
-    pages[base + "&from=2005-09-01&until=2005-09-30"] = [(200, {}, page([LK99], token="t1"))]
+    pages[base + "&from=2005-09-16&until=2005-09-30"] = [(200, {}, page([LK99], token="t1"))]
     window.update(open=True, close_after=None)
     asked.clear()
     clock.slept.clear()
@@ -140,9 +140,9 @@ def main():
           20 in clock.slept and all(s <= 3.0 or s == 20 for s in clock.slept) and
           sum(1 for s in clock.slept if 2.4 < s <= 3.0) >= 3, clock.slept)
     check("the months in order, each through its resumption token", asked == [
-        base + "&from=2005-09-01&until=2005-09-30", P.OAI + "?verb=ListRecords&resumptionToken=t1",
+        base + "&from=2005-09-16&until=2005-09-30", P.OAI + "?verb=ListRecords&resumptionToken=t1",
         P.OAI + "?verb=ListRecords&resumptionToken=t1", base + "&from=2005-10-01&until=2005-10-31",
-        base + "&from=2005-11-01&until=2005-11-30"], asked)
+        base + "&from=2005-11-01&until=2005-11-20"], asked)
     check("progress names the month and how many are left",
           any(s.get("month") == "2005-11" and s.get("months_left") == 1 for s in states), states)
     check("not due right after", not P.due(path))

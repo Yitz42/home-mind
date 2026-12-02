@@ -25,7 +25,7 @@ import xml.etree.ElementTree as ET
 log = logging.getLogger("homemind.papers")
 
 OAI = "https://oaipmh.arxiv.org/oai"
-EARLIEST = (2005, 9)           # Identify's earliestDatestamp is 2005-09-16
+EARLIEST = dt.date(2005, 9, 16)   # Identify's earliestDatestamp: arXiv answers "start date too early" before it
 DELAY = 3.0                    # one request every three seconds, as the Terms of Use for arXiv APIs ask
 UPDATE_DAYS = 7
 NS = {"o": "http://www.openarchives.org/OAI/2.0/", "a": "http://arxiv.org/OAI/arXiv/"}
@@ -61,14 +61,16 @@ def wanted(question):
 
 
 def months(until=None):
-    """[(from, until)] date strings, one per month from arXiv's earliest datestamp to this month."""
+    """[(from, until)] date strings, one per month from arXiv's earliest datestamp to today. arXiv refuses a from
+    before its earliest datestamp ("start date too early") and an until after today ("until date too late")."""
     today = until or dt.date.today()
-    y, m = EARLIEST
+    y, m = EARLIEST.year, EARLIEST.month
     out = []
     while (y, m) <= (today.year, today.month):
         ny, nm = (y + 1, 1) if m == 12 else (y, m + 1)
-        last = dt.date(ny, nm, 1) - dt.timedelta(days=1)
-        out.append((f"{y:04d}-{m:02d}-01", last.isoformat()))
+        first = max(dt.date(y, m, 1), EARLIEST)
+        last = min(dt.date(ny, nm, 1) - dt.timedelta(days=1), today)
+        out.append((first.isoformat(), last.isoformat()))
         y, m = ny, nm
     return out
 
