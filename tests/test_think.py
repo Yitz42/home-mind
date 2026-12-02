@@ -190,6 +190,38 @@ _DEEP = ["Spain is a country in Europe."] + ["Spain has many regions and towns."
 check("wikipedia: the named article is read past its first paragraphs",
       "Teide" in _KN._focus(_DEEP, _T, set(), 300, phrases=_phrases(_Q), depth=80) and
       "Teide" not in _KN._focus(_DEEP, _T, set(), 300, phrases=_phrases(_Q)))
+from homemind.knowledge import superlative as _SUPQ, sup_mentions as _SM  # noqa: E402
+_SA = _SUPQ("What is the highest mountain in Africa?")
+check("superlative: the question's word, thing and area", _SA == ("highest", "mountain", "africa") and
+      _SUPQ("What is the tallest animal?") == ("tallest", "animal", None) and
+      _SUPQ("Who was the first woman to win a Nobel Prize?") == ("first", "woman", None) and
+      _SUPQ("What is the capital of France?") is None, _SA)
+check("superlative: a page over the same area fits, a narrower area or a lower rank doesn't",
+      _SM("It is the highest mountain in Africa and the highest free-standing mountain.", _SA) == "good" and
+      _SM("Kilimanjaro is Africa's highest mountain.", _SA) == "good" and
+      _SM("Thabana Ntlenyana is the highest mountain in southern Africa.", _SA) == "bad" and
+      _SM("It is the highest mountain of both the Democratic Republic of the Congo and Uganda.", _SA) == "bad" and
+      _SM("Mount Kenya is the second highest mountain in Africa.", _SA) == "bad" and
+      _SM("Toubkal is North Africa's highest mountain.", _SA) == "bad")
+_SW = _SUPQ("What is the highest waterfall in the world?")
+check("superlative: the world, and the thing asked about",
+      _SM("It is the world's tallest uninterrupted waterfall, at 979 metres.", _SW) == "good" and
+      _SM("The Rothbachfall is the highest waterfall in Germany.", _SW) == "bad" and
+      _SM("Giant George was the world's tallest dog.", _SUPQ("What is the tallest animal?")) is None and
+      _SM("Western Australia has the longest coastline of any state or territory in Australia.",
+          _SUPQ("Which country has the longest coastline?")) == "bad" and
+      _SM("Canada has the longest coastline of any country.", _SUPQ("Which country has the longest coastline?")) == "good"
+      and _SM("She was the first woman to win the Nobel Prize in Literature.",
+              _SUPQ("Who was the first woman to win a Nobel Prize?")) == "bad")
+check("superlative: the article about the area itself fits",
+      _SM("The highest mountain is Mont Blanc.", _SUPQ("What is the highest mountain in the Alps?"), "Alps") == "good")
+_SB = ("REFERENCE (offline Wikipedia, 2026 snapshot; general facts, not about the user):\n"
+       "- Angel Falls: Angel Falls is a waterfall in Venezuela. It is the world's tallest uninterrupted waterfall.")
+check("superlative: a made-up name isn't held, and the passage sentence answers instead",
+      not _KN.names_held(_SB, "Tannenberg Falls, Germany, is the highest waterfall.", "What is the highest waterfall?") and
+      _KN.names_held(_SB, "Angel Falls in Venezuela is the highest waterfall.", "What is the highest waterfall?") and
+      _KN.superlative_answer(_SB, "What is the highest waterfall in the world?") ==
+      "According to Wikipedia's Angel Falls article, it is the world's tallest uninterrupted waterfall.")
 AGE = "When I was nine, my partner would have been one-third my age. Now I'm twenty-six. How old is my partner?"
 check("check_kind: spelled-out numbers make a number task", T.check_kind(AGE, None) == "number")
 check("check: a spelled-out number from the task may be repeated in the answer",
