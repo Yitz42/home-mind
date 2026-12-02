@@ -408,6 +408,23 @@ async def main():
     check("questions: every kind is in both halves",
           {q["kind"] for q in tune} == {q["kind"] for q in test} == {"fact", "first", "super", "paraphrase", "explain",
                                                                       "obscure"})
+    # 0.59.3: the trick questions
+    tq = WB.questions("all", qset="tricky")
+    tids = [q["id"] for q in tq]
+    check("tricky: 72 questions, ids unique and apart from the main set's",
+          len(tq) == 72 and len(set(tids)) == 72 and not set(tids) & set(ids), len(tq))
+    kinds = {q["kind"] for q in tq}
+    check("tricky: every kind is in both halves",
+          all({q["split"] for q in tq if q["kind"] == k} == {"tune", "test"} for k in kinds) and len(kinds) == 10, kinds)
+    check("tricky: every one has an article and an answer", all(q["gold"] and q["answer"] for q in tq))
+    check("tricky: only the personal kind (general questions said with I, my, we) is worded about the user",
+          not any(about_user(q["q"]) for q in tq if q["kind"] != "personal"),
+          [q["q"] for q in tq if q["kind"] != "personal" and about_user(q["q"])])
+    try:
+        WB.questions("all", qset="hard")
+        check("tricky: an unknown set is refused", False)
+    except ValueError:
+        check("tricky: an unknown set is refused", True)
     check("answer check: accents and case don't matter, word starts do",
           WB.names_it("It was Gabriel García Márquez.", ["Marquez"]) and WB.names_it("BÍRÓ", ["Biro"]) and
           not WB.names_it("Nobelium", ["Nobel prize"]) and not WB.names_it("Maribel", ["Bell"]))
@@ -449,6 +466,12 @@ async def main():
             check(f"bench: refuses {bad}", True)
 
     # ---- through start_test, as /api/tests and the MCP tool call it ----------------------------------------------------
+    WB.TRICKY = qfile
+    run2 = mind.start_test("wiki", "brain", n=1, split="all", questions="tricky")
+    await mind.jobs[run2["id"]]["task"]
+    got2 = mind.store.run(run2["id"])
+    check("start_test: questions=tricky runs that set and says so",
+          got2["status"] == "done" and got2["config"]["questions"] == "tricky" and got2["summary"]["n"] == 1, got2)
     run = mind.start_test("wiki", "model+brain", "small", n=2, variant="both", split="test", guess_timeout=30)
     await mind.jobs[run["id"]]["task"]
     got = mind.store.run(run["id"])
@@ -458,6 +481,7 @@ async def main():
           and got["summary"]["n"] == 2 and len(got["details"]) == 2, got.get("summary"))
     for args, kw in [(("wiki", "brain"), {"variant": "hyde"}), (("wiki", "brain"), {"split": "train"}),
                      (("wiki", "brain"), {"variant": "rerank"}), (("wiki", "brain"), {"guess_timeout": 500}),
+                     (("wiki", "brain"), {"questions": "hard"}),
                      (("wiki", "guess"), {})]:
         try:
             mind.start_test(*args, **kw)

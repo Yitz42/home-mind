@@ -3107,12 +3107,12 @@ def build(app_state):
     @r.post("/api/tests")
     async def tests(q):
         b = model_ok(await read_body(q, suite=str, arm=str, seed=float, n=float, ingest=str, order=str, variant=str,
-                                     split=str, guess_timeout=float))
+                                     split=str, guess_timeout=float, questions=str))
         run = A.mind.start_test(b["suite"], b.get("arm", "brain"), b.get("model") or None, b.get("seed"),
                                 b.get("n"), b.get("ingest", "raw"), bool(b.get("keyed")),
                                 bool(b.get("expand")), b.get("order") or "default", bool(b.get("notes_first")),
                                 variant=b.get("variant") or None, split=b.get("split") or None,
-                                guess_timeout=b.get("guess_timeout"))
+                                guess_timeout=b.get("guess_timeout"), questions=b.get("questions") or None)
         return J({"id": run["id"], "status": run["status"], "seed": run["seed"]})
 
     @r.get("/api/think")

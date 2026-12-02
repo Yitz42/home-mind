@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.59.3
+- **Trick questions for the wiki suite** (`"questions": "tricky"`): 72 questions in ten kinds, half tune and half
+  test: general questions said with I/my/we, misspellings, names shared by different things (Mercury, Georgia, Java),
+  two-step questions, negation, superlatives the 0.58.2 rules weren't written for, old names, things described but not
+  named, bare keywords, and false premises. `by_type` shows which kind of trick fails.
+
 ## 0.59.2
 - **The wiki suite can give a model longer to guess** (`"guess_timeout": 30`, 1–120 s), to measure a slower model's
   title guesses apart from its speed. Answers keep their own limits (2.5 s by voice, 6 s typed).

@@ -13,6 +13,7 @@ it runs where the ZIM is, through /api/tests with suite "wiki":
            both         rrf and hyde
            rerank       the cross-encoder orders the passages (0.59.0; its model must be downloaded)
   split    tune or test (half the questions each; tune on tune, report test), or all
+  questions  main (147 questions) or tricky (72 trick questions, scored by kind of trick)
   guess_timeout  seconds a model may take to guess (default 6, as answers use): more measures a slow model's guesses
                  apart from its speed
 
@@ -29,6 +30,10 @@ import unicodedata
 VARIANTS = ("old", "now", "rrf", "hyde", "both", "rerank")
 ARMS = {"brain": "brain", "search": "brain", "guess": "guess", "model+brain": "answer", "answer": "answer"}
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "wiki_questions.json")
+# 0.59.3: trick questions, by kind of trick (I/my wording, misspellings, shared names, two steps, negation, new
+# superlatives, old names, described not named, bare keywords, false premises)
+TRICKY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "wiki_tricky.json")
+SETS = ("main", "tricky")
 
 ANSWER_SYSTEM = (
     "Answer the general question in one or two sentences. Use the REFERENCE passages if they cover it, otherwise your "
@@ -37,8 +42,10 @@ ANSWER_SYSTEM = (
     "the one asked: never give its subject as the answer.")
 
 
-def questions(split="test", n=None):
-    with open(PATH, encoding="utf-8") as f:
+def questions(split="test", n=None, qset="main"):
+    if qset not in SETS:
+        raise ValueError(f"questions for the wiki suite are {' or '.join(SETS)}")
+    with open(TRICKY if qset == "tricky" else PATH, encoding="utf-8") as f:
         qs = json.load(f)["questions"]
     if split in ("tune", "test"):
         qs = [q for q in qs if q["split"] == split]
@@ -70,7 +77,7 @@ def canonical(kn, titles):
 
 
 async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", n=None, on_progress=None,
-                guess_timeout=None):
+                guess_timeout=None, qset="main"):
     step = ARMS.get(arm)
     if step is None:
         raise ValueError(f"arm for the wiki suite is one of {', '.join(ARMS)}")
@@ -88,7 +95,7 @@ async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", 
     if rerank and getattr(kn, "ranker", None) is None:
         raise ValueError("the rerank variant needs the reranker's model: POST /api/knowledge/wiki_rerank downloads it")
     details = []
-    for q in questions(split, n):
+    for q in questions(split, n, qset):
         t0 = time.time()
         d = {"id": q["id"], "q": q["q"], "type": q["kind"], "gold": q["gold"]}
         titles, fake = [], None

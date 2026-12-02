@@ -2263,9 +2263,10 @@ class Mind:
 
     # ---- tests --------------------------------------------------------------------------------------------------------
     def start_test(self, suite, arm="brain", model=None, seed=None, n=None, ingest="raw", keyed=False, expand=False,
-                   order="default", notes_first=False, variant=None, split=None, guess_timeout=None):
+                   order="default", notes_first=False, variant=None, split=None, guess_timeout=None, questions=None):
         if suite == "wiki":
-            return self._start_wiki(arm, model, n, variant or "now", split or "test", guess_timeout)
+            return self._start_wiki(arm, model, n, variant or "now", split or "test", guess_timeout,
+                                    questions or "main")
         if suite in ("think", "think-wide", "project", "project-wide", "project-hard") and \
                 getattr(self, "thinker", None) is not None:
             if suite in ("project", "project-wide", "project-hard"):
@@ -2304,7 +2305,7 @@ class Mind:
         task.add_done_callback(lambda _t, rid=run["id"]: self.jobs.pop(rid, None))    # finished runs live in the db
         return run
 
-    def _start_wiki(self, arm, model, n, variant, split, guess_timeout=None):
+    def _start_wiki(self, arm, model, n, variant, split, guess_timeout=None, questions="main"):
         """The wiki bench (wikibench.py) in the background, saved like the other suites (0.58.0)."""
         from . import wikibench as WB
         kn = getattr(self, "knowledge", None)
@@ -2322,11 +2323,13 @@ class Mind:
             raise ValueError("the rerank variant needs the reranker's model: POST /api/knowledge/wiki_rerank downloads it")
         if kn is None or not getattr(kn, "archive", None):
             raise ValueError("the wiki suite needs offline Wikipedia downloaded")
+        if questions not in WB.SETS:
+            raise ValueError(f"questions for the wiki suite are {' or '.join(WB.SETS)}")
         if guess_timeout is not None and not 1 <= float(guess_timeout) <= 120:
             raise ValueError("guess_timeout is 1 to 120 seconds")
         run = {"id": uuid.uuid4().hex[:10], "ts": time.time(), "suite": "wiki", "arm": arm,
                "model": model if WB.ARMS[arm] != "brain" else None, "seed": 0, "status": "running",
-               "config": {"variant": variant, "split": split, "n": int(n) if n else None,
+               "config": {"variant": variant, "split": split, "n": int(n) if n else None, "questions": questions,
                           "guess_timeout": float(guess_timeout) if guess_timeout else None,
                           "meaning_ready": getattr(kn, "sense", None) is not None},
                "summary": {}, "details": []}
@@ -2340,7 +2343,8 @@ class Mind:
         async def go():
             try:
                 details, summary = await WB.bench(self, kn, run["model"], arm, variant, split, n, progress,
-                                                  guess_timeout=float(guess_timeout) if guess_timeout else None)
+                                                  guess_timeout=float(guess_timeout) if guess_timeout else None,
+                                                  qset=questions)
                 run.update(details=details, summary=summary, status="done")
             except Exception as e:  # noqa: BLE001 - recorded on the run
                 run["status"] = "error"
