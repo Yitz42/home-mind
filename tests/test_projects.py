@@ -717,14 +717,20 @@ check("check: 'what's been completed' lists the steps", RQ(cb, {"project": G, "a
 
 # ---- lookups held to a schema; near misses and order --------------------------------------------------------------------
 sch = P.query_schema(cb)
-check("schema: kinds, projects and topics can only be ones that exist (or 'not in the notes')",
-      "campsite" in sch["properties"]["topic"]["enum"] and P.NOT_IN_NOTES in sch["properties"]["topic"]["enum"] and
+check("schema: kinds and projects can only be ones that exist; the topic stays the question's own words",
+      "enum" not in sch["properties"]["topic"] and
       sch["properties"]["project"]["enum"] == [x["name"] for x in cb.all()] and
       "which_first" in sch["properties"]["ask"]["enum"])
-check("check: 'not in the notes' is answered as such", P.score({"score": "refuse", "gold": []},
-      RQ(cb, {"project": G, "ask": "fact_now", "topic": P.NOT_IN_NOTES}, "What's the campsite fee for the Gavra lake trip?")))
-check("check: a listed topic in other words is trusted, with that topic's kind", "Vexo south bay" in
-      RQ(cb, {"project": G, "ask": "fact_now", "topic": "campsite"}, "What spot did we go with for the tent on the Gavra lake trip?"))
+check("check: a near miss in the model's own words ('campsite fee') is not in the notes",
+      P.score({"score": "refuse", "gold": []},
+              RQ(cb, {"project": G, "ask": "fact_now", "topic": "campsite fee"},
+                 "What's the campsite fee for the Gavra lake trip?")))
+check("check: 'not in the notes' on an undecided question means no topic, not a refusal",
+      RQ(cb, {"project": G, "ask": "open", "topic": P.NOT_IN_NOTES},
+         "What haven't we settled for the Gavra lake trip yet?").startswith("Still undecided"))
+check("check: a topic the question doesn't name is not trusted: the model reads the notes instead",
+      RQ(cb, {"project": G, "ask": "fact_now", "topic": "campsite"},
+         "What spot did we go with for the tent on the Gavra lake trip?") is None)
 ob = P.ProjectBook(None)
 o1, o2 = P.new_state("Gavra lake trip"), P.new_state("Yelsk app")
 P.apply_patch(o1, {"decisions": [{"topic": "campsite", "choice": "Ulmar north shore"}]}, t=3)
@@ -737,6 +743,9 @@ check("order: which was decided first goes by when each was first set, not last 
       P.run_query(ob, {"project": G, "ask": "which_first", "topic": "transport", "topic2": "campsite"},
                   "For the Gavra lake trip, which did we decide first: the transport or the campsite?")
       == "The campsite was decided first, then the transport.")
+check("order: the kind is fixed by code when two decisions and 'first' are named", P.run_query(ob,
+      {"project": G, "ask": "decision_first", "topic": "transport"},
+      "For the Gavra lake trip, which did we decide first: the transport or the campsite?").startswith("The campsite"))
 check("check: another project's fact asked of this one is not in these notes", P.score({"score": "refuse", "gold": []},
       P.run_query(ob, {"project": G, "ask": "fact_now", "topic": "screens"}, "What's the screens for the Gavra lake trip?")))
 check("near miss: 'campsite fee' is not the campsite", P._topic_in("What's the campsite fee for the trip?",
