@@ -834,7 +834,7 @@ class Knowledge:
         """Do the passages hold what the answer says? Its names and numbers must appear in them; an answer with none
         counts as held. "The 13th president was Abraham Lincoln, according to Wikipedia" came with passages about U.S.
         states that never name Lincoln, and was shown with a Wikipedia source line (0.53.7)."""
-        a = re.sub(r"\b(?:according to|from|per|as per|as stated (?:in|on)) (?:the )?(?:offline )?(?:wikipedia|"
+        a = re.sub(r"\b(?:according to|from|per|as per|as stated (?:in|on)) (?:the |a |an )?(?:offline )?(?:wikipedia|"
                    r"encyclopedia)\b", " ", answer or "", flags=re.I)
         nums = {n.replace(",", "") for n in re.findall(r"\b\d[\d,]{2,}\b", a)}
         names = {w for w in re.findall(r"(?<![.!?]\s)(?<!^)\b[A-Z][a-z]{2,}\b", a)} - {"Wikipedia", "The", "This"}

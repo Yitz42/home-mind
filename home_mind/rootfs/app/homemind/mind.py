@@ -642,9 +642,9 @@ CODEISH_Q = re.compile(r"\b(?:code|password|pin|combo|combination|locker|wifi|wi
                        r"birthday|appointment|schedule|class(?:es)?|exam|final|meeting|shift)\b", re.I)
 
 
-_WIKI_CLAIM = re.compile(r"(?:,\s*|\s+)(?:according to|as per|per|from|based on) (?:the )?(?:offline )?(?:wikipedia|"
+_WIKI_CLAIM = re.compile(r"(?:,\s*|\s+)(?:according to|as per|per|from|based on) (?:the |a |an )?(?:offline )?(?:wikipedia|"
                          r"encyclopedia)(?: (?:snapshot|passages?|article|reference))?(?=[.!?,;]|$)|"
-                         r"^(?:according to|as per|per|based on) (?:the )?(?:offline )?(?:wikipedia|encyclopedia)"
+                         r"^(?:according to|as per|per|based on) (?:the |a |an )?(?:offline )?(?:wikipedia|encyclopedia)"
                          r"(?: (?:snapshot|passages?|article|reference))?,\s*", re.I)
 
 

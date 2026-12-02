@@ -154,7 +154,9 @@ check("wikipedia: an answer the passages don't back is not credited to them",
 check("wikipedia: the claim is taken off an unbacked answer",
       M.unclaim_wiki("The 13th president was Abraham Lincoln, according to Wikipedia.") ==
       "The 13th president was Abraham Lincoln." and
-      M.unclaim_wiki("According to Wikipedia, Paris is the capital.") == "Paris is the capital.")
+      M.unclaim_wiki("According to Wikipedia, Paris is the capital.") == "Paris is the capital." and
+      M.unclaim_wiki("Iceland has about 395,000 people, according to a Wikipedia reference.") ==
+      "Iceland has about 395,000 people.")
 _LONG = ("Spain is a country in Southern and Western Europe. " + "It has many regions and a long coast. " * 20)
 _FOC = _KN._focus([_LONG, "The climate is mild.", "The highest mountain in Spain is Teide, on Tenerife."],
                   {"highest", "mountain", "spain"}, set(), 400)
