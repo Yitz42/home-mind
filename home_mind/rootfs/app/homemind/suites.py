@@ -2133,9 +2133,10 @@ SUITE_INFO = {
              "time, scheduled changes; implied and group changes, units, negatives; injection, guesses vs stated, "
              "corrections, forget; scored per type",
     "wiki": "offline Wikipedia on 147 real general questions with the articles that answer them (wikibench.py): "
-            "arm brain (search only), guess (a model names the articles first) or model+brain (the model answers); "
-            "variant old (word search before the 0.58.0 fix), now, rrf (searches merged by rank), hyde (searched with "
-            "a made-up answer), both, or rerank (a cross-encoder orders the passages); split tune or test; questions "
-            "main or tricky (78 trick questions by kind); switches personal, spell, guess_all, cite. Scores gold_shown "
-            "(an answering page was shown) and, for model+brain, the answer's lead sentence",
+            "arm model (the model alone, no Wikipedia), brain (search only), guess (a model names the articles "
+            "first) or model+brain (the model answers); variant old (word search before the 0.58.0 fix), now, rrf "
+            "(searches merged by rank), hyde (searched with a made-up answer), both, or rerank (a cross-encoder orders "
+            "the passages); split tune or test; questions main or tricky (78 trick questions by kind); switches "
+            "personal, spell, guess_all, cite. Scores gold_shown (an answering page was shown) and, for model and "
+            "model+brain, the answer's lead sentence",
 }

@@ -448,6 +448,20 @@ async def main():
         else:
             check("cite off: one answer, as before (the superlative check may still replace it)", len(tw.calls) == 1,
                   (out["answer"], len(tw.calls)))
+    # 0.60.1: an answer from the model's own knowledge, not crediting Wikipedia, is left alone
+    class OwnKnowledge(Twice):
+        async def chat(self, system, messages, **k):
+            if "Wikipedia article titles" in system:
+                return {"text": '{"titles": []}', "ms": 1}
+            self.calls.append(messages)
+            return {"text": "The first woman in space was Sally Ride, as far as I know.", "ms": 1}
+    ow = OwnKnowledge()
+    mm = _M(tempfile.mkdtemp(), OneModel(ow))
+    mm.FALLBACK = []
+    mm.knowledge = kn
+    kn.wiki_cite_check = True
+    await mm.ask("Who was the first woman in space?", "f", fallback=False)
+    check("cite on: an answer that doesn't credit Wikipedia isn't asked again", len(ow.calls) == 1, len(ow.calls))
     kn.wiki_cite_check = False
     # personal through the answer path: Wikipedia only when the notes have nothing close
     mm = _M(tempfile.mkdtemp(), OneModel(Twice()))
@@ -601,6 +615,16 @@ async def main():
     check("bench model+brain: the answer is scored against the answer strings",
           s["n"] == 3 and det[0]["correct"] and not det[1]["correct"] and "Tereshkova" in det[0]["answer"], det)
     check("bench: summary by kind and timings", set(s["by_type"]) == {"first", "paraphrase"} and "ms_search_avg" in s)
+    det, s = await WB.bench(mind, kn, "small", "model", "now", "all")
+    check("bench model alone: no Wikipedia shown, answers graded",
+          s["n"] == 3 and all(x["shown"] == [] and "correct" in x and "correct_loose" in x for x in det) and
+          det[0]["correct"] and "Tereshkova" in det[0]["answer"], det)
+    for bad in (dict(variant="rrf"), dict(switches=("spell",))):
+        try:
+            await WB.bench(mind, kn, "small", "model", bad.get("variant", "now"), "all", switches=bad.get("switches", ()))
+            check(f"bench model alone: refuses {bad}", False)
+        except ValueError:
+            check(f"bench model alone: refuses {bad}", True)
     det, s = await WB.bench(mind, kn, "small", "model+brain", "now", "all", switches=("cite", "spell"))
     check("bench switches: answers carry the strict and the loose grade",
           "accuracy_loose" in s and all("correct_loose" in x for x in det), s)

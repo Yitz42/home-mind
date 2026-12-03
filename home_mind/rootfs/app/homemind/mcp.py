@@ -78,7 +78,7 @@ TOOLS = [
     ("mind_run_test", "Start a test. suite: " + ", ".join(f"{k} ({v})" for k, v in suites.SUITE_INFO.items())
      + ". arm: brain (no model), model+brain, model+context (model reads the whole log), model (alone). ingest: raw, "
      "or model (the model files each item itself). keyed: facts come with keys. expand: in model+brain, the model also "
-     "suggests other search words. wiki suite: arm brain, guess or model+brain; variant old, now, rrf, hyde, both or rerank; split "
+     "suggests other search words. wiki suite: arm model (alone, no Wikipedia), brain, guess or model+brain; variant old, now, rrf, hyde, both or rerank; split "
      "tune, test or all; questions main or tricky; switches any of personal, spell, guess_all, cite (comma-separated); "
      "guess_timeout in seconds (default 6). Returns a run id.",
      S({"suite": STR, "arm": STR, "model": STR, "seed": INT, "n": INT, "ingest": STR, "keyed": BOOL, "expand": BOOL,

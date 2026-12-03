@@ -2,7 +2,8 @@
 answer comes out right, for each way of searching. Real questions about the real world (data/wiki_questions.json), so
 it runs where the ZIM is, through /api/tests with suite "wiki":
 
-  arm      brain        search only: the question's own words and meaning (no model)
+  arm      model        the model alone: no Wikipedia, no notes (0.60.1), to compare models with and without search
+           brain        search only: the question's own words and meaning (no model)
            guess        a model names the articles first (as answers do since 0.57.0), then the search
            model+brain  guess, search, and the model answers from the passages
   variant  old          the search before 0.58.0: its word search only ever got title matches (libzim 4's full-text
@@ -32,7 +33,8 @@ import time
 import unicodedata
 
 VARIANTS = ("old", "now", "rrf", "hyde", "both", "rerank")
-ARMS = {"brain": "brain", "search": "brain", "guess": "guess", "model+brain": "answer", "answer": "answer"}
+ARMS = {"brain": "brain", "search": "brain", "guess": "guess", "model+brain": "answer", "answer": "answer",
+        "model": "alone", "alone": "alone"}
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "wiki_questions.json")
 # 0.59.3: trick questions, by kind of trick (I/my wording, misspellings, shared names, two steps, negation, new
 # superlatives, old names, described not named, bare keywords, false premises)
@@ -44,6 +46,8 @@ SWITCHES = ("personal", "spell", "guess_all", "cite")
 # what Home Mind says to a question about the user when no reference came for it: the notes only (Mind.answer)
 NOTES_SYSTEM = ("Answer the question from the user's notes below. If the notes do not hold the answer, say you don't "
                 "know.")
+# the model by itself, no Wikipedia and no notes: what a bigger or smaller model knows on its own (0.60.1)
+ALONE_SYSTEM = ("Answer the question in one or two sentences from what you know. If you're not sure, say so.")
 ANSWER_SYSTEM = (
     "Answer the general question in one or two sentences. Use the REFERENCE passages if they cover it, otherwise your "
     "own general knowledge (say if you're not sure). REFERENCE passages come from an offline encyclopedia; end an "
@@ -125,6 +129,8 @@ async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", 
         raise ValueError("the wiki suite needs offline Wikipedia downloaded")
     if step != "brain" and not model:
         raise ValueError(f"arm {arm} needs a model")
+    if step == "alone" and (variant != "now" or switches):
+        raise ValueError("arm model answers without Wikipedia: no variant or switches")
     if variant in ("hyde", "both") and step == "brain":
         raise ValueError("the hyde variants need a model to write the made-up answer (arm guess or model+brain)")
     fusion, hyde = variant in ("rrf", "both"), variant in ("hyde", "both")
@@ -140,12 +146,27 @@ async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", 
     if ("guess_all" in sw) and step == "brain":
         raise ValueError("the guess_all switch needs a model to guess (arm guess or model+brain)")
     from .knowledge import Knowledge, about_user
-    from .mind import DONT_KNOW, cite_note
+    from .mind import CREDITS_WIKI, DONT_KNOW, cite_note
     details = []
     for q in questions(split, n, qset):
         t0 = time.time()
         d = {"id": q["id"], "q": q["q"], "type": q["kind"], "gold": q["gold"]}
         titles, fake = [], None
+        if step == "alone":
+            t1 = time.time()
+            try:
+                r = await asyncio.wait_for(mind.models.get(model).chat(
+                    ALONE_SYSTEM, [{"role": "user", "content": q["q"]}], max_tokens=200, temperature=0), 180)
+                ans = (r.get("text") or "").strip()
+            except Exception as e:  # noqa: BLE001
+                ans = f"(error: {type(e).__name__}: {e})"[:200]
+            d.update(shown=[], gold_shown=not q["gold"], gold_first=not q["gold"], answer=ans[:400],
+                     correct=grade(ans, q["answer"], q.get("wrong", ())), correct_loose=names_it(ans, q["answer"]),
+                     ms=int((time.time() - t0) * 1000), ms_guess=0, ms_search=0, ms_answer=int((time.time() - t1) * 1000))
+            details.append(d)
+            if on_progress:
+                on_progress(details)
+            continue
         # the bench has no notes, so with the personal switch an I/my/we question always has "nothing close"
         personal = "personal" in sw and about_user(q["q"])
         if step != "brain":
@@ -188,7 +209,7 @@ async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", 
                 ans = (r.get("text") or "").strip()
             except Exception as e:  # noqa: BLE001
                 ans = f"(error: {type(e).__name__}: {e})"[:200]
-            if "cite" in sw and ps and ans and not DONT_KNOW.search(ans) and \
+            if "cite" in sw and ps and ans and not DONT_KNOW.search(ans) and CREDITS_WIKI.search(ans) and \
                     not Knowledge.supported(kn.wiki_block(ps), ans, q["q"]):
                 d["first_answer"] = ans[:300]
                 try:
