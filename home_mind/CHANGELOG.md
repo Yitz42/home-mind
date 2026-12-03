@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.63.4
+- A page the name search found first keeps the bonus a guess gives when the model also names it. "What year was the
+  University of Bologna founded?" read the university's page by name, so the model's guess of the same page added
+  nothing, and the page fell to fourth, out of view, behind pages that only mention Bologna.
+
 ## 0.63.3
 - A name the question gives counts double only on a page not named for it (the Tigris page saying "passes through
   ... Baghdad"), and stays a "light" word in its own page's sentences. In 0.63.0 every page repeating "University of
