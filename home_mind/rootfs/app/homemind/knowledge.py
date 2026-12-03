@@ -263,7 +263,7 @@ def _name_in(text, name, caps=()):
     return False
 
 
-def _cover(text, terms, exact, phrases=(), when=False, light=(), number=False, names=(), boost=()):
+def _cover(text, terms, exact, phrases=(), when=False, light=(), number=False, names=(), boost=(), weights=None):
     """How much of the question a piece of text holds: each question word (or a word that means the same) counts 1,
     a number 2, a pair of question words side by side 1 more, and a year 1 more when the question asks when. light:
     words the article is about, which half its sentences repeat ("University of Maryland, Baltimore County"); they
@@ -273,6 +273,17 @@ def _cover(text, terms, exact, phrases=(), when=False, light=(), number=False, n
     # another place). boost: those worth 2 like a number, on a page not named for them: the Tigris page saying
     # "passes through ... Baghdad" (0.63.0). On "Bologna Business School" the name says nothing: every page about the
     # University of Bologna repeats it (0.63.3; it pushed the university's own page out)
+    # weights (0.64.0, knowledge_wiki_bm25f): each word counts by how rare it is in Wikipedia instead of 1, and a
+    # number or a name gets no extra: being rare already makes it count more
+    if weights is not None:
+        n = sum(weights.get(t, 1.0) * (0.5 if t in light else 1) for t in terms if _has(low, t))
+        n += sum(sum(weights.get(w, 1.0) for w in ph.split()) / 2 for ph in phrases
+                 if not all(w in light for w in ph.split()) and re.search(rf"\b{re.escape(ph)}", low))
+        if when and n and YEAR.search(text):
+            n += 1
+        elif number and n and NUMBER.search(text):
+            n += 1
+        return n
     n = sum((2 if t in exact or t in boost else 1) * (0.5 if t in light else 1) for t in terms
             if (_name_in(text, t, names) if t in names else _has(low, t)))
     n += sum(1 for ph in phrases if not all(w in light for w in ph.split()) and re.search(rf"\b{re.escape(ph)}", low))
@@ -281,6 +292,56 @@ def _cover(text, terms, exact, phrases=(), when=False, light=(), number=False, n
     elif number and n and NUMBER.search(text):
         n += 1
     return n
+
+
+# ---- BM25F page scoring (0.64.0, knowledge_wiki_bm25f) -------------------------------------------------------------
+# The hand-set counts above give every question word the same 1 and patch the misses one by one (a number counts 2, a
+# name counts 2 on a page not named for it, the guess adds 1). BM25F is the standard search-engine score instead: a
+# word counts by how rare it is in Wikipedia (its IDF, from word counts over the meaning index's article intros), a
+# word in the title counts more than one in the text, repeats count less and less, and a long text doesn't win just
+# by being long. The few things words can't see (the model named the page, the name search found it, its superlative
+# fits) are features with weights fitted on the bench's tune questions, never its test ones.
+TOKEN = re.compile(r"[a-z0-9]+")
+BM25F = {
+    "k1": 1.2,                                            # how fast repeats of a word stop adding
+    "w_title": 3.0, "w_lead": 1.0, "w_text": 1.0,         # field weights: title, the article's intro, the passage shown
+    "b_title": 0.3, "b_lead": 0.75, "b_text": 0.5,        # how much each field's length is evened out
+    "guess": 1.5, "name": 0.5, "good": 3.0, "bad": -3.0, "loose": -1.0,
+    "phrase": 0.3, "year": 1.0, "num": 0.5,
+}
+BM25F_LEN = {"title": 3.0, "lead": 70.0, "text": 110.0}   # typical length of each field, in words
+
+
+def _count(low, t):
+    """How many times a question word (or a word that means the same, or its stem) is in lowercased text."""
+    return sum(len(re.findall(rf"\b{re.escape(_stem(w))}", low)) for w in SYN.get(t, (t,)))
+
+
+def bm25f_features(title, lead, text, terms, idf, phrases=(), when=False, number=False):
+    """What BM25F needs to know about one page, kept raw so the weights can be fitted later from the trace: per
+    question word its count in the title, the intro and the passage, and its IDF; the fields' lengths; whether a
+    pair of question words stands side by side; a year for a when-question and a number for a how-much one."""
+    fields = [title.lower(), lead.lower(), text.lower()]
+    tf = {t: [_count(f, t) for f in fields] + [round(idf.get(t, 1.0), 3)] for t in sorted(terms)}
+    return {"tf": tf, "len": [len(TOKEN.findall(f)) for f in fields],
+            "phrase": round(sum(sum(idf.get(w, 1.0) for w in ph.split()) / 2 for ph in phrases
+                                if re.search(rf"\b{re.escape(ph)}", fields[2])), 3),
+            "year": int(bool(when and YEAR.search(text))), "num": int(bool(number and NUMBER.search(text)))}
+
+
+def bm25f_score(f, w=None):
+    """A page's score from its features (bm25f_features, plus guess, name and fit added when it's ranked)."""
+    w = {**BM25F, **(w or {})}
+    k1, s = max(w["k1"], 0.01), 0.0
+    norms = [1 - w[f"b_{k}"] + w[f"b_{k}"] * n / BM25F_LEN[k] for k, n in zip(("title", "lead", "text"), f["len"])]
+    for t, (a, b, c, idf) in f["tf"].items():
+        x = w["w_title"] * a / norms[0] + w["w_lead"] * b / norms[1] + w["w_text"] * c / norms[2]
+        s += idf * x / (k1 + x)
+    fit = f.get("fit")
+    s += w["guess"] * f.get("guess", 0) + w["name"] * f.get("name", 0) + w["phrase"] * f.get("phrase", 0) + \
+        w["year"] * f.get("year", 0) + w["num"] * f.get("num", 0) + \
+        (w["good"] if fit == "good" else w["bad"] if fit == "bad" else w["loose"] if fit == "loose" else 0)
+    return s
 
 
 # ---- "who was president when ..." (0.63.0) ----------------------------------------------------------------------------
@@ -614,6 +675,11 @@ class Knowledge:
         self.wiki_spell = o.get("knowledge_wiki_spell") is True             # misspellings mended from guessed titles
         self.wiki_guess_all = o.get("knowledge_wiki_guess_all") is True     # every general question gets a guess
         self.wiki_cite_check = o.get("knowledge_wiki_cite_check") is True   # a second try for unsupported answers
+        # 0.64.0: BM25F page scoring with word rarity from Wikipedia (off until the wiki bench says otherwise); its
+        # word counts are built once from the meaning index (POST /api/knowledge/wiki_df, or in the window)
+        self.wiki_bm25f = o.get("knowledge_wiki_bm25f") is True
+        self.bm25_weights = {}           # fitted weights over BM25F's defaults (passages(bm25=True))
+        self._idf_cache = {}
         self.ranker = None
         self.sense_dir = os.path.join(self.dir, "wikisense")
         self.sense = None
@@ -662,6 +728,7 @@ class Knowledge:
         s["wiki_ready"] = self.archive is not None
         s["wiki_meaning_ready"] = self.sense is not None
         s["wiki_rerank_ready"] = self.ranker is not None
+        s["wiki_df_ready"] = self.df_ready()
         s["science_ready"] = self.science.ready()
         s["world_ready"] = self.world.parts_ready()
         s["guides_ready"] = self.guides.ready()
@@ -1285,6 +1352,85 @@ class Knowledge:
             self._save()
         return self.ranker is not None
 
+    # ---- word rarity for BM25F (0.64.0) -----------------------------------------------------------------------------
+    def _df_path(self):
+        return os.path.join(self.sense_dir, "df.sqlite")
+
+    def df_ready(self):
+        return os.path.exists(self._df_path())
+
+    def _count_df(self, step=4, block=2000, cap=1_500_000):
+        """In how many article intros each word appears, from every step-th block of the meaning index's rows (a
+        quarter of English Wikipedia's articles is plenty for word rarity). Words seen once are dropped whenever the
+        count grows past cap, and from the file: a word that rare gets the highest IDF anyway."""
+        from collections import Counter
+        db = sqlite3.connect(f"file:{os.path.join(self._sense_paths()[0], 'documents')}?mode=ro", uri=True)
+        st = self.status.setdefault("wiki_df", {})
+        try:
+            lo, hi = db.execute("SELECT min(indexid), max(indexid) FROM sections").fetchone()
+            counts, docs, start = Counter(), 0, lo or 0
+            while hi is not None and start <= hi:
+                for (text,) in db.execute("SELECT text FROM sections WHERE indexid >= ? AND indexid < ?",
+                                          (start, start + block)):
+                    if text:
+                        counts.update(set(TOKEN.findall(text.lower())))
+                        docs += 1
+                start += block * step
+                if len(counts) > cap:
+                    counts = Counter({k: v for k, v in counts.items() if v > 1})
+                st.update(state="counting", docs=docs, percent=round(100 * (start - lo) / max(1, hi - lo + 1), 1))
+                time.sleep(0.002)          # let the answers in between
+        finally:
+            db.close()
+        tmp = self._df_path() + ".tmp"
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        out = sqlite3.connect(tmp)
+        out.execute("CREATE TABLE df (term TEXT PRIMARY KEY, n INTEGER) WITHOUT ROWID")
+        out.execute("CREATE TABLE meta (k TEXT PRIMARY KEY, v INTEGER)")
+        out.executemany("INSERT INTO df VALUES (?, ?)", ((k, v) for k, v in counts.items() if v > 1))
+        out.execute("INSERT INTO meta VALUES ('docs', ?)", (docs,))
+        out.commit()
+        out.close()
+        os.replace(tmp, self._df_path())
+        self._idf_cache = {}
+        return docs, sum(1 for v in counts.values() if v > 1)
+
+    async def build_df(self):
+        if not self.sense_files_ready():
+            self.status.setdefault("wiki_df", {}).update(state="needs the meaning index")
+            self._save()
+            return False
+        docs, terms = await asyncio.to_thread(self._count_df)
+        self.status.setdefault("wiki_df", {}).update(state="ready", docs=docs, terms=terms, finished=time.time())
+        self._save()
+        return True
+
+    def idf(self, words):
+        """Each word's IDF, log((N - df + 0.5) / (df + 0.5) + 1), from the counts build_df made; a word not counted
+        is as rare as can be (df 1). Without the counts every word is 1, so BM25F still runs, without rarity."""
+        words = set(words)
+        if not self.df_ready():
+            return {w: 1.0 for w in words}
+        need = [w for w in words if w not in self._idf_cache]
+        if need:
+            import math
+            try:
+                db = sqlite3.connect(f"file:{self._df_path()}?mode=ro", uri=True)
+                try:
+                    docs = (db.execute("SELECT v FROM meta WHERE k = 'docs'").fetchone() or (1,))[0]
+                    got = dict(db.execute(f"SELECT term, n FROM df WHERE term IN ({','.join('?' * len(need))})",
+                                          need).fetchall())
+                finally:
+                    db.close()
+            except sqlite3.Error as e:
+                log.warning("wikipedia word counts: %s", e)
+                return {w: 1.0 for w in words}
+            for w in need:
+                n = got.get(w, 1)
+                self._idf_cache[w] = math.log((docs - n + 0.5) / (n + 0.5) + 1)
+        return {w: self._idf_cache[w] for w in words}
+
     def rerank(self, question, pool, trace=None):
         """The pool's best RERANK_TOP passages in the cross-encoder's order, then the rest as they were. Its score
         replaces word counts and superlative rules for the order; a NARROWER mark stays on a passage as a hint."""
@@ -1361,7 +1507,7 @@ class Knowledge:
         return " ".join(out)
 
     def passages(self, question, n=2, chars=700, personal_ok=False, guesses=(), hyde=None, fusion=None,
-                 fusion_weight=None, fulltext=True, trace=None, rerank=None, spell=None):
+                 fusion_weight=None, fulltext=True, trace=None, rerank=None, spell=None, bm25=None):
         """The best paragraphs for a general question: each article's intro, plus its paragraph that shares the most
         words with the question. If the first search finds nothing on topic, shorter search words are tried (the
         longest run of plain words, then the rarest single words). personal_ok: for a search a model words itself.
@@ -1374,6 +1520,8 @@ class Knowledge:
         (0.59.0).
         spell: a question word close to a word in a guessed title ("Napolean", guessed "Napoleon Bonaparte") counts as
         that word, so a misspelling can't make the right page fail the word check (None: knowledge_wiki_spell) (0.60.0).
+        bm25: order the pages by BM25F with words weighted by how rare they are (None: knowledge_wiki_bm25f); each
+        trace entry then holds the raw features ("f") so the weights can be fitted from a bench run (0.64.0).
         trace: a list that gets one entry per page looked at: where it came from, whether the word check let it in,
         its cover, its superlative fit and whether it was shown (0.58.1, for the wiki bench and /api/knowledge/search)."""
         if not self.archive or (not personal_ok and about_user(question)):
@@ -1415,6 +1563,12 @@ class Knowledge:
                 trace.append({"title": "(spelling)", "src": "spell", "dropped": ", ".join(
                     f"{a} -> {b}" for a, b in mended.items())})
 
+        bm25 = self.wiki_bm25f if bm25 is None else bm25
+        idf, wts = None, None
+        if bm25:
+            idf = self.idf(terms | ev_terms | {w for ph in phrases for w in ph.split()})
+            mean = sum(idf[t] for t in terms) / len(terms)
+            wts = {t: v / mean for t, v in idf.items()}       # rarity on the scale of the old counts (about 1 each)
         fusion = self.fusion if fusion is None else fusion
         ft = {} if fulltext else {"fulltext": False}       # passed only for the bench's "old" variant
         fusion_weight = self.fusion_weight if fusion_weight is None else fusion_weight
@@ -1487,9 +1641,9 @@ class Knowledge:
                 is_event = bool(ev_terms) and (src == "event" or (guessed and bool(title_terms & ev_terms)))
                 text = self._focus(paras, terms | ev_terms if is_event else terms, exact, chars, phrases=phrases,
                                    when=when or is_event, depth=80 if deep or guessed or is_event else 12,
-                                   number=number, sup=sup, names=names, boost=names - title_terms)
+                                   number=number, sup=sup, names=names, boost=names - title_terms, weights=wts)
                 cover = _cover(text, terms, exact, phrases, when, number=number, names=names,
-                               boost=names - title_terms)
+                               boost=names - title_terms, weights=wts)
                 why = []
                 fit = sup_mentions(text, sup, art["title"], tail, qwords=qwords, why=why, verb=verb)
                 # a page whose own superlative covers the area asked about answers it; one that only says "highest in
@@ -1499,6 +1653,9 @@ class Knowledge:
                 p = {"title": art["title"], "text": text, "fit": fit, "guessed": guessed, "event": is_event}
                 if fit in ("bad", "loose") and why:
                     p["narrower"] = why[0]
+                if bm25:
+                    p["_f"] = dict(bm25f_features(art["title"], paras[0], text, terms, idf, phrases, when, number),
+                                   fit=fit, name=int(src == "name"))
                 pool.append((cover + bonus, len(pool), p))
                 if trace is not None:
                     trace.append({"title": art["title"], "src": src, "cover": cover + bonus, "fit": fit,
@@ -1543,6 +1700,11 @@ class Knowledge:
         # the passages that hold the most of the question's words come first: "Who was the 13th president of the
         # United States?" found "United States" by name, but "Millard Fillmore ... the 13th president of the United
         # States" by meaning, and only that one answers it (0.53.7). Ties keep the order they were found in.
+        if bm25:
+            # BM25F over title, intro and passage, plus the fitted features, in place of the hand counts (0.64.0)
+            for i, (c, k, p) in enumerate(pool):
+                p["_f"]["guess"] = int(p["guessed"])
+                pool[i] = (bm25f_score(p["_f"], self.bm25_weights), k, p)
         pool.sort(key=lambda x: (-x[0], x[1]))
         rerank = self.want_rerank if rerank is None else rerank
         if rerank and self.ranker is not None and pool:
@@ -1558,9 +1720,14 @@ class Knowledge:
         evs = [x for x in pool if x[2]["event"]]
         if evs and not any(x[2]["event"] for x in shown):
             shown = shown + evs[:1]                        # the event's date always goes in (0.63.0)
-        out = [{k: v for k, v in p.items() if k not in ("fit", "guessed", "event")} for _, _, p in shown]
+        out = [{k: v for k, v in p.items() if k not in ("fit", "guessed", "event", "_f")} for _, _, p in shown]
         if trace is not None:
             kept = [p["title"] for _, _, p in pool]
+            if bm25:
+                byt = {p["title"]: (c, p["_f"]) for c, _, p in pool}
+                for t in trace:
+                    if t["title"] in byt and "dropped" not in t and "f" not in t:
+                        t["bm25"], t["f"] = round(byt[t["title"]][0], 3), byt[t["title"]][1]
             for t in trace:
                 if "dropped" in t:
                     continue
@@ -1573,7 +1740,7 @@ class Knowledge:
 
     @staticmethod
     def _focus(paras, terms, exact, chars, phrases=(), when=False, depth=12, number=False, sup=None, names=(),
-               boost=()):
+               boost=(), weights=None):
         """The article's first sentence, then its sentences that hold the most question words, in article order, up
         to chars. A long intro used to fill the whole passage: "highest mountain in Spain" got Spain's borders and
         never the sentence naming Teide (0.53.7)."""
@@ -1588,7 +1755,7 @@ class Knowledge:
         light = {t for t in terms if _has(first[2].lower(), t)}
 
         def score(x):
-            c = _cover(x, terms, exact, phrases, when, light, number, names, boost)
+            c = _cover(x, terms, exact, phrases, when, light, number, names, boost, weights)
             # a "longest year" or "slowest rotation" is answered by a sentence that measures it ("orbits the Sun once
             # every 164.8 years"), not one that only shares a word ("its yearly retrograde cycle") (0.63.0)
             # the measurement has to be of the thing asked: "Synodic rotation period: 176 d" for "the shortest day",
@@ -1973,6 +2140,10 @@ class Knowledge:
                 self.status.get("wiki_rerank", {}).get("state") != "error":
             self._task = asyncio.create_task(self._run(self.get_ranker(), "wiki_rerank"))
             return
+        if self.wiki_bm25f and self.sense and not self.df_ready() and self.in_window() and \
+                not str(self.status.get("wiki_df", {}).get("state", "")).startswith("error"):
+            self._task = asyncio.create_task(self._run(self.build_df(), "wiki_df"))
+            return
         sc = self.status.get("science", {})
         if self.science.due() and self.in_window() and time.time() - (sc.get("tried") or 0) > 6 * 3600:
             self._task = asyncio.create_task(self._run(self.science.build(), "science"))
@@ -2029,6 +2200,7 @@ class Knowledge:
             return "busy"
         coro = self.build_food() if what == "food" else self.get_sense(force_window=True) if what == "wiki_sense" \
             else self.get_ranker(force_window=True) if what == "wiki_rerank" \
+            else self.build_df() if what == "wiki_df" \
             else self.science.build(force_window=True) if what == "science" \
             else self.science.compile() if what == "science_compile" \
             else self.world.build(force_window=True) if what == "world" \

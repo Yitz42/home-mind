@@ -547,6 +547,27 @@ async def main():
     k5 = Knowledge(d, {})
     assert k5.sense is not None and k5.summary()["wiki_meaning_ready"]
     assert k5.sense.search("salmon egg", k=2)[0]["title"].startswith("Article ")
+    # 0.64.0: BM25F, with word rarity counted from the meaning index's intros
+    from homemind.knowledge import bm25f_score
+    assert not k5.df_ready() and k5.idf(["eiffel"]) == {"eiffel": 1.0}       # no counts yet: every word the same
+    assert await k5.build_df() and k5.df_ready() and k5.summary()["wiki_df_ready"]
+    assert k5.status["wiki_df"]["state"] == "ready" and k5.status["wiki_df"]["docs"] > 0, k5.status["wiki_df"]
+    iv = k5.idf(["salmon", "zzqxw"])
+    assert iv["zzqxw"] > iv["salmon"] > 0, iv                                # a word in many intros counts less
+    tr = []
+    bp = k5.passages("What year was the University of Bologna founded?", n=1, trace=tr,
+                     guesses=["University of Bologna"], bm25=True)
+    assert bp and bp[0]["title"] == "University of Bologna" and "_f" not in bp[0], (bp, tr)
+    fe = [t for t in tr if "f" in t]
+    assert fe and all("tf" in t["f"] and "bm25" in t for t in fe), tr
+    assert any(t["f"]["guess"] for t in fe if t["title"] == "University of Bologna"), fe
+    ps = k5.passages("How tall is the Eiffel Tower?", bm25=True)
+    assert ps and "330 metres" in ps[0]["text"], ps
+    # a question word in the title counts more than in the text; a word said over and over adds less and less
+    one = {"tf": {"bologna": [1, 0, 0, 2.0]}, "len": [3, 70, 110]}
+    assert bm25f_score(one) > bm25f_score({"tf": {"bologna": [0, 0, 1, 2.0]}, "len": [3, 70, 110]})
+    many = [bm25f_score({"tf": {"x": [0, 0, c, 1.0]}, "len": [3, 70, 110]}) for c in (1, 2, 3)]
+    assert many[0] < many[1] < many[2] < 1.0 and many[2] - many[1] < many[1] - many[0], many
     k6 = Knowledge(tempfile.mkdtemp(), {"knowledge_window": "00:00-23:59", "knowledge_world": False, "knowledge_travel": False, "knowledge_local": False, "knowledge_books": False, "knowledge_papers": False, "knowledge_guides": False, "knowledge_food": False,
                                         "knowledge_science": False})
     started = []

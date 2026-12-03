@@ -13,6 +13,9 @@ it runs where the ZIM is, through /api/tests with suite "wiki":
            hyde         the model also writes a one-sentence made-up answer, searched by meaning
            both         rrf and hyde
            rerank       the cross-encoder orders the passages (0.59.0; its model must be downloaded)
+           bm25f        BM25F orders the pages, words weighted by how rare they are in Wikipedia (0.64.0; its word
+                        counts must be built: POST /api/knowledge/wiki_df). Every question keeps its trace, with each
+                        page's raw features, so the weights can be fitted on tune (tools/fit_bm25f.py)
   split    tune or test (half the questions each; tune on tune, report test), or all
   switches   any of personal, spell, guess_all, cite (0.60.0; comma-separated), each the add-on option of the same
              fix: knowledge_wiki_personal, _spell, _guess_all, _cite_check
@@ -37,7 +40,7 @@ import re
 import time
 import unicodedata
 
-VARIANTS = ("old", "now", "rrf", "hyde", "both", "rerank")
+VARIANTS = ("old", "now", "rrf", "hyde", "both", "rerank", "bm25f")
 ARMS = {"brain": "brain", "search": "brain", "guess": "guess", "model+brain": "answer", "answer": "answer",
         "model": "alone", "alone": "alone"}
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "wiki_questions.json")
@@ -145,6 +148,7 @@ async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", 
     fusion, hyde = variant in ("rrf", "both"), variant in ("hyde", "both")
     fulltext = variant != "old"
     rerank = variant == "rerank"
+    bm25 = variant == "bm25f"
     if rerank and getattr(kn, "ranker", None) is None:
         raise ValueError("the rerank variant needs the reranker's model: POST /api/knowledge/wiki_rerank downloads it")
     sw = set(switches or ())
@@ -190,7 +194,7 @@ async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", 
         trace = []
         ps = await asyncio.to_thread(kn.passages, q["q"], guesses=titles, hyde=fake, fusion=fusion, fulltext=fulltext,
                                      trace=trace, rerank=rerank, personal_ok="framed" if personal else False,
-                                     spell="spell" in sw)
+                                     spell="spell" in sw, bm25=bm25)
         t2 = time.time()
         gold = await asyncio.to_thread(canonical, kn, q["gold"])
         shown = [p["title"] for p in ps]
@@ -201,7 +205,7 @@ async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", 
         else:                    # about the user's own things: right when no Wikipedia page is shown
             d["gold_shown"] = d["gold_first"] = not shown
         d["correct"] = d["gold_shown"]
-        if not d["gold_shown"]:
+        if not d["gold_shown"] or bm25:
             # why it was missed (0.58.1): every page looked at, with its cover, fit and why it dropped; text only for
             # the answering pages and the ones shown in their place
             d["trace"] = [dict(t, gold=True) if fold(t["title"]) in gold else

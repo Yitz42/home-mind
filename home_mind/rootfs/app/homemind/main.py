@@ -5146,8 +5146,10 @@ def build(app_state):
             # where it came from, its cover and superlative fit, and why it was dropped (0.58.1)
             guesses = [g.strip() for g in (q.query.get("guesses") or "").split("|") if g.strip()][:3]
             trace = [] if q.query.get("trace") else None
+            # bm25=1 / bm25=0: BM25F page scoring on or off for this search, whatever the option says (0.64.0)
+            bm = q.query.get("bm25")
             ps = await asyncio.to_thread(A.knowledge.passages, qq, num(q.query.get("n"), "n", 2, 1, 20),
-                                         guesses=guesses, trace=trace)
+                                         guesses=guesses, trace=trace, bm25=None if bm is None else bm == "1")
             return J({"passages": ps, **({"trace": trace} if trace is not None else {})})
         if q.query.get("articles"):
             # titles: exact article titles, "|" between them (0.61.0): each page's opening paragraphs and infobox, as
@@ -5247,7 +5249,7 @@ def build(app_state):
     @r.post("/api/knowledge/{op}")
     async def knowledge_op(q):
         op = q.match_info["op"]
-        if op in ("food", "wiki", "wiki_sense", "wiki_rerank", "science", "science_compile", "world", "world_compile",
+        if op in ("food", "wiki", "wiki_sense", "wiki_rerank", "wiki_df", "science", "science_compile", "world", "world_compile",
                   "guides", "guides_compile", "library"):
             return J({"state": A.knowledge.start_now(op)})
         return J({"error": "unknown"}, status=404)

@@ -2409,6 +2409,8 @@ class Mind:
             raise ValueError("the hyde variants need a model (arm guess or model+brain)")
         if variant == "rerank" and getattr(kn, "ranker", None) is None:
             raise ValueError("the rerank variant needs the reranker's model: POST /api/knowledge/wiki_rerank downloads it")
+        if variant == "bm25f" and not (kn is not None and kn.df_ready()):
+            raise ValueError("the bm25f variant needs Wikipedia's word counts: POST /api/knowledge/wiki_df builds them")
         if kn is None or not getattr(kn, "archive", None):
             raise ValueError("the wiki suite needs offline Wikipedia downloaded")
         if isinstance(switches, str):
