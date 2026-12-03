@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.61.2
+- **The wiki judge is told when the expected answer is only key words** (the main and trick sets give "layer" for
+  "What is 3D printing?"). It marked good definitions wrong for missing the word; now it judges the meaning. Its
+  false-claim list holds only statements from the answer, not its own reasoning.
+
 ## 0.61.1
 - **Long-tail questions for the wiki suite** (`"questions": "longtail"`): 83 facts too obscure for a small model to know
   (minor inventors and scientists, small-town county seats, shipwrecks, rare species, odd buildings, old football
