@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.63.0
+Five fixes to which Wikipedia lines a question is shown, each found in a wiki-suite miss and confirmed with new
+look-alike questions (plus controls that already worked) before the fix.
+- The sentence that answers, not one that shares a word: a planet's "year" is its orbital period and its "day" its
+  rotation, "rotates"/"spins" find "rotation", "slowest" finds "slow", and a river "passes through" a city as well as
+  flowing through it. For a "longest"/"slowest" question a sentence with a measurement wins a tie. "Which planet has the
+  longest year?" showed Neptune's "yearly retrograde cycle", never "orbits the Sun once every 164.8 years".
+- "Who was president/monarch when X happened": the event's own page (guessed, or found by the event's words) is always
+  shown, with its date. The Titanic question showed only Edward VII's page and answered Edward VII.
+- A name the question gives counts double, but only standing alone: "Lyon County, Nevada" no longer counts as Lyon, so
+  US rivers stop outranking the Rhone, and "Tigris ... passes through ... Baghdad" beats "the Haditha Dam supplies
+  Baghdad".
+- A guess that lands on a list of pages ("Mercury") tries the question's words ("Mercury (planet)") instead of being
+  dropped.
+- A record among one kind ("the longest known year of any transiting planet") is a looser claim than the record among
+  all planets: marked loose, not a match.
+
 ## 0.62.0
 Six fixes to how Wikipedia pages are matched to "biggest", "first" and "second-highest" questions, each found in a
 wiki-suite miss and confirmed with new test questions before the fix.

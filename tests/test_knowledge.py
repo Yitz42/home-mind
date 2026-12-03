@@ -75,6 +75,16 @@ def make_zim(path):
         c.add_item(Page("Mount_Kilimanjaro", "Mount Kilimanjaro",
                         "<p>Mount Kilimanjaro is a dormant volcano in Tanzania. It is the highest mountain in Africa, "
                         "at 5,895 metres.</p>"))
+        c.add_item(Page("Mercury", "Mercury",
+                        "<p>Mercury may refer to the planet, the element or the Roman god.</p>"))
+        c.add_item(Page("Mercury_(planet)", "Mercury (planet)",
+                        "<p>Mercury is the first planet from the Sun and the smallest in the Solar System.</p>"))
+        c.add_item(Page("Edward_VII", "Edward VII",
+                        "<p>Edward VII was King of the United Kingdom from 22 January 1901 until his death in "
+                        "1910.</p>"))
+        c.add_item(Page("Sinking_of_the_Titanic", "Sinking of the Titanic",
+                        "<p>The RMS Titanic sank in the early morning hours of 15 April 1912 in the North Atlantic "
+                        "Ocean, four days into her maiden voyage.</p>"))
         c.add_item(Page("Chickpea", "Chickpea",
                         "<p>The chickpea or garbanzo bean is an annual legume of the family Fabaceae, grown for its "
                         "edible seeds which are high in protein.</p><p>Chickpeas are a key ingredient in hummus and "
@@ -302,10 +312,41 @@ async def main():
     assert lead_lower("The liver is big") == "the liver is big"
     # a two-letter guess is a title ("K2", "Io")
     opened, real_by_title = [], k2.by_title
-    k2.by_title = lambda t: (opened.append(t), real_by_title(t))[1]
+    k2.by_title = lambda t, *a: (opened.append(t), real_by_title(t, *a))[1]
     k2.passages("Which moon is the most volcanic?", guesses=["Io", "K2 ", "x"])
     k2.by_title = real_by_title
     assert opened == ["Io", "K2"], opened
+    # 0.63.0: a guess that is a list of pages tries the question's words; "who held it when" shows the event's page
+    assert [a["title"] for a in k2.by_title("Mercury", ["rotates", "planet"])] == ["Mercury (planet)"]
+    ev = k2.passages("Who was the British monarch when the Titanic sank?", guesses=["Edward VII"])
+    assert any("Titanic" in p["title"] for p in ev), [p["title"] for p in ev]
+    assert any("1912" in p["text"] for p in ev)
+    from homemind.knowledge import event_clause, _cover, _name_in, _phrases
+    assert event_clause("Who was the US president when the Berlin Wall fell?") == "the Berlin Wall fell"
+    assert event_clause("Who was the first woman in space?") is None
+    assert not _name_in("Yerington, Lyon County, Nevada", "lyon") and _name_in("At Lyon the Rhone meets", "lyon")
+    assert _name_in("the RMS Titanic sank", "titanic") and _name_in("the New York subway", "york", {"new", "york"})
+    qb, tb = "Which river flows through Baghdad?", {"river", "flows", "through", "baghdad"}
+    assert _cover("The Tigris passes through cities such as Mosul, Samarra and Baghdad", tb, set(), _phrases(qb),
+                  names={"baghdad"}) > _cover("The Haditha Dam supplies electricity to Baghdad", tb, set(),
+                                              _phrases(qb), names={"baghdad"})
+    ql, tl = "Which river flows through Lyon?", {"river", "flows", "through", "lyon"}
+    assert _cover("The Walker River flows through Yerington, Lyon County, Nevada", tl, set(), _phrases(ql),
+                  names={"lyon"}) < _cover("The Rhone flows through Lyon, where it meets the Saone", tl, set(),
+                                           _phrases(ql), names={"lyon"})
+    # a record among one kind of planet isn't the record among planets
+    qy = "Which planet has the longest year?"
+    assert fitv(qy, "Kepler-421b has the longest known year of any transiting planet (704 days).")[0] == "loose"
+    assert fitv("What is the hardest material?", "Diamond has the highest hardness of any natural material.")[0] == \
+        "good"
+    # the sentence that measures it, not the one that shares a word
+    nep = _K._focus(["Neptune is the eighth and farthest known planet orbiting the Sun. It is the fourth-largest "
+                     "planet in the Solar System by diameter, the third-most-massive planet, and the densest giant "
+                     "planet. Neptune orbits the Sun once every 164.8 years at an orbital distance of 30.1 AU.",
+                     "Because Neptune was only beginning its yearly retrograde cycle, the motion of the planet was "
+                     "too slight to see. Challis had observed Neptune a year before the planet's discovery."],
+                    {"planet", "longest", "year"}, set(), 260, phrases=_phrases(qy), sup=superlative(qy))
+    assert "164.8 years" in nep, nep
     # "largest and longest" and "tallest uninterrupted" don't narrow; the said line skips a narrower one
     assert not _K.narrower_answer("The femur is the largest and longest bone in the human body.",
                                   "What is the largest bone in the human body?")
