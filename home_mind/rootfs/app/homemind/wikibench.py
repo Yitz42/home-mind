@@ -76,7 +76,9 @@ def names_it(answer, wanted):
     return any(re.search(r"(?<![a-z0-9])" + re.escape(fold(w)), a) for w in wanted)
 
 
-_ABBR = re.compile(r"\b(?:[A-Za-z]\.){2,}|\b(?:Mr|Mrs|Ms|Dr|St|Mt|No|vs|Jr|Sr|approx|ca|c)\.", re.I)
+# U.S., Mt., Dr., and a middle initial ("John A. Roebling") don't end a sentence (0.60.2)
+_ABBR = re.compile(r"\b(?:[A-Za-z]\.){2,}|\b(?:Mr|Mrs|Ms|Dr|St|Mt|No|vs|Jr|Sr|approx|ca|c)\.|(?-i:(?<=[a-z] )[A-Z]\.(?= [A-Z][a-z]))",
+                   re.I)
 
 
 def lead(answer, at_least=40):

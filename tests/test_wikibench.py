@@ -340,6 +340,12 @@ async def main():
         ["Taft"], ["Wilson"]))
     check("grade: abbreviations don't end the lead", G("The U.S. president when it sank was William Howard Taft.",
                                                         ["Taft"], ["Wilson"]))
+    check("grade: a middle initial doesn't end the lead (0.60.2)",
+          G("The Brooklyn Bridge was designed by **John A. Roebling**, an engineer.", ["Roebling"]) and
+          G("The president was Harry S. Truman, after Franklin D. Roosevelt died.", ["Truman"], ["Roosevelt"]))
+    check("grade: a lowercase word before a period still ends it",
+          WB.lead("Lots of words here that go on for a while in a. Then the next one.") ==
+          "Lots of words here that go on for a while in a.")
     check("grade: a short first sentence takes the next one too", G("Good question! Canberra is the capital.",
                                                                      ["Canberra"], ["Sydney"]))
     check("grade: accents and case", G("It was GABRIEL GARCÍA MÁRQUEZ.", ["Marquez"]))
