@@ -1274,6 +1274,7 @@ you turn them on are listed after the tables.
 | `knowledge_wiki_rerank` | off | Wikipedia reranker: a cross-encoder orders the passages by whether they answer the question (91 MB model; see the `wiki` test suite) |
 | `knowledge_wiki_bm25f` | off | Wikipedia pages ordered by BM25F: words weighted by how rare they are in Wikipedia, titles weighted more (word counts built once from the meaning index; see the `wiki` test suite) |
 | `knowledge_wiki_hyde` | off | Wikipedia search with a made-up answer (HyDE), typed fact questions only (see the `wiki` test suite) |
+| `knowledge_wiki_neighbors` | off | Each sentence picked from a Wikipedia page comes with the sentence before and after it, as room allows (see the `wiki` test suite) |
 | `knowledge_window` | `00:00-07:00` | Download window |
 | `knowledge_science` | on | Science data (Wikidata, NIST, ProofWiki) |
 | `knowledge_world` | on | Common sense, places and words (ConceptNet, GeoNames, WordNet, Wiktionary) |
