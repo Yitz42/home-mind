@@ -630,6 +630,9 @@ async def main():
     miss = [x for x in det3 if not x["gold_shown"]]
     check("bench: a miss keeps its trace, a hit doesn't",
           all("trace" in x for x in miss) and all("trace" not in x for x in det3 if x["gold_shown"]), det3)
+    det4, _ = await WB.bench(mind, kn, None, "brain", "bm25f", "all")
+    check("bench bm25f: every question keeps its trace, each page with its BM25F features",
+          all("trace" in x for x in det4) and any("f" in t and "bm25" in t for x in det4 for t in x["trace"]), det4)
     check("bench model+brain: the answer is scored against the answer strings",
           s["n"] == 3 and det[0]["correct"] and not det[1]["correct"] and "Tereshkova" in det[0]["answer"], det)
     check("bench: summary by kind and timings", set(s["by_type"]) == {"first", "paraphrase"} and "ms_search_avg" in s)
@@ -766,6 +769,7 @@ async def main():
             check(f"start_test: refuses {args} {kw}", True)
     for args, kw in [(("wiki", "brain"), {"variant": "hyde"}), (("wiki", "brain"), {"split": "train"}),
                      (("wiki", "brain"), {"variant": "rerank"}), (("wiki", "brain"), {"guess_timeout": 500}),
+                     (("wiki", "brain"), {"variant": "bm25f"}),
                      (("wiki", "brain"), {"questions": "hard"}), (("wiki", "brain"), {"switches": "fast"}),
                      (("wiki", "guess", "small"), {"switches": "cite"}), (("wiki", "brain"), {"switches": "guess_all"}),
                      (("wiki", "guess"), {})]:

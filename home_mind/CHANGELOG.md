@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.64.0
+- **`knowledge_wiki_bm25f`** (off): Wikipedia pages ordered by BM25F, the standard search-engine score, in place of
+  the hand-set word counts and their one-by-one patches (a number counts 2, a name counts 2 on a page not named for
+  it, the guess adds 1). Each question word counts by how rare it is in Wikipedia, from word counts over the meaning
+  index's article intros (built once: `POST /api/knowledge/wiki_df`, or in the window once the option is on); a word in
+  the title counts more than one in the intro or the passage; repeats add less and less; long text doesn't win by
+  length. What words can't see (the model named the page, the name search found it, its superlative fits) are
+  features with weights. The passage's sentences are picked by the same rarity.
+- Wiki bench variant `bm25f`: every question keeps its trace with each page's raw features, so
+  `tools/fit_bm25f.py` fits the weights on tune runs; `/api/knowledge/search?passages=1&bm25=1` tries it on one
+  question.
+
 ## 0.63.4
 - A page the name search found first keeps the bonus a guess gives when the model also names it. "What year was the
   University of Bologna founded?" read the university's page by name, so the model's guess of the same page added
