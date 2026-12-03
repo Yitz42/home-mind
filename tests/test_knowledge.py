@@ -328,12 +328,24 @@ async def main():
     assert _name_in("the RMS Titanic sank", "titanic") and _name_in("the New York subway", "york", {"new", "york"})
     qb, tb = "Which river flows through Baghdad?", {"river", "flows", "through", "baghdad"}
     assert _cover("The Tigris passes through cities such as Mosul, Samarra and Baghdad", tb, set(), _phrases(qb),
-                  names={"baghdad"}) > _cover("The Haditha Dam supplies electricity to Baghdad", tb, set(),
-                                              _phrases(qb), names={"baghdad"})
+                  names={"baghdad"}, boost={"baghdad"}) > _cover("The Haditha Dam supplies electricity to Baghdad",
+                                                                 tb, set(), _phrases(qb), names={"baghdad"},
+                                                                 boost={"baghdad"})
     ql, tl = "Which river flows through Lyon?", {"river", "flows", "through", "lyon"}
     assert _cover("The Walker River flows through Yerington, Lyon County, Nevada", tl, set(), _phrases(ql),
-                  names={"lyon"}) < _cover("The Rhone flows through Lyon, where it meets the Saone", tl, set(),
-                                           _phrases(ql), names={"lyon"})
+                  names={"lyon"}, boost={"lyon"}) < _cover("The Rhone flows through Lyon, where it meets the Saone",
+                                                           tl, set(), _phrases(ql), names={"lyon"}, boost={"lyon"})
+    # a page named for the name gets no extra for it: the University of Bologna's founding line, not one that only
+    # repeats "University of Bologna"
+    qu = "What year was the University of Bologna founded?"
+    tu = {"year", "university", "bologna", "founded"}
+    uni = _K._focus(["The University of Bologna is a public research university in Bologna, Italy. It is the oldest "
+                     "university in continuous operation in the world.",
+                     "The date of the University of Bologna's founding is uncertain. Founded in 1088 by an organised "
+                     "guild of students, it is the oldest university. Bassi debated four professors from the "
+                     "University of Bologna in the University of Bologna's hall."],
+                    tu, set(), 260, phrases=_phrases(qu), when=True, names={"university", "bologna"}, boost=set())
+    assert "1088" in uni, uni
     # a record among one kind of planet isn't the record among planets
     qy = "Which planet has the longest year?"
     assert fitv(qy, "Kepler-421b has the longest known year of any transiting planet (704 days).")[0] == "loose"

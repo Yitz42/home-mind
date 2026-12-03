@@ -263,16 +263,17 @@ def _name_in(text, name, caps=()):
     return False
 
 
-def _cover(text, terms, exact, phrases=(), when=False, light=(), number=False, names=()):
+def _cover(text, terms, exact, phrases=(), when=False, light=(), number=False, names=(), boost=()):
     """How much of the question a piece of text holds: each question word (or a word that means the same) counts 1,
     a number 2, a pair of question words side by side 1 more, and a year 1 more when the question asks when. light:
     words the article is about, which half its sentences repeat ("University of Maryland, Baltimore County"); they
     count half, and a pair of them nothing, so the sentence that answers wins (0.53.8)."""
     low = text.lower()
-    # names: the question's own names ("Baghdad", "Lyon"), worth 2 like a number, and only as a name of their own
-    # (0.63.0: "Haditha Dam ... to Baghdad" outranked "The Tigris passes through ... Baghdad"; "Lyon County" rivers
-    # outranked the Rhône)
-    n = sum((2 if t in exact or t in names else 1) * (0.5 if t in light else 1) for t in terms
+    # names: the question's own names ("Baghdad", "Lyon"), counted only as a name of their own ("Lyon County" is
+    # another place). boost: those worth 2 like a number, on a page not named for them: the Tigris page saying
+    # "passes through ... Baghdad" (0.63.0). On "Bologna Business School" the name says nothing: every page about the
+    # University of Bologna repeats it (0.63.3; it pushed the university's own page out)
+    n = sum((2 if t in exact or t in boost else 1) * (0.5 if t in light else 1) for t in terms
             if (_name_in(text, t, names) if t in names else _has(low, t)))
     n += sum(1 for ph in phrases if not all(w in light for w in ph.split()) and re.search(rf"\b{re.escape(ph)}", low))
     if when and n and YEAR.search(text):
@@ -1472,8 +1473,9 @@ class Knowledge:
                 is_event = bool(ev_terms) and (src == "event" or (guessed and bool(title_terms & ev_terms)))
                 text = self._focus(paras, terms | ev_terms if is_event else terms, exact, chars, phrases=phrases,
                                    when=when or is_event, depth=80 if deep or guessed or is_event else 12,
-                                   number=number, sup=sup, names=names)
-                cover = _cover(text, terms, exact, phrases, when, number=number, names=names)
+                                   number=number, sup=sup, names=names, boost=names - title_terms)
+                cover = _cover(text, terms, exact, phrases, when, number=number, names=names,
+                               boost=names - title_terms)
                 why = []
                 fit = sup_mentions(text, sup, art["title"], tail, qwords=qwords, why=why, verb=verb)
                 # a page whose own superlative covers the area asked about answers it; one that only says "highest in
@@ -1556,7 +1558,8 @@ class Knowledge:
         return out
 
     @staticmethod
-    def _focus(paras, terms, exact, chars, phrases=(), when=False, depth=12, number=False, sup=None, names=()):
+    def _focus(paras, terms, exact, chars, phrases=(), when=False, depth=12, number=False, sup=None, names=(),
+               boost=()):
         """The article's first sentence, then its sentences that hold the most question words, in article order, up
         to chars. A long intro used to fill the whole passage: "highest mountain in Spain" got Spain's borders and
         never the sentence naming Teide (0.53.7)."""
@@ -1568,10 +1571,10 @@ class Knowledge:
         if not sents:
             return ""
         first = sents[0]
-        light = {t for t in terms if _has(first[2].lower(), t) and t not in names}
+        light = {t for t in terms if _has(first[2].lower(), t)}
 
         def score(x):
-            c = _cover(x, terms, exact, phrases, when, light, number, names)
+            c = _cover(x, terms, exact, phrases, when, light, number, names, boost)
             # a "longest year" or "slowest rotation" is answered by a sentence that measures it ("orbits the Sun once
             # every 164.8 years"), not one that only shares a word ("its yearly retrograde cycle") (0.63.0)
             # the measurement has to be of the thing asked: "Synodic rotation period: 176 d" for "the shortest day",
