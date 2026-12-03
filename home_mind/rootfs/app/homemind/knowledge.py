@@ -1574,8 +1574,10 @@ class Knowledge:
             c = _cover(x, terms, exact, phrases, when, light, number, names)
             # a "longest year" or "slowest rotation" is answered by a sentence that measures it ("orbits the Sun once
             # every 164.8 years"), not one that only shares a word ("its yearly retrograde cycle") (0.63.0)
+            # the measurement has to be of the thing asked: "Synodic rotation period: 176 d" for "the shortest day",
+            # not "a diameter of 1,550 km" (0.63.2)
             return c + (3 if sup and sup_mentions(x, sup) == "good" else 0) + \
-                (1 if sup and c and MEASURE.search(x) else 0)
+                (1 if sup and c and MEASURE.search(x) and _has(x.lower(), sup[1]) else 0)
         if len(paras[0]) <= chars // 2:
             # a short intro goes in whole, as before
             head = [x for x in sents if x[0] == 0]

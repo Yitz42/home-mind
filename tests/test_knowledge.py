@@ -347,6 +347,13 @@ async def main():
                      "too slight to see. Challis had observed Neptune a year before the planet's discovery."],
                     {"planet", "longest", "year"}, set(), 260, phrases=_phrases(qy), sup=superlative(qy))
     assert "164.8 years" in nep, nep
+    qd = "Which planet has the shortest day?"
+    jup = _K._focus(["Mercury is the first planet from the Sun and the smallest in the Solar System. It has no moons "
+                     "and is the closest planet to the Sun of the eight planets in the Solar System, orbiting it fast.",
+                     "Its largest crater has a diameter of 1,550 km, about one-third the diameter of the planet. "
+                     "The planet ranges from -170 C at night to 420 C. Synodic rotation period: 176 d."],
+                    {"planet", "shortest", "day"}, set(), 230, phrases=_phrases(qd), sup=superlative(qd))
+    assert "176 d" in jup and "1,550 km" not in jup, jup
     # 0.63.1: the passages' own dates rule an answer out
     blk = ("- Edward VII: Edward VII (Albert Edward; 9 November 1841 – 6 May 1910) was King of the United Kingdom.\n"
            "- Titanic: RMS Titanic was a British ocean liner that sank in the early hours of 15 April 1912.\n"
