@@ -288,6 +288,12 @@ async def main():
     assert took_office(["Bush was inaugurated on January 20, 1989."], 1989)[0] == (1989, 1, 20)
     from homemind.mind import drop_notes_talk, NOT_FOUND
     assert drop_notes_talk("The memory notes do not contain information about who was president.") == NOT_FOUND
+    assert drop_notes_talk("The memory notes do not state which country has the most islands.") == NOT_FOUND
+    # 0.65.1: a plain "hottest planet" on a page about planets of other stars is not the Solar System's
+    from homemind.knowledge import sup_mentions
+    hp = superlative("Which planet is the hottest?")
+    assert sup_mentions("KELT-9b is an exoplanet. It is the hottest planet known.", hp, "KELT-9b") == "bad"
+    assert sup_mentions("Venus is the second planet from the Sun. It is the hottest planet.", hp, "Venus") == "good"
     assert _K.sources(blk, "I couldn't confirm this in Wikipedia, but Valentina Tereshkova was.",
                       "Who was the first woman in space?") == []
     # 0.57.2: a guess is opened by its exact title ("Eiffel Tower" is the page at Eiffel_Tower), not the first suggestion

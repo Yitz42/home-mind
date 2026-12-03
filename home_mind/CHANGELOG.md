@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.65.1
+- **Planet records:** for "Which planet is the hottest?" (no area asked, so the Solar System is assumed), a page about
+  planets of other stars ("List of hottest exoplanets", KELT-9b) no longer counts as saying the plain record: its
+  "hottest planet" is another area's.
+- **"The notes do not state ...":** an answer that only says the notes don't state, specify, list, provide, indicate,
+  show or give the answer is now the plain "I can't find the answer to that in Wikipedia." like "do not contain".
+
 ## 0.65.0
 - **Date questions:** "When did the Louvre open?" now always shows the info box line for the question's verb
   ("Established: 10 August 1793") and the intro's own dated sentence ("Founded on 28 November 1660, ..."). Before, later
