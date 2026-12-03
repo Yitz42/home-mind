@@ -230,6 +230,9 @@ YEAR = re.compile(r"\b(?:1\d{3}|20\d{2})\b")
 HOW_MUCH_Q = re.compile(r"\b(?:how (?:many|much|far|tall|high|deep|long|big|large|old|heavy|wide|fast)|population|"
                         r"area|height|elevation|depth|length|distance|size|weight|temperature)\b", re.I)
 NUMBER = re.compile(r"\d")
+# a measurement ("164.8 years", "243 days", "8,849 m"), not a date: for a "longest"/"slowest" question (0.63.1)
+MEASURE = re.compile(r"\d[\d,.]*\s*(?:±\s*[\d.]+\s*)?(?:years?|yr|days?|d\b|hours?|h\b|minutes?|seconds?|km|kilomet\w+|"
+                     r"miles?|mi\b|met(?:re|er)s?|m\b|ft\b|feet|kg|kilograms?|tonnes?|tons?|°|degrees?|AU\b)", re.I)
 
 
 def _stem(w):
@@ -1572,7 +1575,7 @@ class Knowledge:
             # a "longest year" or "slowest rotation" is answered by a sentence that measures it ("orbits the Sun once
             # every 164.8 years"), not one that only shares a word ("its yearly retrograde cycle") (0.63.0)
             return c + (3 if sup and sup_mentions(x, sup) == "good" else 0) + \
-                (1 if sup and c and NUMBER.search(x) else 0)
+                (1 if sup and c and MEASURE.search(x) else 0)
         if len(paras[0]) <= chars // 2:
             # a short intro goes in whole, as before
             head = [x for x in sents if x[0] == 0]
@@ -1802,6 +1805,42 @@ class Knowledge:
         low = (answer or "").lower()
         used = [t for t in titles if any(w in low for w in re.findall(r"[a-z0-9]{3,}", t.lower()))]
         return [{"title": f"Wikipedia: {t}", "kind": "wikipedia"} for t in (used or titles[:1])[:2]]
+
+    @staticmethod
+    def holder_conflict(block, answer, question):
+        """For "who was president when the Titanic sank": a note when the passages' own dates rule the answer out,
+        say "Edward VII ... (1841 – 6 May 1910)" against "sank ... 15 April 1912", or "served from 1913 to 1921" for
+        Woodrow Wilson. None when the dates agree or can't be read (0.63.1)."""
+        ev = event_clause(question)
+        if not ev or not block or not answer:
+            return None
+        ev_terms = {w for w in re.findall(r"[a-z0-9]+", ev.lower()) if w not in STOP and len(w) > 2}
+        lines = [(m.group(1).strip(), m.group(2)) for m in re.finditer(r"(?m)^- ([^:\n]{1,200}): (.*)$", block)]
+        when = None
+        for title, text in lines:
+            tw = set(re.findall(r"[a-z0-9]+", title.lower()))
+            if tw & ev_terms:
+                y = YEAR.search(text)
+                if y:
+                    when = int(y.group(0))
+                    break
+        if not when:
+            return None
+        low = answer.lower()
+        for title, text in lines:
+            name = re.sub(r"\s*\(.*\)$", "", title).strip()
+            if len(name) < 4 or name.lower() not in low or set(re.findall(r"[a-z0-9]+", name.lower())) & ev_terms:
+                continue
+            head = text[:400]
+            life = re.search(r"\([^()]*?\b(1\d{3}|20\d{2})\s*[–-]\s*[^()]*?\b(1\d{3}|20\d{2})\)", head)
+            if life and int(life.group(2)) < when:
+                return (f"{name}'s page gives {life.group(1)}–{life.group(2)}, before {when}, when {ev} by its "
+                        f"page.")
+            span = re.search(r"\bfrom\b[^.;]{0,40}?\b(1\d{3}|20\d{2})\b[^.;]{0,40}?\b(?:to|until)\b[^.;]{0,40}?"
+                             r"\b(1\d{3}|20\d{2})\b", head)
+            if span and (int(span.group(1)) > when or int(span.group(2)) < when):
+                return (f"{name}'s page says {span.group(1)} to {span.group(2)}, but {ev} in {when} by its page.")
+        return None
 
     @staticmethod
     def narrower_answer(answer, question):
