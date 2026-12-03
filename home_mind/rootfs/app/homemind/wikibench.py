@@ -246,12 +246,15 @@ async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", 
 # ---- the judge (0.61.0) ------------------------------------------------------------------------------------------------
 JUDGE_SYSTEM = (
     "You grade an answer to a quiz question. The EXPECTED answer and the REFERENCE text from Wikipedia are the truth.\n"
+    "EXPECTED is either the answer in words or, marked KEY WORDS, a few words a right answer would use (any one is "
+    "enough). With key words, judge the meaning: an answer that gets the same idea across in other words is right.\n"
     "verdict: \"right\" if the answer's main answer agrees with the expected answer (other wording, extra correct "
     "detail or a hedge like \"I think\" are fine); \"wrong\" if it gives a different main answer, or several that "
     "disagree; \"no_answer\" if it says it doesn't know or never answers.\n"
     "false_claims: each specific statement in the answer that the reference contradicts or that you know is false "
-    "(wrong names, dates, numbers, places, made-up relations or species), quoted briefly. Leave out what is true and "
-    "what you can't check. An empty list if there are none.")
+    "(wrong names, dates, numbers, places, made-up relations or species), quoted briefly. Only statements from the "
+    "answer: no notes on what it leaves out and no reasoning. Leave out what is true and what you can't check. An empty "
+    "list if there are none.")
 JUDGE_SCHEMA = {"type": "object", "properties": {
     "verdict": {"type": "string", "enum": ["right", "wrong", "no_answer"]},
     "false_claims": {"type": "array", "items": {"type": "string"}, "maxItems": 6}},
@@ -286,7 +289,9 @@ def judge_reference(kn, gold, answers, chars=3600):
 
 
 def expected(q):
-    return q.get("expect") or " / ".join(q["answer"])
+    """What the judge is told is right: the expect phrase where the set has one (longtail), otherwise the keyword
+    grader's answer strings, marked as key words so a definition in other words isn't marked wrong (0.61.2)."""
+    return q.get("expect") or "KEY WORDS: " + " / ".join(q["answer"])
 
 
 async def judge_one(model_obj, q, answer, reference):

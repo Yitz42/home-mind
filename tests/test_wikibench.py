@@ -595,7 +595,7 @@ async def main():
     check("longtail: none is worded about the user", not any(about_user(q["q"]) for q in lt),
           [q["q"] for q in lt if about_user(q["q"])])
     check("longtail: the judge reads expect, other sets the answer strings",
-          WB.expected(lt[0]) == lt[0]["expect"] and WB.expected(qs[0]) == " / ".join(qs[0]["answer"]))
+          WB.expected(lt[0]) == lt[0]["expect"] and WB.expected(qs[0]) == "KEY WORDS: " + " / ".join(qs[0]["answer"]))
     try:
         WB.questions("all", qset="hard")
         check("tricky: an unknown set is refused", False)
@@ -690,7 +690,7 @@ async def main():
           and s["judge_no_answer"] == round(1 / 3, 3) and s["judge_errors"] == 0, s)
     jc = [c for c in judge_m.calls if c["system"] == WB.JUDGE_SYSTEM]
     check("judge: it reads the question, the expected answer and the page, with a JSON schema",
-          len(jc) == 3 and "EXPECTED: Tereshkova" in jc[0]["messages"][0]["content"]
+          len(jc) == 3 and "EXPECTED: KEY WORDS: Tereshkova" in jc[0]["messages"][0]["content"]
           and "Vostok 6" in jc[0]["messages"][0]["content"] and jc[0]["schema"] == WB.JUDGE_SCHEMA, jc[:1])
     judge_m.fn = lambda s_, m_: "garbage"
     det, s = await WB.bench(mind, kn, "small", "model", "now", "all", judge="big")
