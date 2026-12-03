@@ -255,6 +255,39 @@ async def main():
                                   "What is the highest mountain in Africa?")
     assert not _K.narrower_answer("Mount Kosciuszko is the highest mountain in mainland Australia.",
                                   "What is the highest mountain in Australia?")
+    # 0.65.0: a record over less than asked ("mainland Africa", "outside of the Alps", "of the five", another noun)
+    assert _K.narrower_answer("Somalia has the longest coastline on mainland Africa.",
+                              "Which country has the longest coastline?")
+    assert _K.narrower_answer("Corno Grande is the highest peak in mainland Italy outside of the Alps.",
+                              "What is the highest mountain in Italy?")
+    assert _K.narrower_answer("Kepler-8b is the hottest of the five exoplanets.", "Which planet is the hottest?")
+    assert _K.narrower_answer("Kepler-421b has the longest known year.", "Which planet has the longest day?")
+    assert not _K.narrower_answer("Venus is the hottest planet in the Solar System.", "Which planet is the hottest?")
+    assert not _K.narrower_answer("Mount Everest is the highest peak on Earth.",
+                                  "What is the highest mountain in the world?")
+    from homemind.knowledge import (superlative, date_fields, _date_line, subject_name, is_sibling, event_date,
+                                    office_asked, holder_span, took_office, _succession)
+    sp = superlative("Which planet is the hottest?")
+    assert tuple(sp) == ("hottest", "planet", "solar system") and sp.default, sp
+    # 0.65.0: a date question's info box line and subject
+    df = date_fields("When did the Louvre open as a museum?")
+    assert "Established" in df[0] and _date_line("Established: 10 August 1793 ( 1793-08-10).", df[0])
+    assert not _date_line("Location: Paris, France.", df[0]) and date_fields("Who painted it?") is None
+    assert subject_name("What year was the University of Bologna founded?") == "University of Bologna"
+    assert subject_name("When was Oxford University Press founded?") == "Oxford University Press"
+    assert is_sibling("Toyota Manufacturing UK", "Toyota") and is_sibling("University Press plc", "Oxford University Press")
+    assert not is_sibling("Royal Society", "Royal Society")
+    # 0.65.0: the holder on the event's date
+    assert event_date("RMS Titanic was a liner built in 1909. It sank on 15 April 1912.", {"titanic", "sank"},
+                      "RMS Titanic") == (1912, 4, 15)
+    assert office_asked("Who was US president when Apollo 11 landed on the Moon?")[0] == "president"
+    rr = ["Ronald Reagan (1911 – 2004) was the 40th president of the United States from 1981 to 1989.",
+          "Preceded by: Jimmy Carter. Succeeded by: George H. W. Bush. Lieutenant: Robert Finch."]
+    assert holder_span(rr, "president", ("united states",))[:2] == (1981, 1989)
+    assert _succession(rr, "Succeeded") == "George H. W. Bush"
+    assert took_office(["Bush was inaugurated on January 20, 1989."], 1989)[0] == (1989, 1, 20)
+    from homemind.mind import drop_notes_talk, NOT_FOUND
+    assert drop_notes_talk("The memory notes do not contain information about who was president.") == NOT_FOUND
     assert _K.sources(blk, "I couldn't confirm this in Wikipedia, but Valentina Tereshkova was.",
                       "Who was the first woman in space?") == []
     # 0.57.2: a guess is opened by its exact title ("Eiffel Tower" is the page at Eiffel_Tower), not the first suggestion

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.65.0
+- **Date questions:** "When did the Louvre open?" now always shows the info box line for the question's verb
+  ("Established: 10 August 1793") and the intro's own dated sentence ("Founded on 28 November 1660, ..."). Before, later
+  lines that only shared the verb or had some year won ("reopening in 1946", the 1662 charter). On a date question, a
+  page named for part of the subject ("Toyota Manufacturing UK", "University Press plc") counts against it when the
+  subject's own page was found: its "Founded" line is another body's date.
+- **Who held an office when something happened:** a second step finds the event's date on its page, then whose term in
+  that office covers it, from each person's own intro ("37th president of the United States from 1969 to 1974"), also
+  following "Preceded by" / "Succeeded by" from a guessed holder whose term is off. In a handover year the one who had
+  taken office by the event's day is kept ("inaugurated on January 20, 1989"). That person is shown first and the
+  guessed one with the wrong term isn't shown. Apollo 11 got Kennedy (named in the mission pages for his 1961 speech)
+  and the Berlin Wall got Reagan.
+- **Narrower records:** an answer whose record is over less than the question asks is caught: "on mainland Africa" for
+  the world's longest coastline, "outside of the Alps", "the hottest of the five exoplanets", or a record of another
+  thing ("the longest known year" for the longest day). A word the question itself uses doesn't count ("mainland
+  Australia" for Australia). "Which planet is the hottest?" is read as a record question, and a planet or moon question
+  with no area means the Solar System.
+- An answer that only says the notes don't hold it ("The memory notes do not contain ...") now says it can't find the
+  answer in Wikipedia.
+- **`knowledge_wiki_neighbors`** (off): each picked passage sentence comes with the sentence before and after it, as
+  room allows.
+
 ## 0.64.1
 - BM25F's weights fitted on the wiki bench's tune questions (main and tricky, 107 with an answering page found): a
   page the model named weighs 6 (was 1.5), and a pair of question words side by side nothing (was 0.3). With them,

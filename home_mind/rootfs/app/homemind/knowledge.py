@@ -226,6 +226,86 @@ SYN = {
 }
 WHEN_Q = re.compile(r"\b(?:when|what year|which year|what date|how long ago)\b", re.I)
 YEAR = re.compile(r"\b(?:1\d{3}|20\d{2})\b")
+
+# ---- "when was it founded / opened / built" (0.65.0) -----------------------------------------------------------------
+# "When did the Louvre open as a museum?" picked "reopening in 1946" and "In 1711 ... establish the Observatory" over the
+# info box's own "Established: 10 August 1793", because a sentence that shares the verb or has any year scored higher.
+# The question's verb says which info box fields hold the date; those lines, and the intro's own dated sentence with
+# the verb, always go in.
+DATE_VERBS = (
+    (r"found|establish|start|began|begin|begun|form(?:ed)?\b|creat|set up|incorporat|organi[sz]ed",
+     ("Founded", "Established", "Formation", "Formed", "Founding", "Inception", "Created", "Incorporated")),
+    (r"open", ("Opened", "Opening", "Established", "Inaugurated")),
+    (r"built|build|construct|complet|finish|erect", ("Built", "Construction", "Constructed", "Completed",
+                                                     "Completion", "Opened")),
+    (r"born|birth", ("Born",)),
+    (r"\bdie|\bdied|death", ("Died",)),
+    (r"publish|written|wrote|write", ("Published", "Publication date", "Written", "First published")),
+    (r"releas|came out|come out", ("Released", "Release date", "Release")),
+    (r"launch", ("Launched", "Launch date", "Launch")),
+    (r"invent|introduc", ("Introduced", "Invented")),
+    (r"discover", ("Discovered", "Discovery date")),
+    (r"sign", ("Signed",)),
+    (r"abolish|dissolv|disband|close|defunct", ("Dissolved", "Defunct", "Closed", "Abolished")),
+)
+_DATE_DEFAULT = ("Founded", "Established", "Formation", "Opened", "Inception", "Built", "Completed", "Born", "Date")
+
+
+def date_fields(question):
+    """For a "when" question: (the info box labels that hold its date, the verb's pattern), else None.
+    "When was the Royal Society founded?" -> (("Founded", "Established", "Formation", ...), "found|establish|...")."""
+    if not WHEN_Q.search(question or ""):
+        return None
+    low = (question or "").lower()
+    labels, verbs = [], []
+    for verb, fields in DATE_VERBS:
+        if re.search(rf"\b(?:{verb})", low):
+            labels += [f for f in fields if f not in labels]
+            verbs.append(verb)
+    if not labels:
+        return tuple(_DATE_DEFAULT), None
+    return tuple(labels), "|".join(verbs)
+
+
+def _date_line(sentence, labels):
+    """An info box line ("Established: 10 August 1793 ( 1793-08-10).") whose label is one of labels and holds a year.
+    A bulleted field keeps its group in front ("Headquarters, Founded: ..."), so up to two labels may come first."""
+    if not YEAR.search(sentence):
+        return False
+    m = re.match(r"((?:[^:,.]{1,40},\s*){0,2})([A-Z][^:.]{0,30}):", sentence)
+    if not m:
+        return False
+    lab = m.group(2).strip().lower()
+    return any(lab == x.lower() or lab.startswith(x.lower() + " ") for x in labels)
+
+
+def subject_name(question):
+    """The name a question is about: its longest run of capitalised words ("Oxford University Press", "University of
+    Bologna", "Louvre"), the first word only when it isn't a question word. None when it names nothing (0.65.0)."""
+    q = (question or "").strip()
+    runs = re.findall(r"(?:[A-Z][\w.'&-]*)(?:\s+(?:of|the|de|du|la|le|and|&|for|von|van|di|da)?\s*[A-Z][\w.'&-]*)*", q)
+    out = []
+    for r in runs:
+        words = r.split()
+        while words and (words[0].lower() in STOP or words[0].lower() in ("whose", "whom", "name", "tell")):
+            words = words[1:]
+        if words:
+            out.append(" ".join(words))
+    return max(out, key=lambda r: (len(r.split()), len(r))) if out else None
+
+
+def is_sibling(title, subject):
+    """A page named for part of the subject's name but not for it: "Toyota Manufacturing UK" or "University Press plc"
+    for Toyota or Oxford University Press. Its "Founded: 1989" is another body's date (0.65.0)."""
+    if not subject or not title:
+        return False
+    t = re.sub(r"\s*\(.*\)$", "", title).strip().lower()
+    s = subject.strip().lower()
+    if t == s or t == "the " + s or s == "the " + t:
+        return False
+    sw = {w for w in re.findall(r"[a-z0-9]+", s) if w not in STOP}
+    tw = {w for w in re.findall(r"[a-z0-9]+", t) if w not in STOP}
+    return bool(sw & tw) and not tw <= sw | {"the"}
 # questions whose answer is a number: a sentence with a number is likelier to hold it (0.53.9)
 HOW_MUCH_Q = re.compile(r"\b(?:how (?:many|much|far|tall|high|deep|long|big|large|old|heavy|wide|fast)|population|"
                         r"area|height|elevation|depth|length|distance|size|weight|temperature)\b", re.I)
@@ -310,6 +390,7 @@ BM25F = {
     # unless another page matches far better, and a pair of question words side by side adds nothing over the words
     "guess": 6.0, "name": 0.5, "good": 3.0, "bad": -3.0, "loose": -1.0,
     "phrase": 0.0, "year": 1.0, "num": 0.5,
+    "sibling": -4.0,                                      # a page named for part of the subject, on a date question
 }
 BM25F_LEN = {"title": 3.0, "lead": 70.0, "text": 110.0}   # typical length of each field, in words
 
@@ -341,7 +422,7 @@ def bm25f_score(f, w=None):
         s += idf * x / (k1 + x)
     fit = f.get("fit")
     s += w["guess"] * f.get("guess", 0) + w["name"] * f.get("name", 0) + w["phrase"] * f.get("phrase", 0) + \
-        w["year"] * f.get("year", 0) + w["num"] * f.get("num", 0) + \
+        w["year"] * f.get("year", 0) + w["num"] * f.get("num", 0) + w["sibling"] * f.get("sibling", 0) + \
         (w["good"] if fit == "good" else w["bad"] if fit == "bad" else w["loose"] if fit == "loose" else 0)
     return s
 
@@ -358,6 +439,144 @@ def event_clause(question):
     """The event in a "who held this post when it happened" question: "the Titanic sank", or None."""
     m = _HOLDER_WHEN.match(question or "")
     return m.group(1) if m else None
+
+
+# ---- the holder on the event's date (0.65.0) ---------------------------------------------------------------------------
+# "Who was US president when Apollo 11 landed on the Moon?" showed the mission's pages, which name only Kennedy (for his
+# 1961 speech), and the model said Kennedy; the guess for the Berlin Wall was Reagan, whose 1981-1989 term ends the
+# year it fell. Two steps instead: the event's date from its page, then whose term in that office covers the date, read
+# from each candidate's own intro ("served as the 37th president of the United States from 1969 to 1974"), following
+# "Preceded by" / "Succeeded by" when the guessed holder's term is off.
+MONTHS = {m: i + 1 for i, m in enumerate("january february march april may june july august september october "
+                                         "november december".split())}
+_MON = "|".join(MONTHS)
+_DMY = re.compile(rf"\b(\d{{1,2}})\s+({_MON})\s+(1\d{{3}}|20\d{{2}})\b", re.I)
+_MDY = re.compile(rf"\b({_MON})\s+(\d{{1,2}})(?:\s*[–-]\s*\d{{1,2}})?,?\s+(1\d{{3}}|20\d{{2}})\b", re.I)
+OFFICE = re.compile(r"\b(?:president|prime minister|premier|chancellor|king|queen|monarch|emperor|empress|pope|"
+                    r"general secretary|leader|governor|mayor|ceo|chief executive|head of state|tsar|czar|shah|sultan|"
+                    r"pharaoh|taoiseach|first minister|secretary-general|secretary general)s?\b", re.I)
+_PEOPLE = {
+    "us": ("united states", "u.s.", "american"), "u.s.": ("united states", "u.s.", "american"),
+    "usa": ("united states", "american"), "america": ("united states", "american"),
+    "american": ("united states", "american"), "united states": ("united states", "american"),
+    "uk": ("united kingdom", "british", "great britain", "england"),
+    "british": ("united kingdom", "british", "great britain", "england"),
+    "britain": ("united kingdom", "british", "great britain"), "england": ("england", "english", "united kingdom"),
+    "english": ("england", "english"), "soviet": ("soviet",), "ussr": ("soviet",), "russian": ("russia", "russian"),
+    "french": ("france", "french"), "german": ("germany", "german"), "canadian": ("canada", "canadian"),
+    "australian": ("australia", "australian"), "indian": ("india", "indian"), "chinese": ("china", "chinese"),
+    "japanese": ("japan", "japanese"), "italian": ("italy", "italian"), "spanish": ("spain", "spanish"),
+    "mexican": ("mexico", "mexican"), "israeli": ("israel", "israeli"),
+}
+
+
+OFFICE_SAME = {"monarch": "king|queen|monarch|emperor|empress|sovereign", "king": "king|monarch",
+               "queen": "queen|monarch", "emperor": "emperor|monarch", "empress": "empress|monarch",
+               "leader": "leader|premier|general secretary|chairman|president|prime minister|chancellor",
+               "premier": "premier|prime minister", "ceo": "ceo|chief executive",
+               "chief executive": "ceo|chief executive", "tsar": "tsar|czar|emperor", "czar": "tsar|czar|emperor",
+               "head of state": "head of state|president|king|queen|monarch"}
+
+
+def _date_of(text, year=None):
+    """(year, month, day) of the first full date in text (in year, when given), else None."""
+    for m in sorted(list(_DMY.finditer(text)) + list(_MDY.finditer(text)), key=lambda m: m.start()):
+        g = m.groups()
+        if m.re is _DMY:
+            d, mo, y = int(g[0]), MONTHS[g[1].lower()], int(g[2])
+        else:
+            mo, d, y = MONTHS[g[0].lower()], int(g[1]), int(g[2])
+        if year is None or y == year:
+            return (y, mo, d)
+    return None
+
+
+def event_date(text, ev_terms=(), title=""):
+    """When the event happened, by its page's passage: the full date or year in the sentence with a year that names
+    most of the event's own words ("It sank ... on 15 April 1912", not "built in 1909"); a word of the page's title
+    counts half, since every sentence names it. (y, m, d) with m and d None when only a year is given; None with no
+    year."""
+    sents = [x for x in re.split(r"(?<=[.!?])\s+", text or "") if YEAR.search(x)]
+    tw = set(re.findall(r"[a-z0-9]+", (title or "").lower()))
+
+    def score(x):
+        low = x.lower()
+        return sum((0.5 if t in tw else 1) for t in ev_terms
+                   if re.search(rf"\b{re.escape(_stem(t)[:max(4, len(_stem(t)) - 1)])}", low))
+    if not sents:
+        return None
+    x = max(sents, key=lambda x: (score(x), -sents.index(x)))
+    y = int(YEAR.search(x).group(0))
+    return _date_of(x, y) or (y, None, None)
+
+
+def office_asked(question):
+    """The office in "Who was US president when ...": ("president", ("united states", "u.s.", "american")), or None
+    when the question names no office."""
+    m = _HOLDER_WHEN.match(question or "")
+    if not m:
+        return None
+    part = (question or "")[:m.start(1)].lower()
+    o = OFFICE.search(part)
+    if not o:
+        return None
+    office = re.sub(r"s$", "", o.group(0).lower()) if not o.group(0).lower().endswith("ss") else o.group(0).lower()
+    where = ()
+    for k, v in _PEOPLE.items():
+        if re.search(rf"(?<![\w.]){re.escape(k)}(?![\w])", part):
+            where = v
+            break
+    return office, where
+
+
+_SPAN = re.compile(r"\b(?:from|between)\b[^.;]{0,40}?\b(1\d{3}|20\d{2})\b[^.;]{0,60}?\b(?:to|until|till|and)\b"
+                   r"[^.;]{0,40}?\b(1\d{3}|20\d{2})\b|\bsince\b[^.;]{0,30}?\b(1\d{3}|20\d{2})\b|"
+                   r"\(r\.\s*(1\d{3}|20\d{2})\s*[–-]\s*(1\d{3}|20\d{2})\)")
+
+
+def holder_span(paras, office, where=()):
+    """A person's term in the office, from their page's intro: (start, end, sentence), or None when the intro gives
+    none for that office ("37th president of the United States from 1969 to 1974")."""
+    text = " ".join((paras or [])[:2])
+    same = OFFICE_SAME.get(office, re.escape(office))
+    for x in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])", text):
+        low = x.lower()
+        if not re.search(rf"\b(?:{same})", low) or (where and not any(w in low for w in where)):
+            continue
+        m = _SPAN.search(x)
+        if m:
+            g = m.groups()
+            if g[0]:
+                return int(g[0]), int(g[1]), x.strip()
+            if g[2]:
+                return int(g[2]), 9999, x.strip()
+            return int(g[3]), int(g[4]), x.strip()
+    return None
+
+
+_TOOK = re.compile(r"\b(?:inaugurat\w*|sworn in|took office|assumed (?:the )?(?:office|presidency|premiership)|"
+                   r"acce(?:ded|ssion)|succeeded|became|crowned|appointed|elected)\b", re.I)
+
+
+def took_office(paras, year):
+    """The full date a holder took office in year, from a sentence of their page that says so ("Bush was inaugurated
+    on January 20, 1989"), and that sentence: ((y, m, d), sentence), or None."""
+    for p in paras or []:
+        for x in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])", p):
+            if _TOOK.search(x):
+                d = _date_of(x, year)
+                if d:
+                    return d, x.strip()
+    return None
+
+
+def _succession(paras, which):
+    """The first "Preceded by: X" or "Succeeded by: X" of a page's info box: the office its intro names first."""
+    for p in (paras or [])[:3]:
+        m = re.search(rf"\b{which} by:\s*([^;:]{{2,60}}?)\s*(?:\.\s+(?=[A-Z][\w ,'()-]{{0,40}}:)|;|\.?$)", p)
+        if m:
+            return m.group(1).strip()
+    return None
 
 
 # ---- "biggest or highest" questions (0.56.2) --------------------------------------------------------------------------
@@ -389,9 +608,19 @@ _CUT = re.compile(r"[.;:!?()\[\]]|,\s|\s(?:while|which|who|that|with|at|by|after
                   r"behind|ahead|followed|making|is|was|has|had)\s")
 _PREP = re.compile(r"\b(?:in|of|on|among)\s+(?:the\s+|all\s+|any\s+|both\s+)*([^\W\d_][\w' -]*)")
 
+# "Which planet is the hottest?": the noun comes before the superlative, which no other word follows (0.65.0)
+_Q_SUP2 = re.compile(rf"\b(?:which|what)\s+((?:[a-z-]+\s+){{0,2}}?[a-z-]+)\s+(?:is|was|are|were|has|had|have)\s+"
+                     rf"(?:the\s+)?({_SUP_RE})(?:\s+(?:in|of|on)\s+(?:the\s+|all\s+)?([a-z][a-z' -]*?))?{_ENDS}")
+# planets and moons with no area named: the Solar System's, not exoplanets' (Kepler-8b, "the hottest of the five
+# exoplanets", answered "which planet is the hottest?") (0.65.0)
+_SOLAR = re.compile(r"\b(?:planet|planets|moon|moons|dwarf planets?)\b")
+
+
 class _Sup(tuple):
-    """(word, noun, area), with .rank: the ordinal a "second-highest" question asks for, else None (0.62.0)."""
+    """(word, noun, area), with .rank: the ordinal a "second-highest" question asks for, else None (0.62.0), and
+    .default: the area was assumed, not asked (0.65.0)."""
     rank = None
+    default = False
 
 
 def superlative(question):
@@ -400,18 +629,26 @@ def superlative(question):
     Nobel Prize?" -> ("first", "woman", None)."""
     q = (question or "").lower().replace("’", "'")
     m = _Q_SUP.search(q)
-    if not m:
-        return None
-    noun = m.group(3).split()[-1]
+    if m:
+        rank, word, noun, area = m.group(1), m.group(2), m.group(3).split()[-1], m.group(4)
+    else:
+        m = _Q_SUP2.search(q)
+        if not m:
+            return None
+        rank, word, noun, area = None, m.group(2), m.group(1).split()[-1], m.group(3)
     if noun in STOP or noun in SUPER:
         return None
-    area = (m.group(4) or "").strip() or None
+    area = (area or "").strip() or None
     if area and (area in _WORLD or area.replace("the ", "") in _WORLD):
         area = None
-    sup = _Sup((m.group(2), noun, area))
+    default = False
+    if area is None and _SOLAR.search(q) and "exoplanet" not in q:
+        area, default = "solar system", True
+    sup = _Sup((word, noun, area))
     # "the second-highest mountain on Earth": a page's "second highest mountain in Guangzhou" is narrower, and its
     # "highest mountain" is another one; before 0.62.0 such questions got no fit check at all (Mount Jizhen beat K2)
-    sup.rank = m.group(1) or None
+    sup.rank = rank or None
+    sup.default = default
     return sup
 
 
@@ -471,6 +708,57 @@ def _norm_area(a):
 def _noun_near(words, noun):
     st = _stem(noun)[:max(4, len(_stem(noun)) - 1)]
     return any(w.startswith(st) for w in words)
+
+
+# a record kept over less than the question asks (0.65.0): "the longest coastline on mainland Africa" for the world's,
+# "the highest peak in mainland Italy outside of the Alps", "the hottest of the five exoplanets", "the longest known
+# year" for the longest day. A word the question itself uses is no narrowing ("mainland Australia" for Australia).
+_LIMIT = re.compile(r"\b(?:outside(?: of)?|excluding|except(?: for)?|other than|apart from|not counting|besides)\b")
+_PART = re.compile(r"\b(mainland|continental|contiguous|metropolitan|peninsular|insular)\s+([a-z][a-z' -]*)")
+_OF_N = re.compile(r"^\s*(?:of|among)\s+(?:the|its|all)\s+(?:\d+|two|three|four|five|six|seven|eight|nine|ten|"
+                   r"eleven|twelve|dozen|known|other|discovered|confirmed|observed)\b")
+# nouns that name the same thing as the question's: a "peak" answers a "mountain" question
+NOUN_SAME = [{"mountain", "peak", "summit", "mount", "point", "elevation"}, {"building", "skyscraper", "tower"},
+             {"country", "nation", "state", "sovereign"}, {"city", "town", "metropolis"}, {"river", "waterway"},
+             {"animal", "creature", "species"}, {"day", "rotation", "rotational"}, {"year", "orbit", "orbital"},
+             {"person", "people", "human", "man", "woman", "individual"}, {"lake", "loch"},
+             {"waterfall", "falls", "fall", "cascade"}, {"island", "isle"}, {"desert", "deserts"}]
+
+
+def _same_noun(w, noun):
+    if _noun_near([w], noun) or _noun_near([noun], w):
+        return True
+    st = w.rstrip("s")
+    return any(st in g and noun.rstrip("s") in g or w in g and noun in g for g in NOUN_SAME)
+
+
+def _scoped(answer, sup, qwords):
+    """Does the answer's own superlative claim a record over less than the question asks? (0.65.0)"""
+    word, noun, area = sup
+    low = (answer or "").lower().replace("\u2019", "'")
+    forms = SUPER.get(word, (word,))
+    found = same = other = False
+    for m in re.finditer(rf"\b(?:{'|'.join(re.escape(f) for f in forms)})\b", low):
+        after = low[m.end():m.end() + 90]
+        cut = re.search(r"[.;!?]|,\s", after)
+        clause = after[:cut.start()] if cut else after
+        lim = _LIMIT.search(clause)
+        if lim and lim.group(0).split()[0] not in qwords:
+            return True                   # "... outside of the Alps"
+        part = _PART.search(clause)
+        if part and part.group(1) not in qwords and not (area and _norm_area(part.group(2)).startswith(area)):
+            return True                   # "on mainland Africa" for the world's longest coastline
+        if _OF_N.match(clause) and not _noun_near(re.findall(r"[a-z-]+", clause)[3:5], noun):
+            return True                   # "the hottest of the five exoplanets"
+        head = [w for w in re.findall(r"[a-z][a-z-]*", clause)[:4] if w not in _FILLER]
+        if head and head[0] not in STOP:
+            found = True
+            if _same_noun(head[0], noun) or (len(head) > 1 and _same_noun(head[1], noun)):
+                same = True
+            elif head[0] not in qwords:
+                other = True
+    # the record is of another thing: "the longest known year" for "which planet has the longest day?"
+    return found and other and not same
 
 
 # words between a superlative and its noun that don't narrow it: "the largest living land animal" still answers "the
@@ -618,6 +906,8 @@ def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None, verb=None)
                 bad = True
         elif scope == want or (not scope and tl == want) or scope.rstrip("s") == want.rstrip("s"):
             good = True
+        elif getattr(sup, "default", False) and scope in ("", "world"):
+            good = True                    # "the hottest planet", said plainly, for "which planet is the hottest?"
         elif scope == "world" and re.search(rf"\b{re.escape(want)}\b", home):
             good = True                    # the world's longest river, in Africa, is Africa's longest too (0.58.2)
         elif scope:
@@ -681,6 +971,8 @@ class Knowledge:
         # word counts are built once from the meaning index (POST /api/knowledge/wiki_df, or in the window)
         self.wiki_bm25f = o.get("knowledge_wiki_bm25f") is True
         self.bm25_weights = {}           # fitted weights over BM25F's defaults (passages(bm25=True))
+        # 0.65.0: each picked passage sentence comes with its neighbours (off until the wiki bench says otherwise)
+        self.wiki_neighbors = o.get("knowledge_wiki_neighbors") is True
         self._idf_cache = {}
         self.ranker = None
         self.sense_dir = os.path.join(self.dir, "wikisense")
@@ -1541,6 +1833,8 @@ class Knowledge:
         # numbers and ordinals ("13th", "1979") pin the article down: worth more than a common word (0.53.7)
         exact = {t for t in terms if re.search(r"\d", t)}
         phrases, when = _phrases(question), bool(WHEN_Q.search(question or ""))
+        dates = date_fields(question)
+        subject = subject_name(question) if dates else None
         number = bool(HOW_MUCH_Q.search(question or ""))
         sup = superlative(question)
         tail = sup_tail(question) if sup else []
@@ -1643,7 +1937,8 @@ class Knowledge:
                 is_event = bool(ev_terms) and (src == "event" or (guessed and bool(title_terms & ev_terms)))
                 text = self._focus(paras, terms | ev_terms if is_event else terms, exact, chars, phrases=phrases,
                                    when=when or is_event, depth=80 if deep or guessed or is_event else 12,
-                                   number=number, sup=sup, names=names, boost=names - title_terms, weights=wts)
+                                   number=number, sup=sup, names=names, boost=names - title_terms, weights=wts,
+                                   dates=None if is_event else dates, neighbors=self.wiki_neighbors)
                 cover = _cover(text, terms, exact, phrases, when, number=number, names=names,
                                boost=names - title_terms, weights=wts)
                 why = []
@@ -1652,7 +1947,8 @@ class Knowledge:
                 # southern Africa" or "second highest" doesn't, however many words it shares (0.56.2). An extra word
                 # alone ("the tallest living terrestrial animals") costs less: it may only be said plainly (0.62.0)
                 cover += 4 if fit == "good" else (-3 if fit == "bad" else (-1 if fit == "loose" else 0))
-                p = {"title": art["title"], "text": text, "fit": fit, "guessed": guessed, "event": is_event}
+                p = {"title": art["title"], "text": text, "fit": fit, "guessed": guessed, "event": is_event,
+                     "sibling": bool(dates and is_sibling(art["title"], subject))}
                 if fit in ("bad", "loose") and why:
                     p["narrower"] = why[0]
                 if bm25:
@@ -1689,6 +1985,9 @@ class Knowledge:
                 take(self.search(q, limit=2, **ft), pool, deep=True, src="event")
                 if any(x[2]["event"] for x in pool):
                     break
+        held = office_asked(question) if ev_terms else None
+        if held and any(x[2]["event"] for x in pool):
+            self._holders(question, held, ev_terms, pool, trace, idf if bm25 else None, terms, phrases, when, number)
         if sup:
             word, noun, area = sup
             plural = noun if noun.endswith("s") else noun + "s"
@@ -1702,11 +2001,21 @@ class Knowledge:
         # the passages that hold the most of the question's words come first: "Who was the 13th president of the
         # United States?" found "United States" by name, but "Millard Fillmore ... the 13th president of the United
         # States" by meaning, and only that one answers it (0.53.7). Ties keep the order they were found in.
+        # a page named for part of the subject ("Toyota Manufacturing UK") counts against it only when the subject's
+        # own page was found: its info box has the date asked for (0.65.0)
+        own = bool(subject) and any(not p["sibling"] and re.sub(r"\s*\(.*\)$", "", p["title"]).strip().lower() in
+                                    (subject.lower(), "the " + subject.lower()) for _, _, p in pool)
+        if not own:
+            for _, _, p in pool:
+                p["sibling"] = False
         if bm25:
             # BM25F over title, intro and passage, plus the fitted features, in place of the hand counts (0.64.0)
             for i, (c, k, p) in enumerate(pool):
                 p["_f"]["guess"] = int(p["guessed"])
+                p["_f"]["sibling"] = int(p["sibling"])
                 pool[i] = (bm25f_score(p["_f"], self.bm25_weights), k, p)
+        else:
+            pool = [(c - (4 if p["sibling"] else 0), k, p) for c, k, p in pool]
         pool.sort(key=lambda x: (-x[0], x[1]))
         rerank = self.want_rerank if rerank is None else rerank
         if rerank and self.ranker is not None and pool:
@@ -1719,10 +2028,18 @@ class Knowledge:
             # terrestrial lizard" (0.62.0)
             pool = [x for x in pool if x[2]["fit"] != "bad" and not (x[2]["fit"] == "loose" and not x[2]["guessed"])]
         shown = pool[:n]
+        hold = [x for x in pool if x[2].get("holder")][:2]
+        if hold:
+            # who held the office on the event's date goes first; a guessed holder whose term is off doesn't show
+            # (0.65.0)
+            rest = [x for x in pool if not x[2].get("holder") and not x[2].get("off_term")]
+            shown = hold + rest[:max(1, n - len(hold))]
         evs = [x for x in pool if x[2]["event"]]
         if evs and not any(x[2]["event"] for x in shown):
             shown = shown + evs[:1]                        # the event's date always goes in (0.63.0)
-        out = [{k: v for k, v in p.items() if k not in ("fit", "guessed", "event", "_f")} for _, _, p in shown]
+        out = [{k: v for k, v in p.items() if k not in ("fit", "guessed", "event", "_f", "sibling", "holder",
+                                                                "off_term")}
+               for _, _, p in shown]
         if trace is not None:
             kept = [p["title"] for _, _, p in pool]
             if bm25:
@@ -1740,9 +2057,96 @@ class Knowledge:
                     t["shown"] = t["rank"] <= n or any(t["title"] == p["title"] for _, _, p in shown)
         return out
 
+    def _holders(self, question, held, ev_terms, pool, trace, idf, terms, phrases, when, number):
+        """The second step of "who was president when ...": the event's date from its page, then the people whose
+        term in that office covers it, by their own intros. They go in the pool marked "holder"; a guessed person
+        whose term is off is marked "off_term" (0.65.0)."""
+        office, where = held
+        ev = next(p for _, _, p in pool if p["event"])
+        date = event_date(ev["text"], ev_terms, ev["title"])
+        if not date:
+            return
+        y = date[0]
+        arts, spans = {}, {}
+
+        def look(art):
+            if not art or art["title"] in arts or len(arts) >= 14:
+                return None
+            arts[art["title"]] = art
+            sp = holder_span(art.get("text") or [], office, where)
+            if sp:
+                spans[art["title"]] = sp
+            return sp
+        guessed = [p["title"] for _, _, p in pool if p["guessed"] and not p["event"]]
+        for t in guessed:
+            look(self.article(t))
+        m = _HOLDER_WHEN.match(question)
+        asked = re.sub(r"\s+", " ", question[:m.start(1)]).strip()
+        asked = re.sub(r"\s+(?:when|while|during|at the time (?:of|when)|in the year)$", "", asked, flags=re.I)
+        for h in self.by_meaning(f"{asked} in {y}?", k=6) if self.sense else []:
+            look(self.article(h["title"]))
+        # a guessed holder whose term is off: their successors or predecessors, in their own info boxes
+        for t in guessed:
+            sp = spans.get(t)
+            if not sp or sp[0] <= y <= sp[1]:
+                continue
+            which = "Succeeded" if sp[1] < y else "Preceded"
+            art = arts[t]
+            for _ in range(8):
+                name = _succession(art.get("text") or [], which)
+                nxt = self.article(name) if name else None
+                if not nxt or nxt["title"] in arts:
+                    break
+                sp2 = look(nxt)
+                art = nxt
+                if not sp2 or sp2[0] <= y <= sp2[1] or (which == "Succeeded" and sp2[0] > y) or \
+                        (which == "Preceded" and sp2[1] < y):
+                    break
+        cover = [t for t, sp in spans.items() if sp[0] <= y <= sp[1]]
+        took = {}
+        if len(cover) > 1 and date[1]:
+            # the year a term ends and the next begins: who had taken office by the event's day
+            for t in cover:
+                if spans[t][0] == y:
+                    tk = took_office(arts[t].get("text") or [], y)
+                    if tk:
+                        took[t] = tk
+            if took:
+                after = [t for t in took if took[t][0] <= date]
+                before = [t for t in took if took[t][0] > date]
+                if after:
+                    cover = after
+                else:
+                    cover = [t for t in cover if t not in before]
+        cover = cover[:2]
+        for _, _, p in pool:
+            sp = spans.get(p["title"])
+            if p["guessed"] and sp and p["title"] not in cover:
+                p["off_term"] = True
+        for t in cover:
+            art, sp = arts[t], spans[t]
+            first = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])", (art.get("text") or [""])[0])[0].strip()
+            bits = [first] + [x for x in (sp[2], took.get(t, (None, None))[1]) if x and x != first]
+            text = " ... ".join(bits)
+            p = {"title": t, "text": text, "fit": None, "guessed": False, "event": False, "sibling": False,
+                 "holder": True}
+            if idf is not None:
+                p["_f"] = dict(bm25f_features(t, (art.get("text") or [""])[0], text, terms, idf, phrases, when,
+                                              number), fit=None, name=0)
+            pool[:] = [x for x in pool if x[2]["title"] != t]
+            pool.append((0.0, len(pool), p))
+            if trace is not None:
+                trace.append({"title": t, "src": "holder", "cover": 0.0, "fit": None, "text": text[:300],
+                              "why": f"term {sp[0]}-{sp[1] if sp[1] < 9999 else 'now'} covers {y}"})
+        if trace is not None:
+            for t, sp in spans.items():
+                if t not in cover:
+                    trace.append({"title": t, "src": "holder", "dropped":
+                                  f"term {sp[0]}-{sp[1] if sp[1] < 9999 else 'now'} doesn't cover {date}"})
+
     @staticmethod
     def _focus(paras, terms, exact, chars, phrases=(), when=False, depth=12, number=False, sup=None, names=(),
-               boost=(), weights=None):
+               boost=(), weights=None, dates=None, neighbors=False):
         """The article's first sentence, then its sentences that hold the most question words, in article order, up
         to chars. A long intro used to fill the whole passage: "highest mountain in Spain" got Spain's borders and
         never the sentence naming Teide (0.53.7)."""
@@ -1769,6 +2173,17 @@ class Knowledge:
             head = [x for x in sents if x[0] == 0]
         else:
             head = [first]
+        if dates:
+            # a "when was it founded" question: the info box's own date line for that verb ("Established: 10 August
+            # 1793") and the intro's sentence with the verb and a year ("Founded on 28 November 1660, it ...") always
+            # go in, ahead of later lines that only share the verb or have some year (0.65.0)
+            labels, verb = dates
+            for x in sents:
+                if x in head:
+                    continue
+                if _date_line(x[2], labels) or (verb and x[0] == 0 and YEAR.search(x[2]) and
+                                                re.search(rf"\b(?:{verb})", x[2].lower())):
+                    head.append(x)
         used = sum(len(x[2]) + 1 for x in head)
         rest = sorted((x for x in sents if x not in head and score(x[2]) > 0), key=lambda x: -score(x[2]))
         # then the paragraph with the most question words, from its start, as before: "When was it built?" is
@@ -1782,6 +2197,17 @@ class Knowledge:
                 continue
             pick.append(x)
             used += len(x[2]) + 1
+        if neighbors:
+            # knowledge_wiki_neighbors (0.65.0): a picked sentence comes with the one before it and the one after it
+            # in its paragraph, as room allows: "It was founded in 1088" says what "it" is only in the sentence before
+            at = {(x[0], x[1]): x for x in sents}
+            for step in (-1, 1):
+                for x in list(pick):
+                    y = at.get((x[0], x[1] + step))
+                    if y is None or y in head or y in pick or used + len(y[2]) + 5 > chars:
+                        continue
+                    pick.append(y)
+                    used += len(y[2]) + 1
         keep = sorted(head + pick, key=lambda x: (x[0], x[1]))
         out, last = [], None
         for x in keep:
@@ -2044,6 +2470,8 @@ class Knowledge:
         if re.search(rf"{rank}[- ](?:{_SUP_RE})\b", a, re.I) and not re.search(rank, question or "", re.I):
             return True                           # "the third-largest number of Muslims" answers no "most" question
         qwords = set(re.findall(r"[a-z0-9]+", (question or "").lower()))
+        if _scoped(a, sup, qwords):
+            return True
         why = []                                  # only a rank or an extra word counts here, not an area read loosely
         return sup_mentions(a, sup, "", sup_tail(question), qwords=qwords, why=why) in ("bad", "loose") and bool(why)
 
