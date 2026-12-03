@@ -306,8 +306,10 @@ BM25F = {
     "k1": 1.2,                                            # how fast repeats of a word stop adding
     "w_title": 3.0, "w_lead": 1.0, "w_text": 1.0,         # field weights: title, the article's intro, the passage shown
     "b_title": 0.3, "b_lead": 0.75, "b_text": 0.5,        # how much each field's length is evened out
-    "guess": 1.5, "name": 0.5, "good": 3.0, "bad": -3.0, "loose": -1.0,
-    "phrase": 0.3, "year": 1.0, "num": 0.5,
+    # fitted on the wiki bench's tune questions, main and tricky (0.64.1): a page the model named comes first
+    # unless another page matches far better, and a pair of question words side by side adds nothing over the words
+    "guess": 6.0, "name": 0.5, "good": 3.0, "bad": -3.0, "loose": -1.0,
+    "phrase": 0.0, "year": 1.0, "num": 0.5,
 }
 BM25F_LEN = {"title": 3.0, "lead": 70.0, "text": 110.0}   # typical length of each field, in words
 
