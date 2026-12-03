@@ -584,6 +584,18 @@ async def main():
           [q["q"] for q in tq if (q["kind"] not in ("personal", "mine")) == about_user(q["q"])])
     check("wrong answers: never also a right one", all(not set(map(str.lower, q.get("wrong", ()))) &
                                                        set(map(str.lower, q["answer"])) for q in tq + qs))
+    # 0.61.1: the long-tail facts
+    lt = WB.questions("all", qset="longtail")
+    lids = [q["id"] for q in lt]
+    check("longtail: 83 questions, ids unique and apart from the other sets'",
+          len(lt) == 83 and len(set(lids)) == 83 and not set(lids) & (set(ids) | set(tids)), len(lt))
+    check("longtail: every kind is in both halves, every question has an article, answers and words for the judge",
+          all({q["split"] for q in lt if q["kind"] == k} == {"tune", "test"} for k in {q["kind"] for q in lt})
+          and all(q["gold"] and q["answer"] and q.get("expect") for q in lt))
+    check("longtail: none is worded about the user", not any(about_user(q["q"]) for q in lt),
+          [q["q"] for q in lt if about_user(q["q"])])
+    check("longtail: the judge reads expect, other sets the answer strings",
+          WB.expected(lt[0]) == lt[0]["expect"] and WB.expected(qs[0]) == " / ".join(qs[0]["answer"]))
     try:
         WB.questions("all", qset="hard")
         check("tricky: an unknown set is refused", False)

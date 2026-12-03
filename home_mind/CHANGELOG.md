@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.61.1
+- **Long-tail questions for the wiki suite** (`"questions": "longtail"`): 83 facts too obscure for a small model to know
+  (minor inventors and scientists, small-town county seats, shipwrecks, rare species, odd buildings, old football
+  clubs, obscure wars, cult novels), each checked against its article. The main and trick sets are mostly common
+  knowledge, where a 4B model alone did as well as with search; these show what search is for.
+
 ## 0.61.0
 - **A judge for the wiki suite** (`"judge": "<model>"`, arms `model` and `model+brain`). After every question is
   answered, the judge reads each answering article (its opening, infobox and the paragraphs holding the answer) and

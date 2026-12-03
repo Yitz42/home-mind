@@ -79,7 +79,7 @@ TOOLS = [
      + ". arm: brain (no model), model+brain, model+context (model reads the whole log), model (alone). ingest: raw, "
      "or model (the model files each item itself). keyed: facts come with keys. expand: in model+brain, the model also "
      "suggests other search words. wiki suite: arm model (alone, no Wikipedia), brain, guess or model+brain; variant old, now, rrf, hyde, both or rerank; split "
-     "tune, test or all; questions main or tricky; switches any of personal, spell, guess_all, cite (comma-separated); "
+     "tune, test or all; questions main, tricky or longtail; switches any of personal, spell, guess_all, cite (comma-separated); "
      "guess_timeout in seconds (default 6); judge: a model that grades each answer against its Wikipedia page "
      "afterwards (right/wrong/no answer, false claims); rejudge: a finished wiki run's id to judge again. "
      "Returns a run id.",
