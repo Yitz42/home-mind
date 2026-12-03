@@ -18,7 +18,8 @@ it runs where the ZIM is, through /api/tests with suite "wiki":
              fix: knowledge_wiki_personal, _spell, _guess_all, _cite_check
   model+brain answers are graded on their lead sentence, a right answer before any known wrong one (0.60.0);
              accuracy_loose is the old any-string-anywhere check
-  questions  main (147 questions) or tricky (72 trick questions, scored by kind of trick)
+  questions  main (147 questions), tricky (78 trick questions, scored by kind of trick) or longtail (83 facts too
+             obscure for a small model to know, 0.61.1: where search should matter most)
   guess_timeout  seconds a model may take to guess (default 6, as answers use): more measures a slow model's guesses
                  apart from its speed
   judge      a model that grades each answer against the answering Wikipedia page after the run (0.61.0): right,
@@ -43,7 +44,9 @@ PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "wiki_qu
 # 0.59.3: trick questions, by kind of trick (I/my wording, misspellings, shared names, two steps, negation, new
 # superlatives, old names, described not named, bare keywords, false premises)
 TRICKY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "wiki_tricky.json")
-SETS = ("main", "tricky")
+# 0.61.1: long-tail facts (minor inventors, small towns, shipwrecks, rare species, old clubs, obscure wars, cult novels)
+LONGTAIL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "wiki_longtail.json")
+SETS = ("main", "tricky", "longtail")
 # 0.60.0: the four fixes, each its own option in the add-on, chosen per run here ("switches": "personal,spell")
 SWITCHES = ("personal", "spell", "guess_all", "cite")
 
@@ -62,7 +65,7 @@ ANSWER_SYSTEM = (
 def questions(split="test", n=None, qset="main"):
     if qset not in SETS:
         raise ValueError(f"questions for the wiki suite are {' or '.join(SETS)}")
-    with open({"main": PATH, "tricky": TRICKY}[qset], encoding="utf-8") as f:
+    with open({"main": PATH, "tricky": TRICKY, "longtail": LONGTAIL}[qset], encoding="utf-8") as f:
         qs = json.load(f)["questions"]
     if split in ("tune", "test"):
         qs = [q for q in qs if q["split"] == split]

@@ -1,0 +1,1105 @@
+{
+ "about": "Long-tail facts (0.61.0): minor inventors and scientists, small towns, shipwrecks, rare species, odd buildings, old football clubs, obscure wars and cult novels. Every answer was checked against its article in the 2026 ZIM. expect is the answer in words, for the judge; answer holds the keyword forms the keyword grade looks for.",
+ "questions": [
+  {
+   "id": "l001",
+   "split": "tune",
+   "kind": "person",
+   "q": "Where was the engineer Hertha Ayrton born?",
+   "gold": [
+    "Hertha Ayrton"
+   ],
+   "answer": [
+    "Portsea"
+   ],
+   "expect": "Portsea, Hampshire"
+  },
+  {
+   "id": "l002",
+   "split": "test",
+   "kind": "person",
+   "q": "In which city was the chemist Agnes Pockels born?",
+   "gold": [
+    "Agnes Pockels"
+   ],
+   "answer": [
+    "Venice"
+   ],
+   "expect": "Venice"
+  },
+  {
+   "id": "l003",
+   "split": "tune",
+   "kind": "person",
+   "q": "Where was the inventor Elijah McCoy born?",
+   "gold": [
+    "Elijah McCoy"
+   ],
+   "answer": [
+    "Colchester"
+   ],
+   "expect": "Colchester, Ontario (Canada)"
+  },
+  {
+   "id": "l004",
+   "split": "test",
+   "kind": "person",
+   "q": "Where was the inventor Jan Ernst Matzeliger born?",
+   "gold": [
+    "Jan Ernst Matzeliger"
+   ],
+   "answer": [
+    "Paramaribo",
+    "Suriname"
+   ],
+   "expect": "Paramaribo, Suriname"
+  },
+  {
+   "id": "l005",
+   "split": "tune",
+   "kind": "person",
+   "q": "What machine is the inventor Margaret E. Knight best known for?",
+   "gold": [
+    "Margaret E. Knight"
+   ],
+   "answer": [
+    "paper bag",
+    "paper-bag"
+   ],
+   "expect": "a machine that makes flat-bottomed paper bags"
+  },
+  {
+   "id": "l006",
+   "split": "test",
+   "kind": "person",
+   "q": "In which US state was the geneticist Nettie Stevens born?",
+   "gold": [
+    "Nettie Stevens"
+   ],
+   "answer": [
+    "Vermont"
+   ],
+   "expect": "Vermont"
+  },
+  {
+   "id": "l007",
+   "split": "tune",
+   "kind": "person",
+   "q": "What disease did the chemist Alice Ball develop a treatment for?",
+   "gold": [
+    "Alice Ball"
+   ],
+   "answer": [
+    "leprosy",
+    "Hansen"
+   ],
+   "expect": "leprosy (Hansen's disease)"
+  },
+  {
+   "id": "l008",
+   "split": "test",
+   "kind": "person",
+   "q": "What did the engineer Edith Clarke patent in 1925?",
+   "gold": [
+    "Edith Clarke"
+   ],
+   "answer": [
+    "calculator"
+   ],
+   "expect": "a graphical calculator (the Clarke calculator)"
+  },
+  {
+   "id": "l009",
+   "split": "tune",
+   "kind": "person",
+   "q": "Which famous nebula did Williamina Fleming discover?",
+   "gold": [
+    "Williamina Fleming"
+   ],
+   "answer": [
+    "Horsehead"
+   ],
+   "expect": "the Horsehead Nebula"
+  },
+  {
+   "id": "l010",
+   "split": "test",
+   "kind": "person",
+   "q": "In which city was the inventor Granville Woods born?",
+   "gold": [
+    "Granville Woods"
+   ],
+   "answer": [
+    "Columbus"
+   ],
+   "expect": "Columbus, Ohio"
+  },
+  {
+   "id": "l011",
+   "split": "tune",
+   "kind": "person",
+   "q": "What part of the light bulb did Lewis Howard Latimer improve?",
+   "gold": [
+    "Lewis Howard Latimer"
+   ],
+   "answer": [
+    "filament"
+   ],
+   "expect": "the carbon filament"
+  },
+  {
+   "id": "l012",
+   "split": "test",
+   "kind": "person",
+   "q": "In which city was the physicist Hedwig Kohn born?",
+   "gold": [
+    "Hedwig Kohn"
+   ],
+   "answer": [
+    "Breslau",
+    "Wroclaw",
+    "Wrocław"
+   ],
+   "expect": "Breslau (now Wrocław)"
+  },
+  {
+   "id": "l013",
+   "split": "tune",
+   "kind": "person",
+   "q": "Which chemical element did Ida Noddack co-discover?",
+   "gold": [
+    "Ida Noddack"
+   ],
+   "answer": [
+    "rhenium"
+   ],
+   "expect": "rhenium"
+  },
+  {
+   "id": "l014",
+   "split": "test",
+   "kind": "person",
+   "q": "Which Native American nation did the engineer Mary Golda Ross belong to?",
+   "gold": [
+    "Mary Golda Ross"
+   ],
+   "answer": [
+    "Cherokee"
+   ],
+   "expect": "the Cherokee Nation"
+  },
+  {
+   "id": "l015",
+   "split": "tune",
+   "kind": "person",
+   "q": "What did Erna Schneider Hoover invent?",
+   "gold": [
+    "Erna Schneider Hoover"
+   ],
+   "answer": [
+    "switching",
+    "telephone"
+   ],
+   "expect": "a computerized telephone switching system"
+  },
+  {
+   "id": "l016",
+   "split": "test",
+   "kind": "person",
+   "q": "What did Ynes Mexia collect?",
+   "gold": [
+    "Ynes Mexia"
+   ],
+   "answer": [
+    "plant",
+    "botan"
+   ],
+   "expect": "plants (she was a botanical collector)"
+  },
+  {
+   "id": "l017",
+   "split": "tune",
+   "kind": "place",
+   "q": "Paw Paw, Michigan is the county seat of which county?",
+   "gold": [
+    "Paw Paw, Michigan"
+   ],
+   "answer": [
+    "Van Buren"
+   ],
+   "expect": "Van Buren County"
+  },
+  {
+   "id": "l018",
+   "split": "test",
+   "kind": "place",
+   "q": "What was Truth or Consequences, New Mexico called before 1950?",
+   "gold": [
+    "Truth or Consequences, New Mexico"
+   ],
+   "answer": [
+    "Hot Springs"
+   ],
+   "expect": "Hot Springs"
+  },
+  {
+   "id": "l019",
+   "split": "tune",
+   "kind": "place",
+   "q": "Tonopah, Nevada is the county seat of which county?",
+   "gold": [
+    "Tonopah, Nevada"
+   ],
+   "answer": [
+    "Nye"
+   ],
+   "expect": "Nye County"
+  },
+  {
+   "id": "l020",
+   "split": "test",
+   "kind": "place",
+   "q": "Wahoo, Nebraska is the county seat of which county?",
+   "gold": [
+    "Wahoo, Nebraska"
+   ],
+   "answer": [
+    "Saunders"
+   ],
+   "expect": "Saunders County"
+  },
+  {
+   "id": "l021",
+   "split": "tune",
+   "kind": "place",
+   "q": "Which county is the village of Monowi, Nebraska in?",
+   "gold": [
+    "Monowi, Nebraska"
+   ],
+   "answer": [
+    "Boyd"
+   ],
+   "expect": "Boyd County"
+  },
+  {
+   "id": "l022",
+   "split": "test",
+   "kind": "place",
+   "q": "Which county is Boring, Oregon in?",
+   "gold": [
+    "Boring, Oregon"
+   ],
+   "answer": [
+    "Clackamas"
+   ],
+   "expect": "Clackamas County"
+  },
+  {
+   "id": "l023",
+   "split": "tune",
+   "kind": "place",
+   "q": "Which county is Peculiar, Missouri in?",
+   "gold": [
+    "Peculiar, Missouri"
+   ],
+   "answer": [
+    "Cass"
+   ],
+   "expect": "Cass County"
+  },
+  {
+   "id": "l024",
+   "split": "test",
+   "kind": "place",
+   "q": "Which county is the town of Accident, Maryland in?",
+   "gold": [
+    "Accident, Maryland"
+   ],
+   "answer": [
+    "Garrett"
+   ],
+   "expect": "Garrett County"
+  },
+  {
+   "id": "l025",
+   "split": "tune",
+   "kind": "place",
+   "q": "Which county is the town of Dinosaur, Colorado in?",
+   "gold": [
+    "Dinosaur, Colorado"
+   ],
+   "answer": [
+    "Moffat"
+   ],
+   "expect": "Moffat County"
+  },
+  {
+   "id": "l026",
+   "split": "test",
+   "kind": "place",
+   "q": "Which county is Embarrass, Minnesota in?",
+   "gold": [
+    "Embarrass, Minnesota"
+   ],
+   "answer": [
+    "St. Louis",
+    "Saint Louis"
+   ],
+   "expect": "St. Louis County"
+  },
+  {
+   "id": "l027",
+   "split": "tune",
+   "kind": "place",
+   "q": "Whose novel gave the village of Westward Ho! in Devon its name?",
+   "gold": [
+    "Westward Ho!"
+   ],
+   "answer": [
+    "Kingsley"
+   ],
+   "expect": "Charles Kingsley's"
+  },
+  {
+   "id": "l028",
+   "split": "test",
+   "kind": "place",
+   "q": "Edinburgh of the Seven Seas is the main settlement of which island?",
+   "gold": [
+    "Edinburgh of the Seven Seas"
+   ],
+   "answer": [
+    "Tristan da Cunha"
+   ],
+   "expect": "Tristan da Cunha"
+  },
+  {
+   "id": "l029",
+   "split": "tune",
+   "kind": "place",
+   "q": "Which Russian republic is Oymyakon in?",
+   "gold": [
+    "Oymyakon"
+   ],
+   "answer": [
+    "Sakha",
+    "Yakutia"
+   ],
+   "expect": "the Sakha Republic (Yakutia)"
+  },
+  {
+   "id": "l030",
+   "split": "test",
+   "kind": "place",
+   "q": "Lumpkin, Georgia is the county seat of which county?",
+   "gold": [
+    "Lumpkin, Georgia"
+   ],
+   "answer": [
+    "Stewart"
+   ],
+   "expect": "Stewart County"
+  },
+  {
+   "id": "l031",
+   "split": "tune",
+   "kind": "place",
+   "q": "Which county is Bucksport, Maine in?",
+   "gold": [
+    "Bucksport, Maine"
+   ],
+   "answer": [
+    "Hancock"
+   ],
+   "expect": "Hancock County"
+  },
+  {
+   "id": "l032",
+   "split": "test",
+   "kind": "place",
+   "q": "On which peninsula is the town of Hum, Croatia?",
+   "gold": [
+    "Hum, Croatia"
+   ],
+   "answer": [
+    "Istria"
+   ],
+   "expect": "Istria"
+  },
+  {
+   "id": "l033",
+   "split": "tune",
+   "kind": "ship",
+   "q": "Where did the SS Eastland capsize in 1915?",
+   "gold": [
+    "SS Eastland"
+   ],
+   "answer": [
+    "Chicago"
+   ],
+   "expect": "in the Chicago River, Chicago"
+  },
+  {
+   "id": "l034",
+   "split": "test",
+   "kind": "ship",
+   "q": "On which river did the steamboat Sultana explode in 1865?",
+   "gold": [
+    "Sultana (steamboat)"
+   ],
+   "answer": [
+    "Mississippi"
+   ],
+   "expect": "the Mississippi River"
+  },
+  {
+   "id": "l035",
+   "split": "tune",
+   "kind": "ship",
+   "q": "Off which cape did HMS Captain capsize in 1870?",
+   "gold": [
+    "HMS Captain (1869)"
+   ],
+   "answer": [
+    "Finisterre"
+   ],
+   "expect": "Cape Finisterre"
+  },
+  {
+   "id": "l036",
+   "split": "test",
+   "kind": "ship",
+   "q": "Near which islet was the SS Norge wrecked in 1904?",
+   "gold": [
+    "SS Norge"
+   ],
+   "answer": [
+    "Rockall"
+   ],
+   "expect": "Rockall"
+  },
+  {
+   "id": "l037",
+   "split": "tune",
+   "kind": "ship",
+   "q": "What kind of ship was the SS Christopher Columbus of 1892?",
+   "gold": [
+    "SS Christopher Columbus"
+   ],
+   "answer": [
+    "whaleback"
+   ],
+   "expect": "a whaleback (passenger) steamer"
+  },
+  {
+   "id": "l038",
+   "split": "test",
+   "kind": "ship",
+   "q": "Which ship collided with the SS Mont-Blanc, causing the Halifax Explosion?",
+   "gold": [
+    "SS Mont-Blanc"
+   ],
+   "answer": [
+    "Imo"
+   ],
+   "expect": "the SS Imo"
+  },
+  {
+   "id": "l039",
+   "split": "tune",
+   "kind": "ship",
+   "q": "On which river did the SS Kiangya sink in 1948?",
+   "gold": [
+    "SS Kiangya"
+   ],
+   "answer": [
+    "Huangpu"
+   ],
+   "expect": "the Huangpu River"
+  },
+  {
+   "id": "l040",
+   "split": "test",
+   "kind": "ship",
+   "q": "Which ship did the ferry MV Doña Paz collide with in 1987?",
+   "gold": [
+    "MV Doña Paz"
+   ],
+   "answer": [
+    "Vector"
+   ],
+   "expect": "the oil tanker MT Vector"
+  },
+  {
+   "id": "l041",
+   "split": "tune",
+   "kind": "ship",
+   "q": "Off which island was the SS Valencia wrecked in 1906?",
+   "gold": [
+    "SS Valencia"
+   ],
+   "answer": [
+    "Vancouver Island"
+   ],
+   "expect": "Vancouver Island"
+  },
+  {
+   "id": "l042",
+   "split": "tune",
+   "kind": "species",
+   "q": "In which mountain range was the saola discovered in 1992?",
+   "gold": [
+    "Saola"
+   ],
+   "answer": [
+    "Annamite"
+   ],
+   "expect": "the Annamite Range (Vietnam/Laos)"
+  },
+  {
+   "id": "l043",
+   "split": "test",
+   "kind": "species",
+   "q": "In which mountain region's caves does the olm live?",
+   "gold": [
+    "Olm"
+   ],
+   "answer": [
+    "Dinaric"
+   ],
+   "expect": "the Dinaric Alps"
+  },
+  {
+   "id": "l044",
+   "split": "tune",
+   "kind": "species",
+   "q": "In which US state does the Devils Hole pupfish live?",
+   "gold": [
+    "Devils Hole pupfish"
+   ],
+   "answer": [
+    "Nevada"
+   ],
+   "expect": "Nevada"
+  },
+  {
+   "id": "l045",
+   "split": "test",
+   "kind": "species",
+   "q": "In which country does the Hula painted frog live?",
+   "gold": [
+    "Hula painted frog"
+   ],
+   "answer": [
+    "Israel"
+   ],
+   "expect": "Israel"
+  },
+  {
+   "id": "l046",
+   "split": "tune",
+   "kind": "species",
+   "q": "On which island does the ploughshare tortoise live?",
+   "gold": [
+    "Ploughshare tortoise"
+   ],
+   "answer": [
+    "Madagascar"
+   ],
+   "expect": "Madagascar"
+  },
+  {
+   "id": "l047",
+   "split": "test",
+   "kind": "species",
+   "q": "Where was the Lord Howe Island stick insect rediscovered?",
+   "gold": [
+    "Lord Howe Island stick insect"
+   ],
+   "answer": [
+    "Ball's Pyramid",
+    "Balls Pyramid",
+    "Ball’s Pyramid"
+   ],
+   "expect": "on Ball's Pyramid"
+  },
+  {
+   "id": "l048",
+   "split": "tune",
+   "kind": "species",
+   "q": "What was the name of the last known Pinta Island tortoise?",
+   "gold": [
+    "Pinta Island tortoise"
+   ],
+   "answer": [
+    "Lonesome George"
+   ],
+   "expect": "Lonesome George"
+  },
+  {
+   "id": "l049",
+   "split": "test",
+   "kind": "species",
+   "q": "The kouprey is a wild ox that lived mainly in which country?",
+   "gold": [
+    "Kouprey"
+   ],
+   "answer": [
+    "Cambodia"
+   ],
+   "expect": "Cambodia"
+  },
+  {
+   "id": "l050",
+   "split": "tune",
+   "kind": "species",
+   "q": "In which mountains was the takahē rediscovered in 1948?",
+   "gold": [
+    "Takahē"
+   ],
+   "answer": [
+    "Murchison"
+   ],
+   "expect": "the Murchison Mountains"
+  },
+  {
+   "id": "l051",
+   "split": "tune",
+   "kind": "structure",
+   "q": "Which engineer built the Bell Rock Lighthouse?",
+   "gold": [
+    "Bell Rock Lighthouse"
+   ],
+   "answer": [
+    "Stevenson"
+   ],
+   "expect": "Robert Stevenson"
+  },
+  {
+   "id": "l052",
+   "split": "test",
+   "kind": "structure",
+   "q": "Who built the Watts Towers in Los Angeles?",
+   "gold": [
+    "Watts Towers"
+   ],
+   "answer": [
+    "Rodia"
+   ],
+   "expect": "Simon (Sabato) Rodia"
+  },
+  {
+   "id": "l053",
+   "split": "tune",
+   "kind": "structure",
+   "q": "Who built Coral Castle in Florida?",
+   "gold": [
+    "Coral Castle"
+   ],
+   "answer": [
+    "Leedskalnin"
+   ],
+   "expect": "Edward Leedskalnin"
+  },
+  {
+   "id": "l054",
+   "split": "test",
+   "kind": "structure",
+   "q": "In which US state is Bishop Castle?",
+   "gold": [
+    "Bishop Castle"
+   ],
+   "answer": [
+    "Colorado"
+   ],
+   "expect": "Colorado"
+  },
+  {
+   "id": "l055",
+   "split": "tune",
+   "kind": "structure",
+   "q": "What was the job of Ferdinand Cheval, who built the Palais idéal?",
+   "gold": [
+    "Ferdinand Cheval",
+    "Palais idéal"
+   ],
+   "answer": [
+    "postman",
+    "mailman",
+    "letter carrier",
+    "mail carrier"
+   ],
+   "expect": "postman"
+  },
+  {
+   "id": "l056",
+   "split": "test",
+   "kind": "structure",
+   "q": "Who created the Rock Garden of Chandigarh?",
+   "gold": [
+    "Rock Garden of Chandigarh"
+   ],
+   "answer": [
+    "Nek Chand"
+   ],
+   "expect": "Nek Chand"
+  },
+  {
+   "id": "l057",
+   "split": "tune",
+   "kind": "structure",
+   "q": "Near which Spanish city is the Tower of Hercules?",
+   "gold": [
+    "Tower of Hercules"
+   ],
+   "answer": [
+    "Coruña",
+    "Coruna",
+    "Corunna"
+   ],
+   "expect": "A Coruña"
+  },
+  {
+   "id": "l058",
+   "split": "test",
+   "kind": "structure",
+   "q": "In which city is the Winchester Mystery House?",
+   "gold": [
+    "Winchester Mystery House"
+   ],
+   "answer": [
+    "San Jose"
+   ],
+   "expect": "San Jose, California"
+  },
+  {
+   "id": "l059",
+   "split": "tune",
+   "kind": "structure",
+   "q": "Which reservoir does the Glen Canyon Dam form?",
+   "gold": [
+    "Glen Canyon Dam"
+   ],
+   "answer": [
+    "Lake Powell"
+   ],
+   "expect": "Lake Powell"
+  },
+  {
+   "id": "l060",
+   "split": "tune",
+   "kind": "club",
+   "q": "Which town is Forest Green Rovers F.C. based in?",
+   "gold": [
+    "Forest Green Rovers F.C."
+   ],
+   "answer": [
+    "Nailsworth"
+   ],
+   "expect": "Nailsworth, Gloucestershire"
+  },
+  {
+   "id": "l061",
+   "split": "test",
+   "kind": "club",
+   "q": "In what year was Sheffield F.C. founded?",
+   "gold": [
+    "Sheffield F.C."
+   ],
+   "answer": [
+    "1857"
+   ],
+   "expect": "1857"
+  },
+  {
+   "id": "l062",
+   "split": "tune",
+   "kind": "club",
+   "q": "In what year was Cray Wanderers F.C. founded?",
+   "gold": [
+    "Cray Wanderers F.C."
+   ],
+   "answer": [
+    "1860"
+   ],
+   "expect": "1860"
+  },
+  {
+   "id": "l063",
+   "split": "test",
+   "kind": "club",
+   "q": "In what year was Queen's Park F.C. founded?",
+   "gold": [
+    "Queen's Park F.C."
+   ],
+   "answer": [
+    "1867"
+   ],
+   "expect": "1867"
+  },
+  {
+   "id": "l064",
+   "split": "tune",
+   "kind": "club",
+   "q": "In what year was Hamilton Academical F.C. founded?",
+   "gold": [
+    "Hamilton Academical F.C."
+   ],
+   "answer": [
+    "1874"
+   ],
+   "expect": "1874"
+  },
+  {
+   "id": "l065",
+   "split": "test",
+   "kind": "club",
+   "q": "In what year was Notts County F.C. founded?",
+   "gold": [
+    "Notts County F.C."
+   ],
+   "answer": [
+    "1862"
+   ],
+   "expect": "1862"
+  },
+  {
+   "id": "l066",
+   "split": "tune",
+   "kind": "event",
+   "q": "Whose brewery burst a vat in the London Beer Flood?",
+   "gold": [
+    "London Beer Flood"
+   ],
+   "answer": [
+    "Meux",
+    "Horse Shoe"
+   ],
+   "expect": "the Meux (Horse Shoe) Brewery"
+  },
+  {
+   "id": "l067",
+   "split": "test",
+   "kind": "event",
+   "q": "In which city did the dancing plague of 1518 happen?",
+   "gold": [
+    "Dancing plague of 1518"
+   ],
+   "answer": [
+    "Strasbourg"
+   ],
+   "expect": "Strasbourg"
+  },
+  {
+   "id": "l068",
+   "split": "tune",
+   "kind": "event",
+   "q": "In which year was the Emu War in Western Australia?",
+   "gold": [
+    "Emu War"
+   ],
+   "answer": [
+    "1932"
+   ],
+   "expect": "1932"
+  },
+  {
+   "id": "l069",
+   "split": "test",
+   "kind": "event",
+   "q": "On which island was the Pig War of 1859?",
+   "gold": [
+    "Pig War (1859)"
+   ],
+   "answer": [
+    "San Juan"
+   ],
+   "expect": "San Juan Island"
+  },
+  {
+   "id": "l070",
+   "split": "tune",
+   "kind": "event",
+   "q": "Which two countries fought the War of the Stray Dog in 1925?",
+   "gold": [
+    "Incident at Petrich"
+   ],
+   "answer": [
+    "Bulgaria"
+   ],
+   "expect": "Greece and Bulgaria"
+  },
+  {
+   "id": "l071",
+   "split": "test",
+   "kind": "event",
+   "q": "Which two sides fought the Toledo War?",
+   "gold": [
+    "Toledo War"
+   ],
+   "answer": [
+    "Michigan"
+   ],
+   "expect": "Ohio and the Michigan Territory"
+  },
+  {
+   "id": "l072",
+   "split": "tune",
+   "kind": "event",
+   "q": "Which two US states were in the Honey War dispute?",
+   "gold": [
+    "Honey War"
+   ],
+   "answer": [
+    "Iowa"
+   ],
+   "expect": "Missouri and Iowa"
+  },
+  {
+   "id": "l073",
+   "split": "test",
+   "kind": "event",
+   "q": "Which US state and British colony were in the Aroostook War?",
+   "gold": [
+    "Aroostook War"
+   ],
+   "answer": [
+    "New Brunswick"
+   ],
+   "expect": "Maine and New Brunswick"
+  },
+  {
+   "id": "l074",
+   "split": "tune",
+   "kind": "event",
+   "q": "In what year did the Tanganyika laughter epidemic start?",
+   "gold": [
+    "Tanganyika laughter epidemic"
+   ],
+   "answer": [
+    "1962"
+   ],
+   "expect": "1962"
+  },
+  {
+   "id": "l075",
+   "split": "test",
+   "kind": "event",
+   "q": "In what year was London's Great Stink?",
+   "gold": [
+    "Great Stink"
+   ],
+   "answer": [
+    "1858"
+   ],
+   "expect": "1858"
+  },
+  {
+   "id": "l076",
+   "split": "tune",
+   "kind": "work",
+   "q": "Who wrote the novel The Third Policeman?",
+   "gold": [
+    "The Third Policeman"
+   ],
+   "answer": [
+    "O'Brien",
+    "O’Brien",
+    "Flann"
+   ],
+   "expect": "Flann O'Brien"
+  },
+  {
+   "id": "l077",
+   "split": "test",
+   "kind": "work",
+   "q": "Who wrote the novel Riddley Walker?",
+   "gold": [
+    "Riddley Walker"
+   ],
+   "answer": [
+    "Hoban"
+   ],
+   "expect": "Russell Hoban"
+  },
+  {
+   "id": "l078",
+   "split": "tune",
+   "kind": "work",
+   "q": "Who wrote the 1965 novel Stoner?",
+   "gold": [
+    "Stoner (novel)"
+   ],
+   "answer": [
+    "John Williams",
+    "John Edward Williams"
+   ],
+   "expect": "John Williams"
+  },
+  {
+   "id": "l079",
+   "split": "test",
+   "kind": "work",
+   "q": "Who wrote Flatland: A Romance of Many Dimensions?",
+   "gold": [
+    "Flatland"
+   ],
+   "answer": [
+    "Abbott"
+   ],
+   "expect": "Edwin Abbott Abbott"
+  },
+  {
+   "id": "l080",
+   "split": "tune",
+   "kind": "work",
+   "q": "Who wrote the novel Titus Groan?",
+   "gold": [
+    "Titus Groan"
+   ],
+   "answer": [
+    "Peake"
+   ],
+   "expect": "Mervyn Peake"
+  },
+  {
+   "id": "l081",
+   "split": "test",
+   "kind": "work",
+   "q": "Who wrote the novel The Night Land (1912)?",
+   "gold": [
+    "The Night Land"
+   ],
+   "answer": [
+    "Hodgson"
+   ],
+   "expect": "William Hope Hodgson"
+  },
+  {
+   "id": "l082",
+   "split": "tune",
+   "kind": "work",
+   "q": "Who wrote the novel Lud-in-the-Mist?",
+   "gold": [
+    "Lud-in-the-Mist"
+   ],
+   "answer": [
+    "Mirrlees"
+   ],
+   "expect": "Hope Mirrlees"
+  },
+  {
+   "id": "l083",
+   "split": "test",
+   "kind": "work",
+   "q": "Who wrote The Worm Ouroboros?",
+   "gold": [
+    "The Worm Ouroboros"
+   ],
+   "answer": [
+    "Eddison"
+   ],
+   "expect": "E. R. Eddison"
+  }
+ ]
+}
