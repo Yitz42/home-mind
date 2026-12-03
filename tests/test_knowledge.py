@@ -85,6 +85,12 @@ def make_zim(path):
         c.add_item(Page("Sinking_of_the_Titanic", "Sinking of the Titanic",
                         "<p>The RMS Titanic sank in the early morning hours of 15 April 1912 in the North Atlantic "
                         "Ocean, four days into her maiden voyage.</p>"))
+        c.add_item(Page("University_of_Bologna", "University of Bologna",
+                        "<p>The University of Bologna is a public research university in Bologna, Italy. Teaching "
+                        "began around 1088.</p>"))
+        c.add_item(Page("Collegio_di_Spagna", "Collegio di Spagna",
+                        "<p>The Collegio di Spagna is a college for Spanish students at the University of Bologna, "
+                        "in the city's old centre.</p>"))
         c.add_item(Page("Chickpea", "Chickpea",
                         "<p>The chickpea or garbanzo bean is an annual legume of the family Fabaceae, grown for its "
                         "edible seeds which are high in protein.</p><p>Chickpeas are a key ingredient in hummus and "
@@ -318,6 +324,12 @@ async def main():
     assert opened == ["Io", "K2"], opened
     # 0.63.0: a guess that is a list of pages tries the question's words; "who held it when" shows the event's page
     assert [a["title"] for a in k2.by_title("Mercury", ["rotates", "planet"])] == ["Mercury (planet)"]
+    # 0.63.4: a page the name search found first keeps the guess's bonus when the model also names it
+    tr = []
+    bo = k2.passages("What year was the University of Bologna founded?", n=1, trace=tr,
+                     guesses=["University of Bologna"])
+    assert [p["title"] for p in bo][:1] == ["University of Bologna"], ([p["title"] for p in bo], tr)
+    assert any(t["title"] == "University of Bologna" and "guess" in t["src"] for t in tr), tr
     ev = k2.passages("Who was the British monarch when the Titanic sank?", guesses=["Edward VII"])
     assert any("Titanic" in p["title"] for p in ev), [p["title"] for p in ev]
     assert any("1912" in p["text"] for p in ev)

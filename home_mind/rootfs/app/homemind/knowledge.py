@@ -1425,6 +1425,7 @@ class Knowledge:
                 trace.append({"title": art["title"], "src": src, "dropped": why})
 
         thin = set()            # pages dropped on their intro alone: a guess of the same page looks at all of it
+        bonused = set()         # pages found before the guess named them, given the guess's bonus once
 
         hint = sorted(terms - names, key=lambda w: -len(w))        # "Mercury" -> "Mercury (planet)" (0.63.0)
 
@@ -1437,6 +1438,19 @@ class Knowledge:
                     if trace is not None:
                         trace[:] = [t for t in trace if t["title"] != art["title"]]
                 if key in seen:
+                    # a page the name search found first and the model then guessed keeps the guess's bonus: "What
+                    # year was the University of Bologna founded?" read the university's page by name, lost the bonus,
+                    # and fell to fourth behind pages that only mention Bologna (0.63.4)
+                    if bonus and "guess" in src and key not in bonused:
+                        bonused.add(key)
+                        for i, (c, k, q) in enumerate(pool):
+                            if q["title"] == art["title"]:
+                                pool[i] = (c + bonus, k, dict(q, guessed=True))
+                                if trace is not None:
+                                    for t in trace:
+                                        if t["title"] == art["title"] and "cover" in t:
+                                            t["cover"] += bonus
+                                break
                     if trace is not None:
                         for t in trace:
                             if t["title"] == art["title"] and src and src not in t["src"]:
