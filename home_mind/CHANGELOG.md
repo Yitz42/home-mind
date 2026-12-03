@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.64.1
+- BM25F's weights fitted on the wiki bench's tune questions (main and tricky, 107 with an answering page found): a
+  page the model named weighs 6 (was 1.5), and a pair of question words side by side nothing (was 0.3). With them,
+  the answering page is shown for 102 of the 107, against 98 with the starting weights. The other weights changed
+  the count by one question at most and stay as they were. The test questions weren't used.
+
 ## 0.64.0
 - **`knowledge_wiki_bm25f`** (off): Wikipedia pages ordered by BM25F, the standard search-engine score, in place of
   the hand-set word counts and their one-by-one patches (a number counts 2, a name counts 2 on a page not named for
