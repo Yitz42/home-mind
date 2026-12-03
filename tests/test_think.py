@@ -246,12 +246,12 @@ def _SQ(text, q):
     return fit, why
 
 
-check("superlative: a word the question doesn't have makes the claim narrower, and says which (0.57.0)",
+check("superlative: a word the question doesn't have makes the claim narrower (a name) or loose, and says which (0.62.0)",
       _SQ("The liver is the largest internal organ in the human body.", "What is the largest organ in the human body?")
-      == ("bad", ["largest internal organ"]) and
+      == ("loose", ["largest internal organ"]) and
       _SQ("Helen Sharman was the first British woman in space.", "Who was the first woman in space?")
       == ("bad", ["first british woman"]) and
-      _SQ("The ocean sunfish is the largest bony fish.", "What is the largest fish?")[0] == "bad" and
+      _SQ("The ocean sunfish is the largest bony fish.", "What is the largest fish?")[0] == "loose" and
       _SQ("The skin is the largest organ of the human body.", "What is the largest organ in the human body?")
       == ("good", []) and
       _SQ("The African bush elephant is the largest living land animal.", "What is the largest land animal?")

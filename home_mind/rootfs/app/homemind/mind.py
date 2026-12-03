@@ -672,6 +672,20 @@ _NOTES_TALK = re.compile(r"(?:,?\s*(?:but|and|however,?)\s+|(?:^|(?<=[.!?])\s+))
                          r"have)[^.!?]*[.!?]?", re.I)
 
 
+_LEAD_WORDS = {"the", "a", "an", "it", "its", "this", "that", "these", "those", "there", "in", "on", "at", "according",
+               "based", "while", "although", "however", "yes", "no", "as", "for", "from", "by", "with", "one"}
+
+
+def lead_lower(text):
+    """A sentence put after "but" or "that": its first letter lowered only when the first word is a plain word ("The
+    Komodo dragon" -> "the Komodo dragon"), never a name ("Venus", "Pakistan") (0.62.0)."""
+    t = (text or "").strip()
+    if not t:
+        return t
+    w = re.match(r"[A-Za-z']+", t)
+    return t[0].lower() + t[1:] if w and w.group(0).lower() in _LEAD_WORDS else t
+
+
 def drop_notes_talk(text):
     """A Wikipedia answer that says what "the provided memory notes" don't hold talks about the prompt, not the
     question: "..., but the provided memory notes do not contain information about who ..." goes (0.57.2)."""
@@ -2236,16 +2250,17 @@ class Mind:
                 block = ctx[ctx.index("REFERENCE (offline Wikipedia"):].split("\n\n", 1)[0]
                 if not _KS.names_held(block, text, question):
                     line = _KS.superlative_answer(block, question)
-                    text = line or ("I couldn't confirm this in Wikipedia, but " + unclaim_wiki(text)[0].lower() +
-                                    unclaim_wiki(text)[1:])
+                    text = line or ("I couldn't confirm this in Wikipedia, but " + lead_lower(unclaim_wiki(text)))
                 elif _KS.narrower_answer(text, question):
                     # the answer itself makes the smaller claim ("India has the third-largest number of Muslims",
                     # "the liver is the largest internal organ"): a page's line that answers the question asked, or
                     # what the page did say, plainly as less than the answer (0.57.1)
                     line = _KS.superlative_answer(block, question)
                     said = unclaim_wiki(text).rstrip(".")
-                    text = line or ("I couldn't find the answer to that in Wikipedia. It only says that " +
-                                    said[0].lower() + said[1:] + ".")
+                    # the model's own line, not Wikipedia's: "It only says that venus has the shortest solar day" put
+                    # a false claim in Wikipedia's mouth and lowercased the name (0.62.0)
+                    text = line or ("I couldn't find the answer to that in Wikipedia. The closest I have, which I "
+                                    "couldn't confirm there, is that " + lead_lower(said) + ".")
         if use_brain and re.search(r"wikipedia", text or "", re.I) and "REFERENCE (offline Wikipedia" in (ctx or ""):
             from .knowledge import Knowledge as _K
             block = ctx[ctx.index("REFERENCE (offline Wikipedia"):].split("\n\n", 1)[0]

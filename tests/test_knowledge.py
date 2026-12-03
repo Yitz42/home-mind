@@ -264,6 +264,48 @@ async def main():
     assert fit("Who was the first person to walk in space?", "Leonov became the first person to walk in space.")[0] == "good"
     assert fit("Who was the first woman to win a Nobel Prize?", "She was the first woman to win the Nobel Peace Prize.")[0] == "bad"
     assert fit("What is the highest mountain?", "Mount Stanley is the highest mountain in Uganda.")[0] == "bad"
+    # 0.62.0: the page may say it with another verb; a page's other "first" then doesn't count against it
+    from homemind.knowledge import _tail_verb, Knowledge as _KK
+
+    def fitv(q, text, title=""):
+        qw = set(re.findall(r"[a-z0-9]+", q.lower()))
+        why = []
+        return sup_mentions(text, superlative(q), title, sup_tail(q), qwords=qw, why=why, verb=_tail_verb(q)), why
+    leo = ("On 18 March 1965, he became the first person to conduct a spacewalk, exiting the capsule. "
+           "He was the first Soviet person to do something else.")
+    assert _tail_verb("Who was the first person to perform a spacewalk?") == "perform"
+    assert fitv("Who was the first person to conduct a spacewalk?", leo)[0] == "good"
+    assert fitv("Who was the first person to perform a spacewalk?", leo)[0] is None        # was "bad"
+    assert fitv("Who was the first person to reach the South Pole?", "Byrd was the first to fly over the South Pole.")[0] is None
+    # each tail word once: "outer space ... spaceflight" is no narrowing (Gagarin)
+    gag = ("Gagarin became the first person to journey into outer space during the first successful crewed "
+           "spaceflight.")
+    assert fitv("Who was the first person to journey into outer space?", gag)[0] == "good"
+    assert fitv("Who was the first person to go to space?", gag)[0] == "good"
+    # an extra lowercase word is "loose" (kept, marked); a name is "bad"
+    assert fitv("What is the tallest animal?", "They are the tallest living terrestrial animals.") == \
+        ("loose", ["tallest living terrestrial animals"])
+    assert fitv("Who was the first woman in space?", "Helen Sharman was the first British woman in space.")[0] == "bad"
+    # a title is no claim: "Longest Day is a novel"
+    assert fitv("Which planet has the longest day?", "Longest Day is an original novel by Michael Collier.",
+                "Longest Day (novel)")[0] is None
+    # "second-highest": the same rank answers it; another area or another rank doesn't
+    q2 = "What is the second-highest mountain on Earth?"
+    assert superlative(q2) == ("highest", "mountain", None) and superlative(q2).rank == "second"
+    assert superlative("What is the highest mountain in Africa?").rank is None
+    assert fitv(q2, "K2 is the second-highest mountain on Earth, after Mount Everest.")[0] == "good"
+    assert fitv(q2, "Mount Jizhen is the second highest mountain in Guangzhou.")[0] == "bad"
+    assert fitv(q2, "Mount Everest is the highest mountain on Earth.")[0] is None
+    # the "closest I have" line keeps a name's capital
+    from homemind.mind import lead_lower
+    assert lead_lower("Venus has the longest day") == "Venus has the longest day"
+    assert lead_lower("The liver is big") == "the liver is big"
+    # a two-letter guess is a title ("K2", "Io")
+    opened, real_by_title = [], k2.by_title
+    k2.by_title = lambda t: (opened.append(t), real_by_title(t))[1]
+    k2.passages("Which moon is the most volcanic?", guesses=["Io", "K2 ", "x"])
+    k2.by_title = real_by_title
+    assert opened == ["Io", "K2"], opened
     # "largest and longest" and "tallest uninterrupted" don't narrow; the said line skips a narrower one
     assert not _K.narrower_answer("The femur is the largest and longest bone in the human body.",
                                   "What is the largest bone in the human body?")
