@@ -614,6 +614,7 @@ _Q_SUP2 = re.compile(rf"\b(?:which|what)\s+((?:[a-z-]+\s+){{0,2}}?[a-z-]+)\s+(?:
 # planets and moons with no area named: the Solar System's, not exoplanets' (Kepler-8b, "the hottest of the five
 # exoplanets", answered "which planet is the hottest?") (0.65.0)
 _SOLAR = re.compile(r"\b(?:planet|planets|moon|moons|dwarf planets?)\b")
+_EXO = re.compile(r"\b(?:exoplanets?|extrasolar|exomoons?)\b", re.I)
 
 
 class _Sup(tuple):
@@ -907,7 +908,12 @@ def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None, verb=None)
         elif scope == want or (not scope and tl == want) or scope.rstrip("s") == want.rstrip("s"):
             good = True
         elif getattr(sup, "default", False) and scope in ("", "world"):
-            good = True                    # "the hottest planet", said plainly, for "which planet is the hottest?"
+            # "the hottest planet", said plainly, for "which planet is the hottest?"; but a page about planets of
+            # other stars is another area, however plainly it says it (0.65.1)
+            if _EXO.search(f"{title} {home}"):
+                bad = True
+            else:
+                good = True
         elif scope == "world" and re.search(rf"\b{re.escape(want)}\b", home):
             good = True                    # the world's longest river, in Africa, is Africa's longest too (0.58.2)
         elif scope:

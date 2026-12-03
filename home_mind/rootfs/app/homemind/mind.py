@@ -669,7 +669,7 @@ def ref_to_wiki(text):
 
 _NOTES_TALK = re.compile(r"(?:,?\s*(?:but|and|however,?)\s+|(?:^|(?<=[.!?])\s+))(?:the |your |my )?(?:provided |given )?"
                          r"(?:memory )?notes? (?:do(?:es)?n't|do(?:es)? not|don't) (?:contain|mention|include|say|cover|"
-                         r"have)[^.!?]*[.!?]?", re.I)
+                         r"have|state|specify|list|provide|indicate|show|give)[^.!?]*[.!?]?", re.I)
 
 
 _LEAD_WORDS = {"the", "a", "an", "it", "its", "this", "that", "these", "those", "there", "in", "on", "at", "according",
