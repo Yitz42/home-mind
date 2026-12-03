@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.60.2
+- **Wiki grader:** a middle initial ("John A. Roebling", "Harry S. Truman") no longer ends an answer's lead sentence,
+  which had graded correct answers wrong.
+
 ## 0.60.1
 - **The wiki suite can ask a model alone** (`"arm": "model"`): no Wikipedia, no notes, graded like `model+brain`. This
   compares a small model with search against a bigger one without it.
