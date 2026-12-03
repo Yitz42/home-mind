@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.62.0
+Six fixes to how Wikipedia pages are matched to "biggest", "first" and "second-highest" questions, each found in a
+wiki-suite miss and confirmed with new test questions before the fix.
+- **A "first … to" page may use another verb.** "The first person to conduct a spacewalk" now answers "perform a
+  spacewalk"; before, the page lost its match and another "first Soviet …" line marked it narrower, so Leonov's page
+  fell to 4th and the answer named Anatoly Solovyev. "Set foot" vs "walk", "go to" vs "journey into" likewise. A
+  different verb is neutral, not a match: "fly over the South Pole" still doesn't answer "reach".
+- **Each question word is found once on a page.** "Outer space during the first … spaceflight" matched "space" twice
+  and read as a narrower claim (Gagarin).
+- **An extra plain word is a small mark, not a drop.** "The tallest living terrestrial animals" no longer buries the
+  giraffe (17th) and "the largest terrestrial lizard" no longer removes the Komodo dragon. It costs a little, and a
+  page the model named is kept; an extra name ("the first British woman", "the first American") still counts as
+  narrower.
+- **Two-letter guesses are opened**: K2, Io and Ur were thrown away.
+- **A title isn't a claim.** "Longest Day is a novel" no longer answers "Which planet has the longest day?".
+- **"Second-highest" questions get the fit check**, with their rank: "K2 is the second-highest mountain on Earth"
+  fits; "the second highest mountain in Guangzhou" is narrower; "the highest mountain" is about another one.
+- **The "closest I have" line is no longer put in Wikipedia's mouth.** "It only says that venus has the shortest solar
+  day" quoted the model's own (false) sentence as Wikipedia's and lowercased the name; it now says it couldn't confirm
+  it, and keeps a name's capital ("pakistan" too).
+
 ## 0.61.2
 - **The wiki judge is told when the expected answer is only key words** (the main and trick sets give "layer" for
   "What is 3D printing?"). It marked good definitions wrong for missing the word; now it judges the meaning. Its

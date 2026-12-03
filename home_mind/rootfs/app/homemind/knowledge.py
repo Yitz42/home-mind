@@ -266,7 +266,8 @@ SUPER = {
 _SUP_RE = "|".join(sorted(SUPER, key=len, reverse=True))
 _ENDS = r"(?=\s*(?:[?.!,;:]|$)|\s+(?:and|by|ever|today|that|to|still|currently|now|alive|who|which|with|for|as|is|was|" \
         r"after|from|it|but|outside|since|until|or|has|had|have|according|while|where|when|than)\b)"
-_Q_SUP = re.compile(rf"\b(?:the\s+|world's\s+)({_SUP_RE})\s+((?:[a-z-]+\s+){{0,3}}?[a-z-]+?)"
+_RANKS = "second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth"
+_Q_SUP = re.compile(rf"\b(?:the\s+|world's\s+)(?:({_RANKS}|\d+(?:st|nd|rd|th))[\s-]+)?({_SUP_RE})\s+((?:[a-z-]+\s+){{0,3}}?[a-z-]+?)"
                     rf"(?:\s+(?:in|of|on)\s+(?:the\s+|all\s+)?([a-z][a-z' -]*?))?{_ENDS}")
 NOT_ARTICLE = re.compile(r"^(?:Portal|Wikipedia|Template|Category|Help|Draft|File|Module|Talk|User|Book|"
                          r"TimedText|MediaWiki):", re.I)
@@ -278,6 +279,11 @@ _CUT = re.compile(r"[.;:!?()\[\]]|,\s|\s(?:while|which|who|that|with|at|by|after
                   r"behind|ahead|followed|making|is|was|has|had)\s")
 _PREP = re.compile(r"\b(?:in|of|on|among)\s+(?:the\s+|all\s+|any\s+|both\s+)*([^\W\d_][\w' -]*)")
 
+class _Sup(tuple):
+    """(word, noun, area), with .rank: the ordinal a "second-highest" question asks for, else None (0.62.0)."""
+    rank = None
+
+
 def superlative(question):
     """(word, noun, area) for a "biggest or highest" question, or None. area is None for the whole world:
     "What is the highest mountain in Africa?" -> ("highest", "mountain", "africa"); "Who was the first woman to win a
@@ -286,16 +292,21 @@ def superlative(question):
     m = _Q_SUP.search(q)
     if not m:
         return None
-    noun = m.group(2).split()[-1]
+    noun = m.group(3).split()[-1]
     if noun in STOP or noun in SUPER:
         return None
-    area = (m.group(3) or "").strip() or None
+    area = (m.group(4) or "").strip() or None
     if area and (area in _WORLD or area.replace("the ", "") in _WORLD):
         area = None
-    return m.group(1), noun, area
+    sup = _Sup((m.group(2), noun, area))
+    # "the second-highest mountain on Earth": a page's "second highest mountain in Guangzhou" is narrower, and its
+    # "highest mountain" is another one; before 0.62.0 such questions got no fit check at all (Mount Jizhen beat K2)
+    sup.rank = m.group(1) or None
+    return sup
 
 
-_TAIL_SKIP = set("win won wins winning receive received get got awarded award be become became person people".split())
+_TAIL_SKIP = set("win won wins winning receive received get got awarded award be become became person people "
+                 "foot step".split())
 
 
 def sup_tail(question):
@@ -309,14 +320,30 @@ def sup_tail(question):
     return [w for w in re.findall(r"[a-z0-9]+", m.group(1)) if w not in STOP and w not in _TAIL_SKIP and len(w) > 2]
 
 
+def _tail_verb(question):
+    """The verb right after "to" in a "first ... to" question ("perform" in "the first person to perform a spacewalk"),
+    or None. A page may say it with another verb ("to conduct a spacewalk"), so it isn't required (0.62.0)."""
+    q = (question or "").lower().replace("\u2019", "'")
+    m = re.search(rf"\b(?:{_SUP_RE})\s+(?:[a-z-]+\s+){{0,3}}?[a-z-]+\s+to\s+([a-z]+)\s+[a-z]", q)
+    return m.group(1) if m else None
+
+
 def _tail_fit(clause, tail):
     """None when the clause names all the tail words with nothing between them or after them ("a Nobel Prize"),
     "narrow" when it adds to them ("the Nobel Peace Prize", "the Nobel Prize in Literature"), "missing" without them."""
     toks = re.findall(r"[^\W\d_][\w-]*|\d+", clause)
-    pos = [i for i, t in enumerate(toks) if any(t.startswith(w[:max(4, len(w) - 1)]) for w in tail)]
     if not tail:
         return None
-    if len({toks[i][:4] for i in pos}) < len({w[:4] for w in tail}):
+    # each tail word at its first place only: "outer space during the first successful crewed spaceflight" holds
+    # "space" once, not again in "spaceflight" (0.62.0, Gagarin read as narrower)
+    pos, found = [], set()
+    for i, t in enumerate(toks):
+        for w in tail:
+            if w not in found and t.startswith(w[:max(4, len(w) - 1)]):
+                found.add(w)
+                pos.append(i)
+                break
+    if len(found) < len(set(tail)):
         return "missing"
     lo, hi = min(pos), max(pos)
     # a small word between them is no narrowing: "to orbit the Earth" is "orbit Earth" (0.57.2)
@@ -346,18 +373,20 @@ _FILLER = set("known living extant recorded surviving existing natural true conf
 _GENERIC = set("person people persons human humans man men individual individuals one ones".split())
 
 
-def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None):
+def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None, verb=None):
     """How a passage's own superlatives fit the question's: "good" when one names the same thing over the same area
     ("the highest mountain in Africa", "the world's tallest waterfall"), "bad" when they all cover a narrower or other
-    area ("in southern Africa", "in the Democratic Republic of the Congo") or a lower rank ("second highest"), None
-    when it has none about the thing asked."""
+    area ("in southern Africa", "in the Democratic Republic of the Congo") or a lower rank ("second highest"), "loose" when the only mismatch is an extra word ("the tallest living
+    terrestrial animals" for "the tallest animal", 0.62.0), None when it has none about the thing asked. verb: the
+    question's own verb after "to", which a page may say with another word (0.62.0)."""
     if not sup:
         return None
     word, noun, area = sup
     raw = (text or "").replace("\u2019", "'")
     low = raw.lower()
     want, tl = _norm_area(area), _norm_area(title)
-    good = bad = False
+    good = bad = loose = near = False
+    rank = getattr(sup, "rank", None)
     forms = list(SUPER.get(word, (word,)))
     if word in ("largest", "biggest") and noun in _PLACES:
         forms.append("most populous")      # "the most populous city in Canada" is its largest (0.58.2)
@@ -371,6 +400,16 @@ def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None):
         pre = low[max(0, m.start() - 60):m.start()]
         if m.group(0) == "most" and not re.search(r"(?:\bthe|'s)\s*$", pre):
             continue                       # "Most Muslims are immigrants" counts heads; "the most Muslims" ranks (0.57.3)
+        nxt = re.match(r"\s+(\S)", raw[m.end():m.end() + 3])
+        if raw[m.start()].isupper() and nxt and nxt.group(1).isupper():
+            continue                       # a name, not a claim: "Longest Day is a novel" (0.62.0)
+        orank = _ORDINAL.search(pre)
+        if rank:
+            # a "second-highest" question: only the same rank speaks to it; "the highest" or "the third highest"
+            # is about another one, not a narrower claim (0.62.0)
+            if not orank or not orank.group(0).strip().rstrip("-").strip().startswith(rank):
+                continue
+            pre = pre[:orank.start()]
         cut = _CUT.search(low, m.end(), m.end() + 160)
         clause = low[m.end():cut.start() if cut else m.end() + 160]
         pm = _PREP.search(clause)
@@ -401,7 +440,14 @@ def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None):
             extra = [w for w in head[:at + 1 if implied else at] if w not in qwords and w not in _FILLER and w not in STOP and w not in SUPER
                      and not any(w.startswith(q[:max(4, len(q) - 1)]) for q in qwords if len(q) > 3)]
             if extra:
-                bad = True                 # "the largest internal organ", "the first British woman in space"
+                # "the first British woman in space": a name (a people, a place) narrows it. "the largest internal
+                # organ" may, or may only say it plainly ("the tallest living terrestrial animals"), so such a page is
+                # kept, marked (0.62.0; it was dropped, and the giraffe with it)
+                said = set(re.findall(r"[^\W\d_][\w-]*", raw[m.end():m.end() + 160]))
+                if any(w[:1].upper() + w[1:] in said for w in extra):
+                    bad = True
+                else:
+                    loose = True
                 if why is not None:
                     why.append(" ".join([m.group(0)] + head[:at + 1]))
                 continue
@@ -412,6 +458,13 @@ def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None):
                            m.group(0) + " " + " ".join(head[:2]))
             continue
         tf = _tail_fit(low[m.end():cut.start() if cut else m.end() + 160], tail) if tail else None
+        if tf == "missing" and verb and verb in tail:
+            # the page says it with another verb: "the first person to conduct a spacewalk" for "perform" is no
+            # narrower claim, so the page's other "first"s don't count against it (0.62.0)
+            rest = [w for w in tail if w != verb]
+            if rest and _tail_fit(low[m.end():cut.start() if cut else m.end() + 160], rest) is None:
+                near = True
+            continue
         if tf == "missing":
             continue
         if tf == "narrow":
@@ -450,7 +503,11 @@ def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None):
     if not good and want and tl == want and word in ("highest", "tallest") and \
             re.search(r"\b(?:peak|highest point|highest elevation)\s*:\s*\w", low):
         good = True                        # the area's own page and its infobox's "Peak: Mont Blanc"
-    return "good" if good else ("bad" if bad else None)
+    if good:
+        return "good"
+    if near:
+        return None
+    return "bad" if bad else ("loose" if loose else None)
 
 STOP = set("the a an of in on at to for is are was were be what who when where which how why does do did can could "
            "and or with from by about as it its that this than then there their into much many".split())
@@ -1259,8 +1316,10 @@ class Knowledge:
         number = bool(HOW_MUCH_Q.search(question or ""))
         sup = superlative(question)
         tail = sup_tail(question) if sup else []
+        verb = _tail_verb(question) if tail else None
         qwords = set(re.findall(r"[a-z0-9]+", (question or "").lower()))
-        guesses = [g for g in (guesses or []) if isinstance(g, str) and 2 < len(g) < 80][:3]
+        # two letters is a whole title: "K2", "Io", "Ur" (0.62.0; they were thrown away)
+        guesses = [g.strip() for g in (guesses or []) if isinstance(g, str) and 1 < len(g.strip()) < 80][:3]
         if guesses:
             n = max(n, 3)
         spell = self.wiki_spell if spell is None else spell
@@ -1329,12 +1388,13 @@ class Knowledge:
                                    depth=80 if deep or guessed else 12, number=number, sup=sup)
                 cover = _cover(text, terms, exact, phrases, when, number=number)
                 why = []
-                fit = sup_mentions(text, sup, art["title"], tail, qwords=qwords, why=why)
+                fit = sup_mentions(text, sup, art["title"], tail, qwords=qwords, why=why, verb=verb)
                 # a page whose own superlative covers the area asked about answers it; one that only says "highest in
-                # southern Africa" or "second highest" doesn't, however many words it shares (0.56.2)
-                cover += 4 if fit == "good" else (-3 if fit == "bad" else 0)
-                p = {"title": art["title"], "text": text, "fit": fit}
-                if fit == "bad" and why:
+                # southern Africa" or "second highest" doesn't, however many words it shares (0.56.2). An extra word
+                # alone ("the tallest living terrestrial animals") costs less: it may only be said plainly (0.62.0)
+                cover += 4 if fit == "good" else (-3 if fit == "bad" else (-1 if fit == "loose" else 0))
+                p = {"title": art["title"], "text": text, "fit": fit, "guessed": guessed}
+                if fit in ("bad", "loose") and why:
                     p["narrower"] = why[0]
                 pool.append((cover + bonus, len(pool), p))
                 if trace is not None:
@@ -1381,8 +1441,10 @@ class Knowledge:
             pool = self.rerank(question, pool, trace)
         elif any(p["fit"] == "good" for _, _, p in pool):
             # with a page that answers it in hand, a page about a narrower area only misleads the model (0.56.2)
-            pool = [x for x in pool if x[2]["fit"] != "bad"]
-        out = [{k: v for k, v in p.items() if k != "fit"} for _, _, p in pool[:n]]
+            # a page the model named with only an extra word on its claim stays: the Komodo dragon is "the largest
+            # terrestrial lizard" (0.62.0)
+            pool = [x for x in pool if x[2]["fit"] != "bad" and not (x[2]["fit"] == "loose" and not x[2]["guessed"])]
+        out = [{k: v for k, v in p.items() if k not in ("fit", "guessed")} for _, _, p in pool[:n]]
         if trace is not None:
             kept = [p["title"] for _, _, p in pool]
             for t in trace:
@@ -1658,7 +1720,7 @@ class Knowledge:
             return True                           # "the third-largest number of Muslims" answers no "most" question
         qwords = set(re.findall(r"[a-z0-9]+", (question or "").lower()))
         why = []                                  # only a rank or an extra word counts here, not an area read loosely
-        return sup_mentions(a, sup, "", sup_tail(question), qwords=qwords, why=why) == "bad" and bool(why)
+        return sup_mentions(a, sup, "", sup_tail(question), qwords=qwords, why=why) in ("bad", "loose") and bool(why)
 
     @staticmethod
     def superlative_answer(block, question):
@@ -1669,6 +1731,7 @@ class Knowledge:
         if not sup or not block:
             return None
         tail = sup_tail(question)
+        verb = _tail_verb(question) if tail else None
         # a narrower line ("the largest hot desert") isn't said in the answer's place either (0.57.2)
         qwords = set(re.findall(r"[a-z0-9]+", (question or "").lower()))
         for m in re.finditer(r"(?m)^- ([^:\n]{1,200}): (.*)$", block):
@@ -1676,7 +1739,7 @@ class Knowledge:
             for x in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])", text):
                 x = x.strip().strip(".").strip()
                 if x and x != "..." and ":" not in x and \
-                        sup_mentions(x, sup, title, tail, qwords=qwords) == "good":
+                        sup_mentions(x, sup, title, tail, qwords=qwords, verb=verb) == "good":
                     x = re.sub(r"^\.\.\.\s*", "", x)
                     if re.match(r"(?:It|He|She|They|This|Its|His|Her|Their)\b", x):
                         return f"According to Wikipedia's {title} article, {x[0].lower()}{x[1:]}."
