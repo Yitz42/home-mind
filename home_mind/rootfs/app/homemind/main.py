@@ -3107,13 +3107,15 @@ def build(app_state):
     @r.post("/api/tests")
     async def tests(q):
         b = model_ok(await read_body(q, suite=str, arm=str, seed=float, n=float, ingest=str, order=str, variant=str,
-                                     split=str, guess_timeout=float, questions=str, switches=str))
+                                     split=str, guess_timeout=float, questions=str, switches=str, judge=str,
+                                     rejudge=str))
         run = A.mind.start_test(b["suite"], b.get("arm", "brain"), b.get("model") or None, b.get("seed"),
                                 b.get("n"), b.get("ingest", "raw"), bool(b.get("keyed")),
                                 bool(b.get("expand")), b.get("order") or "default", bool(b.get("notes_first")),
                                 variant=b.get("variant") or None, split=b.get("split") or None,
                                 guess_timeout=b.get("guess_timeout"), questions=b.get("questions") or None,
-                                switches=b.get("switches") or None)
+                                switches=b.get("switches") or None, judge=b.get("judge") or None,
+                                rejudge=b.get("rejudge") or None)
         return J({"id": run["id"], "status": run["status"], "seed": run["seed"]})
 
     @r.get("/api/think")
@@ -5147,6 +5149,20 @@ def build(app_state):
             ps = await asyncio.to_thread(A.knowledge.passages, qq, num(q.query.get("n"), "n", 2, 1, 20),
                                          guesses=guesses, trace=trace)
             return J({"passages": ps, **({"trace": trace} if trace is not None else {})})
+        if q.query.get("articles"):
+            # titles: exact article titles, "|" between them (0.61.0): each page's opening paragraphs and infobox, as
+            # the wiki judge reads them, to check a question's answer is in its page
+            titles = [t.strip() for t in q.query["articles"].split("|") if t.strip()][:30]
+            paras = num(q.query.get("paras"), "paras", 3, 1, 12)
+
+            def read():
+                out = []
+                for t in titles:
+                    a = A.knowledge.article(t)
+                    out.append({"asked": t, "title": a["title"], "text": [p[:1500] for p in a["text"][:paras]]}
+                               if a else {"asked": t, "missing": True})
+                return out
+            return J({"articles": await asyncio.to_thread(read)})
         res = await asyncio.to_thread(A.knowledge.search, qq, num(q.query.get("n"), "n", 3, 1, 20))
         return J({"results": [{"title": x["title"], "intro": (x["text"] or [""])[0][:500]} for x in res]})
 

@@ -1466,7 +1466,7 @@ note), 502 (a model failed) or 500.
 | POST | `/api/updates/apply` | admin | install pack updates |
 | GET | `/api/knowledge` | read | food database and Wikipedia download state |
 | GET | `/api/knowledge/food` | read | look a food up (`q`) |
-| GET | `/api/knowledge/search` | read | search offline Wikipedia (`q`, `n`; `passages=1` for what models see, `meaning=1` for the by-meaning hits and their scores) |
+| GET | `/api/knowledge/search` | read | search offline Wikipedia (`q`, `n`; `passages=1` for what models see, `meaning=1` for the by-meaning hits and their scores; `articles` (titles joined by a vertical bar) for those articles' opening paragraphs, `paras` how many) |
 | GET | `/api/knowledge/science` | read | science data state, or what a question (`q`) matches and the lines models see |
 | GET | `/api/knowledge/world` | read | common sense, places and words state, or the lines a question (`q`) gets |
 | GET | `/api/knowledge/guides` | read | survival and emergency guides state, or the passages a question (`q`) gets |

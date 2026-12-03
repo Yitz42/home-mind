@@ -2311,10 +2311,14 @@ class Mind:
     # ---- tests --------------------------------------------------------------------------------------------------------
     def start_test(self, suite, arm="brain", model=None, seed=None, n=None, ingest="raw", keyed=False, expand=False,
                    order="default", notes_first=False, variant=None, split=None, guess_timeout=None, questions=None,
-                   switches=None):
+                   switches=None, judge=None, rejudge=None):
+        if suite == "wiki" and rejudge:
+            return self._rejudge_wiki(rejudge, judge)
         if suite == "wiki":
             return self._start_wiki(arm, model, n, variant or "now", split or "test", guess_timeout,
-                                    questions or "main", switches)
+                                    questions or "main", switches, judge)
+        if judge or rejudge:
+            raise ValueError("judge and rejudge are for the wiki suite")
         if suite in ("think", "think-wide", "project", "project-wide", "project-hard") and \
                 getattr(self, "thinker", None) is not None:
             if suite in ("project", "project-wide", "project-hard"):
@@ -2353,7 +2357,8 @@ class Mind:
         task.add_done_callback(lambda _t, rid=run["id"]: self.jobs.pop(rid, None))    # finished runs live in the db
         return run
 
-    def _start_wiki(self, arm, model, n, variant, split, guess_timeout=None, questions="main", switches=None):
+    def _start_wiki(self, arm, model, n, variant, split, guess_timeout=None, questions="main", switches=None,
+                    judge=None):
         """The wiki bench (wikibench.py) in the background, saved like the other suites (0.58.0)."""
         from . import wikibench as WB
         kn = getattr(self, "knowledge", None)
@@ -2386,11 +2391,16 @@ class Mind:
             raise ValueError(f"questions for the wiki suite are {' or '.join(WB.SETS)}")
         if guess_timeout is not None and not 1 <= float(guess_timeout) <= 120:
             raise ValueError("guess_timeout is 1 to 120 seconds")
+        if judge:
+            if WB.ARMS[arm] not in ("alone", "answer"):
+                raise ValueError("the judge grades answers: arm model or model+brain")
+            self._judge_ok(judge)
         run = {"id": uuid.uuid4().hex[:10], "ts": time.time(), "suite": "wiki", "arm": arm,
                "model": model if WB.ARMS[arm] != "brain" else None, "seed": 0, "status": "running",
                "config": {"variant": variant, "split": split, "n": int(n) if n else None, "questions": questions,
                           "switches": switches,
                           "guess_timeout": float(guess_timeout) if guess_timeout else None,
+                          **({"judge": judge} if judge else {}),
                           "meaning_ready": getattr(kn, "sense", None) is not None},
                "summary": {}, "details": []}
         self.store.save_run(run)
@@ -2404,13 +2414,59 @@ class Mind:
             try:
                 details, summary = await WB.bench(self, kn, run["model"], arm, variant, split, n, progress,
                                                   guess_timeout=float(guess_timeout) if guess_timeout else None,
-                                                  qset=questions, switches=switches)
+                                                  qset=questions, switches=switches, judge=judge)
                 run.update(details=details, summary=summary, status="done")
             except Exception as e:  # noqa: BLE001 - recorded on the run
                 run["status"] = "error"
                 run["summary"]["error"] = f"{type(e).__name__}: {e}"[:500]
             self.store.save_run(run)
             self.store.log("test", None, run=run["id"], suite="wiki", arm=arm, model=run["model"],
+                           status=run["status"], summary=run["summary"])
+        task = asyncio.get_running_loop().create_task(go())
+        self.jobs[run["id"]] = {"task": task, "run": run}
+        task.add_done_callback(lambda _t, rid=run["id"]: self.jobs.pop(rid, None))
+        return run
+
+    def _judge_ok(self, judge):
+        have = getattr(self.models, "models", {}) or {}
+        if judge not in have:
+            raise ValueError(f"no model named {judge!r} to judge; have: {', '.join(have)}")
+
+    def _rejudge_wiki(self, of, judge):
+        """Grade a finished wiki run's answers again with a judge model, as a new run (0.61.0): the old run stays as
+        it was, and the new one has the same answers with the judge's verdicts."""
+        from . import wikibench as WB
+        kn = getattr(self, "knowledge", None)
+        if not judge:
+            raise ValueError("rejudge needs a judge model")
+        self._judge_ok(judge)
+        old = self.store.run(str(of))
+        if not old or old.get("suite") != "wiki":
+            raise ValueError(f"no wiki run {of}")
+        if old.get("status") != "done":
+            raise ValueError(f"run {of} is {old.get('status')}, not done")
+        if WB.ARMS.get(old["arm"]) not in ("alone", "answer"):
+            raise ValueError("the judge grades answers: a run with arm model or model+brain")
+        if kn is None or not getattr(kn, "archive", None):
+            raise ValueError("the judge reads offline Wikipedia, which isn't downloaded")
+        cfg = dict(old.get("config") or {}, judge=judge, rejudge_of=old["id"])
+        details = [{k: v for k, v in d.items() if k not in ("judge", "judge_by", "judge_error", "false_claims",
+                                                            "judged")} for d in old.get("details") or []]
+        run = {"id": uuid.uuid4().hex[:10], "ts": time.time(), "suite": "wiki", "arm": old["arm"],
+               "model": old.get("model"), "seed": 0, "status": "running", "config": cfg, "summary": {},
+               "details": details}
+        self.store.save_run(run)
+
+        async def go():
+            try:
+                await WB.judge_details(self, kn, details, judge, cfg.get("questions") or "main",
+                                       lambda _d: self.store.save_run(run))
+                run.update(summary=WB.summary(details), status="done")
+            except Exception as e:  # noqa: BLE001 - recorded on the run
+                run["status"] = "error"
+                run["summary"]["error"] = f"{type(e).__name__}: {e}"[:500]
+            self.store.save_run(run)
+            self.store.log("test", None, run=run["id"], suite="wiki", arm=run["arm"], model=run["model"],
                            status=run["status"], summary=run["summary"])
         task = asyncio.get_running_loop().create_task(go())
         self.jobs[run["id"]] = {"task": task, "run": run}
