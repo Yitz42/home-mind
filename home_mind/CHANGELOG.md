@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.63.3
+- A name the question gives counts double only on a page not named for it (the Tigris page saying "passes through
+  ... Baghdad"), and stays a "light" word in its own page's sentences. In 0.63.0 every page repeating "University of
+  Bologna" outranked the university's own page, which lost its "founded in 1088" line.
+
 ## 0.63.2
 - The "longest/shortest" tie-break counts only a measurement of the thing asked: for "the shortest day", Mercury's
   "Synodic rotation period: 176 d", not "a diameter of 1,550 km" (which pushed Jupiter's page out in 0.63.1).
