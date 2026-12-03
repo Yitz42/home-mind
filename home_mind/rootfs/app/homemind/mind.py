@@ -749,6 +749,9 @@ def nothing_close(store, question, hits):
     return not hits or weak_match(store, question, hits)
 
 
+CREDITS_WIKI = re.compile(r"\b(?:wikipedia|the (?:reference|passages?|encyclopedia)|reference passages?)\b", re.I)
+
+
 def cite_note(block, answer, question):
     """What the cite check tells the model about its answer (0.60.0): the names and numbers the passages don't hold."""
     from .knowledge import Knowledge
@@ -2204,7 +2207,9 @@ class Mind:
         kn_c = getattr(self, "knowledge", None)
         if (kn_c is not None and getattr(kn_c, "wiki_cite_check", False) and use_brain and not voice and not streamed
                 and last_call and last_call[0] == used and "REFERENCE (offline Wikipedia" in (ctx or "") and text
-                and not DONT_KNOW.search(text)):
+                and not DONT_KNOW.search(text) and CREDITS_WIKI.search(text)):
+            # only an answer that credits Wikipedia: one from the model's own knowledge when the passages missed
+            # ("the Burj Khalifa ... according to general knowledge") is left alone (0.60.1)
             # an answer naming people, places or numbers the passages never mention gets one more try, told which
             # ("Woodrow Wilson" for the president when the Titanic sank) (knowledge_wiki_cite_check, 0.60.0)
             from .knowledge import Knowledge as _KC
@@ -2373,6 +2378,8 @@ class Mind:
             raise ValueError(f"switches for the wiki suite are {', '.join(WB.SWITCHES)}")
         if "cite" in switches and WB.ARMS[arm] != "answer":
             raise ValueError("the cite switch checks answers: arm model+brain")
+        if WB.ARMS[arm] == "alone" and (variant != "now" or switches):
+            raise ValueError("arm model answers without Wikipedia: no variant or switches")
         if "guess_all" in switches and WB.ARMS[arm] == "brain":
             raise ValueError("the guess_all switch needs a model to guess (arm guess or model+brain)")
         if questions not in WB.SETS:

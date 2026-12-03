@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.60.1
+- **The wiki suite can ask a model alone** (`"arm": "model"`): no Wikipedia, no notes, graded like `model+brain`. This
+  compares a small model with search against a bigger one without it.
+- **`knowledge_wiki_cite_check` only steps in when an answer credits Wikipedia** (or "the passages"). In 0.60.0 it also
+  pushed back on answers from the model's own knowledge when the passages had missed ("the Burj Khalifa ... according
+  to general knowledge" became "I'm not certain").
+
 ## 0.60.0
 Fixes for the trick questions, each its own option (off until the wiki suite shows it helps), and a stricter grader.
 - **`knowledge_wiki_personal`:** a general question said with I/my/we ("I've always wondered, how tall is the Eiffel
