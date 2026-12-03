@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.63.2
+- The "longest/shortest" tie-break counts only a measurement of the thing asked: for "the shortest day", Mercury's
+  "Synodic rotation period: 176 d", not "a diameter of 1,550 km" (which pushed Jupiter's page out in 0.63.1).
+
 ## 0.63.1
 - "Who was president/monarch when X happened": when the passages' own dates rule the answer out (Edward VII's page
   ends in 1910, the Titanic sank in 1912; Wilson served from 1913), the model gets one more try, told the dates. With
