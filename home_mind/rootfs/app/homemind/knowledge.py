@@ -209,6 +209,20 @@ SYN = {
     "high": ("high", "height", "elevation"),
     "far": ("far", "distance"),
     "deep": ("deep", "depth"),
+    # a planet's year is its orbital period and its day its rotation; a river "passes through" a city as well as
+    # flowing through it (0.63.0: "Which planet has the longest year?" showed Neptune's "yearly retrograde cycle")
+    "year": ("year", "orbital period"),
+    "years": ("years", "orbital period"),
+    "day": ("day", "rotation period"),
+    "days": ("days", "rotation period"),
+    "rotates": ("rotat", "spin"),
+    "rotate": ("rotat", "spin"),
+    "spins": ("spin", "rotat"),
+    "spin": ("spin", "rotat"),
+    "slowest": ("slowest", "slow"),
+    "fastest": ("fastest", "fast"),
+    "flows": ("flow", "passes through", "runs through", "passing through"),
+    "flow": ("flow", "passes through", "runs through", "passing through"),
 }
 WHEN_Q = re.compile(r"\b(?:when|what year|which year|what date|how long ago)\b", re.I)
 YEAR = re.compile(r"\b(?:1\d{3}|20\d{2})\b")
@@ -235,19 +249,48 @@ def _phrases(question):
             if a not in STOP and b not in STOP and len(a) > 2 and len(b) > 2]
 
 
-def _cover(text, terms, exact, phrases=(), when=False, light=(), number=False):
+def _name_in(text, name, caps=()):
+    """Does text name the place or thing the question names, on its own: "Lyon" in "flows through Lyon", not in "Lyon
+    County, Nevada", which is another place (0.63.0). caps: the question's own capitalised words ("New York")."""
+    for m in re.finditer(rf"\b{re.escape(name)}\b", text, re.I):
+        nxt = re.match(r"[ \t]+([A-Z][\w-]*)", text[m.end():m.end() + 40])
+        if nxt and nxt.group(1).lower() not in caps:
+            continue                       # "Lyon County"; "RMS Titanic" still names the ship
+        return True
+    return False
+
+
+def _cover(text, terms, exact, phrases=(), when=False, light=(), number=False, names=()):
     """How much of the question a piece of text holds: each question word (or a word that means the same) counts 1,
     a number 2, a pair of question words side by side 1 more, and a year 1 more when the question asks when. light:
     words the article is about, which half its sentences repeat ("University of Maryland, Baltimore County"); they
     count half, and a pair of them nothing, so the sentence that answers wins (0.53.8)."""
     low = text.lower()
-    n = sum((2 if t in exact else 1) * (0.5 if t in light else 1) for t in terms if _has(low, t))
+    # names: the question's own names ("Baghdad", "Lyon"), worth 2 like a number, and only as a name of their own
+    # (0.63.0: "Haditha Dam ... to Baghdad" outranked "The Tigris passes through ... Baghdad"; "Lyon County" rivers
+    # outranked the Rhône)
+    n = sum((2 if t in exact or t in names else 1) * (0.5 if t in light else 1) for t in terms
+            if (_name_in(text, t, names) if t in names else _has(low, t)))
     n += sum(1 for ph in phrases if not all(w in light for w in ph.split()) and re.search(rf"\b{re.escape(ph)}", low))
     if when and n and YEAR.search(text):
         n += 1
     elif number and n and NUMBER.search(text):
         n += 1
     return n
+
+
+# ---- "who was president when ..." (0.63.0) ----------------------------------------------------------------------------
+# "Who was the British monarch when the Titanic sank?" found Edward VII's page, which the model guessed, but never the
+# sinking's own page with its date, so nothing showed that Edward VII had died two years before. The event's page is
+# looked up too and always shown.
+_HOLDER_WHEN = re.compile(r"^\s*(?:who|which\s+\w+)\s+(?:was|were|is|ruled|led|governed)\b.{2,60}?\b(?:when|while|during|"
+                          r"at the time (?:of|when)|in the year)\s+(.{3,80}?)\s*[?.!]*\s*$", re.I)
+
+
+def event_clause(question):
+    """The event in a "who held this post when it happened" question: "the Titanic sank", or None."""
+    m = _HOLDER_WHEN.match(question or "")
+    return m.group(1) if m else None
 
 
 # ---- "biggest or highest" questions (0.56.2) --------------------------------------------------------------------------
@@ -424,6 +467,13 @@ def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None, verb=None)
             # material"), never one narrowed to a place ("of any state or territory in Australia")
             klass = bool(kw) and (_noun_near(kw, noun) or (qwords is not None and any(
                 any(w.startswith(q[:max(4, len(q) - 1)]) for q in qwords if len(q) > 3) for w in kw)))
+        narrowed = []
+        if klass and qwords is not None:
+            # "the longest known year of any transiting planet" is the record among one kind of planet, not among all
+            # planets (0.63.0: Kepler-421b came out "good" for "which planet has the longest year")
+            narrowed = [w for w in re.findall(r"[^\W\d_][\w-]*", pm.group(0))[2:6]
+                        if w not in STOP and w not in _FILLER and w not in qwords and not _noun_near([w], noun)
+                        and not any(w.startswith(q[:max(4, len(q) - 1)]) for q in qwords if len(q) > 3)]
         if not _noun_near(head, noun) and klass and \
                 _noun_near(re.findall(r"[^\W\d_][\w-]*", pm.group(0))[:6], noun):
             head = [noun]                  # "the highest hardness of any natural material": the noun is the class
@@ -434,6 +484,11 @@ def sup_mentions(text, sup, title="", tail=(), qwords=None, why=None, verb=None)
                 implied = True             # "the first American to climb Mount Everest": who stands for "person"
             else:
                 continue                   # "the tallest dog" doesn't answer "the tallest animal"
+        if narrowed:
+            loose = True
+            if why is not None:
+                why.append(" ".join([m.group(0)] + head[:3] + ["of any"] + narrowed[:2]))
+            continue
         if qwords is not None:
             st = _stem(noun)[:max(4, len(_stem(noun)) - 1)]
             at = (head.index("to") - 1 if implied else next(i for i, w in enumerate(head) if w.startswith(st)))
@@ -1060,12 +1115,9 @@ class Knowledge:
         except Exception:  # noqa: BLE001
             return None
 
-    def by_title(self, title):
-        """The article with exactly this title, following a redirect, else the best title search hit: a guess of
-        "Laika" means the dog's article, not "Laika, LLC" that the title suggestions put first (0.57.2)."""
-        if not self.archive or not title:
-            return []
-        t = title.strip()
+    def _exact_title(self, t):
+        """(article, listed): the article with exactly this title, following a redirect; listed when the title is a
+        list of other pages."""
         for cand in dict.fromkeys([t, t[0].upper() + t[1:], t.replace(" ", "_"), (t[0].upper() + t[1:]).replace(" ", "_")]):
             try:
                 e = self.archive.get_entry_by_path(cand)
@@ -1081,8 +1133,30 @@ class Knowledge:
             except Exception:  # noqa: BLE001
                 continue
             if text and not re.search(r"\bmay (?:also )?refer to\b", text[0][:300], re.I):
-                return [{"title": e.title, "path": e.path, "text": text}]
-            break                          # a list of other pages: the search picks one
+                return {"title": e.title, "path": e.path, "text": text}, False
+            return None, True              # a list of other pages
+        return None, False
+
+    def by_title(self, title, hint=()):
+        """The article with exactly this title, following a redirect, else the best title search hit: a guess of
+        "Laika" means the dog's article, not "Laika, LLC" that the title suggestions put first (0.57.2).
+        hint: the question's words. A title that is a list of other pages ("Mercury") tries "Mercury (planet)" with
+        each of them before the search, which found the same list and dropped the guess (0.63.0)."""
+        if not self.archive or not title:
+            return []
+        t = title.strip()
+        art, listed = self._exact_title(t)
+        if art:
+            return [art]
+        if listed and "(" not in t:
+            T = t[0].upper() + t[1:]
+            for h in list(dict.fromkeys(w.lower() for w in hint if isinstance(w, str) and len(w) > 2))[:6]:
+                for w in dict.fromkeys([h, h[:-1] if h.endswith("s") and len(h) > 4 else h]):
+                    if w in t.lower():
+                        continue
+                    art, _ = self._exact_title(f"{T} ({w})")
+                    if art:
+                        return [art]
         return self.search(t, limit=1)
 
     def is_place(self, word):
@@ -1318,6 +1392,10 @@ class Knowledge:
         tail = sup_tail(question) if sup else []
         verb = _tail_verb(question) if tail else None
         qwords = set(re.findall(r"[a-z0-9]+", (question or "").lower()))
+        # the names the question gives ("Baghdad", "Lyon"), not its first word (0.63.0)
+        names = {w.lower() for w in re.findall(r"[A-Za-z][\w'-]*", question or "")[1:] if w[0].isupper()} & terms
+        event = event_clause(question)
+        ev_terms = {w for w in re.findall(r"[a-z0-9]+", (event or "").lower()) if w not in STOP and len(w) > 2}
         # two letters is a whole title: "K2", "Io", "Ur" (0.62.0; they were thrown away)
         guesses = [g.strip() for g in (guesses or []) if isinstance(g, str) and 1 < len(g.strip()) < 80][:3]
         if guesses:
@@ -1343,6 +1421,8 @@ class Knowledge:
                 trace.append({"title": art["title"], "src": src, "dropped": why})
 
         thin = set()            # pages dropped on their intro alone: a guess of the same page looks at all of it
+
+        hint = sorted(terms - names, key=lambda w: -len(w))        # "Mercury" -> "Mercury (planet)" (0.63.0)
 
         def take(arts, pool, deep=False, bonus=0, src=""):
             for art in arts:
@@ -1384,16 +1464,20 @@ class Knowledge:
                     if not guessed:
                         thin.add(key)
                     continue                               # off-topic hit
-                text = self._focus(paras, terms, exact, chars, phrases=phrases, when=when,
-                                   depth=80 if deep or guessed else 12, number=number, sup=sup)
-                cover = _cover(text, terms, exact, phrases, when, number=number)
+                # the event's own page, for "who was president when the Titanic sank": named by the guess or found by
+                # the event's words, it's shown with its date whatever its cover (0.63.0)
+                is_event = bool(ev_terms) and (src == "event" or (guessed and bool(title_terms & ev_terms)))
+                text = self._focus(paras, terms | ev_terms if is_event else terms, exact, chars, phrases=phrases,
+                                   when=when or is_event, depth=80 if deep or guessed or is_event else 12,
+                                   number=number, sup=sup, names=names)
+                cover = _cover(text, terms, exact, phrases, when, number=number, names=names)
                 why = []
                 fit = sup_mentions(text, sup, art["title"], tail, qwords=qwords, why=why, verb=verb)
                 # a page whose own superlative covers the area asked about answers it; one that only says "highest in
                 # southern Africa" or "second highest" doesn't, however many words it shares (0.56.2). An extra word
                 # alone ("the tallest living terrestrial animals") costs less: it may only be said plainly (0.62.0)
                 cover += 4 if fit == "good" else (-3 if fit == "bad" else (-1 if fit == "loose" else 0))
-                p = {"title": art["title"], "text": text, "fit": fit, "guessed": guessed}
+                p = {"title": art["title"], "text": text, "fit": fit, "guessed": guessed, "event": is_event}
                 if fit in ("bad", "loose") and why:
                     p["narrower"] = why[0]
                 pool.append((cover + bonus, len(pool), p))
@@ -1407,19 +1491,26 @@ class Knowledge:
         # the article a name in the question points at is read to the end: "highest mountain in Spain" is answered
         # far down in Spain's geography, not in its intro (0.53.8)
         if fusion:
-            self._fused(question, caps, words, guesses, hyde, sup, take, pool, fusion_weight, fulltext)
+            self._fused(question, caps, words, guesses, hyde, sup, take, pool, fusion_weight, fulltext, hint)
         else:
             take(self.search(caps, limit=2, **ft) if caps else [], pool, deep=True, src="name")
             for g in guesses:
                 # the model's own answer, checked against its page: the search finds pages about the topic ("Reis
                 # telephone"), the guess finds the page about the answer ("Alexander Graham Bell") (0.57.0)
-                take(self.by_title(g), pool, bonus=1, src="guess")
+                take(self.by_title(g, hint), pool, bonus=1, src="guess")
             # a superlative question reads more pages: the one that answers it is often fourth or fifth by meaning,
             # behind pages about the highest mountain of one country (0.56.2)
             take(self.meaning_articles(question, k=n + (9 if sup else 3)), pool, src="meaning")
             if hyde:
                 take(self.meaning_articles(question, k=n + 3, hyde=hyde), pool, src="hyde")
             take(self.search(" ".join(words), limit=n + 1, **ft), pool, src="word")
+        if ev_terms and not any(x[2]["event"] for x in pool):
+            ev_words = [w for w in re.findall(r"[A-Za-z0-9'-]+", event) if w.lower() not in STOP and len(w) > 1]
+            ev_caps = " ".join(w for w in ev_words if w[0].isupper() or w[0].isdigit())
+            for q in dict.fromkeys(x for x in (ev_caps, " ".join(ev_words)) if x):
+                take(self.search(q, limit=2, **ft), pool, deep=True, src="event")
+                if any(x[2]["event"] for x in pool):
+                    break
         if sup:
             word, noun, area = sup
             plural = noun if noun.endswith("s") else noun + "s"
@@ -1444,7 +1535,11 @@ class Knowledge:
             # a page the model named with only an extra word on its claim stays: the Komodo dragon is "the largest
             # terrestrial lizard" (0.62.0)
             pool = [x for x in pool if x[2]["fit"] != "bad" and not (x[2]["fit"] == "loose" and not x[2]["guessed"])]
-        out = [{k: v for k, v in p.items() if k not in ("fit", "guessed")} for _, _, p in pool[:n]]
+        shown = pool[:n]
+        evs = [x for x in pool if x[2]["event"]]
+        if evs and not any(x[2]["event"] for x in shown):
+            shown = shown + evs[:1]                        # the event's date always goes in (0.63.0)
+        out = [{k: v for k, v in p.items() if k not in ("fit", "guessed", "event")} for _, _, p in shown]
         if trace is not None:
             kept = [p["title"] for _, _, p in pool]
             for t in trace:
@@ -1454,11 +1549,11 @@ class Knowledge:
                     t["dropped"] = "narrower, and a page that fits was found"
                 else:
                     t["rank"] = kept.index(t["title"]) + 1
-                    t["shown"] = t["rank"] <= n
+                    t["shown"] = t["rank"] <= n or any(t["title"] == p["title"] for _, _, p in shown)
         return out
 
     @staticmethod
-    def _focus(paras, terms, exact, chars, phrases=(), when=False, depth=12, number=False, sup=None):
+    def _focus(paras, terms, exact, chars, phrases=(), when=False, depth=12, number=False, sup=None, names=()):
         """The article's first sentence, then its sentences that hold the most question words, in article order, up
         to chars. A long intro used to fill the whole passage: "highest mountain in Spain" got Spain's borders and
         never the sentence naming Teide (0.53.7)."""
@@ -1470,11 +1565,14 @@ class Knowledge:
         if not sents:
             return ""
         first = sents[0]
-        light = {t for t in terms if _has(first[2].lower(), t)}
+        light = {t for t in terms if _has(first[2].lower(), t) and t not in names}
 
         def score(x):
-            return _cover(x, terms, exact, phrases, when, light, number) + \
-                (3 if sup and sup_mentions(x, sup) == "good" else 0)
+            c = _cover(x, terms, exact, phrases, when, light, number, names)
+            # a "longest year" or "slowest rotation" is answered by a sentence that measures it ("orbits the Sun once
+            # every 164.8 years"), not one that only shares a word ("its yearly retrograde cycle") (0.63.0)
+            return c + (3 if sup and sup_mentions(x, sup) == "good" else 0) + \
+                (1 if sup and c and NUMBER.search(x) else 0)
         if len(paras[0]) <= chars // 2:
             # a short intro goes in whole, as before
             head = [x for x in sents if x[0] == 0]
@@ -1518,7 +1616,7 @@ class Knowledge:
             art = dict(art, text=[h["text"]] + art["text"])
         return art
 
-    def _fused(self, question, caps, words, guesses, hyde, sup, take, pool, weight=0.0, fulltext=True):
+    def _fused(self, question, caps, words, guesses, hyde, sup, take, pool, weight=0.0, fulltext=True, hint=()):
         """Mixed search (0.58.0): every search gives a ranked list of titles (names in the question, the model's
         guesses, meaning, meaning with the made-up answer, words); the lists are merged by reciprocal rank and the
         best FUSE_READ articles are read in that order. The word-overlap, superlative and narrower checks in take()
@@ -1546,7 +1644,7 @@ class Knowledge:
             add("name", self.ranked(caps, 3, fulltext), deep=True)
         g_items = []
         for g in guesses:
-            g_items += [{"title": a["title"], "art": a, "path": a.get("path")} for a in self.by_title(g)]
+            g_items += [{"title": a["title"], "art": a, "path": a.get("path")} for a in self.by_title(g, hint)]
         add("guess", g_items, bonus=1)
         add("meaning", [{"title": h["title"], "hit": h, "score": h["score"]}
                         for h in self.by_meaning(question, k=FUSE_DEPTH + (6 if sup else 0))])
