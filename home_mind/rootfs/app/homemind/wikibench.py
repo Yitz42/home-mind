@@ -21,6 +21,10 @@ it runs where the ZIM is, through /api/tests with suite "wiki":
   questions  main (147 questions) or tricky (72 trick questions, scored by kind of trick)
   guess_timeout  seconds a model may take to guess (default 6, as answers use): more measures a slow model's guesses
                  apart from its speed
+  judge      a model that grades each answer against the answering Wikipedia page after the run (0.61.0): right,
+             wrong or no answer, and any false claims in it. The keyword grader can't see made-up details ("the
+             bamboo giraffe, a species of elephant" passes if "giraffe" comes first); judged counts an answer right
+             only when it is right with no false claim. A finished run can be judged again (rejudge: its id).
 
 Each question is scored on whether a page that answers it was among the passages shown (gold_shown) and, for
 model+brain, whether the answer names it (correct). For brain and guess, correct is gold_shown.
@@ -58,7 +62,7 @@ ANSWER_SYSTEM = (
 def questions(split="test", n=None, qset="main"):
     if qset not in SETS:
         raise ValueError(f"questions for the wiki suite are {' or '.join(SETS)}")
-    with open(TRICKY if qset == "tricky" else PATH, encoding="utf-8") as f:
+    with open({"main": PATH, "tricky": TRICKY}[qset], encoding="utf-8") as f:
         qs = json.load(f)["questions"]
     if split in ("tune", "test"):
         qs = [q for q in qs if q["split"] == split]
@@ -121,7 +125,7 @@ def canonical(kn, titles):
 
 
 async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", n=None, on_progress=None,
-                guess_timeout=None, qset="main", switches=()):
+                guess_timeout=None, qset="main", switches=(), judge=None):
     step = ARMS.get(arm)
     if step is None:
         raise ValueError(f"arm for the wiki suite is one of {', '.join(ARMS)}")
@@ -147,6 +151,8 @@ async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", 
         raise ValueError("the cite switch checks answers: arm model+brain")
     if ("guess_all" in sw) and step == "brain":
         raise ValueError("the guess_all switch needs a model to guess (arm guess or model+brain)")
+    if judge and step not in ("alone", "answer"):
+        raise ValueError("the judge grades answers: arm model or model+brain")
     from .knowledge import Knowledge, about_user
     from .mind import CREDITS_WIKI, DONT_KNOW, cite_note
     details = []
@@ -230,7 +236,116 @@ async def bench(mind, kn, model=None, arm="brain", variant="now", split="test", 
         details.append(d)
         if on_progress:
             on_progress(details)
+    if judge:
+        await judge_details(mind, kn, details, judge, qset, on_progress)
     return details, summary(details)
+
+# ---- the judge (0.61.0) ------------------------------------------------------------------------------------------------
+JUDGE_SYSTEM = (
+    "You grade an answer to a quiz question. The EXPECTED answer and the REFERENCE text from Wikipedia are the truth.\n"
+    "verdict: \"right\" if the answer's main answer agrees with the expected answer (other wording, extra correct "
+    "detail or a hedge like \"I think\" are fine); \"wrong\" if it gives a different main answer, or several that "
+    "disagree; \"no_answer\" if it says it doesn't know or never answers.\n"
+    "false_claims: each specific statement in the answer that the reference contradicts or that you know is false "
+    "(wrong names, dates, numbers, places, made-up relations or species), quoted briefly. Leave out what is true and "
+    "what you can't check. An empty list if there are none.")
+JUDGE_SCHEMA = {"type": "object", "properties": {
+    "verdict": {"type": "string", "enum": ["right", "wrong", "no_answer"]},
+    "false_claims": {"type": "array", "items": {"type": "string"}, "maxItems": 6}},
+    "required": ["verdict", "false_claims"]}
+
+
+def judge_reference(kn, gold, answers, chars=3600):
+    """What the judge reads: each answering page's intro and infobox, and its paragraphs that hold an expected answer."""
+    keys = [fold(a) for a in answers if len(fold(a)) >= 2]
+    gold = list(gold)[:3]
+    each = chars // max(1, len(gold))
+    parts = []
+    for t in gold:
+        try:
+            a = kn.article(t)
+        except Exception:  # noqa: BLE001
+            a = None
+        if not a or not a.get("text"):
+            continue
+        paras = a["text"]
+        keep = paras[:3] + [p for p in paras[3:] if any(k in fold(p) for k in keys)][:4]
+        body, out = "", []
+        for p in keep:
+            if len(body) + len(p) > each:
+                p = p[:max(0, each - len(body))]
+            if not p:
+                break
+            out.append(p)
+            body += p
+        parts.append(f"[{a['title']}]\n" + "\n".join(out))
+    return "\n\n".join(parts)
+
+
+def expected(q):
+    return q.get("expect") or " / ".join(q["answer"])
+
+
+async def judge_one(model_obj, q, answer, reference):
+    msg = (f"QUESTION: {q['q']}\nEXPECTED: {expected(q)}\n\nREFERENCE:\n{reference or '(none)'}\n\n"
+           f"ANSWER TO GRADE: {answer}")
+    r = await asyncio.wait_for(model_obj.chat(JUDGE_SYSTEM, [{"role": "user", "content": msg}], max_tokens=300,
+                                              temperature=0, schema=JUDGE_SCHEMA), 300)
+    try:
+        j = json.loads(r.get("text") or "")
+    except ValueError:
+        m = re.search(r"\{.*\}", r.get("text") or "", re.S)
+        j = json.loads(m.group(0)) if m else {}
+    v = j.get("verdict") if j.get("verdict") in ("right", "wrong", "no_answer") else None
+    fc = [str(x)[:200] for x in (j.get("false_claims") or []) if str(x).strip()][:6]
+    return v, fc
+
+
+async def judge_details(mind, kn, details, judge, qset="main", on_progress=None):
+    """Grade every answered question in details with the judge model, in place. Questions with no answering page
+    (about the user's own things) keep the keyword grade. Runs after all the answers, so the answering model and the
+    judge don't take turns loading."""
+    byid = {q["id"]: q for q in questions("all", None, qset)}
+    m = mind.models.get(judge)
+    for i, d in enumerate(details):
+        q = byid.get(d["id"])
+        if q is None or "answer" not in d:
+            continue
+        if not q["gold"]:        # about the user's own things: no page to judge by, so the keyword grade stands
+            d.update(judge="right" if d.get("correct") else "wrong", false_claims=[], judged=bool(d.get("correct")),
+                     judge_by="keywords")
+            continue
+        if d["answer"].startswith("(error:"):
+            d.update(judge="error", false_claims=[], judged=False)
+            continue
+        ref = await asyncio.to_thread(judge_reference, kn, q["gold"], q["answer"])
+        try:
+            v, fc = await judge_one(m, q, d["answer"], ref)
+        except Exception as e:  # noqa: BLE001
+            d.update(judge="error", judge_error=f"{type(e).__name__}: {e}"[:200], false_claims=[], judged=False)
+            continue
+        d.update(judge=v or "error", false_claims=fc, judged=v == "right" and not fc)
+        if on_progress and i % 10 == 9:
+            on_progress(details)
+    return details
+
+
+def judge_summary(details):
+    ds = [d for d in details if "judge" in d]
+    if not ds:
+        return {}
+    n = len(ds)
+
+    def share(f):
+        return round(sum(1 for d in ds if f(d)) / n, 3)
+    return {"judged_n": n, "judged": share(lambda d: d["judged"]), "judge_right": share(lambda d: d["judge"] == "right"),
+            "judge_wrong": share(lambda d: d["judge"] == "wrong"),
+            "judge_no_answer": share(lambda d: d["judge"] == "no_answer"),
+            "with_false_claims": share(lambda d: d.get("false_claims")),
+            "judge_errors": sum(1 for d in ds if d["judge"] == "error"),
+            "judged_by_type": {k: round(sum(1 for d in ds if d["type"] == k and d["judged"]) /
+                                        (sum(1 for d in ds if d["type"] == k) or 1), 3)
+                               for k in sorted({d["type"] for d in ds})}}
 
 
 def summary(details):
@@ -247,4 +362,5 @@ def summary(details):
     kinds = sorted({d["type"] for d in details})
     s["by_type"] = {k: rate("correct", [d for d in details if d["type"] == k]) for k in kinds}
     s["gold_shown_by_type"] = {k: rate("gold_shown", [d for d in details if d["type"] == k]) for k in kinds}
+    s.update(judge_summary(details))
     return s

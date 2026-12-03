@@ -97,8 +97,8 @@ class Fake:
     def endpoint(self):
         return ("localhost", 11434)
 
-    async def chat(self, system, messages, max_tokens=800, temperature=0.2, cache_until=None):
-        self.calls.append({"system": system, "messages": messages, "max_tokens": max_tokens})
+    async def chat(self, system, messages, max_tokens=800, temperature=0.2, cache_until=None, schema=None):
+        self.calls.append({"system": system, "messages": messages, "max_tokens": max_tokens, "schema": schema})
         return {"text": self.fn(system, messages), "ms": 1}
 
 
@@ -642,6 +642,66 @@ async def main():
         except ValueError:
             check(f"bench: refuses {bad}", True)
 
+    # ---- the judge (0.61.0): grades answers against the answering page, false claims included --------------------------
+    ref = WB.judge_reference(kn, ["Valentina Tereshkova", "No such page"], ["Tereshkova"])
+    check("judge reference: the page's opening text with its title, missing pages skipped",
+          ref.startswith("[Valentina Tereshkova]") and "Vostok 6" in ref and "No such" not in ref, ref)
+    long_ref = WB.judge_reference(kn, ["Time management"], ["Eisenhower"], chars=400)
+    check("judge reference: a later paragraph holding the answer is kept, within the length",
+          "Eisenhower matrix" in WB.judge_reference(kn, ["Time management"], ["Eisenhower"])
+          and len(long_ref) <= 430, long_ref)
+
+    def judging(system, messages):
+        if system == WB.JUDGE_SYSTEM:
+            u = messages[0]["content"]
+            got = u.split("ANSWER TO GRADE:")[1]
+            if "Tereshkova" in got and "elephant" in got:
+                return '{"verdict": "right", "false_claims": ["Tereshkova was an elephant"]}'
+            if "Tereshkova" in got or "Laika" in got:
+                return '{"verdict": "right", "false_claims": []}'
+            if "not sure" in got:
+                return '{"verdict": "no_answer", "false_claims": []}'
+            return '{"verdict": "wrong", "false_claims": []}'
+        return reply(system, messages)
+    judge_m = Fake(judging)
+    judge_m.name = "big"
+    mind.models.models["big"] = judge_m
+    small.fn = lambda s_, m_: ("Valentina Tereshkova, a famous elephant." if "first woman" in m_[-1]["content"]
+                               else "I'm not sure." if "glowing" in m_[-1]["content"] else "Laika the dog.")
+    det, s = await WB.bench(mind, kn, "small", "model", "now", "all", judge="big")
+    check("judge: a right answer with a made-up detail is right but not judged right",
+          det[0]["judge"] == "right" and det[0]["false_claims"] and not det[0]["judged"] and det[0]["correct"], det[0])
+    check("judge: no answer and a clean right answer",
+          det[1]["judge"] == "no_answer" and not det[1]["judged"] and det[2]["judged"], det[1:])
+    check("judge: the summary counts verdicts and false claims",
+          s["judged_n"] == 3 and s["judged"] == round(1 / 3, 3) and s["with_false_claims"] == round(1 / 3, 3)
+          and s["judge_no_answer"] == round(1 / 3, 3) and s["judge_errors"] == 0, s)
+    jc = [c for c in judge_m.calls if c["system"] == WB.JUDGE_SYSTEM]
+    check("judge: it reads the question, the expected answer and the page, with a JSON schema",
+          len(jc) == 3 and "EXPECTED: Tereshkova" in jc[0]["messages"][0]["content"]
+          and "Vostok 6" in jc[0]["messages"][0]["content"] and jc[0]["schema"] == WB.JUDGE_SCHEMA, jc[:1])
+    judge_m.fn = lambda s_, m_: "garbage"
+    det, s = await WB.bench(mind, kn, "small", "model", "now", "all", judge="big")
+    check("judge: a reply that isn't JSON is an error, not a verdict",
+          all(x["judge"] == "error" and not x["judged"] for x in det) and s["judge_errors"] == 3, s)
+    judge_m.fn = judging
+    try:
+        await WB.bench(mind, kn, None, "brain", "now", "all", judge="big")
+        check("judge: refuses arm brain (there are no answers)", False)
+    except ValueError:
+        check("judge: refuses arm brain (there are no answers)", True)
+    det, _ = await WB.bench(mind, kn, "small", "model", "now", "all")
+    check("judge: without one, answers carry no verdict (the summary has no judge fields)",
+          all("judge" not in x for x in det) and "judged" not in WB.summary(det))
+    mine = [{"id": "m1", "q": "What color is my car?", "type": "mine", "answer": "I don't know.", "correct": True}]
+    WB_q = WB.questions
+    WB.questions = lambda *a, **k: [{"id": "m1", "q": "What color is my car?", "gold": [], "answer": ["don't know"]}]
+    await WB.judge_details(mind, kn, mine, "big")
+    WB.questions = WB_q
+    check("judge: a question with no answering page keeps its keyword grade",
+          mine[0]["judged"] and mine[0]["judge_by"] == "keywords", mine)
+    small.fn = reply
+
     # ---- through start_test, as /api/tests and the MCP tool call it ----------------------------------------------------
     WB.TRICKY = qfile
     run2 = mind.start_test("wiki", "brain", n=1, split="all", questions="tricky")
@@ -661,6 +721,37 @@ async def main():
           got["status"] == "done" and got["suite"] == "wiki" and got["config"]["variant"] == "both"
           and got["config"]["guess_timeout"] == 30.0
           and got["summary"]["n"] == 2 and len(got["details"]) == 2, got.get("summary"))
+    run4 = mind.start_test("wiki", "model", "small", split="all", judge="big")
+    await mind.jobs[run4["id"]]["task"]
+    got4 = mind.store.run(run4["id"])
+    check("start_test: judge runs after the answers and is recorded",
+          got4["status"] == "done" and got4["config"]["judge"] == "big" and got4["summary"]["judged_n"] == 3
+          and all("judge" in x for x in got4["details"]), got4.get("summary"))
+    run5 = mind.start_test("wiki", "model", "small", split="all")
+    await mind.jobs[run5["id"]]["task"]
+    judge_m.calls.clear()
+    run6 = mind.start_test("wiki", rejudge=run5["id"], judge="big")
+    await mind.jobs[run6["id"]]["task"]
+    got5, got6 = mind.store.run(run5["id"]), mind.store.run(run6["id"])
+    check("rejudge: a finished run's answers judged as a new run; the old run is unchanged",
+          got6["status"] == "done" and got6["config"]["rejudge_of"] == run5["id"] and got6["model"] == "small"
+          and [x["answer"] for x in got6["details"]] == [x["answer"] for x in got5["details"]]
+          and got6["summary"]["judged_n"] == 3 and "judged" not in got5["summary"]
+          and len([c for c in judge_m.calls if c["system"] == WB.JUDGE_SYSTEM]) == 3, got6.get("summary"))
+    for kw in ({"rejudge": "nope", "judge": "big"}, {"rejudge": run5["id"]}, {"rejudge": run5["id"], "judge": "huge"},
+               {"rejudge": run2["id"], "judge": "big"}):
+        try:
+            mind.start_test("wiki", **kw)
+            check(f"rejudge: refuses {kw}", False)
+        except ValueError:
+            check(f"rejudge: refuses {kw}", True)
+    for args, kw in [(("wiki", "guess", "small"), {"judge": "big"}), (("wiki", "model", "small"), {"judge": "huge"}),
+                     (("memory", "brain"), {"judge": "big"})]:
+        try:
+            mind.start_test(*args, **kw)
+            check(f"start_test: refuses {args} {kw}", False)
+        except ValueError:
+            check(f"start_test: refuses {args} {kw}", True)
     for args, kw in [(("wiki", "brain"), {"variant": "hyde"}), (("wiki", "brain"), {"split": "train"}),
                      (("wiki", "brain"), {"variant": "rerank"}), (("wiki", "brain"), {"guess_timeout": 500}),
                      (("wiki", "brain"), {"questions": "hard"}), (("wiki", "brain"), {"switches": "fast"}),

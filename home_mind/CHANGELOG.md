@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.61.0
+- **A judge for the wiki suite** (`"judge": "<model>"`, arms `model` and `model+brain`). After every question is
+  answered, the judge reads each answering article (its opening, infobox and the paragraphs holding the answer) and
+  marks the answer right, wrong or no answer, with any false claims it makes. `judged` counts an answer only when it's
+  right with no false claim. The keyword grade passed answers like "the bamboo giraffe, a species of elephant" and
+  "Australia has three capitals"; the judge doesn't. Judging runs after the answers so the two models don't take
+  turns loading.
+- **Judge a finished run again** (`"rejudge": "<run id>", "judge": "<model>"`): the same answers, graded as a new run.
+- **`GET /api/knowledge/search?articles=A|B`**: those articles' opening paragraphs (`paras`, default 3), to check a
+  question's answer is in its page.
+
 ## 0.60.2
 - **Wiki grader:** a middle initial ("John A. Roebling", "Harry S. Truman") no longer ends an answer's lead sentence,
   which had graded correct answers wrong.
