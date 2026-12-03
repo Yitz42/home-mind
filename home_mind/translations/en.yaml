@@ -346,6 +346,9 @@ configuration:
   knowledge_wiki_bm25f:
     name: Wikipedia BM25F ranking
     description: Order Wikipedia pages with BM25F, the standard search-engine score - each question word counts by how rare it is in Wikipedia, title words count more, repeats count less - in place of hand-set word counts. Its word counts are built once from the meaning index (in the window). Off until the wiki test suite shows it helps.
+  knowledge_wiki_neighbors:
+    name: Wikipedia nearby sentences
+    description: Each sentence picked from a Wikipedia page for an answer comes with the sentence before it and the one after it, as room allows, so a line like "It was founded in 1088" keeps what "it" is. Off until the wiki test suite shows it helps.
   knowledge_window:
     name: Download window
     description: When the big Wikipedia download may run (HH:MM-HH:MM); it pauses outside and resumes the next night.

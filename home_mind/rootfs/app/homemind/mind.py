@@ -686,12 +686,19 @@ def lead_lower(text):
     return t[0].lower() + t[1:] if w and w.group(0).lower() in _LEAD_WORDS else t
 
 
+NOT_FOUND = "I can't find the answer to that in Wikipedia."
+
+
 def drop_notes_talk(text):
     """A Wikipedia answer that says what "the provided memory notes" don't hold talks about the prompt, not the
     question: "..., but the provided memory notes do not contain information about who ..." goes (0.57.2)."""
     out = _NOTES_TALK.sub(".", text or "").strip()
     out = re.sub(r"\.\s*\.", ".", out).lstrip(". ").strip()
     out = re.sub(r"^According to general knowledge,\s*", "", out)
+    if not out and (text or "").strip():
+        # the whole answer was about the notes ("The memory notes do not contain information about ..."): it found
+        # nothing, so it says so about the question (0.65.0)
+        return NOT_FOUND
     return (out[0].upper() + out[1:]) if out else text
 
 
@@ -2181,7 +2188,8 @@ class Mind:
                     errors.append(f"tools: {type(e).__name__} {e}"[:200])
         if use_brain and "REFERENCE (offline Wikipedia" in (ctx or ""):
             text = ref_to_wiki(text)
-            if general:
+            from .knowledge import about_user as _about_nt
+            if general or not _about_nt(question):
                 text = drop_notes_talk(text)
         if mg is not None and store is self.store and graph_links and not DONT_KNOW.search(text):
             try:
