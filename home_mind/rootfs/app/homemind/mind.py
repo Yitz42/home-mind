@@ -2219,6 +2219,26 @@ class Mind:
             except Exception:  # noqa: BLE001 - background ingestion never breaks replies
                 pass
         kn_c = getattr(self, "knowledge", None)
+        if (kn_c is not None and use_brain and not voice and not streamed and last_call and last_call[0] == used
+                and "REFERENCE (offline Wikipedia" in (ctx or "") and text and not DONT_KNOW.search(text)):
+            # "who was president when X": an answer the passages' own dates rule out ("Edward VII", dead in 1910, for
+            # the Titanic in 1912) gets one more try, told the dates (0.63.1)
+            from .knowledge import Knowledge as _KH
+            block = ctx[ctx.index("REFERENCE (offline Wikipedia"):].split("\n\n", 1)[0]
+            clash = _KH.holder_conflict(block, text, question)
+            left = None if deadline is None else deadline - (time.time() - t0)
+            if clash and (left is None or left > 2):
+                _, h_obj, h_sys, h_msgs = last_call
+                try:
+                    c = h_obj.chat(h_sys, h_msgs + [{"role": "assistant", "content": text}, {"role": "user", "content":
+                        "Check the dates in the REFERENCE passages: " + clash + " Answer the question again in one "
+                        "or two sentences, naming who held it at that date, from the passages if they say."}])
+                    r6 = await (asyncio.wait_for(c, left) if left is not None else c)
+                    t6, n6 = read_answer(r6.get("text") or "", notes_first)
+                    if t6:
+                        text, named = t6, n6
+                except (asyncio.TimeoutError, Exception) as e:  # noqa: BLE001 - the first answer stands
+                    log.info("date check: %s", e)
         if (kn_c is not None and getattr(kn_c, "wiki_cite_check", False) and use_brain and not voice and not streamed
                 and last_call and last_call[0] == used and "REFERENCE (offline Wikipedia" in (ctx or "") and text
                 and not DONT_KNOW.search(text) and CREDITS_WIKI.search(text)):

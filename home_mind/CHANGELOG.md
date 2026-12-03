@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.63.1
+- "Who was president/monarch when X happened": when the passages' own dates rule the answer out (Edward VII's page
+  ends in 1910, the Titanic sank in 1912; Wilson served from 1913), the model gets one more try, told the dates. With
+  the event's date shown in 0.63.0, the model still answered Edward VII.
+- The "longest/slowest" tie-break counts a measurement ("164.8 years", "243 days"), not any number: dates like "4 and
+  12 August 1845" no longer win it.
+
 ## 0.63.0
 Five fixes to which Wikipedia lines a question is shown, each found in a wiki-suite miss and confirmed with new
 look-alike questions (plus controls that already worked) before the fix.

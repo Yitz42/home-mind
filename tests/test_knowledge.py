@@ -347,6 +347,16 @@ async def main():
                      "too slight to see. Challis had observed Neptune a year before the planet's discovery."],
                     {"planet", "longest", "year"}, set(), 260, phrases=_phrases(qy), sup=superlative(qy))
     assert "164.8 years" in nep, nep
+    # 0.63.1: the passages' own dates rule an answer out
+    blk = ("- Edward VII: Edward VII (Albert Edward; 9 November 1841 – 6 May 1910) was King of the United Kingdom.\n"
+           "- Titanic: RMS Titanic was a British ocean liner that sank in the early hours of 15 April 1912.\n"
+           "- Woodrow Wilson: Woodrow Wilson was the 28th president of the United States, serving from 1913 to 1921.\n"
+           "- George V: George V (George Frederick Ernest Albert; 3 June 1865 – 20 January 1936) was King.")
+    qt = "Who was the British monarch when the Titanic sank?"
+    assert "1910" in (_K.holder_conflict(blk, "Edward VII was the monarch when the Titanic sank.", qt) or "")
+    assert "1913" in (_K.holder_conflict(blk, "Woodrow Wilson was president then.", qt) or "")
+    assert _K.holder_conflict(blk, "George V was the British monarch when the Titanic sank.", qt) is None
+    assert _K.holder_conflict(blk, "Edward VII was king.", "Who was the first king of England?") is None
     # "largest and longest" and "tallest uninterrupted" don't narrow; the said line skips a narrower one
     assert not _K.narrower_answer("The femur is the largest and longest bone in the human body.",
                                   "What is the largest bone in the human body?")
