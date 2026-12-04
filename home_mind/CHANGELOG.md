@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.68.0
+- **3D Print, Plate:** a phone slicer page (the **Plate** card at the top of 3D Print). The printer's bed fills the
+  screen; one finger turns the view, two move and zoom, and a double-tap on an empty spot shows the whole plate. Add
+  STL, 3MF or OBJ models from the phone or the slicer's Models folder, tap one to pick it, then Move, Rotate or Scale
+  it with the handles (tap the button again to type numbers). The top bar adds, duplicates, arranges, lays a face
+  flat, sets each model's filament (1 to 4, in the colours loaded in the printer), changes the nozzle, quality,
+  filaments, supports and infill, and deletes. Models off the bed turn red. **Slice** sends the plate as it is laid
+  out to Home Mind Slicer (0.3 or later), then shows the print layer by layer with a slider. **Send to printer**
+  uploads it, and **Start…** goes back to 3D Print, which asks about the heads and the bed before anything starts. The
+  plate stays in the phone's browser between visits. The 3D view uses three.js (MIT), served by Home Mind itself.
+- **Plate, edge to edge:** inside Home Assistant the plate page's bars sit clear of the notch and home bar, using the
+  sizes Home Assistant sends.
+- **Slicer in the sidebar:** the bridge (0.4.1) adds a **Slicer** item after 3D Print that opens Home Mind Slicer's
+  page, when that app is installed. Admins who already have Home Mind's sidebar get it put after 3D Print, and the
+  slicer app's own item is hidden. Home Assistant needs one restart to load the new bridge.
+- **Plate, top bar:** the buttons along the top shrink to fit a phone's width, so none runs off the edge.
+- **Sidebar, the second Home Mind for good:** each visit checks the start page, and if it is still Home Mind's own app
+  page (so the sidebar lists Home Mind twice), Home Mind's Home page becomes the start page. Not after **Undo**. The
+  page is no longer kept by the phone between updates, so a new version shows the next time it opens.
+
 ## 0.67.2
 - **Sidebar, the second Home Mind:** Home Assistant always lists the page it opens on first, even when it is hidden,
   so an older start page (Home Mind's own app page) showed as a second **Home Mind**. Home Mind's Home page becomes

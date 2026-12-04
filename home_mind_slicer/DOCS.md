@@ -23,6 +23,12 @@ Files go through the shared folder `/share/slicer`:
 It draws with the processor (no graphics card), so turning the 3D view is slower than on a computer. It keeps about a
 gigabyte of memory while it's on; turn `full_window` off if you only slice from Home Mind's tab.
 
+## Home Mind's Plate page
+
+Home Mind's 3D Print tab has a **Plate** page laid out for a phone (Home Mind 0.68 and this app 0.3 or later). It lays
+out models on the printer's bed and sends them here to slice exactly where they sit. Models it opens from the Models
+folder come from `/share/slicer/models`.
+
 ## Options
 
 | Option | Default | What it does |

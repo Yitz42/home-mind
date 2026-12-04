@@ -39,19 +39,29 @@ check("every page registered", added == paths, added)
 comp, k = reg["hm-print"]
 check("3D Print is an app panel for the add-on", comp == "app" and k["config"] == {"addon": "220ab8a9_home_mind"}
       and k["sidebar_title"] == "3D Print" and k["require_admin"] and k["update"], (comp, k))
+comp, k = reg["hm-slicer"]
+check("Slicer opens Home Mind Slicer's own page", k["config"] == {"addon": "220ab8a9_home_mind_slicer"}, k["config"])
 check("no slug, no panels", P.add(None, {"token": "t"}) == [])
+hio = types.ModuleType("homeassistant.components.hassio")
+hio.get_addons_info = lambda hass: {"220ab8a9_home_mind": {}}
+sys.modules["homeassistant.components.hassio"] = hio
+check("no Slicer item when Home Mind Slicer isn't installed",
+      "hm-slicer" not in P.add(None, {"url": "http://220ab8a9-home-mind:8099"}))
+del sys.modules["homeassistant.components.hassio"]
 P.remove(None, added)
 check("removed on unload", removed == paths, removed)
 
 html = open(WEB).read()
 m = re.search(r"const HOST_PAGES = \{(.*?)\};", html, re.S)
 keys = re.findall(r"(\w+)\s*:", m.group(1)) if m else []
-check("web page knows every sidebar page", m and sorted("hm-" + k for k in keys) == sorted(paths), keys)
+own = [p for p in paths if p != "hm-slicer"]   # the Slicer item opens the slicer add-on, not a Home Mind page
+check("web page knows every sidebar page", m and sorted("hm-" + k for k in keys) == sorted(own), keys)
+check("Slicer follows 3D Print in the order", re.search(r"'hm-print',\s*'hm-slicer'", html) is not None)
 check("Overview stays last in the order", re.search(r"HOST_ORDER = \[[^\]]*'lovelace'\]", html) is not None)
 
 import json  # noqa: E402
 man = json.load(open(os.path.join(BR, "manifest.json")))
-check("bridge version bumped so it gets copied", man["version"] != "0.3.3", man["version"])
+check("bridge version bumped so it gets copied", tuple(map(int, man["version"].split("."))) >= (0, 4, 1), man["version"])
 init = open(os.path.join(BR, "__init__.py")).read()
 check("bridge adds and removes the pages", "panels.add(" in init and "panels.remove(" in init)
 

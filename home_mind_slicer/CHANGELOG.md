@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+- For Home Mind's phone Plate page (Home Mind 0.68): each printer profile now says its bed size and height, and
+  `GET /files/model/<name>` hands a model from the Models folder back to the page.
+
 ## 0.2.0
 - OrcaSlicer's full window on the app's page in Home Assistant (noVNC, only through Home Assistant's ingress), with
   option `full_window` to turn it off. It starts on Prepare with the Creator 5 Pro and its filaments chosen.

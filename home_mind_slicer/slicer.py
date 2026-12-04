@@ -11,6 +11,7 @@
                                     G-code the full window exported (newest first)
   POST /files/model?name=           body = a model file; saves it into the folder's models/ for the full window
   GET  /files/print/<name>          an exported G-code from the folder's prints/
+  GET  /files/model/<name>          a model from the folder's models/ (for Home Mind's plate page)
   GET  /gui                         whether the full OrcaSlicer window is on (option full_window) and running
 
 Only Home Mind calls it, on the internal network (no port is published). One slice runs at a time. Jobs older than
@@ -134,6 +135,26 @@ def first(v):
     return v[0] if isinstance(v, list) and v else v
 
 
+def bed_of(machine):
+    """The printable area as [x0, y0, x1, y1] in mm (from printable_area, e.g. ["0x0", "220x0", "220x220", "0x220"]),
+    and the printable height."""
+    pts = []
+    for p in value(machine, "printable_area") or []:
+        try:
+            x, y = str(p).split("x")
+            pts.append((float(x), float(y)))
+        except ValueError:
+            pass
+    try:
+        h = float(first(value(machine, "printable_height")))
+    except (TypeError, ValueError):
+        h = None
+    if not pts:
+        return None, h
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return [min(xs), min(ys), max(xs), max(ys)], h
+
+
 def nozzle_of(machine):
     v = first(value(machine, "nozzle_diameter"))
     try:
@@ -158,7 +179,9 @@ def profiles(model):
                 fils.append({"name": n, "type": first(value(n, "filament_type")) or "",
                              "colour": first(value(n, "default_filament_colour")) or first(value(n, "filament_colour")) or ""})
         dflt = value(m, "default_print_profile")
+        bed, height = bed_of(m)
         out["machines"].append({"name": m, "nozzle": nozzle_of(m), "extruders": len(value(m, "nozzle_diameter") or [1]),
+                                "bed": bed, "height": height,
                                 "processes": procs, "default_process": dflt if dflt in procs else (procs[0] if procs else None),
                                 "filaments": fils})
     out["machines"] = sorted((m for m in out["machines"] if m["filaments"] and m["processes"]), key=lambda x: (x["nozzle"] or 0))
@@ -409,6 +432,14 @@ def save_model(name, body):
     return {"saved": name, "folder": d}
 
 
+def model_file(name):
+    """A saved model's path, or None. Only a plain name in models/ (no folders)."""
+    if not name or name != _safe_name(name) or not name.lower().endswith(MODEL_TYPES):
+        return None
+    p = os.path.join(FILES, "models", name)
+    return p if os.path.isfile(p) else None
+
+
 def print_file(name):
     """An exported file's path, or None. Only a plain name in prints/ (no folders)."""
     if not name or name != _safe_name(name) or not name.lower().endswith(PRINT_TYPES):
@@ -516,6 +547,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(files())
         if path == "/gui":
             return self._json(gui())
+        m = re.fullmatch(r"/files/model/([^/]+)", path)
+        if m:
+            from urllib.parse import unquote
+            p = model_file(unquote(m.group(1)))
+            if not p:
+                return self._json({"error": "no such file in the models folder"}, 404)
+            return self._file(p, "application/octet-stream")
         m = re.fullmatch(r"/files/print/([^/]+)", path)
         if m:
             from urllib.parse import unquote

@@ -471,6 +471,30 @@ class Printing:
             raise PrintError(f"the slicer app didn't answer ({e.__class__.__name__})")
         return dict(out, ui=slicer_panel())
 
+    async def slicer_model(self, name):
+        """A model from the slicer's Models folder (for the plate page), as bytes."""
+        name = os.path.basename(str(name or ""))
+        if not name or name != safe_name(name) or not name.lower().endswith(MODEL_TYPES):
+            raise ValueError("pick a model from the slicer's Models folder")
+        from urllib.parse import quote
+        try:
+            async with self.session().get(self.slicer_url + "/files/model/" + quote(name),
+                                          timeout=aiohttp.ClientTimeout(total=300)) as r:
+                if r.status == 404:
+                    raise PrintError(f"{name} isn't in the slicer's Models folder any more")
+                if r.status != 200:
+                    raise PrintError(f"the slicer app answered {r.status}; update Home Mind Slicer to 0.3 or later")
+                return await r.read()
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
+            raise PrintError(f"the slicer app didn't answer ({e.__class__.__name__})")
+
+    async def gcode(self, jid):
+        """A finished slice's G-code (for the plate page's layer view), or None."""
+        res = (self.jobs.get(jid) or {}).get("result") or {}
+        if not res.get("id"):
+            return None
+        return await self._slicer_get(f"/job/{res['id']}/gcode")
+
     async def send_export(self, name):
         """Upload a G-code file the full window exported (prints/ in the shared folder), without starting it."""
         name = os.path.basename(str(name or ""))

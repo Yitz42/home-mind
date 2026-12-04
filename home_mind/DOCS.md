@@ -982,6 +982,17 @@ House > **3D Print** connects to a Flashforge printer in LAN mode (Creator 5 / 5
    Export the G-code to the Prints folder in the window; the **Full slicer** card lists those files with **Send to
    printer**, and **Start…** then works as above.
 
+6. **Plate** (the card at the top of 3D Print, or the address `/plate` under Home Mind) is a slicer laid out for a
+   phone. Tap **+** to add STL, 3MF or OBJ models from the phone or the slicer's Models folder. One finger turns the
+   view, two fingers move and zoom, and a double-tap on an empty spot shows the whole plate. Tap a model to pick it,
+   then use **Move**, **Rotate** or **Scale** on the left and drag the handles; tap the same button again to type
+   numbers. The top bar also duplicates, arranges, lays a face flat (tap it, then the face), picks the filament for
+   the chosen model (or every model when none is chosen), opens Print settings (nozzle, quality, the filament in each
+   slot, supports, infill) and deletes. Models off the bed turn red and stop **Slice**. After slicing, the right side
+   has a slider to see the print layer by layer, and the button becomes **Send to printer**, then **Start…**, which
+   goes back to 3D Print for the head and bed questions. Painted colours in a 3MF need the full slicer; on the plate
+   each model has one filament. The plate is kept in the phone's browser until you clear it from the menu.
+
 Turning LAN mode off and on gives the printer a new Check Code; type the new one in the same card.
 
 ## TickTick tasks
@@ -1428,6 +1439,8 @@ note), 502 (a model failed) or 500.
 | method | path | scope | what |
 |---|---|---|---|
 | GET | `/` | read | the web panel |
+| GET | `/plate` | read | the phone slicer page (3D Print > Plate); its calls go to the admin-only print routes |
+| GET | `/vendor/{name}` | read | a library the pages load (three.js for the plate) |
 | GET | `/api/status` | read | version, counts, models, bridge state |
 | GET | `/api/recall` | read | search for a caller that writes its own answer (`q`, `limit`, `shelf`, `kind`, `old=1`, `raw=1`); secrets not asked for are masked |
 | POST | `/api/ask` | read | answer a question (`question`, `model?`, `use_brain`, `voice`, `deadline`, `conversation_id`, `user`/`speaker`) |
@@ -1642,11 +1655,13 @@ note), 502 (a model failed) or 500.
 | GET | `/api/print/files` | admin | the G-code files on the printer |
 | GET | `/api/print/slicer` | admin | the slicer app's health and the printer's nozzles, qualities and filaments (`model`) |
 | GET | `/api/print/slicer/files` | admin | the slicer's shared folder (models for the full window, G-code it exported), the window's state and its page |
+| GET | `/api/print/slicer/model/{name}` | admin | a model from the slicer's Models folder, for the plate page |
 | POST | `/api/print/slicer/model` | admin | save the model file in the body (`name`) to the slicer's Models folder, for the full window |
 | POST | `/api/print/slicer/send` | admin | put a G-code file from the slicer's Prints folder (`name`) on the printer without starting it |
 | POST | `/api/print/slice` | admin | slice the model file in the body (`name`, `machine`, `process`, `filaments` one per head, `supports`, `infill`, `orient`); a background job |
 | GET | `/api/print/job/{jid}` | admin | a slice job: state, time, grams, layers |
 | GET | `/api/print/job/{jid}/thumb.png` | admin | the sliced plate's picture |
+| GET | `/api/print/job/{jid}/gcode` | admin | a finished slice's G-code, for the plate page's layer view |
 | POST | `/api/print/job/{jid}/send` | admin | put a finished slice on the printer without starting it |
 | POST | `/api/print/start` | admin | start a file on the printer (`name`, `mappings` of filament to head, `level`, `confirm: true`) |
 | POST | `/api/print/job_control` | admin | `action` pause, continue or cancel |

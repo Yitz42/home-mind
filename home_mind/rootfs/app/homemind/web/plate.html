@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Plate</title>
+<style>
+  :root { --bg:#f5f7fa; --bar:#ffffff; --ink:#1b2230; --mute:#6b7585; --line:#e3e7ee; --acc:#4f7ef8; --acc-soft:#a9c0fb; --bad:#d9480f; --sheet:#ffffff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12161e; --bar:#1b212c; --ink:#e8ecf3; --mute:#97a1b2; --line:#2a3240; --acc:#5b88ff; --acc-soft:#36486f; --sheet:#1b212c; } }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--ink); font:15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif }
+  #view { position:fixed; inset:0 }
+  #view canvas { display:block; width:100%; height:100%; touch-action:none }
+  button { font:inherit; color:inherit; border:0; background:none; cursor:pointer }
+  .bar { position:fixed; left:10px; right:10px; background:var(--bar); border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,.08); z-index:5 }
+  #top { top:calc(10px + var(--sa-top, env(safe-area-inset-top))); display:flex; justify-content:space-between; gap:clamp(4px, 1.6vw, 10px); padding:8px; overflow-x:auto; scrollbar-width:none }
+  #top::-webkit-scrollbar { display:none }
+  .tb { flex:1 1 0; min-width:30px; max-width:46px; aspect-ratio:1; border-radius:11px; border:2px solid var(--acc); color:var(--acc); display:grid; place-items:center; background:var(--bar) }
+  .tb svg { width:min(24px, 58%); height:auto; aspect-ratio:1 }
+  .tb.solid { background:var(--acc); color:#fff; box-shadow:0 2px 6px rgba(79,126,248,.35) }
+  .tb:disabled { border-color:var(--acc-soft); color:var(--acc-soft) }
+  .tb.on { background:var(--acc); color:#fff }
+  #side { position:fixed; left:10px; top:50%; transform:translateY(-50%); display:flex; flex-direction:column; gap:12px; z-index:5 }
+  .grp { background:var(--bar); border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,.08); display:flex; flex-direction:column; overflow:hidden }
+  .sb { width:52px; height:52px; display:grid; place-items:center; color:var(--mute) }
+  .sb svg { width:26px; height:26px }
+  .sb.on { color:var(--acc); background:color-mix(in srgb, var(--acc) 12%, transparent) }
+  .sb:disabled { opacity:.35 }
+  #bottom { bottom:calc(10px + var(--sa-bottom, env(safe-area-inset-bottom))); display:flex; align-items:center; gap:10px; padding:10px 10px 10px 16px; min-height:64px }
+  #count { font-size:17px; white-space:nowrap }
+  #info { flex:1; text-align:right; color:var(--mute); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  #go { background:var(--acc); color:#fff; border-radius:10px; padding:12px 18px; font-size:16px; font-weight:600; min-width:92px }
+  #go:disabled { background:var(--acc-soft) }
+  #hint { position:fixed; left:0; right:0; top:42%; text-align:center; color:var(--mute); pointer-events:none; z-index:2 }
+  #layers { position:fixed; right:12px; top:50%; transform:translateY(-50%); z-index:5; display:flex; flex-direction:column; align-items:center; gap:6px;
+            background:var(--bar); border-radius:12px; padding:10px 6px; box-shadow:0 2px 10px rgba(0,0,0,.08) }
+  #layers input { writing-mode:vertical-lr; direction:rtl; height:44vh; width:30px; accent-color:var(--acc) }
+  #layers .n { white-space:pre; font-size:12px; color:var(--mute); min-width:44px; text-align:center }
+  #layers button { width:36px; height:30px; border-radius:8px; color:var(--acc); font-size:18px }
+  #shade { position:fixed; inset:0; background:rgba(0,0,0,.25); z-index:8 }
+  #sheet { position:fixed; left:0; right:0; bottom:0; max-height:78vh; overflow-y:auto; background:var(--sheet); border-radius:18px 18px 0 0; z-index:9;
+           padding:8px 16px calc(18px + var(--sa-bottom, env(safe-area-inset-bottom))); box-shadow:0 -4px 20px rgba(0,0,0,.15) }
+  #sheet .grab { width:40px; height:5px; border-radius:3px; background:var(--line); margin:4px auto 10px }
+  #sheet h3 { margin:6px 0 10px; font-size:17px }
+  #sheet .row { display:flex; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--line) }
+  #sheet .row:first-of-type { border-top:0 }
+  #sheet label { flex:0 0 96px; color:var(--mute) }
+  #sheet select, #sheet input[type=number] { flex:1; min-width:0; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:9px 10px }
+  #sheet .item { display:flex; align-items:center; gap:12px; width:100%; text-align:left; padding:12px 4px; border-top:1px solid var(--line) }
+  #sheet .item:first-of-type { border-top:0 }
+  #sheet .item small { display:block; color:var(--mute) }
+  #sheet .item.on { color:var(--acc); font-weight:600 }
+  .dot { width:26px; height:26px; border-radius:50%; border:1px solid rgba(0,0,0,.2); flex:0 0 auto; display:grid; place-items:center; font-size:12px; font-weight:700 }
+  .btnrow { display:flex; gap:10px; margin-top:12px }
+  .btn { flex:1; padding:12px; border-radius:10px; background:var(--bg); border:1px solid var(--line); font-weight:600 }
+  .btn.go { background:var(--acc); color:#fff; border-color:var(--acc) }
+  #toast { position:fixed; left:50%; bottom:calc(92px + var(--sa-bottom, env(safe-area-inset-bottom))); transform:translateX(-50%); background:rgba(20,24,32,.92); color:#fff;
+           padding:10px 14px; border-radius:10px; font-size:14px; z-index:10; max-width:88vw; text-align:center }
+  .hide { display:none !important }
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div id="hint">Tap <b>+</b> to add a model</div>
+
+<div id="top" class="bar" role="toolbar" aria-label="Plate tools">
+  <button class="tb solid" id="b_menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 8h12M6 12h12M6 16h12"/></svg></button>
+  <button class="tb" id="b_add" aria-label="Add a model"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button class="tb" id="b_dup" aria-label="Duplicate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15V6a1 1 0 0 1 1-1h9"/></svg></button>
+  <button class="tb" id="b_arrange" aria-label="Arrange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="7" height="6" rx="1.5"/><rect x="13" y="4" width="7" height="6" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button>
+  <button class="tb" id="b_flat" aria-label="Lay flat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 4v9m-3-3 3 3 3-3M16 4v9m-3-3 3 3 3-3M4 19h16"/></svg></button>
+  <button class="tb" id="b_fil" aria-label="Filament"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.6-.9 1.2-1.8-.5-1-.1-2.2 1.2-2.2H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10Z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10.5" cy="7" r="1.2" fill="currentColor"/><circle cx="15" cy="7.5" r="1.2" fill="currentColor"/></svg></button>
+  <button class="tb" id="b_set" aria-label="Print settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6h9M18 6h1M5 12h3M12 12h7M5 18h11M20 18h-1"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
+  <button class="tb" id="b_del" aria-label="Delete"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button>
+</div>
+
+<div id="side">
+  <div class="grp">
+    <button class="sb" id="m_translate" aria-label="Move"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
+    <button class="sb" id="m_rotate" aria-label="Rotate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg></button>
+    <button class="sb" id="m_scale" aria-label="Scale"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5M4 4l6 6M20 4l-6 6M4 20l6-6M20 20l-6-6"/></svg></button>
+  </div>
+  <div class="grp">
+    <button class="sb" id="m_layers" aria-label="Layer view" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 4 3 8.5l9 4.5 9-4.5L12 4Z"/><path d="m3 12.5 9 4.5 9-4.5M3 16.5l9 4.5 9-4.5"/></svg></button>
+  </div>
+</div>
+
+<div id="layers" class="hide">
+  <button id="l_up" aria-label="One layer up">▲</button>
+  <input type="range" id="l_range" min="1" max="1" value="1" aria-label="Layer">
+  <button id="l_down" aria-label="One layer down">▼</button>
+  <div class="n" id="l_n">1</div>
+</div>
+
+<div id="bottom" class="bar">
+  <span id="count">0 objects</span>
+  <span id="info"></span>
+  <button id="go" disabled>Slice</button>
+</div>
+
+<div id="shade" class="hide"></div>
+<div id="sheet" class="hide" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheet_body"></div></div>
+<div id="toast" class="hide" role="status"></div>
+<input type="file" id="file" class="hide" accept=".stl,.3mf,.obj" multiple>
+
+<script>
+// Inside Home Assistant the app panel can stop padding this page for the notch and home bar and send the sizes
+// instead (Home Mind 0.67.1 asks for that), so the bars here take them from --sa-*.
+(function () {
+  if (!window.parent || window.parent === window || !window.addEventListener) return;
+  const v = x => /^[0-9.]+px$/.test(String(x || '').trim()) ? String(x).trim() : '0px';
+  window.addEventListener('message', e => {
+    const d = e.data || {};
+    if (e.source !== window.parent || d.type !== 'home-assistant/properties' || !d.safeAreaInsets) return;
+    let header = false;
+    try { const f = window.frameElement, h = f && f.previousElementSibling; header = !!(h && h.classList.contains('header')); } catch (x) {}
+    const r = document.documentElement.style, i = d.safeAreaInsets;
+    r.setProperty('--sa-top', header ? '0px' : v(i.top)); r.setProperty('--sa-bottom', v(i.bottom));
+    r.setProperty('--sa-left', v(i.left)); r.setProperty('--sa-right', v(i.right));
+  });
+  try { window.parent.postMessage({ type: 'home-assistant/subscribe-properties', handleSafeArea: true }, '*'); } catch (x) {}
+})();
+</script>
+<script type="module">
+import * as THREE from './vendor/three.bundle.js';
+const { OrbitControls, TransformControls, STLLoader, OBJLoader, ThreeMFLoader, mergeVertices, mergeGeometries, zipSync, strToU8 } = THREE;
+
+// ---------------------------------------------------------------------------------------------------------------
+// The plate: models on the printer's bed, moved with your fingers, sliced by Home Mind Slicer (OrcaSlicer).
+// Everything here stays on this phone until Slice; the plate is kept in this browser between visits.
+// ---------------------------------------------------------------------------------------------------------------
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const t = await r.text();
+  try { return JSON.parse(t); } catch (e) { return { error: r.ok ? 'unexpected answer' : `${r.status} ${t.slice(0, 120)}` }; }
+}
+let TOASTT = 0;
+function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.remove('hide'); clearTimeout(TOASTT); TOASTT = setTimeout(() => t.classList.add('hide'), ms); }
+const minutes = s => s == null ? '' : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : `${Math.max(1, Math.round(s / 60))} min`;
+const DEFAULT_COLOURS = ['#f2f2f2', '#2b2b2b', '#e53935', '#1e88e5'];
+
+// --- settings: printer profiles, the filament in each slot, the slot colours --------------------------------------
+const SET = Object.assign({ machine: '', process: '', fils: [], supports: false, infill: '' }, JSON.parse(localStorage.getItem('hm_plate_settings') || '{}'));
+let PROF = null, PRINTER = {}, HEADS = [];
+const saveSettings = () => localStorage.setItem('hm_plate_settings', JSON.stringify(SET));
+const mach = () => ((PROF && PROF.machines) || []).find(m => m.name === SET.machine) || {};
+const slots = () => Math.max(1, mach().extruders || 4);
+function slotColour(i) {
+  const h = HEADS[i];
+  if (h && h.colour) return h.colour;
+  return DEFAULT_COLOURS[i % DEFAULT_COLOURS.length];
+}
+function fixSettings() {
+  const ms = (PROF && PROF.machines) || [];
+  if (!ms.length) return;
+  if (!ms.some(m => m.name === SET.machine)) SET.machine = (ms.find(m => /0\.4/.test(m.name)) || ms[0]).name;
+  const m = mach();
+  if (!(m.processes || []).includes(SET.process)) SET.process = m.default_process || (m.processes || [])[0] || '';
+  const names = (m.filaments || []).map(f => f.name), dflt = names.find(n => /PLA Basic/.test(n)) || names[0];
+  for (let i = 0; i < slots(); i++) if (!names.includes(SET.fils[i])) SET.fils[i] = dflt;
+  SET.fils.length = slots();
+  saveSettings();
+}
+
+// --- the 3D view -----------------------------------------------------------------------------------------------
+const view = $('#view');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+view.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+scene.background = new THREE.Color(dark ? 0x12161e : 0xf5f7fa);
+const camera = new THREE.PerspectiveCamera(38, 1, 1, 5000);
+camera.up.set(0, 0, 1);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8890a0, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-120, -200, 300); scene.add(sun);
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.enableDamping = true; orbit.dampingFactor = 0.12; orbit.screenSpacePanning = true; orbit.maxPolarAngle = Math.PI * 0.49;
+orbit.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+const tc = new TransformControls(camera, renderer.domElement);
+tc.setSize(1.25);
+scene.add(tc.getHelper());
+tc.addEventListener('dragging-changed', e => { orbit.enabled = !e.value; if (!e.value && SEL) { settle(SEL); changed(); } });
+tc.addEventListener('objectChange', () => { if (SEL && tc.mode !== 'translate') dropToBed(SEL); });
+
+let BED = [0, 0, 220, 220], HEIGHT = 220;
+const bedGroup = new THREE.Group(); scene.add(bedGroup);
+function drawBed() {
+  bedGroup.clear();
+  const [x0, y0, x1, y1] = BED, w = x1 - x0, d = y1 - y0;
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(w + 8, d + 8, 2), new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: .85 }));
+  plate.position.set(x0 + w / 2, y0 + d / 2, -1.02); bedGroup.add(plate);
+  const pts = [];
+  for (let x = x0; x <= x1 + .01; x += 10) pts.push(x, y0, 0, x, y1, 0);
+  for (let y = y0; y <= y1 + .01; y += 10) pts.push(x0, y, 0, x1, y, 0);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  bedGroup.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x3c424c })));
+  const edge = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x0, y0, .05), new THREE.Vector3(x1, y0, .05), new THREE.Vector3(x1, y1, .05), new THREE.Vector3(x0, y1, .05), new THREE.Vector3(x0, y0, .05)]);
+  bedGroup.add(new THREE.Line(edge, new THREE.LineBasicMaterial({ color: 0x9aa3b0 })));
+  const ax = new THREE.BufferGeometry(); ax.setAttribute('position', new THREE.Float32BufferAttribute([x0, y0, .1, x0 + 25, y0, .1], 3));
+  bedGroup.add(new THREE.Line(ax, new THREE.LineBasicMaterial({ color: 0xe53935 })));
+  const ay = new THREE.BufferGeometry(); ay.setAttribute('position', new THREE.Float32BufferAttribute([x0, y0, .1, x0, y0 + 25, .1], 3));
+  bedGroup.add(new THREE.Line(ay, new THREE.LineBasicMaterial({ color: 0x43a047 })));
+}
+function homeView() {
+  const [x0, y0, x1, y1] = BED, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, size = Math.max(x1 - x0, y1 - y0);
+  const portrait = innerHeight > innerWidth, dist = size * (portrait ? 2.6 : 1.55);
+  orbit.target.set(cx, cy, 0);
+  camera.position.set(cx, cy - dist * .72, dist * .62);
+  orbit.update();
+}
+function resize() {
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', () => { resize(); });
+resize(); drawBed(); homeView();
+renderer.setAnimationLoop(() => { orbit.update(); renderer.render(scene, camera); });
+
+// --- objects on the plate --------------------------------------------------------------------------------------
+const objects = [];      // THREE.Mesh, userData: { name, src, part, fil }
+let SEL = null, MODE = 'translate', FLAT = false;
+function material(fil) {
+  return new THREE.MeshStandardMaterial({ color: new THREE.Color(slotColour(fil - 1)), roughness: .55, metalness: .05 });
+}
+function paint(o) {
+  const out = outside(o);
+  o.material.color.set(slotColour(o.userData.fil - 1));
+  o.material.emissive.set(out ? 0x7a1500 : o === SEL ? 0x2a3a66 : 0x000000);
+}
+function outside(o) {
+  const b = new THREE.Box3().setFromObject(o), [x0, y0, x1, y1] = BED, e = .01;
+  return b.min.x < x0 - e || b.min.y < y0 - e || b.max.x > x1 + e || b.max.y > y1 + e || b.max.z > HEIGHT + e;
+}
+function dropToBed(o) { o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o); o.position.z -= b.min.z; o.updateMatrixWorld(true); }
+function settle(o) { dropToBed(o); objects.forEach(paint); }
+function select(o) {
+  SEL = o || null;
+  if (SEL && !PREVIEW) tc.attach(SEL); else tc.detach();
+  objects.forEach(paint); ui();
+}
+function geometryFrom(obj3d) {
+  // every mesh under obj3d, in obj3d's frame, as one position-only geometry
+  const parts = [];
+  obj3d.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(obj3d.matrixWorld).invert();
+  obj3d.traverse(m => {
+    if (!m.isMesh || !m.geometry || !m.geometry.attributes.position) return;
+    let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    for (const k of Object.keys(g.attributes)) if (k !== 'position') g.deleteAttribute(k);
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+    parts.push(g);
+  });
+  if (!parts.length) return null;
+  return parts.length === 1 ? parts[0] : mergeGeometries(parts, false);
+}
+function centred(g) {
+  g.computeBoundingBox();
+  const b = g.boundingBox;
+  g.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -b.min.z);
+  g.computeVertexNormals(); g.computeBoundingBox(); g.computeBoundingSphere();
+  return g;
+}
+function addObject(g, data, matrix) {
+  const o = new THREE.Mesh(g, material(data.fil || 1));
+  o.userData = Object.assign({ fil: 1 }, data);
+  if (matrix) { new THREE.Matrix4().fromArray(matrix).decompose(o.position, o.quaternion, o.scale); }
+  scene.add(o); objects.push(o);
+  if (!matrix) { const [x0, y0, x1, y1] = BED; o.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0); place(o); }
+  o.updateMatrixWorld(true); paint(o);
+  return o;
+}
+function place(o) {
+  // a free spot: try a spiral of positions around the middle of the bed, else leave it in the middle
+  const [x0, y0, x1, y1] = BED, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const others = objects.filter(x => x !== o).map(x => new THREE.Box3().setFromObject(x));
+  for (let r = 0; r < Math.max(x1 - x0, y1 - y0); r += 8) {
+    for (let a = 0; a < (r ? 16 : 1); a++) {
+      o.position.set(cx + r * Math.cos(a * Math.PI / 8), cy + r * Math.sin(a * Math.PI / 8), 0);
+      dropToBed(o);
+      const b = new THREE.Box3().setFromObject(o).expandByScalar(3);
+      if (!outside(o) && !others.some(x => x.intersectsBox(b))) return;
+    }
+  }
+  o.position.set(cx, cy, 0); dropToBed(o);
+}
+function arrange() {
+  if (!objects.length) return;
+  const gap = 6, [x0, y0, x1, y1] = BED, W = x1 - x0, D = y1 - y0;
+  const items = objects.map(o => { dropToBed(o); const b = new THREE.Box3().setFromObject(o); return { o, b, w: b.max.x - b.min.x, d: b.max.y - b.min.y }; })
+    .sort((a, b) => b.d - a.d || b.w - a.w);
+  // shelves: rows left to right, then the next row behind
+  const rows = []; let row = { items: [], w: 0, d: 0 };
+  for (const it of items) {
+    if (row.items.length && row.w + gap + it.w > W) { rows.push(row); row = { items: [], w: 0, d: 0 }; }
+    row.w += (row.items.length ? gap : 0) + it.w; row.d = Math.max(row.d, it.d); row.items.push(it);
+  }
+  rows.push(row);
+  const total = rows.reduce((s, r) => s + r.d, 0) + gap * (rows.length - 1);
+  let y = y0 + Math.max(0, (D - total) / 2);
+  for (const r of rows) {
+    let x = x0 + Math.max(0, (W - r.w) / 2);
+    for (const it of r.items) {
+      it.o.position.x += x - it.b.min.x; it.o.position.y += y + (r.d - it.d) / 2 - it.b.min.y;
+      it.o.updateMatrixWorld(true); x += it.w + gap;
+    }
+    y += r.d + gap;
+  }
+  objects.forEach(paint);
+  if (total > D || rows.some(r => r.w > W)) toast('Not everything fits on the plate. Scale something down or take one off.');
+  changed();
+}
+function layFlat(hit) {
+  const o = hit.object, n = hit.face.normal.clone().transformDirection(o.matrixWorld).normalize();
+  const q = new THREE.Quaternion().setFromUnitVectors(n, new THREE.Vector3(0, 0, -1));
+  o.quaternion.premultiply(q); o.updateMatrixWorld(true);
+  const before = o.position.clone(); dropToBed(o); o.position.x = before.x; o.position.y = before.y;
+  settle(o); changed();
+}
+
+// --- loading models (from this phone, or the slicer's Models folder) --------------------------------------------
+const DB = new Promise(res => { const r = indexedDB.open('hm_plate', 1); r.onupgradeneeded = () => r.result.createObjectStore('files'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); });
+async function dbPut(id, val) { const db = await DB; if (!db) return; await new Promise(r => { const t = db.transaction('files', 'readwrite'); t.objectStore('files').put(val, id); t.oncomplete = r; t.onerror = r; }); }
+async function dbGet(id) { const db = await DB; if (!db) return null; return new Promise(r => { const q = db.transaction('files').objectStore('files').get(id); q.onsuccess = () => r(q.result || null); q.onerror = () => r(null); }); }
+async function dbKeys() { const db = await DB; if (!db) return []; return new Promise(r => { const q = db.transaction('files').objectStore('files').getAllKeys(); q.onsuccess = () => r(q.result || []); q.onerror = () => r([]); }); }
+async function dbDel(id) { const db = await DB; if (!db) return; await new Promise(r => { const t = db.transaction('files', 'readwrite'); t.objectStore('files').delete(id); t.oncomplete = r; t.onerror = r; }); }
+
+function parseModel(name, buf) {
+  // -> [{ geometry, name }]; one per object in the file
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  if (ext === 'stl') return [{ geometry: centred(new STLLoader().parse(buf)), name }];
+  if (ext === 'obj') {
+    const g = geometryFrom(new OBJLoader().parse(new TextDecoder().decode(buf)));
+    if (!g) throw new Error('no shapes in that OBJ file');
+    return [{ geometry: centred(g), name }];
+  }
+  if (ext === '3mf') {
+    const grp = new ThreeMFLoader().parse(buf), out = [];
+    grp.updateMatrixWorld(true);
+    for (const item of grp.children) {
+      const g = geometryFrom(item);
+      if (!g) continue;
+      // keep the item's own placement out: each object starts in a free spot, the file's rotation and scale kept
+      item.updateMatrixWorld(true);
+      const m = new THREE.Matrix4().copy(item.matrixWorld); m.setPosition(0, 0, 0); g.applyMatrix4(m);
+      out.push({ geometry: centred(g), name: item.name || name });
+    }
+    if (!out.length) throw new Error('no objects in that 3MF file');
+    return out;
+  }
+  throw new Error(`the plate takes STL, 3MF and OBJ files; ${ext.toUpperCase() || 'this file'} opens in the full slicer`);
+}
+async function loadFile(name, buf) {
+  let parts;
+  try { parts = parseModel(name, buf); } catch (e) { toast(`${name}: ${e.message || e}`); return; }
+  const src = 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  await dbPut(src, { name, buf });
+  let last = null;
+  parts.forEach((p, i) => { last = addObject(p.geometry, { name: parts.length > 1 ? (p.name || `${name} ${i + 1}`) : name, src, part: i, fil: 1 }); });
+  if (/\.3mf$/i.test(name)) toast('Painted colours and settings saved in a 3MF open in the full slicer; here each object gets one filament.', 4200);
+  select(last); changed();
+}
+$('#file').addEventListener('change', async e => {
+  const fs = [...e.target.files]; e.target.value = ''; closeSheet();
+  for (const f of fs) { toast(`Opening ${f.name}…`, 60000); await loadFile(f.name, await f.arrayBuffer()); }
+  $('#toast').classList.add('hide');
+});
+async function loadSaved(name) {
+  closeSheet(); toast(`Opening ${name}…`, 60000);
+  const r = await fetch('api/print/slicer/model/' + encodeURIComponent(name));
+  if (!r.ok) { let j = {}; try { j = await r.json(); } catch (e) {} toast(j.error || `Couldn't open ${name}`); return; }
+  await loadFile(name, await r.arrayBuffer()); $('#toast').classList.add('hide');
+}
+
+// --- keeping the plate between visits ---------------------------------------------------------------------------
+let SAVET = 0;
+function changed() {
+  resetSlice(); ui();
+  clearTimeout(SAVET);
+  SAVET = setTimeout(async () => {
+    objects.forEach(o => o.updateMatrix());
+    localStorage.setItem('hm_plate', JSON.stringify(objects.map(o => ({ src: o.userData.src, part: o.userData.part, name: o.userData.name, fil: o.userData.fil, m: o.matrix.toArray() }))));
+    const used = new Set(objects.map(o => o.userData.src));
+    for (const k of await dbKeys()) if (!used.has(k)) dbDel(k);
+  }, 400);
+}
+async function restore() {
+  let saved = [];
+  try { saved = JSON.parse(localStorage.getItem('hm_plate') || '[]'); } catch (e) {}
+  const cache = {};
+  for (const s of saved) {
+    if (!(s.src in cache)) {
+      const f = await dbGet(s.src);
+      try { cache[s.src] = f ? parseModel(f.name, f.buf) : null; } catch (e) { cache[s.src] = null; }
+    }
+    const parts = cache[s.src], p = parts && parts[s.part || 0];
+    if (p) addObject(s.part && parts.length > 1 ? p.geometry : p.geometry.clone(), { name: s.name, src: s.src, part: s.part || 0, fil: s.fil || 1 }, s.m);
+  }
+  ui();
+}
+
+// --- tapping: select, lay flat, double-tap to see the whole plate --------------------------------------------
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+let down = null, lastTap = 0;
+renderer.domElement.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now(), n: (down && down.n || 0) + 1 }; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!down) return;
+  const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = performance.now() - down.t; down = null;
+  if (moved > 8 || dt > 450 || tc.dragging || PREVIEW) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  ptr.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  const hit = ray.intersectObjects(objects, false)[0];
+  if (FLAT) {
+    if (hit) { layFlat(hit); select(hit.object); }
+    setFlat(false); return;
+  }
+  if (hit) { select(hit.object); return; }
+  const now = performance.now();
+  if (now - lastTap < 350) homeView();
+  lastTap = now;
+  if (!tc.axis) select(null);
+});
+function setFlat(on) { FLAT = on; $('#b_flat').classList.toggle('on', on); if (on) toast('Tap the face to put down on the plate'); }
+
+// --- the bars ---------------------------------------------------------------------------------------------------
+function ui() {
+  const n = objects.length;
+  $('#count').textContent = `${n} object${n === 1 ? '' : 's'}`;
+  $('#hint').classList.toggle('hide', n > 0);
+  for (const id of ['#b_dup', '#b_del']) $(id).disabled = !SEL;
+  for (const id of ['#b_arrange', '#b_flat', '#b_fil']) $(id).disabled = !n;
+  for (const m of ['translate', 'rotate', 'scale']) { $('#m_' + m).classList.toggle('on', MODE === m); $('#m_' + m).disabled = !SEL || PREVIEW; }
+  $('#m_layers').disabled = !GC; $('#m_layers').classList.toggle('on', !!PREVIEW);
+  const go = $('#go');
+  if (JOB && JOB.state === 'slicing') { go.disabled = true; go.textContent = 'Slicing…'; }
+  else if (JOB && JOB.state === 'done') { go.disabled = SENDING; go.textContent = JOB.sent ? 'Start…' : SENDING ? 'Sending…' : 'Send to printer'; }
+  else { go.disabled = !n || !PROF; go.textContent = 'Slice'; }
+  const r = JOB && JOB.result;
+  $('#info').textContent = JOB && JOB.state === 'slicing' ? 'Slicing on Home Mind…' : r ? `${minutes(r.time_s)} · ${r.total_g ?? '–'} g` : objects.some(outside) ? 'Something is off the plate' : '';
+}
+function setMode(m) {
+  if (MODE === m && SEL) { valuesSheet(m); return; }    // a second tap: type the numbers
+  MODE = m; tc.setMode(m); tc.showZ = m !== 'translate'; ui();
+}
+['translate', 'rotate', 'scale'].forEach(m => $('#m_' + m).addEventListener('click', () => setMode(m)));
+tc.setMode('translate'); tc.showZ = false;
+
+$('#b_add').addEventListener('click', addSheet);
+$('#b_menu').addEventListener('click', menuSheet);
+$('#b_set').addEventListener('click', settingsSheet);
+$('#b_fil').addEventListener('click', filamentSheet);
+$('#b_arrange').addEventListener('click', arrange);
+$('#b_flat').addEventListener('click', () => setFlat(!FLAT));
+$('#b_dup').addEventListener('click', () => {
+  if (!SEL) return;
+  const o = addObject(SEL.geometry, Object.assign({}, SEL.userData), null);
+  o.quaternion.copy(SEL.quaternion); o.scale.copy(SEL.scale); place(o); select(o); changed();
+});
+$('#b_del').addEventListener('click', () => {
+  if (!SEL) return;
+  const o = SEL; select(null); scene.remove(o); objects.splice(objects.indexOf(o), 1); changed();
+});
+$('#go').addEventListener('click', () => {
+  if (JOB && JOB.state === 'done') return JOB.sent ? startOnPrinter() : send();
+  slice();
+});
+
+// --- sheets ------------------------------------------------------------------------------------------------------
+function openSheet(html) { $('#sheet_body').innerHTML = html; $('#sheet').classList.remove('hide'); $('#shade').classList.remove('hide'); $('#sheet').scrollTop = 0; }
+function closeSheet() { $('#sheet').classList.add('hide'); $('#shade').classList.add('hide'); }
+$('#shade').addEventListener('click', closeSheet);
+const icon = (bg, txt, fg) => `<span class="dot" style="background:${esc(bg)};color:${esc(fg || '#fff')}">${txt}</span>`;
+async function addSheet() {
+  openSheet(`<h3>Add a model</h3><button class="item" id="s_phone">${icon('var(--acc)', '+')}<span>From this phone<small>STL, 3MF or OBJ</small></span></button><div id="s_saved"><div class="item"><span class="mute">Looking in the Models folder…</span></div></div>`);
+  $('#s_phone').onclick = () => $('#file').click();
+  const d = await api('api/print/slicer/files');
+  const ms = ((d.files || {}).models || []).filter(f => /\.(stl|3mf|obj)$/i.test(f.name));
+  const box = $('#s_saved'); if (!box) return;
+  box.innerHTML = d.error ? `<div class="item"><span>${esc(d.error)}</span></div>` : ms.length
+    ? ms.slice(0, 40).map((f, i) => `<button class="item" data-i="${i}">${icon('#8a94a6', '▦')}<span>${esc(f.name)}<small>Models folder · ${(f.bytes / 1048576).toFixed(1)} MB</small></span></button>`).join('')
+    : `<div class="item"><span><small>The slicer's Models folder has no STL, 3MF or OBJ files yet.</small></span></div>`;
+  box.querySelectorAll('button[data-i]').forEach(b => b.onclick = () => loadSaved(ms[+b.dataset.i].name));
+}
+function filamentSheet() {
+  const who = SEL ? esc(SEL.userData.name) : 'every object';
+  const cur = SEL ? SEL.userData.fil : 0;
+  const names = i => esc(String(SET.fils[i] || 'Filament').replace(/ @.*$/, ''));
+  openSheet(`<h3>Filament for ${who}</h3>` + Array.from({ length: slots() }, (_, i) => {
+    const c = slotColour(i), light = new THREE.Color(c).getHSL({}).l > .6;
+    return `<button class="item ${cur === i + 1 ? 'on' : ''}" data-f="${i + 1}">${icon(c, i + 1, light ? '#222' : '#fff')}<span>Filament ${i + 1}<small>${names(i)}${HEADS[i] && HEADS[i].material ? ' · loaded: ' + esc(HEADS[i].material) : ''}</small></span></button>`;
+  }).join('') + `<div class="mute" style="font-size:12px;margin-top:8px;color:var(--mute)">Change what each filament is under Print settings.</div>`);
+  $('#sheet_body').querySelectorAll('[data-f]').forEach(b => b.onclick = () => {
+    const f = +b.dataset.f;
+    (SEL ? [SEL] : objects).forEach(o => { o.userData.fil = f; paint(o); });
+    closeSheet(); changed();
+  });
+}
+function settingsSheet() {
+  if (!PROF) { openSheet(`<h3>Print settings</h3><div class="item"><span>${esc(PROF_ERR || 'Loading the printer\'s profiles…')}</span></div>`); return; }
+  const m = mach(), ms = PROF.machines || [];
+  const opt = (v, sel, label) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(label || v)}</option>`;
+  openSheet(`<h3>Print settings</h3>
+    <div class="row"><label for="s_m">Nozzle</label><select id="s_m">${ms.map(x => opt(x.name, SET.machine, x.nozzle ? x.nozzle + ' mm' : x.name)).join('')}</select></div>
+    <div class="row"><label for="s_p">Quality</label><select id="s_p">${(m.processes || []).map(p => opt(p, SET.process, p.replace(/ @.*$/, ''))).join('')}</select></div>
+    ${Array.from({ length: slots() }, (_, i) => `<div class="row"><label for="s_f${i}">${icon(slotColour(i), i + 1, '#fff')} Filament ${i + 1}</label><select id="s_f${i}">${(m.filaments || []).map(f => opt(f.name, SET.fils[i], f.name.replace(/ @.*$/, ''))).join('')}</select></div>`).join('')}
+    <div class="row"><label for="s_sup">Supports</label><input type="checkbox" id="s_sup" ${SET.supports ? 'checked' : ''} style="width:22px;height:22px"></div>
+    <div class="row"><label for="s_inf">Infill</label><input type="number" id="s_inf" min="0" max="100" placeholder="the quality's own" value="${esc(SET.infill)}"><span style="color:var(--mute)">%</span></div>
+    <div class="btnrow"><button class="btn go" id="s_ok">Done</button></div>`);
+  $('#s_m').onchange = () => { SET.machine = $('#s_m').value; fixSettings(); applyMachine(); settingsSheet(); };
+  $('#s_ok').onclick = () => {
+    SET.process = $('#s_p').value;
+    for (let i = 0; i < slots(); i++) SET.fils[i] = $('#s_f' + i).value;
+    SET.supports = $('#s_sup').checked;
+    const inf = $('#s_inf').value.trim(); SET.infill = /^\d{1,3}$/.test(inf) && +inf <= 100 ? inf : '';
+    saveSettings(); objects.forEach(paint); closeSheet(); resetSlice(); ui();
+  };
+}
+function menuSheet() {
+  openSheet(`<h3>Plate</h3>
+    <button class="item" id="s_back">${icon('#8a94a6', '‹')}<span>Back to 3D Print<small>The printer, its files and Start</small></span></button>
+    <button class="item" id="s_full">${icon('#8a94a6', '▣')}<span>Open the full slicer<small>OrcaSlicer's own window: painting colours, every setting</small></span></button>
+    <button class="item" id="s_view">${icon('#8a94a6', '◎')}<span>See the whole plate<small>Or double-tap an empty spot</small></span></button>
+    <button class="item" id="s_clear">${icon('#d9480f', '✕')}<span>Clear the plate</span></button>
+    <div style="color:var(--mute);font-size:13px;margin-top:10px">One finger turns the view, two fingers move and zoom. Tap a model to pick it, then drag the arrows, rings or boxes; tap Move, Rotate or Scale again to type numbers.</div>`);
+  $('#s_back').onclick = () => { location.href = './'; };
+  $('#s_full').onclick = () => { const u = PRINTER.slicer_ui; if (!u) { toast('The full slicer isn\'t set up yet'); return; } try { window.top.location.href = u; } catch (e) { location.href = u; } };
+  $('#s_view').onclick = () => { closeSheet(); homeView(); };
+  $('#s_clear').onclick = () => { if (!confirm('Take every model off the plate?')) return; select(null); objects.splice(0).forEach(o => scene.remove(o)); closeSheet(); changed(); };
+}
+function valuesSheet(m) {
+  const o = SEL; if (!o) return;
+  const r = new THREE.Euler().setFromQuaternion(o.quaternion, 'XYZ'), deg = v => Math.round(THREE.MathUtils.radToDeg(v) * 10) / 10;
+  const f = (id, label, v, step) => `<div class="row"><label for="${id}">${label}</label><input type="number" id="${id}" step="${step}" value="${v}"></div>`;
+  const body = m === 'translate' ? f('v_x', 'X (mm)', o.position.x.toFixed(1), .5) + f('v_y', 'Y (mm)', o.position.y.toFixed(1), .5)
+    : m === 'rotate' ? f('v_x', 'Around X (°)', deg(r.x), 5) + f('v_y', 'Around Y (°)', deg(r.y), 5) + f('v_z', 'Around Z (°)', deg(r.z), 5)
+    : f('v_s', 'Size (%)', Math.round(o.scale.x * 1000) / 10, 5) + (() => { const b = new THREE.Box3().setFromObject(o), s = b.getSize(new THREE.Vector3()); return `<div class="row" style="color:var(--mute)">Now ${s.x.toFixed(1)} × ${s.y.toFixed(1)} × ${s.z.toFixed(1)} mm</div>`; })();
+  openSheet(`<h3>${{ translate: 'Move', rotate: 'Rotate', scale: 'Scale' }[m]} ${esc(o.userData.name)}</h3>${body}<div class="btnrow"><button class="btn" id="v_cancel">Cancel</button><button class="btn go" id="v_ok">Apply</button></div>`);
+  $('#v_cancel').onclick = closeSheet;
+  $('#v_ok').onclick = () => {
+    const n = id => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : null; };
+    if (m === 'translate') { if (n('#v_x') != null) o.position.x = n('#v_x'); if (n('#v_y') != null) o.position.y = n('#v_y'); }
+    else if (m === 'rotate') { o.quaternion.setFromEuler(new THREE.Euler(...['#v_x', '#v_y', '#v_z'].map(id => THREE.MathUtils.degToRad(n(id) || 0)), 'XYZ')); }
+    else { const s = n('#v_s'); if (s && s > 0) o.scale.setScalar(s / 100); }
+    o.updateMatrixWorld(true); settle(o); closeSheet(); changed();
+  };
+}
+
+// --- slicing: the plate as an OrcaSlicer 3MF, sliced by Home Mind Slicer ---------------------------------------
+let JOB = null, SENDING = false, GC = null, PREVIEW = null, PROF_ERR = '';
+function resetSlice() { JOB = null; SENDING = false; GC = null; if (PREVIEW) showPreview(false); }
+function plate3mf() {
+  const num = v => { const s = v.toFixed(4); return s.indexOf('.') >= 0 ? s.replace(/0+$/, '').replace(/\.$/, '') : s; };
+  const objs = [], items = [], settings = [], inst = [];
+  objects.forEach((o, i) => {
+    const id = i + 1;
+    o.updateMatrixWorld(true);
+    let g = o.geometry.clone(); g.applyMatrix4(o.matrixWorld);
+    // OrcaSlicer's command line reads a 3MF from another app as laid out on its default 200 mm bed and moves it by the
+    // difference between that bed's centre and the printer's (28 mm on the Creator 5's 256 mm bed), so the plate is
+    // written that much the other way and comes out where it was put
+    g.translate(100 - (BED[0] + BED[2]) / 2, 100 - (BED[1] + BED[3]) / 2, 0);
+    for (const k of Object.keys(g.attributes)) if (k !== 'position') g.deleteAttribute(k);
+    g = mergeVertices(g, 1e-4);
+    const p = g.attributes.position.array, idx = g.index ? g.index.array : null;
+    const vs = new Array(p.length / 3), n = idx ? idx.length / 3 : p.length / 9, ts = new Array(n);
+    for (let k = 0; k < vs.length; k++) vs[k] = `<vertex x="${num(p[3 * k])}" y="${num(p[3 * k + 1])}" z="${num(p[3 * k + 2])}"/>`;
+    for (let k = 0; k < n; k++) { const a = idx ? idx[3 * k] : 3 * k, b = idx ? idx[3 * k + 1] : 3 * k + 1, c = idx ? idx[3 * k + 2] : 3 * k + 2; ts[k] = `<triangle v1="${a}" v2="${b}" v3="${c}"/>`; }
+    const name = esc(o.userData.name || `object ${id}`);
+    objs.push(`<object id="${id}" type="model" name="${name}"><mesh><vertices>${vs.join('')}</vertices><triangles>${ts.join('')}</triangles></mesh></object>`);
+    items.push(`<item objectid="${id}" transform="1 0 0 0 1 0 0 0 1 0 0 0" printable="1"/>`);
+    settings.push(`<object id="${id}"><metadata key="name" value="${name}"/><metadata key="extruder" value="${o.userData.fil}"/><part id="${id}" subtype="normal_part"><metadata key="name" value="${name}"/><metadata key="extruder" value="${o.userData.fil}"/></part></object>`);
+    inst.push(`<model_instance><metadata key="object_id" value="${id}"/><metadata key="instance_id" value="0"/><metadata key="identify_id" value="${100 + id}"/></model_instance>`);
+  });
+  const model = '<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021">'
+    + '<metadata name="Application">OrcaSlicer-02.05.03</metadata><metadata name="BambuStudio:3mfVersion">1</metadata>'
+    + `<resources>${objs.join('')}</resources><build>${items.join('')}</build></model>`;
+  const config = `<?xml version="1.0" encoding="UTF-8"?><config>${settings.join('')}<plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value=""/>${inst.join('')}</plate></config>`;
+  return zipSync({
+    '[Content_Types].xml': strToU8('<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>'),
+    '_rels/.rels': strToU8('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'),
+    '3D/3dmodel.model': strToU8(model),
+    'Metadata/model_settings.config': strToU8(config),
+  }, { level: 6 });
+}
+function plateName() {
+  const first = (objects[0] && objects[0].userData.name || 'plate').replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9 _-]+/g, '').trim().slice(0, 40) || 'plate';
+  return (objects.length > 1 ? `${first} and ${objects.length - 1} more` : first) + '.3mf';
+}
+async function slice() {
+  if (!objects.length || !PROF) return;
+  if (objects.some(outside)) { toast('Move or scale the red objects onto the plate first'); return; }
+  select(null);
+  const used = Math.max(...objects.map(o => o.userData.fil));
+  const q = new URLSearchParams({ name: plateName(), machine: SET.machine, process: SET.process, filaments: SET.fils.slice(0, used).join('|'), supports: SET.supports ? '1' : '0' });
+  if (SET.infill) q.set('infill', SET.infill);
+  JOB = { state: 'slicing' }; ui();
+  let body;
+  try { body = plate3mf(); } catch (e) { JOB = null; ui(); toast('Couldn\'t pack the plate: ' + (e.message || e)); return; }
+  let j;
+  try {
+    const r = await fetch('api/print/slice?' + q, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body });
+    j = await r.json();
+  } catch (e) { j = { error: 'Home Mind didn\'t answer' }; }
+  if (j.error) { JOB = null; ui(); toast(j.error, 5000); return; }
+  JOB = j; poll();
+}
+async function poll() {
+  if (!JOB || !JOB.id) return;
+  const j = await api('api/print/job/' + JOB.id);
+  if (!JOB || JOB.id !== j.id) return;
+  JOB = j;
+  if (j.state === 'slicing') { ui(); setTimeout(poll, 2000); return; }
+  if (j.state !== 'done') { const e = j.error || 'The slice failed.'; JOB = null; ui(); toast(e, 6000); return; }
+  ui(); loadGcode();
+}
+async function send() {
+  SENDING = true; ui();
+  const d = await api('api/print/job/' + JOB.id + '/send', {});
+  SENDING = false;
+  if (d.error) { ui(); toast(d.error, 5000); return; }
+  JOB.sent = d.sent; ui(); toast(`${d.sent} is on the printer. Start asks which head each filament uses.`, 4000);
+}
+function startOnPrinter() {
+  const r = JOB.result || {};
+  sessionStorage.setItem('hm_print_start', JSON.stringify({ name: JOB.sent, tools: r.tools, filament_type: r.filament_type, filament_colour: r.filament_colour }));
+  location.href = './';
+}
+
+// --- the layer view: the sliced G-code, drawn layer by layer ----------------------------------------------------
+const WORKER = `onmessage = e => {
+  const text = e.data, MAX = 3000000;
+  let x = 0, y = 0, z = 0, ev = 0, rel = true, absXY = true, tool = 0, segs = 0;
+  const pos = new Float32Array(MAX * 6), tl = new Uint8Array(MAX), ends = [], zs = [];
+  let layerZ = -1, i = 0, n = text.length;
+  while (i < n) {
+    let j = text.indexOf('\\n', i); if (j < 0) j = n;
+    const c0 = text.charCodeAt(i);
+    if (c0 === 59) {          // ; comment
+      if (text.startsWith(';LAYER_CHANGE', i) || text.startsWith(';LAYER:', i)) { if (segs) { ends.push(segs); zs.push(layerZ); } }
+    } else if (c0 === 71 || c0 === 77 || c0 === 84) {   // G, M, T
+      let line = text.slice(i, j); const k = line.indexOf(';'); if (k >= 0) line = line.slice(0, k);
+      const w = line.trim().split(/\\s+/), cmd = w[0];
+      if (cmd === 'G1' || cmd === 'G0' || cmd === 'G2' || cmd === 'G3') {
+        let nx = x, ny = y, nz = z, de = null;
+        for (let q = 1; q < w.length; q++) {
+          const a = w[q].charCodeAt(0), v = parseFloat(w[q].slice(1));
+          if (!isFinite(v)) continue;
+          if (a === 88) nx = absXY ? v : x + v; else if (a === 89) ny = absXY ? v : y + v; else if (a === 90) nz = absXY ? v : z + v;
+          else if (a === 69) { de = rel ? v : v - ev; ev = rel ? ev : v; }
+        }
+        if (de !== null && de > 0 && cmd !== 'G0' && (nx !== x || ny !== y) && segs < MAX) {
+          if (layerZ < 0) layerZ = nz;
+          const o = segs * 6; pos[o] = x; pos[o + 1] = y; pos[o + 2] = nz; pos[o + 3] = nx; pos[o + 4] = ny; pos[o + 5] = nz; tl[segs] = tool; segs++;
+          layerZ = nz;
+        }
+        x = nx; y = ny; z = nz;
+      } else if (cmd === 'G90') absXY = true; else if (cmd === 'G91') absXY = false;
+      else if (cmd === 'M82') rel = false; else if (cmd === 'M83') rel = true;
+      else if (cmd === 'G92') { for (let q = 1; q < w.length; q++) if (w[q][0] === 'E') ev = parseFloat(w[q].slice(1)) || 0; }
+      else if (cmd[0] === 'T' && /^T\\d$/.test(cmd)) tool = +cmd[1];
+    }
+    i = j + 1;
+  }
+  if (!ends.length || ends[ends.length - 1] !== segs) { ends.push(segs); zs.push(layerZ); }
+  const out = pos.slice(0, segs * 6), tools = tl.slice(0, segs), e2 = Uint32Array.from(ends.filter((v, k) => k === 0 || v !== ends[k - 1]));
+  postMessage({ pos: out, tools, ends: e2, zs, segs, capped: segs >= MAX }, [out.buffer, tools.buffer, e2.buffer]);
+};`;
+let LINES = null;
+async function loadGcode() {
+  const id = JOB && JOB.id; if (!id) return;
+  $('#info').textContent += ' · loading layers…';
+  let text;
+  try { const r = await fetch('api/print/job/' + id + '/gcode'); if (!r.ok) throw 0; text = await r.text(); } catch (e) { ui(); return; }
+  const w = new Worker(URL.createObjectURL(new Blob([WORKER], { type: 'text/javascript' })));
+  w.onmessage = e => {
+    w.terminate();
+    if (!JOB || JOB.id !== id) return;
+    GC = e.data; ui(); showPreview(true);
+    if (GC.capped) toast('A big print: the layer view leaves some lines out');
+  };
+  w.postMessage(text);
+}
+function showPreview(on) {
+  if (LINES) { scene.remove(LINES); LINES.geometry.dispose(); LINES = null; }
+  PREVIEW = on && GC ? true : null;
+  objects.forEach(o => o.visible = !PREVIEW);
+  $('#layers').classList.toggle('hide', !PREVIEW);
+  if (PREVIEW) {
+    tc.detach();
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(GC.pos, 3));
+    const col = new Float32Array(GC.segs * 6), cs = Array.from({ length: 8 }, (_, i) => new THREE.Color(slotColour(i % slots())));
+    for (let s = 0; s < GC.segs; s++) { const c = cs[GC.tools[s] % 8], o = s * 6; col[o] = col[o + 3] = c.r; col[o + 1] = col[o + 4] = c.g; col[o + 2] = col[o + 5] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    LINES = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true }));
+    scene.add(LINES);
+    const L = GC.ends.length; $('#l_range').max = L; $('#l_range').value = L; layer(L);
+  } else if (SEL) tc.attach(SEL);
+  ui();
+}
+function layer(n) {
+  if (!GC || !LINES) return;
+  n = Math.max(1, Math.min(GC.ends.length, n)); $('#l_range').value = n;
+  LINES.geometry.setDrawRange(0, GC.ends[n - 1] * 2);
+  const z = GC.zs[n - 1]; $('#l_n').textContent = `${n}/${GC.ends.length}` + (z >= 0 ? `\n${z.toFixed(2)} mm` : '');
+}
+$('#l_range').addEventListener('input', e => layer(+e.target.value));
+$('#l_up').addEventListener('click', () => layer(+$('#l_range').value + 1));
+$('#l_down').addEventListener('click', () => layer(+$('#l_range').value - 1));
+$('#m_layers').addEventListener('click', () => showPreview(!PREVIEW));
+
+// --- start ------------------------------------------------------------------------------------------------------
+function applyMachine() {
+  const m = mach();
+  if (m.bed && m.bed.length === 4) BED = m.bed;
+  if (m.height) HEIGHT = m.height;
+  drawBed(); objects.forEach(paint);
+}
+(async () => {
+  ui();
+  const [sl, pr] = await Promise.all([api('api/print/slicer'), api('api/print')]);
+  PRINTER = (pr && pr.settings) || {}; HEADS = ((pr && pr.printer) || {}).heads || [];
+  if (sl.error) { PROF_ERR = sl.error; toast(sl.error, 5000); }
+  else { PROF = sl.profiles || {}; fixSettings(); applyMachine(); homeView(); }
+  await restore();
+  ui();
+  window.PLATE = { objects, arrange, select, slice, changed, setMode, layer, loadFile, homeView, state: () => ({ JOB, GC: !!GC, PREVIEW, SET, BED }) };   // for the tests
+})();
+</script>
+</body>
+</html>

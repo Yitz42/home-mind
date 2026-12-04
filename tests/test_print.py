@@ -149,6 +149,13 @@ async def s_model(req):
     return web.json_response({"saved": req.query["name"], "folder": "/share/slicer/models"})
 
 
+async def s_get_model(req):
+    n = req.match_info["name"]
+    if n not in SAVED:
+        return web.json_response({"error": "no such file"}, status=404)
+    return web.Response(body=SAVED[n])
+
+
 async def s_print(req):
     if req.match_info["name"] != "two colour.gcode":
         return web.json_response({"error": "no such file"}, status=404)
@@ -184,6 +191,7 @@ async def main():
     sa.router.add_get("/gui", s_gui)
     sa.router.add_post("/files/model", s_model)
     sa.router.add_get("/files/print/{name}", s_print)
+    sa.router.add_get("/files/model/{name}", s_get_model)
     sr, sport = await serve(sa)
     printing.PORT, printing.CAMERA_PORT = pport, cport
 
@@ -295,6 +303,20 @@ async def main():
         check("only model files go to the Models folder", False)
     except ValueError:
         check("only model files go to the Models folder", True)
+    check("the plate page gets a model back from the Models folder", await P.slicer_model("My Part.3mf") == b"PK3mf")
+    for bad_name, why in (("../x.stl", "a path"), ("run.sh", "not a model")):
+        try:
+            await P.slicer_model(bad_name)
+            check(f"plate model refuses {why}", bad_name == "../x.stl")   # ../x.stl becomes x.stl, then isn't there
+        except (ValueError, printing.PrintError):
+            check(f"plate model refuses {why}", True)
+    try:
+        await P.slicer_model("gone.stl")
+        check("a missing model says so", False)
+    except printing.PrintError as e:
+        check("a missing model says so", "isn't in" in str(e))
+    check("the layer view gets a slice's G-code", (await P.gcode(job["id"])).startswith(b"; sliced"))
+    check("no G-code for an unknown job", await P.gcode("nope") is None)
     f = await P.slicer_files()
     check("the tab sees the shared folder and the window", f["gui"]["running"] and f["files"]["prints"][0]["name"] == "two colour.gcode"
           and f["ui"].startswith("/hassio/ingress/"))

@@ -554,6 +554,9 @@
   .rc-bc { padding:8px 10px; border-radius:10px; background:var(--food-bg); border:1px solid var(--food-line); font-size:12px; margin-top:6px }
   body.simple [data-adv] { display:none !important }
   /* Home Mind's pages as Home Assistant sidebar items (0.67): Home Assistant's sidebar is the menu, so this one steps aside */
+  .pr-plate { display:flex; align-items:center; gap:12px; padding:14px 16px; margin:0 0 12px; border-radius:14px; background:var(--card); border:1px solid var(--line); color:inherit; text-decoration:none }
+  .pr-plate > span:nth-child(2) { flex:1; display:flex; flex-direction:column; gap:2px } .pr-plate .mute { font-size:12px }
+  .pr-plate-i { width:40px; height:40px; border-radius:10px; display:grid; place-items:center; background:var(--acc); color:#fff; font-size:22px }
   body.solo #nav { display:none !important } body.solo main { padding-bottom:24px }
   /* Edge to edge (0.67.1): inside Home Assistant the app draws under the phone's home bar and notch itself, so the page
      and its windows reach the bottom edge. --sa-* are the insets Home Assistant sends (0px elsewhere). */
@@ -1221,6 +1224,7 @@
     <iframe class="he-frame" id="he_frame" title="Home Assistant dashboard"></iframe>
   </div>
   <div id="h_print" class="hide">
+    <a class="pr-plate" href="plate" aria-label="Open the plate"><span class="pr-plate-i">▦</span><span><b>Plate</b><span class="mute">Add models, place them and slice, made for a phone</span></span><span aria-hidden="true">›</span></a>
     <div class="ck-grid">
       <div class="ck-card" id="pr_card">
         <div class="hrow"><h2 id="pr_title">Flashforge</h2><span class="mute" id="pr_state" style="font-size:12px"></span></div>
@@ -4935,7 +4939,7 @@ async function flOpenId(id) {
 // each showing this app; the app shows the page for the sidebar item it is under, and its own menu steps aside.
 const HOST_PAGES = { home: ['today'], fitness: ['fitness'], food: ['pantry'], health: ['health'], house: ['house', 'c'],
                      print: ['house', 'p'], files: ['files'], system: ['more'] };
-const HOST_ORDER = ['hm-home', 'hm-fitness', 'hm-food', 'hm-health', 'hm-house', 'hm-print', '*slicer', 'hm-files',
+const HOST_ORDER = ['hm-home', 'hm-fitness', 'hm-food', 'hm-health', 'hm-house', 'hm-print', 'hm-slicer', 'hm-files',
                     'hm-system', 'lovelace'];
 let HOST = null;
 function hostPage() {
@@ -4964,18 +4968,47 @@ function hostStartPage(hass) {
   let legacy = null; try { legacy = JSON.parse(window.top.localStorage.getItem('defaultPanel') || 'null'); } catch (e) {}
   return (hass.userData && hass.userData.default_panel) || (hass.systemData && hass.systemData.default_panel) || legacy || null;
 }
+// The Slicer's own item (bridge 0.4.1): put it after 3D Print once, for sidebars set up before it existed, and hide
+// the slicer app's own item. Nothing else in the sidebar changes.
+function hostWithSlicer(order, panels) {
+  if (!panels['hm-slicer']) return order;
+  const o = order.filter(k => k !== 'hm-slicer'), at = o.indexOf('hm-print');
+  o.splice(at >= 0 ? at + 1 : Math.max(0, o.indexOf('lovelace')), 0, 'hm-slicer');
+  return o;
+}
+async function hostSlicerItem(hass, mine, cur) {
+  const panels = hass.panels;
+  if ((mine && mine.slicer_item) || !panels['hm-slicer']) return;
+  const hid = (cur.hiddenPanels || []).filter(k => k !== 'hm-slicer');
+  Object.keys(panels).filter(k => /home_mind_slicer$/.test(k)).forEach(k => { if (!hid.includes(k)) hid.push(k); });
+  await hass.callWS({ type: 'frontend/set_user_data', key: 'sidebar',
+                      value: Object.assign({}, cur, { panelOrder: hostWithSlicer(cur.panelOrder || [], panels), hiddenPanels: hid }) });
+  await hass.callWS({ type: 'frontend/set_user_data', key: 'home_mind', value: Object.assign({}, mine, { slicer_item: true }) });
+}
+// Each visit, after setup: if the start page is still Home Mind's own app page (so the sidebar lists Home Mind twice),
+// make Home Mind's Home page the start page. Not after Undo.
+async function hostStartFix(hass, mine) {
+  if (!mine || mine.undone) return;
+  const start = hostStartPage(hass);
+  if (!start || start === 'hm-home' || !/_home_mind$/.test(start) || !hass.panels['hm-home']) return;
+  const core = await hass.callWS({ type: 'frontend/get_user_data', key: 'core' }).catch(() => null);
+  const c = (core && core.value) || {};
+  const value = Object.assign({}, mine, { start_before: mine.start_before || { had: 'default_panel' in c, panel: c.default_panel || null } });
+  await hass.callWS({ type: 'frontend/set_user_data', key: 'core', value: Object.assign({}, c, { default_panel: 'hm-home' }) });
+  await hass.callWS({ type: 'frontend/set_user_data', key: 'home_mind', value });
+  Object.assign(mine, value);
+}
 async function hostSidebarOnce() {
   const hass = topHass();
   if (!hass || !hass.callWS || !hass.panels || !hass.panels['hm-home']) return;   // not until the bridge has added them
   const mine = await hass.callWS({ type: 'frontend/get_user_data', key: 'home_mind' }).catch(() => null);
   if (!mine) return;
   const done = (mine.value && mine.value.sidebar) || 0;
-  if (done >= 4) return;
   const before = await hass.callWS({ type: 'frontend/get_user_data', key: 'sidebar' }).catch(() => null);
   const panels = hass.panels, cur = (before && before.value) || {};
-  const slicer = Object.keys(panels).find(k => /home_mind_slicer$/.test(k));
-  const order = done === 3 && (cur.panelOrder || []).length ? cur.panelOrder
-    : HOST_ORDER.map(k => k === '*slicer' ? slicer : k).filter(k => k && panels[k]);
+  if (done >= 4) { await hostStartFix(hass, mine.value); return hostSlicerItem(hass, mine.value, cur); }
+  const order = done === 3 && (cur.panelOrder || []).length ? hostWithSlicer(cur.panelOrder, panels)
+    : HOST_ORDER.filter(k => panels[k]);
   const keep = new Set(order);
   // set up before (sidebar 1 to 3): keep what was hidden and also hide items added since, like a new dashboard
   const hidden = new Set(done ? (cur.hiddenPanels || []).filter(k => !keep.has(k)) : []);
@@ -4987,7 +5020,7 @@ async function hostSidebarOnce() {
                       value: Object.assign({}, cur, { panelOrder: order, hiddenPanels: [...hidden] }) });
   const start = hostStartPage(hass), value = { sidebar: 4,
     before: done ? (mine.value.before || null) : (before && before.value) || null,
-    start_before: (mine.value && mine.value.start_before) || null };
+    start_before: (mine.value && mine.value.start_before) || null, slicer_item: !!panels['hm-slicer'] };
   if (start && !keep.has(start)) {
     const core = await hass.callWS({ type: 'frontend/get_user_data', key: 'core' }).catch(() => null);
     const c = (core && core.value) || {};
@@ -5002,6 +5035,7 @@ async function hostSidebarUndo() {
   const mine = await hass.callWS({ type: 'frontend/get_user_data', key: 'home_mind' }).catch(() => null);
   const before = mine && mine.value ? mine.value.before : null, sb = mine && mine.value ? mine.value.start_before : null;
   await hass.callWS({ type: 'frontend/set_user_data', key: 'sidebar', value: before || { panelOrder: [], hiddenPanels: [] } });
+  if (mine && mine.value) await hass.callWS({ type: 'frontend/set_user_data', key: 'home_mind', value: Object.assign({}, mine.value, { undone: true }) });
   if (sb) {
     const core = await hass.callWS({ type: 'frontend/get_user_data', key: 'core' }).catch(() => null);
     const c = Object.assign({}, (core && core.value) || {});
@@ -5045,6 +5079,11 @@ function edgeInsets(ins) {
     } catch (e) {}
   }, 1500);
 })();
+try {   // the plate page sent a file and asked to start it: open 3D Print and ask the Start questions here
+  const ps = JSON.parse(sessionStorage.getItem('hm_print_start') || 'null'); sessionStorage.removeItem('hm_print_start');
+  if (ps && ps.name) { PREXP[ps.name] = { tools: ps.tools, filament_type: ps.filament_type, filament_colour: ps.filament_colour };
+    go('house'); homeTab('p'); prLoad().then(() => prStartAsk(ps.name)); }
+} catch (e) {}
 if (topHass()) hostSidebarOnce().catch(() => {});
 setInterval(followHost, 800);
 try { window.top.addEventListener('location-changed', () => setTimeout(followHost, 50)); } catch (e) {}
