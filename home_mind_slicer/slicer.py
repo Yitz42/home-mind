@@ -461,6 +461,12 @@ def seed_gui(home=None, model=GUI_PRINTER):
         "filaments": fils,
         "presets": {"machine": first["name"], "process": first.get("default_process") or "", "filaments": [pla] if pla else []},
     }
+    if pla:   # the printer's own choices: its quality and PLA on every head, in four colours to tell them apart
+        heads = max(1, int(first.get("extruders") or 1))
+        chosen = {"machine": first["name"], "process": first.get("default_process") or "", "filament": pla,
+                  "filament_colors": ",".join(["#FFFFFF", "#000000", "#E53935", "#1E88E5"][:heads])}
+        chosen.update({f"filament_{i:02d}": pla for i in range(1, heads)})
+        data["orca_presets"] = [chosen]
     os.makedirs(os.path.dirname(conf), exist_ok=True)
     with open(conf, "w") as f:
         json.dump(data, f, indent=1)
