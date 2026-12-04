@@ -1215,9 +1215,9 @@
       </div>
       <div class="ck-card">
         <h2>Slice a model</h2>
-        <div class="row"><input type="file" id="pr_file" accept=".stl,.3mf,.obj,.step,.stp,.amf" style="flex:1"></div>
-        <div class="row"><label class="mute" style="width:70px">Nozzle</label><select id="pr_machine" style="flex:1" onchange="prMachine()"></select></div>
-        <div class="row"><label class="mute" style="width:70px">Quality</label><select id="pr_process" style="flex:1"></select></div>
+        <div class="row"><input type="file" id="pr_file" aria-label="Model file" accept=".stl,.3mf,.obj,.step,.stp,.amf" style="flex:1"></div>
+        <div class="row"><label class="mute" style="width:70px">Nozzle</label><select id="pr_machine" aria-label="Nozzle" style="flex:1" onchange="prMachine()"></select></div>
+        <div class="row"><label class="mute" style="width:70px">Quality</label><select id="pr_process" aria-label="Quality" style="flex:1"></select></div>
         <div id="pr_fils"></div>
         <div class="row"><button class="soft" onclick="prAddFil()">+ Another filament</button><label style="margin-left:auto"><input type="checkbox" id="pr_supports"> Supports</label><input id="pr_infill" placeholder="Infill %" style="width:80px" inputmode="numeric"></div>
         <div class="row"><button class="go" id="pr_slice" onclick="prSlice()">Slice</button><span class="mute" id="pr_smsg" style="font-size:12px"></span></div>
@@ -4288,7 +4288,7 @@ function prAddFil() {
   const m = prMach(), n = $('#pr_fils').children.length;
   if (n >= (m.extruders || 4)) return;
   const opts = (m.filaments || []).map(f => `<option value="${esc(f.name)}" ${/PLA Basic/.test(f.name) ? 'selected' : ''}>${esc(f.name.replace(/ @FF.*$/, ''))}</option>`).join('');
-  $('#pr_fils').insertAdjacentHTML('beforeend', `<div class="row"><label class="mute" style="width:70px">Filament ${n + 1}</label><select class="pr-fil" style="flex:1">${opts}</select></div>`);
+  $('#pr_fils').insertAdjacentHTML('beforeend', `<div class="row"><label class="mute" style="width:70px">Filament ${n + 1}</label><select class="pr-fil" aria-label="Filament ${n + 1}" style="flex:1">${opts}</select></div>`);
 }
 async function prSlice() {
   const f = $('#pr_file').files[0];
