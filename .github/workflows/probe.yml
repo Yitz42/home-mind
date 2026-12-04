@@ -6,25 +6,13 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: Home Assistant frontend and core for 2026.12
+      - name: More of the frontend
         run: |
           set +e
           cd /tmp
-          git clone -q --depth 1 --branch 2026.12.0 --filter=blob:none --no-checkout https://github.com/home-assistant/core.git core
-          cd core && git sparse-checkout set --no-cone '/homeassistant/components/hassio/addon_panel.py' '/homeassistant/components/frontend/__init__.py' '/homeassistant/components/panel_custom/__init__.py' '/homeassistant/components/frontend/storage.py' && git checkout -q; cd ..
-          sed -n '1,200p' core/homeassistant/components/hassio/addon_panel.py | grep -n -E "register|config=|component|webcomponent|js_url|embed|frontend_url_path|async def" 
-          grep -n -E "def async_register_built_in_panel|def async_register_panel|url_path|USER_DATA|frontend/set_user_data|system_data|def websocket" core/homeassistant/components/frontend/__init__.py core/homeassistant/components/frontend/storage.py | head -40
-          grep -n -E "def async_register_panel|module_url|js_url|embed_iframe|trust_external" core/homeassistant/components/panel_custom/__init__.py | head -20
-          FV=$(curl -fsSL https://raw.githubusercontent.com/home-assistant/core/2026.12.0/homeassistant/components/frontend/manifest.json | grep -o '"home-assistant-frontend==[^"]*"')
-          echo "frontend: $FV"; V=$(echo $FV | grep -o '[0-9.]*' | head -1)
-          git clone -q --depth 1 --branch $V --filter=blob:none --no-checkout https://github.com/home-assistant/frontend.git fe
-          cd fe && git sparse-checkout set --no-cone '/src/components/ha-sidebar.ts' '/src/data/frontend.ts' '/src/hassio/ingress/*' '/src/panels/config/lovelace/dashboards/*' '/src/data/panel.ts' '/src/panels/app/*' '/src/data/hassio/ingress.ts' '/src/dialogs/sidebar/*' '/src/components/ha-menu-button.ts' && git checkout -q; cd ..
-          find fe/src -type f | head -40
-          echo "=== sidebar storage"; grep -n -E "hiddenPanels|panelOrder|sidebar|localStorage|UserData|SystemData" fe/src/components/ha-sidebar.ts | head -40
-          echo "=== frontend.ts"; grep -n -E "sidebar|export (const|interface|type)" fe/src/data/frontend.ts | head -40
-          echo "=== dialogs"; for f in fe/src/dialogs/sidebar/*; do echo "== $f"; grep -n -E "hiddenPanels|panelOrder|UserData|SystemData|default" $f | head -20; done
-          echo "=== ingress"; cat fe/src/data/hassio/ingress.ts; for f in fe/src/hassio/ingress/*; do echo "== $f"; grep -n -E "ingress_url|route|iframe|src=|session|menu|narrow|path" $f | head -40; done
-          echo "=== app panel"; ls fe/src/panels/app 2>/dev/null && grep -rn -E "ingress|route|config" fe/src/panels/app | head -20
-          echo "=== dashboards built-in"; grep -rn -E "\"(energy|history|logbook|map)\"|built.in|PANEL_DASHBOARDS|default_panel" fe/src/panels/config/lovelace/dashboards/*.ts | head -30
-          echo "=== panel.ts"; grep -n -E "DEFAULT_PANEL|default|export const" fe/src/data/panel.ts | head -20
-          echo "=== menu button"; grep -n -E "hass-toggle-menu|fireEvent" fe/src/components/ha-menu-button.ts | head
+          curl -fsSL https://raw.githubusercontent.com/home-assistant/frontend/20261125.4/src/panels/app/ha-panel-app.ts | sed -n '1,260p'
+          curl -fsSL https://raw.githubusercontent.com/home-assistant/frontend/20261125.4/src/panels/config/lovelace/dashboards/ha-config-lovelace-dashboards.ts | sed -n '78,92p'
+          curl -fsSL https://raw.githubusercontent.com/home-assistant/core/2026.12.0/homeassistant/components/frontend/storage.py | sed -n '190,225p'
+          curl -fsSL https://raw.githubusercontent.com/home-assistant/core/2026.12.0/homeassistant/components/frontend/__init__.py | sed -n '176,285p'
+          curl -fsSL https://raw.githubusercontent.com/home-assistant/core/2026.12.0/homeassistant/components/hassio/addon_panel.py | sed -n '100,130p'
+          curl -fsSL https://raw.githubusercontent.com/home-assistant/frontend/20261125.4/src/data/frontend.ts | sed -n '1,30p'
