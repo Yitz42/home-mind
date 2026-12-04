@@ -637,6 +637,15 @@ appears puts the earlier sidebar back, and Profile > Edit sidebar changes it any
 one Home Assistant restart. The full slicer (OrcaSlicer's window) has no item of its own: it opens inside 3D Print
 from **Full slicer**, with **‹ 3D Print** to go back and **Full screen** to open it as its own page (0.70).
 
+## Bambu Lab A1 (0.70.1)
+3D Print > **Bambu Lab A1**: the A1's address, serial number and access code (the access code is with its network
+settings, LAN mode). Home Mind connects to the A1 on port 8883 with that code and reads what's loaded in the AMS lite;
+it never starts, stops or changes anything on it. `GET /api/print/a1` (admin) gives `heads` (slot, material, name,
+colour, loaded, remain), `status_text` and `progress`; `?fresh=1` skips the 15-second cache. `POST /api/print/a1/settings`
+saves the connection (an empty access code keeps the saved one), `POST /api/print/a1/forget` removes it. The plate
+uses it to set each A1 slot's filament and colour. A1 slices are still downloaded to print from Bambu Studio or its
+microSD card.
+
 ## Controls in Home Assistant
 
 The bridge adds a **Home Mind** device (Settings › Devices & services › Home Mind Bridge) whose entities control
@@ -1659,6 +1668,9 @@ note), 502 (a model failed) or 500.
 | GET | `/api/print` | admin | the Flashforge's settings (Check Code masked) and its state, temperatures, heads and job |
 | POST | `/api/print/settings` | admin | save the printer's `ip`, `serial`, `check_code` (empty keeps the saved one) and `name` |
 | POST | `/api/print/forget` | admin | forget the printer's address, serial and Check Code |
+| GET | `/api/print/a1` | admin | the Bambu Lab A1's AMS lite slots and state, read-only (`?fresh=1` skips the cache) |
+| POST | `/api/print/a1/settings` | admin | save the A1's address, serial and access code (`{ip, serial, access_code}`) and check it |
+| POST | `/api/print/a1/forget` | admin | forget the A1's address, serial and access code |
 | POST | `/api/print/find` | admin | search a home network (`subnet` like 192.168.8) for the printer's API |
 | GET | `/api/print/files` | admin | the G-code files on the printer |
 | GET | `/api/print/slicer` | admin | the slicer app's health and the printer's nozzles, qualities and filaments (`model`) |

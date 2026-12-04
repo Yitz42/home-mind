@@ -1377,6 +1377,15 @@
         <div class="row"><input id="pr_code" type="password" autocomplete="off" placeholder="Check Code" style="flex:1"></div>
         <div class="row"><button class="go" onclick="prSave()">Save and connect</button><button class="soft" onclick="prForget()">Forget</button><span class="mute" id="pr_cmsg" style="font-size:12px"></span></div>
       </div>
+      <div class="ck-card">
+        <div class="hrow"><h2>Bambu Lab A1</h2><span class="mute" id="a1_state" style="font-size:12px"></span></div>
+        <p class="mute" style="font-size:12px;margin:0 0 8px">Home Mind reads what's loaded in the AMS lite, so the plate's filaments match. It doesn't start or change anything on the A1. The address and access code are on the A1's screen with its network settings (LAN mode), the serial number under Device. They stay on your Home Assistant box.</p>
+        <div id="a1_slots" class="mute" style="font-size:13px;margin-bottom:8px"></div>
+        <div class="row"><input id="a1_ip" placeholder="A1 address, like 192.168.8.60" style="flex:1"></div>
+        <div class="row"><input id="a1_serial" placeholder="Serial number" style="flex:1"></div>
+        <div class="row"><input id="a1_code" type="password" autocomplete="off" placeholder="Access code" style="flex:1"></div>
+        <div class="row"><button class="go" onclick="a1Save()">Save and connect</button><button class="soft" onclick="a1Forget()">Forget</button><span class="mute" id="a1_msg" style="font-size:12px"></span></div>
+      </div>
     </div>
     </div>
   </div>
@@ -4391,6 +4400,7 @@ const prMin = s => s == null ? '–' : s >= 3600 ? `${Math.floor(s / 3600)} h ${
 async function prLoad() {
   clearTimeout(PRTIMER);
   const d = await api('api/print'); PR = d;
+  a1Load().catch(() => {});
   const st = d.settings || {}, p = d.printer || {};
   if (document.activeElement !== $('#pr_ip')) $('#pr_ip').value = st.ip || '';
   if (document.activeElement !== $('#pr_serial')) $('#pr_serial').value = st.serial || '';
@@ -4556,6 +4566,27 @@ async function prSave() {
   $('#pr_cmsg').textContent = d.error || d.printer_error || ((d.printer || {}).online ? 'Connected.' : (d.printer || {}).error || 'Saved.');
   prLoad();
 }
+// The Bambu Lab A1 (0.70.1): its AMS lite, read-only, for the plate's filaments
+function a1Show(d) {
+  const st = (d && d.settings) || {};
+  if (document.activeElement !== $('#a1_ip')) $('#a1_ip').value = st.ip || '';
+  if (document.activeElement !== $('#a1_serial')) $('#a1_serial').value = st.serial || '';
+  $('#a1_code').placeholder = st.access_code ? `Access code (saved ${st.access_code})` : 'Access code';
+  $('#a1_state').textContent = !d || !d.configured ? 'not connected' : d.online ? (d.status_text || 'online') : 'offline';
+  const hs = (d && d.online && d.heads) || [];
+  $('#a1_slots').innerHTML = d && d.configured && !d.online ? esc(d.error || 'The A1 isn\'t answering.')
+    : hs.length ? hs.map((h, i) => `<div class="hrow" style="justify-content:flex-start;gap:8px"><span style="width:14px;height:14px;border-radius:50%;flex:0 0 auto;border:1px solid var(--line);background:${/^#[0-9A-F]{6}$/i.test(h.colour) ? h.colour : 'transparent'}"></span><span>Slot ${i + 1}: ${esc(h.loaded ? h.name || h.material : 'empty')}${h.loaded && h.remain != null ? ` <span class="mute" style="font-size:11px">${h.remain}% left</span>` : ''}</span></div>`).join('')
+    : d && d.online ? 'No AMS lite found; the plate keeps the filaments you pick.' : '';
+}
+async function a1Load() { a1Show(await api('api/print/a1')); }
+async function a1Save() {
+  $('#a1_msg').textContent = 'Checking…';
+  const d = await api('api/print/a1/settings', { ip: $('#a1_ip').value.trim(), serial: $('#a1_serial').value.trim(), access_code: $('#a1_code').value.trim() });
+  $('#a1_code').value = '';
+  $('#a1_msg').textContent = d.error && d.configured === undefined ? d.error : d.online ? 'Connected.' : d.error || 'Saved.';
+  if (d.configured !== undefined) a1Show(d);
+}
+async function a1Forget() { if (!confirm('Forget the A1\'s address, serial and access code?')) return; a1Show(await api('api/print/a1/forget', {})); }
 async function prForget() { if (!confirm('Forget this printer\'s address, serial and Check Code?')) return; await api('api/print/forget', {}); prLoad(); }
 async function homeLoad() {
   if (HBUSY > 0) return;

@@ -140,6 +140,12 @@ def main(slicer, out):
         if path == "/api/print":
             return js({"settings": {"configured": True, "slicer_ui": "/hassio/ingress/x_home_mind_slicer"},
                        "printer": {"configured": True, "online": True, "heads": heads}})
+        if path == "/api/print/a1":     # the A1's AMS lite, as Home Mind reads it (0.70.1)
+            return js({"configured": True, "online": True, "status": "idle", "status_text": "Ready", "progress": 0,
+                       "heads": [{"head": 1, "material": "PLA", "name": "PLA Basic", "colour": "#E53935", "loaded": True, "remain": 80},
+                                 {"head": 2, "material": "PETG", "name": "PETG HF", "colour": "#00AE42", "loaded": True, "remain": None},
+                                 {"head": 3, "material": "", "name": "", "colour": "", "loaded": False, "remain": None},
+                                 {"head": 4, "material": "PLA", "name": "PLA Basic", "colour": "#FFFFFF", "loaded": True, "remain": 35}]})
         if path == "/api/print/slicer":
             st, h = http(slicer, "/health")
             st2, p = http(slicer, "/profiles?model=" + urllib.parse.quote("Flashforge Creator 5 Pro"))
@@ -354,6 +360,11 @@ def main(slicer, out):
         check("the A1 is picked, with its 256 mm bed", st["SET"]["machine"] == "Bambu Lab A1 0.4 nozzle" and
               255 <= st["BED"][2] - st["BED"][0] <= 257, (st["SET"]["machine"], st["BED"]))
         check("the A1 has four filament slots (AMS lite)", len(st["SET"]["fils"]) == 4, st["SET"]["fils"])
+        fils = st["SET"]["fils"]
+        check("the A1's slots follow its AMS lite", fils[0].startswith("Bambu PLA Basic") and fils[1].startswith("Bambu PETG HF")
+              and fils[3].startswith("Bambu PLA Basic"), fils)
+        cols = pg.evaluate("[...document.querySelectorAll('#presets [data-slot] small')].map(x => x.textContent)")
+        check("the slot rows say what's loaded", cols[:3] == ["Loaded: PLA Basic", "Loaded: PETG HF", "Empty"], cols)
         pg.evaluate("PLATE.arrange()")
         state["jobs"].pop("p1", None)
         pg.evaluate("PLATE.slice()")

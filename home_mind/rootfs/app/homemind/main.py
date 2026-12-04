@@ -385,7 +385,9 @@ class App:
         self.ticktick = TickTick(self.mind.store, self.opts, lambda: self.models.session,
                                  os.path.join(DATA, "ticktick.json"))
         from .printing import Printing
+        from .bambu import Bambu
         self.printing = Printing(os.path.join(DATA, "flashforge.json"), self.opts, self.ha)
+        self.bambu = Bambu(os.path.join(DATA, "bambu_a1.json"))      # the A1: what its AMS lite has loaded (0.70.1)
         self._mark_secrets()
         if self.mind.store.kv_get("structure_backfill") != 1:
             from . import structure
@@ -5408,6 +5410,21 @@ def build(app_state):
         except PrintError as e:
             out["printer_error"] = str(e)
         return J(out)
+
+    @r.get("/api/print/a1")
+    async def print_a1(q):
+        """The Bambu Lab A1: its AMS lite slots and state, read-only (?fresh=1 skips the 15-second cache)."""
+        return J(await A.bambu.status(fresh=q.query.get("fresh") == "1"))
+
+    @r.post("/api/print/a1/settings")
+    async def print_a1_settings(q):
+        b = await read_body(q, ip=str, serial=str, access_code=str)
+        A.bambu.save(b.get("ip"), b.get("serial"), b.get("access_code"))
+        return J(await A.bambu.status(fresh=True))
+
+    @r.post("/api/print/a1/forget")
+    async def print_a1_forget(_):
+        return J({"configured": False, "settings": A.bambu.forget()})
 
     @r.post("/api/print/forget")
     async def print_forget(_):
