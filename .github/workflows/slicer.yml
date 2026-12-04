@@ -35,5 +35,5 @@ jobs:
         if: always()
         run: |
           docker logs slicer || true
-          docker exec slicer sh -c 'ls /opt/orca /opt/orca/resources | head -60; find /opt/orca -maxdepth 6 -iname "*flashforge*" | head -20; find /opt/orca -maxdepth 6 -name "Creator 5*" | head' || true
+          docker exec slicer sh -c 'ls /opt/orca /opt/orca/resources | head -60; find /opt/orca -maxdepth 6 -iname "*flashforge*" | head -20; find /opt/orca/resources/profiles/Flashforge -maxdepth 2 | grep -v "\.png\|\.stl\|\.svg" | head -30; ls /opt/orca/resources/profiles | head -30; ls -la /opt/orca/resources/profiles/Flashforge/machine 2>&1 | head -10; find /opt/orca/resources/profiles -type f | sed "s/.*\.//" | sort | uniq -c' || true
           docker exec slicer python3 -c 'import sys; sys.path.insert(0, "/"); import slicer; r = slicer.profiles_root(); i = slicer.index(); print(r, len(i)); print([n for n in i if "Creator 5" in n][:20])' || true
