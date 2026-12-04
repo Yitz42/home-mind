@@ -160,6 +160,8 @@ jobs:
         run: python tests/test_phrasebook.py
       - name: Persona (Jeeves, emotion markers)
         run: python tests/test_persona.py
+      - name: Home Mind's pages in the sidebar (bridge panels)
+        run: python tests/test_sidebar_pages.py
       - name: Voice bridge (Voicebox, emotions, Piper fallback)
         run: python tests/test_voice_bridge.py
       - name: GPU computer as a model server (up/away, Ollama options, persona model)

@@ -628,6 +628,14 @@ back through the planner (it never acts) and reports how often it still agrees w
 would repeat something a person undid. `/api/decisions/freeze` keeps a set of cases under a name, so a later replay
 can be compared with it. The log holds everyone's requests, so it needs an admin token.
 
+## Home Mind's pages in the sidebar (0.67)
+The Home Mind Bridge adds each Home Mind page as its own sidebar item for admins: Home Mind, Fitness, Food, Health,
+House, 3D Print, Files and System. Each shows just that page. The first time an admin opens Home Mind afterwards, their
+sidebar is set to those pages and the Slicer, with Overview at the bottom, and the other items are hidden; Energy stays
+under Settings > Dashboards and History and the rest still open at their own address. **Undo** on the note that
+appears puts the earlier sidebar back, and Profile > Edit sidebar changes it any time. A new bridge version loads after
+one Home Assistant restart.
+
 ## Controls in Home Assistant
 
 The bridge adds a **Home Mind** device (Settings › Devices & services › Home Mind Bridge) whose entities control

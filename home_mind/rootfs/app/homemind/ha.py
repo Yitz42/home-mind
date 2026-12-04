@@ -316,7 +316,8 @@ class HA:
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copytree(BRIDGE_SRC, dst, dirs_exist_ok=True)
             result = "installed" if have is None else "updated"
-        conn = {"url": f"http://{socket.gethostname()}:{port}", "token": token}
+        host = socket.gethostname()
+        conn = {"url": f"http://{host}:{port}", "token": token, "addon": host.replace("-", "_")}
         path = os.path.join(dst, "connection.json")
         try:
             with open(path) as f:

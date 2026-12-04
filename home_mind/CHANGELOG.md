@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.67.0
+- **Pages in the sidebar:** the Home Mind Bridge (0.4.0) adds Home Mind, Fitness, Food, Health, House, 3D Print, Files
+  and System as their own Home Assistant sidebar items (admins only). Each opens just that page, without Home Mind's
+  own menu. The first time an admin opens Home Mind after this, the sidebar becomes those pages, then the Slicer, with
+  Overview at the bottom; the other items are hidden (they still open from Settings or their own address). The earlier
+  sidebar is kept, and **Undo** on the note puts it back. Home Assistant needs one restart to load the new bridge.
+
 ## 0.66.1
 - **3D Print, Full slicer:** **Open the full slicer** opens OrcaSlicer's own window (Home Mind Slicer 0.2's page in
   Home Assistant). **Open the chosen model in it** puts the model into the slicer's Models folder first. G-code
