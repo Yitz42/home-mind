@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.67.1
+- **Edge to edge on a phone:** inside Home Assistant, Home Mind now draws under the phone's home bar and notch itself
+  (Home Assistant sends the sizes), so its pages reach the bottom of the screen. On a sidebar page, a tile's window
+  opens all the way to the bottom edge.
+- **Sidebar, once more:** items added since Home Mind set up the sidebar (a second Home Mind item, a new dashboard)
+  are hidden too. What was hidden stays hidden, and **Undo** still puts back the sidebar from before Home Mind.
+
 ## 0.67.0
 - **Pages in the sidebar:** the Home Mind Bridge (0.4.0) adds Home Mind, Fitness, Food, Health, House, 3D Print, Files
   and System as their own Home Assistant sidebar items (admins only). Each opens just that page, without Home Mind's
