@@ -74,7 +74,8 @@ def main(out):
         print("FAIL the app didn't start")
         sys.exit(1)
     from playwright.sync_api import sync_playwright
-    frame = ('<!doctype html><html><body style="margin:0"><iframe src="/" style="border:0;width:100vw;height:100vh">'
+    frame = ('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>'
+             '<body style="margin:0"><iframe src="/" style="border:0;width:100vw;height:100vh;display:block">'
              '</iframe></body></html>')
     with sync_playwright() as p:
         b = p.chromium.launch()
