@@ -1659,7 +1659,7 @@ note), 502 (a model failed) or 500.
 | GET | `/api/print/slicer/model/{name}` | admin | a model from the slicer's Models folder, for the plate page |
 | POST | `/api/print/slicer/model` | admin | save the model file in the body (`name`) to the slicer's Models folder, for the full window |
 | POST | `/api/print/slicer/send` | admin | put a G-code file from the slicer's Prints folder (`name`) on the printer without starting it |
-| POST | `/api/print/slice` | admin | slice the model file in the body (`name`, `machine`, `process`, `filaments` one per head, `supports`, `infill`, `orient`); a background job |
+| POST | `/api/print/slice` | admin | slice the model file in the body (`name`, `machine`, `process`, `filaments` one per head, `supports`, `infill`, `orient`, `set` as `key:value,…` for the plate page's extra settings); a background job |
 | GET | `/api/print/job/{jid}` | admin | a slice job: state, time, grams, layers |
 | GET | `/api/print/job/{jid}/thumb.png` | admin | the sliced plate's picture |
 | GET | `/api/print/job/{jid}/gcode` | admin | a finished slice's G-code, for the plate page's layer view |

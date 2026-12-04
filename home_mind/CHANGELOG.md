@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.69.0
+- **3D Print, Plate:** a new layout, laid out like a phone slicer. Tabs at the top: **Prepare**, **Preview** and
+  **Device**. The 3D view sits in a card with undo, redo, see-the-whole-plate and full screen. Under it, a row of
+  tools (add, copy, arrange, lay flat, colour, delete), then **Presets** (printer, each filament slot, process) and
+  **Plate** (each model with its filament, its size in mm and Remove). A finished slice opens Preview (time,
+  filament, layers and the layer slider); sending opens Device (the printer, its loaded filaments, and Start).
+- **More print settings** in the Process sheet: layer height, walls, top and bottom layers, infill and its pattern,
+  supports and their style, brim, seam and prime tower. Anything left on Preset uses the preset's own value. They go
+  to Home Mind Slicer as `set` on `/api/print/slice` (needs Slicer 0.4).
+
 ## 0.68.1
 - **Sidebar, Home Mind twice:** each visit, if the start page is any item named Home Mind other than Home Mind's Home
   page, Home Mind's Home page becomes the start page, and other items named Home Mind are hidden. Not after **Undo**.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+- `/slice` takes `set=key:value,…` for the Plate page's extra settings (layer height, walls, top and bottom layers,
+  infill pattern, support style, brim, seam, prime tower). Only those keys and sensible values are accepted;
+  anything else is refused. `/profiles` lists each process preset's own values for them.
+
 ## 0.3.0
 - For Home Mind's phone Plate page (Home Mind 0.68): each printer profile now says its bed size and height, and
   `GET /files/model/<name>` hands a model from the Models folder back to the page.

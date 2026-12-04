@@ -5,97 +5,178 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Plate</title>
 <style>
-  :root { --bg:#f5f7fa; --bar:#ffffff; --ink:#1b2230; --mute:#6b7585; --line:#e3e7ee; --acc:#4f7ef8; --acc-soft:#a9c0fb; --bad:#d9480f; --sheet:#ffffff; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#12161e; --bar:#1b212c; --ink:#e8ecf3; --mute:#97a1b2; --line:#2a3240; --acc:#5b88ff; --acc-soft:#36486f; --sheet:#1b212c; } }
+  :root { --bg:#f2f4f7; --card:#ffffff; --ink:#1b2230; --mute:#6b7585; --line:#e6e9ef; --acc:#4f7ef8; --acc-soft:#a9c0fb; --bad:#d9480f; --good:#2f9e44;
+          --stage:#e9edf3; --chip:#eef1f6; --sheet:#ffffff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1319; --card:#1a2029; --ink:#e8ecf3; --mute:#97a1b2; --line:#2a3240; --acc:#5b88ff; --acc-soft:#36486f;
+          --stage:#151a22; --chip:#232b37; --sheet:#1a2029; } }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent }
   html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--ink); font:15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif }
-  #view { position:fixed; inset:0 }
+  button { font:inherit; color:inherit; border:0; background:none; cursor:pointer; padding:0 }
+  button:disabled { opacity:.38; cursor:default }
+  svg { display:block }
+  #app { position:fixed; inset:0; display:flex; flex-direction:column;
+         padding:var(--sa-top, env(safe-area-inset-top)) var(--sa-right, env(safe-area-inset-right)) 0 var(--sa-left, env(safe-area-inset-left)) }
+  /* header: settings and the three tabs */
+  #head { display:flex; align-items:center; gap:10px; padding:10px 14px 8px }
+  .hb { width:40px; height:40px; border-radius:12px; display:grid; place-items:center; color:var(--ink); background:var(--card); flex:0 0 auto }
+  .hb svg { width:22px; height:22px }
+  #tabs { flex:1; display:flex; background:var(--chip); border-radius:12px; padding:3px; min-width:0 }
+  #tabs button { flex:1; padding:8px 0; border-radius:9px; font-size:14px; font-weight:600; color:var(--mute); white-space:nowrap }
+  #tabs button.on { background:var(--card); color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.12) }
+  #main { flex:1; overflow-y:auto; overscroll-behavior:contain; padding:2px 14px 16px; -webkit-overflow-scrolling:touch }
+  /* the 3D view, in a card */
+  #stage { position:relative; height:min(46vh, 118vw); border-radius:18px; overflow:hidden; background:var(--stage) }
+  body.tab-preview #stage { height:min(58vh, 140vw) }
+  body.full #stage { position:fixed; inset:0; height:auto; border-radius:0; z-index:20 }
+  #view { position:absolute; inset:0 }
   #view canvas { display:block; width:100%; height:100%; touch-action:none }
-  button { font:inherit; color:inherit; border:0; background:none; cursor:pointer }
-  .bar { position:fixed; left:10px; right:10px; background:var(--bar); border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,.08); z-index:5 }
-  #top { top:calc(10px + var(--sa-top, env(safe-area-inset-top))); display:flex; justify-content:space-between; gap:clamp(4px, 1.6vw, 10px); padding:8px; overflow-x:auto; scrollbar-width:none }
-  #top::-webkit-scrollbar { display:none }
-  .tb { flex:1 1 0; min-width:30px; max-width:46px; aspect-ratio:1; border-radius:11px; border:2px solid var(--acc); color:var(--acc); display:grid; place-items:center; background:var(--bar) }
-  .tb svg { width:min(24px, 58%); height:auto; aspect-ratio:1 }
-  .tb.solid { background:var(--acc); color:#fff; box-shadow:0 2px 6px rgba(79,126,248,.35) }
-  .tb:disabled { border-color:var(--acc-soft); color:var(--acc-soft) }
-  .tb.on { background:var(--acc); color:#fff }
-  #side { position:fixed; left:10px; top:50%; transform:translateY(-50%); display:flex; flex-direction:column; gap:12px; z-index:5 }
-  .grp { background:var(--bar); border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,.08); display:flex; flex-direction:column; overflow:hidden }
-  .sb { width:52px; height:52px; display:grid; place-items:center; color:var(--mute) }
-  .sb svg { width:26px; height:26px }
-  .sb.on { color:var(--acc); background:color-mix(in srgb, var(--acc) 12%, transparent) }
-  .sb:disabled { opacity:.35 }
-  #bottom { bottom:calc(10px + var(--sa-bottom, env(safe-area-inset-bottom))); display:flex; align-items:center; gap:10px; padding:10px 10px 10px 16px; min-height:64px }
-  #count { font-size:17px; white-space:nowrap }
-  #info { flex:1; text-align:right; color:var(--mute); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-  #go { background:var(--acc); color:#fff; border-radius:10px; padding:12px 18px; font-size:16px; font-weight:600; min-width:92px }
-  #go:disabled { background:var(--acc-soft) }
-  #hint { position:fixed; left:0; right:0; top:42%; text-align:center; color:var(--mute); pointer-events:none; z-index:2 }
-  #layers { position:fixed; right:12px; top:50%; transform:translateY(-50%); z-index:5; display:flex; flex-direction:column; align-items:center; gap:6px;
-            background:var(--bar); border-radius:12px; padding:10px 6px; box-shadow:0 2px 10px rgba(0,0,0,.08) }
-  #layers input { writing-mode:vertical-lr; direction:rtl; height:44vh; width:30px; accent-color:var(--acc) }
-  #layers .n { white-space:pre; font-size:12px; color:var(--mute); min-width:44px; text-align:center }
-  #layers button { width:36px; height:30px; border-radius:8px; color:var(--acc); font-size:18px }
-  #shade { position:fixed; inset:0; background:rgba(0,0,0,.25); z-index:8 }
-  #sheet { position:fixed; left:0; right:0; bottom:0; max-height:78vh; overflow-y:auto; background:var(--sheet); border-radius:18px 18px 0 0; z-index:9;
-           padding:8px 16px calc(18px + var(--sa-bottom, env(safe-area-inset-bottom))); box-shadow:0 -4px 20px rgba(0,0,0,.15) }
+  .ov { position:absolute; display:flex; gap:6px; z-index:3 }
+  .ov.tl { left:10px; top:10px } .ov.tr { right:10px; top:10px }
+  body.full .ov.tl, body.full .ov.tr { top:calc(10px + var(--sa-top, env(safe-area-inset-top))) }
+  .ob { width:38px; height:38px; border-radius:11px; display:grid; place-items:center; background:color-mix(in srgb, var(--card) 88%, transparent); color:var(--ink);
+        box-shadow:0 1px 4px rgba(0,0,0,.12); backdrop-filter:blur(6px) }
+  .ob svg { width:20px; height:20px }
+  #hint { position:absolute; left:0; right:0; top:46%; text-align:center; color:var(--mute); pointer-events:none; z-index:2 }
+  #modes { position:absolute; left:50%; bottom:10px; transform:translateX(-50%); display:flex; padding:3px; border-radius:13px; z-index:3;
+           background:color-mix(in srgb, var(--card) 90%, transparent); box-shadow:0 1px 4px rgba(0,0,0,.14); backdrop-filter:blur(6px) }
+  body.full #modes { bottom:calc(14px + var(--sa-bottom, env(safe-area-inset-bottom))) }
+  .mb { display:flex; align-items:center; gap:5px; padding:7px 11px; border-radius:10px; font-size:13px; font-weight:600; color:var(--mute) }
+  .mb svg { width:18px; height:18px }
+  .mb.on { background:var(--acc); color:#fff }
+  #layers { position:absolute; left:10px; right:10px; bottom:10px; display:flex; align-items:center; gap:8px; padding:6px 10px; border-radius:13px; z-index:3;
+            background:color-mix(in srgb, var(--card) 90%, transparent); box-shadow:0 1px 4px rgba(0,0,0,.14); backdrop-filter:blur(6px) }
+  body.full #layers { bottom:calc(14px + var(--sa-bottom, env(safe-area-inset-bottom))) }
+  #layers input { flex:1; min-width:0; accent-color:var(--acc) }
+  #layers button { width:30px; height:30px; border-radius:8px; color:var(--acc); font-size:15px }
+  #layers .n { font-size:12px; color:var(--mute); min-width:62px; text-align:right; white-space:pre; line-height:1.2 }
+  /* the tools under the view */
+  #tools { display:flex; justify-content:space-between; gap:4px; margin:10px 0 4px }
+  .tb { flex:1 1 0; min-width:0; display:flex; flex-direction:column; align-items:center; gap:3px; padding:8px 0 6px; border-radius:12px; background:var(--card); color:var(--ink); font-size:11px }
+  .tb svg { width:22px; height:22px; color:var(--acc) }
+  .tb.on { background:var(--acc); color:#fff } .tb.on svg { color:#fff }
+  .tb span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100% }
+  /* sections and rows */
+  h4 { margin:18px 4px 7px; font-size:12px; letter-spacing:.06em; color:var(--mute); font-weight:700; display:flex; align-items:center; gap:8px }
+  h4 .r { margin-left:auto; letter-spacing:0; font-size:13px; color:var(--acc); font-weight:600 }
+  .list { background:var(--card); border-radius:16px; overflow:hidden }
+  .row { display:flex; align-items:center; gap:12px; width:100%; text-align:left; padding:12px 14px; border-top:1px solid var(--line); min-height:58px }
+  .row:first-child { border-top:0 }
+  .row .ic { width:34px; height:34px; border-radius:10px; display:grid; place-items:center; background:var(--chip); color:var(--acc); flex:0 0 auto }
+  .row .ic svg { width:20px; height:20px }
+  .row .tx { flex:1; min-width:0 }
+  .row .tx b { display:block; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .row .tx small { display:block; color:var(--mute); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .row .lab { font-size:12px; color:var(--mute); text-transform:uppercase; letter-spacing:.05em }
+  .edit { color:var(--acc); font-size:13px; font-weight:700; letter-spacing:.04em; flex:0 0 auto }
+  .row.sel { background:color-mix(in srgb, var(--acc) 9%, transparent) }
+  .rm { color:var(--bad); font-size:13px; font-weight:600; padding:6px 2px; flex:0 0 auto }
+  .dot { width:26px; height:26px; border-radius:50%; border:1px solid rgba(0,0,0,.2); flex:0 0 auto; display:grid; place-items:center; font-size:12px; font-weight:700 }
+  .empty { padding:18px 14px; color:var(--mute); font-size:14px; text-align:center }
+  .stats { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px }
+  .stat { background:var(--card); border-radius:14px; padding:12px; min-width:0 }
+  .stat b { display:block; font-size:19px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .stat small { color:var(--mute); font-size:12px }
+  .pill { display:inline-block; padding:3px 9px; border-radius:20px; font-size:12px; font-weight:700; background:var(--chip); color:var(--mute) }
+  .pill.good { background:color-mix(in srgb, var(--good) 15%, transparent); color:var(--good) }
+  .pill.bad { background:color-mix(in srgb, var(--bad) 15%, transparent); color:var(--bad) }
+  .note { color:var(--mute); font-size:13px; margin:10px 4px 0 }
+  /* the action bar */
+  #bottom { display:flex; align-items:center; gap:12px; padding:10px 14px calc(10px + var(--sa-bottom, env(safe-area-inset-bottom))); background:var(--card);
+            border-top:1px solid var(--line) }
+  #sum { flex:1; min-width:0 }
+  #count { display:block; font-weight:600; font-size:15px; white-space:nowrap }
+  #info { display:block; color:var(--mute); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  #go { background:var(--acc); color:#fff; border-radius:12px; padding:13px 20px; font-size:16px; font-weight:700; min-width:120px }
+  #go:disabled { background:var(--acc-soft); opacity:1 }
+  /* sheets */
+  #shade { position:fixed; inset:0; background:rgba(0,0,0,.3); z-index:28 }
+  #sheet { position:fixed; left:0; right:0; bottom:0; max-height:84vh; overflow-y:auto; background:var(--sheet); border-radius:20px 20px 0 0; z-index:29;
+           padding:8px 16px calc(18px + var(--sa-bottom, env(safe-area-inset-bottom))); box-shadow:0 -4px 20px rgba(0,0,0,.18) }
   #sheet .grab { width:40px; height:5px; border-radius:3px; background:var(--line); margin:4px auto 10px }
-  #sheet h3 { margin:6px 0 10px; font-size:17px }
-  #sheet .row { display:flex; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--line) }
-  #sheet .row:first-of-type { border-top:0 }
-  #sheet label { flex:0 0 96px; color:var(--mute) }
-  #sheet select, #sheet input[type=number] { flex:1; min-width:0; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:9px 10px }
+  #sheet h3 { margin:6px 0 4px; font-size:18px }
+  #sheet h5 { margin:16px 0 6px; font-size:12px; letter-spacing:.06em; color:var(--mute); text-transform:uppercase }
+  #sheet .sub { color:var(--mute); font-size:13px; margin:0 0 8px }
+  #sheet .f { display:flex; align-items:center; gap:10px; padding:9px 0; border-top:1px solid var(--line) }
+  #sheet h5 + .f, #sheet .sub + .f { border-top:0 }
+  #sheet .f label { flex:1; min-width:0 }
+  #sheet .f label small { display:block; color:var(--mute); font-size:12px }
+  #sheet select, #sheet input[type=number] { flex:0 0 48%; min-width:0; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:9px 10px }
   #sheet .item { display:flex; align-items:center; gap:12px; width:100%; text-align:left; padding:12px 4px; border-top:1px solid var(--line) }
   #sheet .item:first-of-type { border-top:0 }
   #sheet .item small { display:block; color:var(--mute) }
   #sheet .item.on { color:var(--acc); font-weight:600 }
-  .dot { width:26px; height:26px; border-radius:50%; border:1px solid rgba(0,0,0,.2); flex:0 0 auto; display:grid; place-items:center; font-size:12px; font-weight:700 }
-  .btnrow { display:flex; gap:10px; margin-top:12px }
-  .btn { flex:1; padding:12px; border-radius:10px; background:var(--bg); border:1px solid var(--line); font-weight:600 }
+  .sw { position:relative; width:50px; height:30px; flex:0 0 auto }
+  .sw input { opacity:0; position:absolute; inset:0; margin:0; z-index:1 }
+  .sw i { position:absolute; inset:0; border-radius:15px; background:var(--line); transition:.15s }
+  .sw i::after { content:""; position:absolute; left:3px; top:3px; width:24px; height:24px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.25); transition:.15s }
+  .sw input:checked + i { background:var(--acc) } .sw input:checked + i::after { left:23px }
+  .btnrow { display:flex; gap:10px; margin-top:14px }
+  .btn { flex:1; padding:12px; border-radius:12px; background:var(--bg); border:1px solid var(--line); font-weight:600 }
   .btn.go { background:var(--acc); color:#fff; border-color:var(--acc) }
-  #toast { position:fixed; left:50%; bottom:calc(92px + var(--sa-bottom, env(safe-area-inset-bottom))); transform:translateX(-50%); background:rgba(20,24,32,.92); color:#fff;
-           padding:10px 14px; border-radius:10px; font-size:14px; z-index:10; max-width:88vw; text-align:center }
+  #toast { position:fixed; left:50%; bottom:calc(86px + var(--sa-bottom, env(safe-area-inset-bottom))); transform:translateX(-50%); background:rgba(20,24,32,.92); color:#fff;
+           padding:10px 14px; border-radius:10px; font-size:14px; z-index:40; max-width:88vw; text-align:center }
   .hide { display:none !important }
 </style>
 </head>
-<body>
-<div id="view"></div>
-<div id="hint">Tap <b>+</b> to add a model</div>
+<body class="tab-prepare">
+<div id="app">
+  <header id="head">
+    <button class="hb" id="b_menu" aria-label="Plate menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></button>
+    <div id="tabs" role="tablist">
+      <button role="tab" data-tab="prepare" class="on">Prepare</button>
+      <button role="tab" data-tab="preview">Preview</button>
+      <button role="tab" data-tab="device">Device</button>
+    </div>
+  </header>
 
-<div id="top" class="bar" role="toolbar" aria-label="Plate tools">
-  <button class="tb solid" id="b_menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 8h12M6 12h12M6 16h12"/></svg></button>
-  <button class="tb" id="b_add" aria-label="Add a model"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
-  <button class="tb" id="b_dup" aria-label="Duplicate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15V6a1 1 0 0 1 1-1h9"/></svg></button>
-  <button class="tb" id="b_arrange" aria-label="Arrange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="7" height="6" rx="1.5"/><rect x="13" y="4" width="7" height="6" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button>
-  <button class="tb" id="b_flat" aria-label="Lay flat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 4v9m-3-3 3 3 3-3M16 4v9m-3-3 3 3 3-3M4 19h16"/></svg></button>
-  <button class="tb" id="b_fil" aria-label="Filament"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.6-.9 1.2-1.8-.5-1-.1-2.2 1.2-2.2H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10Z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10.5" cy="7" r="1.2" fill="currentColor"/><circle cx="15" cy="7.5" r="1.2" fill="currentColor"/></svg></button>
-  <button class="tb" id="b_set" aria-label="Print settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6h9M18 6h1M5 12h3M12 12h7M5 18h11M20 18h-1"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
-  <button class="tb" id="b_del" aria-label="Delete"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button>
-</div>
+  <main id="main">
+    <section id="stage">
+      <div id="view"></div>
+      <div id="hint">Tap <b>Add</b> to put a model on the plate</div>
+      <div class="ov tl">
+        <button class="ob" id="b_undo" aria-label="Undo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+        <button class="ob" id="b_redo" aria-label="Redo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
+      </div>
+      <div class="ov tr">
+        <button class="ob" id="b_home" aria-label="See the whole plate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 3 7.5l9 4.5 9-4.5L12 3Z"/><path d="m3 12 9 4.5 9-4.5"/></svg></button>
+        <button class="ob" id="b_full" aria-label="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      </div>
+      <div id="modes" class="hide">
+        <button class="mb" id="m_translate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg>Move</button>
+        <button class="mb" id="m_rotate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg>Rotate</button>
+        <button class="mb" id="m_scale"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5M4 4l6 6M20 4l-6 6M4 20l6-6M20 20l-6-6"/></svg>Scale</button>
+      </div>
+      <div id="layers" class="hide">
+        <button id="l_down" aria-label="One layer down">◀</button>
+        <input type="range" id="l_range" min="1" max="1" value="1" aria-label="Layer">
+        <button id="l_up" aria-label="One layer up">▶</button>
+        <div class="n" id="l_n">1</div>
+      </div>
+    </section>
 
-<div id="side">
-  <div class="grp">
-    <button class="sb" id="m_translate" aria-label="Move"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
-    <button class="sb" id="m_rotate" aria-label="Rotate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg></button>
-    <button class="sb" id="m_scale" aria-label="Scale"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5M4 4l6 6M20 4l-6 6M4 20l6-6M20 20l-6-6"/></svg></button>
-  </div>
-  <div class="grp">
-    <button class="sb" id="m_layers" aria-label="Layer view" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 4 3 8.5l9 4.5 9-4.5L12 4Z"/><path d="m3 12.5 9 4.5 9-4.5M3 16.5l9 4.5 9-4.5"/></svg></button>
-  </div>
-</div>
+    <div id="p_prepare">
+      <div id="tools" role="toolbar" aria-label="Plate tools">
+        <button class="tb" id="b_add"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>Add</span></button>
+        <button class="tb" id="b_dup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M5 15V6a1 1 0 0 1 1-1h9"/></svg><span>Copy</span></button>
+        <button class="tb" id="b_arrange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="7" height="6" rx="1.5"/><rect x="13" y="4" width="7" height="6" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg><span>Arrange</span></button>
+        <button class="tb" id="b_flat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 4v9m-3-3 3 3 3-3M16 4v9m-3-3 3 3 3-3M4 19h16"/></svg><span>Lay flat</span></button>
+        <button class="tb" id="b_fil"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.6-.9 1.2-1.8-.5-1-.1-2.2 1.2-2.2H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10Z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10.5" cy="7" r="1.2" fill="currentColor"/><circle cx="15" cy="7.5" r="1.2" fill="currentColor"/></svg><span>Colour</span></button>
+        <button class="tb" id="b_del"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg><span>Delete</span></button>
+      </div>
+      <h4>PRESETS</h4>
+      <div class="list" id="presets"></div>
+      <h4>PLATE <span id="plate_n"></span><button class="r" id="b_add2">+ Add model</button></h4>
+      <div class="list" id="objs"></div>
+    </div>
 
-<div id="layers" class="hide">
-  <button id="l_up" aria-label="One layer up">▲</button>
-  <input type="range" id="l_range" min="1" max="1" value="1" aria-label="Layer">
-  <button id="l_down" aria-label="One layer down">▼</button>
-  <div class="n" id="l_n">1</div>
-</div>
+    <div id="p_preview" class="hide"></div>
+    <div id="p_device" class="hide"></div>
+  </main>
 
-<div id="bottom" class="bar">
-  <span id="count">0 objects</span>
-  <span id="info"></span>
-  <button id="go" disabled>Slice</button>
+  <footer id="bottom">
+    <div id="sum"><span id="count">0 objects</span><span id="info"></span></div>
+    <button id="go" disabled>Slice</button>
+  </footer>
 </div>
 
 <div id="shade" class="hide"></div>
@@ -142,7 +223,8 @@ const minutes = s => s == null ? '' : s >= 3600 ? `${Math.floor(s / 3600)} h ${M
 const DEFAULT_COLOURS = ['#f2f2f2', '#2b2b2b', '#e53935', '#1e88e5'];
 
 // --- settings: printer profiles, the filament in each slot, the slot colours --------------------------------------
-const SET = Object.assign({ machine: '', process: '', fils: [], supports: false, infill: '' }, JSON.parse(localStorage.getItem('hm_plate_settings') || '{}'));
+const SET = Object.assign({ machine: '', process: '', fils: [], supports: false, infill: '', extra: {} }, JSON.parse(localStorage.getItem('hm_plate_settings') || '{}'));
+if (!SET.extra || typeof SET.extra !== 'object') SET.extra = {};
 let PROF = null, PRINTER = {}, HEADS = [];
 const saveSettings = () => localStorage.setItem('hm_plate_settings', JSON.stringify(SET));
 const mach = () => ((PROF && PROF.machines) || []).find(m => m.name === SET.machine) || {};
@@ -171,7 +253,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 view.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-scene.background = new THREE.Color(dark ? 0x12161e : 0xf5f7fa);
+scene.background = new THREE.Color(dark ? 0x151a22 : 0xe9edf3);
 const camera = new THREE.PerspectiveCamera(38, 1, 1, 5000);
 camera.up.set(0, 0, 1);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8890a0, 1.6));
@@ -206,7 +288,7 @@ function drawBed() {
 }
 function homeView() {
   const [x0, y0, x1, y1] = BED, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, size = Math.max(x1 - x0, y1 - y0);
-  const portrait = innerHeight > innerWidth, dist = size * (portrait ? 2.6 : 1.55);
+  const portrait = view.clientHeight > view.clientWidth * 1.1, dist = size * (portrait ? 2.6 : 1.75);
   orbit.target.set(cx, cy, 0);
   camera.position.set(cx, cy - dist * .72, dist * .62);
   orbit.update();
@@ -216,6 +298,7 @@ function resize() {
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
 }
 addEventListener('resize', () => { resize(); });
+if (window.ResizeObserver) new ResizeObserver(() => resize()).observe(view);
 resize(); drawBed(); homeView();
 renderer.setAnimationLoop(() => { orbit.update(); renderer.render(scene, camera); });
 
@@ -376,7 +459,19 @@ async function loadSaved(name) {
 
 // --- keeping the plate between visits ---------------------------------------------------------------------------
 let SAVET = 0;
-function changed() {
+// undo and redo: each change keeps the plate as it was (the shapes are shared, only places and filaments are copied)
+const HIST = [], REDO = [];
+let NOW = [];
+function snap() { return objects.map(o => { o.updateMatrix(); return { g: o.geometry, d: Object.assign({}, o.userData), m: o.matrix.toArray() }; }); }
+function rebuild(s) {
+  select(null); objects.splice(0).forEach(o => scene.remove(o));
+  s.forEach(x => addObject(x.g, Object.assign({}, x.d), x.m));
+  objects.forEach(paint);
+}
+function undo() { if (!HIST.length) return; REDO.push(NOW); NOW = HIST.pop(); rebuild(NOW); changed(true); }
+function redo() { if (!REDO.length) return; HIST.push(NOW); NOW = REDO.pop(); rebuild(NOW); changed(true); }
+function changed(fromHistory) {
+  if (!fromHistory) { HIST.push(NOW); if (HIST.length > 40) HIST.shift(); REDO.length = 0; NOW = snap(); }
   resetSlice(); ui();
   clearTimeout(SAVET);
   SAVET = setTimeout(async () => {
@@ -398,6 +493,7 @@ async function restore() {
     const parts = cache[s.src], p = parts && parts[s.part || 0];
     if (p) addObject(s.part && parts.length > 1 ? p.geometry : p.geometry.clone(), { name: s.name, src: s.src, part: s.part || 0, fil: s.fil || 1 }, s.m);
   }
+  NOW = snap(); HIST.length = 0; REDO.length = 0;
   ui();
 }
 
@@ -425,21 +521,128 @@ renderer.domElement.addEventListener('pointerup', e => {
 });
 function setFlat(on) { FLAT = on; $('#b_flat').classList.toggle('on', on); if (on) toast('Tap the face to put down on the plate'); }
 
-// --- the bars ---------------------------------------------------------------------------------------------------
+// --- the page: tabs, presets, the plate's list, the action bar ------------------------------------------------------
+let TAB = 'prepare', PST = null;
+const short = n => String(n || '').replace(/ @.*$/, '');
+const machName = m => short(m.name).replace(/ [\d.]+ ?(mm )?nozzle$/i, '') || 'Printer';
+const PATTERNS = { 'zig-zag': 'Rectilinear', grid: 'Grid', triangles: 'Triangles', cubic: 'Cubic', gyroid: 'Gyroid', honeycomb: 'Honeycomb', lightning: 'Lightning' };
+const SUPPORT_TYPES = { 'normal(auto)': 'Normal', 'tree(auto)': 'Tree' };
+const BRIMS = { auto_brim: 'Auto', outer_only: 'Outside', brim_ears: 'Ears', no_brim: 'None' };
+const SEAMS = { aligned: 'Aligned', nearest: 'Nearest', back: 'Back', random: 'Random' };
+const presetValues = () => ((mach().process_values || {})[SET.process]) || {};
+const eff = k => { const v = (SET.extra || {})[k]; return v !== undefined && v !== '' ? String(v) : (presetValues()[k] ?? ''); };
+const ICON = {
+  printer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16M9 13h6l-3 3-3-3Z"/></svg>',
+  process: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6h9M18 6h1M5 12h3M12 12h7M5 18h11M20 18h-1"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>',
+};
+function dims(o) { const s = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()); return `${s.x.toFixed(1)} × ${s.y.toFixed(1)} × ${s.z.toFixed(1)} mm`; }
+function dotFor(i, label) { const c = slotColour(i), light = new THREE.Color(c).getHSL({}).l > .6; return icon(c, label ?? i + 1, light ? '#222' : '#fff'); }
+function processSummary() {
+  const parts = [];
+  const lh = parseFloat(eff('layer_height')); if (lh) parts.push(`${lh.toFixed(2)} mm`);
+  const w = eff('wall_loops'); if (w) parts.push(`${w} walls`);
+  const inf = SET.infill ? SET.infill + '%' : eff('sparse_infill_density');
+  if (inf) parts.push(`${inf}${PATTERNS[eff('sparse_infill_pattern')] ? ' ' + PATTERNS[eff('sparse_infill_pattern')].toLowerCase() : ''}`);
+  parts.push(SET.supports ? `${(SUPPORT_TYPES[eff('support_type')] || '').toLowerCase()} supports`.trim() : 'no supports');
+  return parts.join(' · ');
+}
+function renderPresets() {
+  const box = $('#presets');
+  if (!PROF) { box.innerHTML = `<div class="empty">${esc(PROF_ERR || 'Loading the printer\'s profiles…')}</div>`; return; }
+  const m = mach(), b = BED, changedN = Object.values(SET.extra || {}).filter(v => v !== '' && v != null).length + (SET.infill ? 1 : 0);
+  box.innerHTML = `<button class="row" id="pr_printer"><span class="ic">${ICON.printer}</span><span class="tx"><span class="lab">Printer</span><b>${esc(machName(m))}</b>
+      <small>${m.nozzle ? esc(m.nozzle) + ' mm nozzle · ' : ''}${Math.round(b[2] - b[0])} × ${Math.round(b[3] - b[1])} × ${Math.round(HEIGHT)} mm</small></span><span class="edit">EDIT</span></button>`
+    + Array.from({ length: slots() }, (_, i) => {
+      const h = HEADS[i], used = objects.some(o => o.userData.fil === i + 1);
+      return `<button class="row" data-slot="${i}">${dotFor(i)}<span class="tx"><span class="lab">Filament ${i + 1}${used ? ' · on the plate' : ''}</span><b>${esc(short(SET.fils[i]) || 'Filament')}</b>
+        <small>${h && h.material ? 'Loaded: ' + esc(h.material) : 'What the printer has loaded shows once it\'s connected'}</small></span><span class="edit">EDIT</span></button>`;
+    }).join('')
+    + `<button class="row" id="b_set"><span class="ic">${ICON.process}</span><span class="tx"><span class="lab">Process${changedN ? ` · ${changedN} changed` : ''}</span><b>${esc(short(SET.process) || 'Quality')}</b>
+      <small>${esc(processSummary())}</small></span><span class="edit">EDIT</span></button>`;
+  $('#pr_printer').onclick = printerSheet;
+  $('#b_set').onclick = settingsSheet;
+  box.querySelectorAll('[data-slot]').forEach(x => x.onclick = () => slotSheet(+x.dataset.slot));
+}
+function renderObjects() {
+  const n = objects.length;
+  $('#plate_n').textContent = n ? `· ${n} object${n === 1 ? '' : 's'}` : '';
+  $('#objs').innerHTML = n ? objects.map((o, i) => `<div class="row${o === SEL ? ' sel' : ''}${outside(o) ? ' off' : ''}" data-o="${i}">
+      <button data-fil="${i}" aria-label="Filament for ${esc(o.userData.name)}">${dotFor(o.userData.fil - 1, o.userData.fil)}</button>
+      <button class="tx" data-pick="${i}" style="text-align:left"><b>${esc(o.userData.name)}</b><small>${outside(o) ? '<span style="color:var(--bad)">Off the plate · </span>' : ''}${dims(o)}</small></button>
+      <button class="rm" data-rm="${i}">Remove</button></div>`).join('')
+    : `<div class="empty">No models yet. Add an STL, 3MF or OBJ from this phone or the slicer's Models folder.</div>`;
+  $('#objs').querySelectorAll('[data-pick]').forEach(b => b.onclick = () => select(objects[+b.dataset.pick]));
+  $('#objs').querySelectorAll('[data-fil]').forEach(b => b.onclick = () => { select(objects[+b.dataset.fil]); filamentSheet(); });
+  $('#objs').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => remove(objects[+b.dataset.rm]));
+}
+function renderPreview() {
+  const box = $('#p_preview'), r = JOB && JOB.result;
+  if (JOB && JOB.state === 'slicing') { box.innerHTML = `<h4>SLICE</h4><div class="list"><div class="empty">Slicing on Home Mind…</div></div>`; return; }
+  if (!r) { box.innerHTML = `<h4>SLICE</h4><div class="list"><div class="empty">Slice the plate to see how it prints, layer by layer.</div></div>`; return; }
+  const fg = r.filament_g || [], used = (r.tools || []).length ? r.tools : fg.map((g, i) => g > 0 ? i : -1).filter(i => i >= 0);
+  box.innerHTML = `<h4>SLICE</h4><div class="stats">
+      <div class="stat"><b>${esc(minutes(r.time_s) || '–')}</b><small>Print time</small></div>
+      <div class="stat"><b>${r.total_g != null ? esc(r.total_g) + ' g' : '–'}</b><small>Filament</small></div>
+      <div class="stat"><b>${GC ? GC.ends.length : esc(r.layers ?? '–')}</b><small>Layers</small></div></div>
+    <h4>FILAMENT USED</h4><div class="list">${used.map(t => `<div class="row">${dotFor(t)}<span class="tx"><b>${esc(short(SET.fils[t]) || 'Filament ' + (t + 1))}</b>
+      <small>Filament ${t + 1}</small></span><span>${fg[t] != null ? esc(fg[t]) + ' g' : ''}</span></div>`).join('') || '<div class="empty">–</div>'}</div>
+    ${(r.warnings || []).length ? `<h4>THE SLICER SAYS</h4><div class="list">${r.warnings.map(w => `<div class="row"><span class="tx"><small style="white-space:normal">${esc(w)}</small></span></div>`).join('')}</div>` : ''}
+    <div class="note">Drag the slider under the plate to go through the layers.</div>`;
+}
+function renderDevice() {
+  const box = $('#p_device'), p = PST, r = JOB && JOB.result;
+  const pill = !p ? '<span class="pill">Checking…</span>' : !p.configured ? '<span class="pill">Not set up</span>'
+    : p.online ? `<span class="pill good">${esc(p.status_text || 'Online')}</span>` : '<span class="pill bad">Offline</span>';
+  const heads = (p && p.heads) || HEADS;
+  box.innerHTML = `<h4>PRINTER</h4><div class="list">
+      <div class="row"><span class="ic">${ICON.printer}</span><span class="tx"><b>${esc((p && p.name) || machName(mach()))}</b>
+        <small>${p && p.printing ? `${esc(p.file)} · ${p.progress ?? 0}%` : p && !p.configured ? 'Add its address in the 3D Print tab' : p && p.online === false ? esc(p.error || 'Home Mind can\'t reach it') : 'Ready for a print'}</small></span>${pill}</div>
+      ${heads.map((h, i) => `<div class="row">${icon(h.colour || '#8a94a6', h.head || i + 1, '#fff')}<span class="tx"><b>${esc(h.material || 'Empty')}</b>
+        <small>Head ${esc(h.head || i + 1)}${h.temp != null ? ` · ${esc(Math.round(h.temp))}°C` : ''}</small></span></div>`).join('')}
+    </div>
+    <h4>THIS PLATE</h4><div class="list"><div class="row"><span class="tx"><b>${esc(r ? (JOB.sent || plateName().replace(/\.3mf$/, '.gcode')) : 'Not sliced yet')}</b>
+      <small>${r ? `${esc(minutes(r.time_s))} · ${esc(r.total_g ?? '–')} g · ${JOB.sent ? 'on the printer' : 'not sent yet'}` : 'Slice it on Prepare first'}</small></span></div></div>
+    <div class="note">Start opens the 3D Print tab, which asks which head each filament uses before anything prints.</div>
+    <div class="btnrow"><button class="btn" id="d_print">Open 3D Print</button><button class="btn" id="d_ref">Refresh</button></div>`;
+  $('#d_print').onclick = () => { location.href = './'; };
+  $('#d_ref').onclick = refreshPrinter;
+}
+async function refreshPrinter() {
+  const pr = await api('api/print');
+  PRINTER = (pr && pr.settings) || PRINTER;
+  PST = pr && pr.printer ? pr.printer : { configured: !!(pr && pr.settings && pr.settings.configured), online: false, error: pr && (pr.printer_error || pr.error) };
+  if (PST.heads && PST.heads.length) HEADS = PST.heads;
+  if (TAB === 'device') renderDevice();
+}
+function tab(name) {
+  TAB = name;
+  document.body.classList.remove('tab-prepare', 'tab-preview', 'tab-device'); document.body.classList.add('tab-' + name);
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  ['prepare', 'preview', 'device'].forEach(t => $('#p_' + t).classList.toggle('hide', t !== name));
+  if (name === 'preview') { if (GC && !PREVIEW) showPreview(true); }
+  else if (PREVIEW) showPreview(false);
+  if (name === 'device') refreshPrinter();
+  ui();
+}
+document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => tab(b.dataset.tab)));
 function ui() {
   const n = objects.length;
   $('#count').textContent = `${n} object${n === 1 ? '' : 's'}`;
-  $('#hint').classList.toggle('hide', n > 0);
+  $('#hint').classList.toggle('hide', n > 0 || TAB !== 'prepare');
   for (const id of ['#b_dup', '#b_del']) $(id).disabled = !SEL;
   for (const id of ['#b_arrange', '#b_flat', '#b_fil']) $(id).disabled = !n;
-  for (const m of ['translate', 'rotate', 'scale']) { $('#m_' + m).classList.toggle('on', MODE === m); $('#m_' + m).disabled = !SEL || PREVIEW; }
-  $('#m_layers').disabled = !GC; $('#m_layers').classList.toggle('on', !!PREVIEW);
+  $('#b_undo').disabled = !HIST.length || !!PREVIEW; $('#b_redo').disabled = !REDO.length || !!PREVIEW;
+  $('#modes').classList.toggle('hide', !SEL || !!PREVIEW || TAB !== 'prepare');
+  for (const m of ['translate', 'rotate', 'scale']) $('#m_' + m).classList.toggle('on', MODE === m);
   const go = $('#go');
   if (JOB && JOB.state === 'slicing') { go.disabled = true; go.textContent = 'Slicing…'; }
   else if (JOB && JOB.state === 'done') { go.disabled = SENDING; go.textContent = JOB.sent ? 'Start…' : SENDING ? 'Sending…' : 'Send to printer'; }
   else { go.disabled = !n || !PROF; go.textContent = 'Slice'; }
   const r = JOB && JOB.result;
-  $('#info').textContent = JOB && JOB.state === 'slicing' ? 'Slicing on Home Mind…' : r ? `${minutes(r.time_s)} · ${r.total_g ?? '–'} g` : objects.some(outside) ? 'Something is off the plate' : '';
+  $('#info').textContent = JOB && JOB.state === 'slicing' ? 'Slicing on Home Mind…' : r ? `${minutes(r.time_s)} · ${r.total_g ?? '–'} g` : objects.some(outside) ? 'Something is off the plate' : short(SET.process);
+  if (TAB === 'prepare') { renderPresets(); renderObjects(); }
+  else if (TAB === 'preview') renderPreview();
+  else renderDevice();
 }
 function setMode(m) {
   if (MODE === m && SEL) { valuesSheet(m); return; }    // a second tap: type the numbers
@@ -447,10 +650,20 @@ function setMode(m) {
 }
 ['translate', 'rotate', 'scale'].forEach(m => $('#m_' + m).addEventListener('click', () => setMode(m)));
 tc.setMode('translate'); tc.showZ = false;
-
+function remove(o) {
+  if (!o) return;
+  if (o === SEL) select(null);
+  scene.remove(o); objects.splice(objects.indexOf(o), 1); changed();
+}
+function setFull(on) { document.body.classList.toggle('full', on); }
+$('#b_full').addEventListener('click', () => setFull(!document.body.classList.contains('full')));
+addEventListener('keydown', e => { if (e.key === 'Escape') setFull(false); });
+$('#b_home').addEventListener('click', () => homeView());
+$('#b_undo').addEventListener('click', undo);
+$('#b_redo').addEventListener('click', redo);
 $('#b_add').addEventListener('click', addSheet);
+$('#b_add2').addEventListener('click', addSheet);
 $('#b_menu').addEventListener('click', menuSheet);
-$('#b_set').addEventListener('click', settingsSheet);
 $('#b_fil').addEventListener('click', filamentSheet);
 $('#b_arrange').addEventListener('click', arrange);
 $('#b_flat').addEventListener('click', () => setFlat(!FLAT));
@@ -459,10 +672,7 @@ $('#b_dup').addEventListener('click', () => {
   const o = addObject(SEL.geometry, Object.assign({}, SEL.userData), null);
   o.quaternion.copy(SEL.quaternion); o.scale.copy(SEL.scale); place(o); select(o); changed();
 });
-$('#b_del').addEventListener('click', () => {
-  if (!SEL) return;
-  const o = SEL; select(null); scene.remove(o); objects.splice(objects.indexOf(o), 1); changed();
-});
+$('#b_del').addEventListener('click', () => remove(SEL));
 $('#go').addEventListener('click', () => {
   if (JOB && JOB.state === 'done') return JOB.sent ? startOnPrinter() : send();
   slice();
@@ -472,7 +682,7 @@ $('#go').addEventListener('click', () => {
 function openSheet(html) { $('#sheet_body').innerHTML = html; $('#sheet').classList.remove('hide'); $('#shade').classList.remove('hide'); $('#sheet').scrollTop = 0; }
 function closeSheet() { $('#sheet').classList.add('hide'); $('#shade').classList.add('hide'); }
 $('#shade').addEventListener('click', closeSheet);
-const icon = (bg, txt, fg) => `<span class="dot" style="background:${esc(bg)};color:${esc(fg || '#fff')}">${txt}</span>`;
+const icon = (bg, txt, fg) => `<span class="dot" style="background:${esc(bg)};color:${esc(fg || '#fff')}">${esc(txt)}</span>`;
 async function addSheet() {
   openSheet(`<h3>Add a model</h3><button class="item" id="s_phone">${icon('var(--acc)', '+')}<span>From this phone<small>STL, 3MF or OBJ</small></span></button><div id="s_saved"><div class="item"><span class="mute">Looking in the Models folder…</span></div></div>`);
   $('#s_phone').onclick = () => $('#file').click();
@@ -487,32 +697,66 @@ async function addSheet() {
 function filamentSheet() {
   const who = SEL ? esc(SEL.userData.name) : 'every object';
   const cur = SEL ? SEL.userData.fil : 0;
-  const names = i => esc(String(SET.fils[i] || 'Filament').replace(/ @.*$/, ''));
-  openSheet(`<h3>Filament for ${who}</h3>` + Array.from({ length: slots() }, (_, i) => {
-    const c = slotColour(i), light = new THREE.Color(c).getHSL({}).l > .6;
-    return `<button class="item ${cur === i + 1 ? 'on' : ''}" data-f="${i + 1}">${icon(c, i + 1, light ? '#222' : '#fff')}<span>Filament ${i + 1}<small>${names(i)}${HEADS[i] && HEADS[i].material ? ' · loaded: ' + esc(HEADS[i].material) : ''}</small></span></button>`;
-  }).join('') + `<div class="mute" style="font-size:12px;margin-top:8px;color:var(--mute)">Change what each filament is under Print settings.</div>`);
+  openSheet(`<h3>Filament for ${who}</h3>` + Array.from({ length: slots() }, (_, i) =>
+    `<button class="item ${cur === i + 1 ? 'on' : ''}" data-f="${i + 1}">${dotFor(i)}<span>Filament ${i + 1}<small>${esc(short(SET.fils[i]) || 'Filament')}${HEADS[i] && HEADS[i].material ? ' · loaded: ' + esc(HEADS[i].material) : ''}</small></span></button>`).join('')
+    + `<div class="note">Change what each filament is under Presets.</div>`);
   $('#sheet_body').querySelectorAll('[data-f]').forEach(b => b.onclick = () => {
     const f = +b.dataset.f;
     (SEL ? [SEL] : objects).forEach(o => { o.userData.fil = f; paint(o); });
     closeSheet(); changed();
   });
 }
+function printerSheet() {
+  if (!PROF) return settingsSheet();
+  const ms = PROF.machines || [];
+  openSheet(`<h3>Printer</h3><p class="sub">${esc(machName(mach()))}. The printer's own connection is set up in the 3D Print tab.</p>`
+    + ms.map((x, i) => `<button class="item ${x.name === SET.machine ? 'on' : ''}" data-m="${i}">${icon('var(--acc)', esc(x.nozzle || '?'))}<span>${esc(x.nozzle ? x.nozzle + ' mm nozzle' : short(x.name))}
+      <small>${(x.processes || []).length} qualities · ${(x.filaments || []).length} filaments</small></span></button>`).join(''));
+  $('#sheet_body').querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
+    SET.machine = ms[+b.dataset.m].name; fixSettings(); applyMachine(); closeSheet(); resetSlice(); ui();
+  });
+}
+function slotSheet(i) {
+  if (!PROF) return settingsSheet();
+  const fs = mach().filaments || [];
+  openSheet(`<h3>Filament ${i + 1}</h3><p class="sub">${HEADS[i] && HEADS[i].material ? `The printer has ${esc(HEADS[i].material)} loaded in head ${i + 1}.` : 'Pick what this filament is.'}</p>`
+    + fs.map((f, k) => `<button class="item ${f.name === SET.fils[i] ? 'on' : ''}" data-k="${k}">${icon(f.colour || '#8a94a6', '', '#fff')}<span>${esc(short(f.name))}<small>${esc(f.type || '')}</small></span></button>`).join(''));
+  $('#sheet_body').querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+    SET.fils[i] = fs[+b.dataset.k].name; saveSettings(); closeSheet(); resetSlice(); ui();
+  });
+}
 function settingsSheet() {
   if (!PROF) { openSheet(`<h3>Print settings</h3><div class="item"><span>${esc(PROF_ERR || 'Loading the printer\'s profiles…')}</span></div>`); return; }
-  const m = mach(), ms = PROF.machines || [];
-  const opt = (v, sel, label) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(label || v)}</option>`;
-  openSheet(`<h3>Print settings</h3>
-    <div class="row"><label for="s_m">Nozzle</label><select id="s_m">${ms.map(x => opt(x.name, SET.machine, x.nozzle ? x.nozzle + ' mm' : x.name)).join('')}</select></div>
-    <div class="row"><label for="s_p">Quality</label><select id="s_p">${(m.processes || []).map(p => opt(p, SET.process, p.replace(/ @.*$/, ''))).join('')}</select></div>
-    ${Array.from({ length: slots() }, (_, i) => `<div class="row"><label for="s_f${i}">${icon(slotColour(i), i + 1, '#fff')} Filament ${i + 1}</label><select id="s_f${i}">${(m.filaments || []).map(f => opt(f.name, SET.fils[i], f.name.replace(/ @.*$/, ''))).join('')}</select></div>`).join('')}
-    <div class="row"><label for="s_sup">Supports</label><input type="checkbox" id="s_sup" ${SET.supports ? 'checked' : ''} style="width:22px;height:22px"></div>
-    <div class="row"><label for="s_inf">Infill</label><input type="number" id="s_inf" min="0" max="100" placeholder="the quality's own" value="${esc(SET.infill)}"><span style="color:var(--mute)">%</span></div>
-    <div class="btnrow"><button class="btn go" id="s_ok">Done</button></div>`);
-  $('#s_m').onchange = () => { SET.machine = $('#s_m').value; fixSettings(); applyMachine(); settingsSheet(); };
+  const m = mach(), pv = presetValues(), X = SET.extra || {};
+  const opt = (v, sel, label) => `<option value="${esc(v)}" ${String(v) === String(sel) ? 'selected' : ''}>${esc(label ?? v)}</option>`;
+  const pick = (key, label, names, hint) => `<div class="f"><label for="x_${key}">${label}${hint ? `<small>${hint}</small>` : ''}</label><select id="x_${key}">`
+    + opt('', X[key] || '', `Preset (${names[pv[key]] || pv[key] || '–'})`) + Object.entries(names).map(([v, l]) => opt(v, X[key] || '', l)).join('') + '</select></div>';
+  const num = (key, label, step, unit) => `<div class="f"><label for="x_${key}">${label}</label><input type="number" id="x_${key}" inputmode="decimal" step="${step}" placeholder="${esc(pv[key] ?? '')}${unit || ''}" value="${esc(X[key] ?? '')}"></div>`;
+  const layers = {}; ['0.08', '0.12', '0.16', '0.2', '0.24', '0.28'].forEach(v => { layers[v] = (+v).toFixed(2) + ' mm'; });
+  openSheet(`<h3>Process</h3><p class="sub">Starts from the quality preset. Anything left on Preset uses the preset's own value.</p>
+    <h5>Quality</h5>
+    <div class="f"><label for="s_p">Preset</label><select id="s_p">${(m.processes || []).map(p => opt(p, SET.process, short(p))).join('')}</select></div>
+    ${pick('layer_height', 'Layer height', layers, 'Thinner is smoother and slower')}
+    <h5>Strength</h5>
+    ${num('wall_loops', 'Walls', 1)}${num('top_shell_layers', 'Top layers', 1)}${num('bottom_shell_layers', 'Bottom layers', 1)}
+    <div class="f"><label for="s_inf">Infill</label><input type="number" id="s_inf" min="0" max="100" inputmode="numeric" placeholder="${esc(pv.sparse_infill_density || '')}" value="${esc(SET.infill)}"></div>
+    ${pick('sparse_infill_pattern', 'Infill pattern', PATTERNS)}
+    <h5>Support and adhesion</h5>
+    <div class="f"><label for="s_sup">Supports<small>Under overhangs</small></label><span class="sw"><input type="checkbox" id="s_sup" ${SET.supports ? 'checked' : ''}><i></i></span></div>
+    ${pick('support_type', 'Support style', SUPPORT_TYPES, 'Tree is easier to pull off')}
+    ${pick('brim_type', 'Brim', BRIMS, 'Helps parts stay down')}
+    <h5>Other</h5>
+    ${pick('seam_position', 'Seam', SEAMS)}
+    ${pick('enable_prime_tower', 'Prime tower', { 1: 'On', 0: 'Off' }, 'Cleans the nozzle between colours')}
+    <div class="btnrow"><button class="btn" id="s_reset">Back to preset</button><button class="btn go" id="s_ok">Done</button></div>`);
+  $('#s_p').onchange = () => { SET.process = $('#s_p').value; saveSettings(); settingsSheet(); };
+  $('#s_reset').onclick = () => { SET.extra = {}; SET.infill = ''; SET.supports = false; saveSettings(); settingsSheet(); };
   $('#s_ok').onclick = () => {
     SET.process = $('#s_p').value;
-    for (let i = 0; i < slots(); i++) SET.fils[i] = $('#s_f' + i).value;
+    const x = {};
+    for (const k of ['layer_height', 'sparse_infill_pattern', 'support_type', 'brim_type', 'seam_position', 'enable_prime_tower']) { const v = $('#x_' + k).value; if (v) x[k] = v; }
+    for (const k of ['wall_loops', 'top_shell_layers', 'bottom_shell_layers']) { const v = $('#x_' + k).value.trim(); if (/^\d{1,2}$/.test(v)) x[k] = String(+v); }
+    SET.extra = x;
     SET.supports = $('#s_sup').checked;
     const inf = $('#s_inf').value.trim(); SET.infill = /^\d{1,3}$/.test(inf) && +inf <= 100 ? inf : '';
     saveSettings(); objects.forEach(paint); closeSheet(); resetSlice(); ui();
@@ -524,12 +768,13 @@ function menuSheet() {
     <button class="item" id="s_full">${icon('#8a94a6', '▣')}<span>Open the full slicer<small>OrcaSlicer's own window: painting colours, every setting</small></span></button>
     <button class="item" id="s_view">${icon('#8a94a6', '◎')}<span>See the whole plate<small>Or double-tap an empty spot</small></span></button>
     <button class="item" id="s_clear">${icon('#d9480f', '✕')}<span>Clear the plate</span></button>
-    <div style="color:var(--mute);font-size:13px;margin-top:10px">One finger turns the view, two fingers move and zoom. Tap a model to pick it, then drag the arrows, rings or boxes; tap Move, Rotate or Scale again to type numbers.</div>`);
+    <div class="note">One finger turns the view, two fingers move and zoom. Tap a model to pick it, then drag the arrows, rings or boxes; tap Move, Rotate or Scale again to type numbers.</div>`);
   $('#s_back').onclick = () => { location.href = './'; };
   $('#s_full').onclick = () => { const u = PRINTER.slicer_ui; if (!u) { toast('The full slicer isn\'t set up yet'); return; } try { window.top.location.href = u; } catch (e) { location.href = u; } };
   $('#s_view').onclick = () => { closeSheet(); homeView(); };
   $('#s_clear').onclick = () => { if (!confirm('Take every model off the plate?')) return; select(null); objects.splice(0).forEach(o => scene.remove(o)); closeSheet(); changed(); };
 }
+
 function valuesSheet(m) {
   const o = SEL; if (!o) return;
   const r = new THREE.Euler().setFromQuaternion(o.quaternion, 'XYZ'), deg = v => Math.round(THREE.MathUtils.radToDeg(v) * 10) / 10;
@@ -547,6 +792,7 @@ function valuesSheet(m) {
     o.updateMatrixWorld(true); settle(o); closeSheet(); changed();
   };
 }
+
 
 // --- slicing: the plate as an OrcaSlicer 3MF, sliced by Home Mind Slicer ---------------------------------------
 let JOB = null, SENDING = false, GC = null, PREVIEW = null, PROF_ERR = '';
@@ -596,6 +842,8 @@ async function slice() {
   const used = Math.max(...objects.map(o => o.userData.fil));
   const q = new URLSearchParams({ name: plateName(), machine: SET.machine, process: SET.process, filaments: SET.fils.slice(0, used).join('|'), supports: SET.supports ? '1' : '0' });
   if (SET.infill) q.set('infill', SET.infill);
+  const extra = Object.entries(SET.extra || {}).filter(([k, v]) => v !== '' && v != null).map(([k, v]) => `${k}:${v}`).join(',');
+  if (extra) q.set('set', extra);
   JOB = { state: 'slicing' }; ui();
   let body;
   try { body = plate3mf(); } catch (e) { JOB = null; ui(); toast('Couldn\'t pack the plate: ' + (e.message || e)); return; }
@@ -621,7 +869,7 @@ async function send() {
   const d = await api('api/print/job/' + JOB.id + '/send', {});
   SENDING = false;
   if (d.error) { ui(); toast(d.error, 5000); return; }
-  JOB.sent = d.sent; ui(); toast(`${d.sent} is on the printer. Start asks which head each filament uses.`, 4000);
+  JOB.sent = d.sent; tab('device'); toast(`${d.sent} is on the printer. Start asks which head each filament uses.`, 4000);
 }
 function startOnPrinter() {
   const r = JOB.result || {};
@@ -678,7 +926,7 @@ async function loadGcode() {
   w.onmessage = e => {
     w.terminate();
     if (!JOB || JOB.id !== id) return;
-    GC = e.data; ui(); showPreview(true);
+    GC = e.data; tab('preview');
     if (GC.capped) toast('A big print: the layer view leaves some lines out');
   };
   w.postMessage(text);
@@ -688,6 +936,7 @@ function showPreview(on) {
   PREVIEW = on && GC ? true : null;
   objects.forEach(o => o.visible = !PREVIEW);
   $('#layers').classList.toggle('hide', !PREVIEW);
+  $('#modes').classList.toggle('hide', !!PREVIEW || !SEL);
   if (PREVIEW) {
     tc.detach();
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(GC.pos, 3));
@@ -709,7 +958,7 @@ function layer(n) {
 $('#l_range').addEventListener('input', e => layer(+e.target.value));
 $('#l_up').addEventListener('click', () => layer(+$('#l_range').value + 1));
 $('#l_down').addEventListener('click', () => layer(+$('#l_range').value - 1));
-$('#m_layers').addEventListener('click', () => showPreview(!PREVIEW));
+
 
 // --- start ------------------------------------------------------------------------------------------------------
 function applyMachine() {
@@ -721,12 +970,13 @@ function applyMachine() {
 (async () => {
   ui();
   const [sl, pr] = await Promise.all([api('api/print/slicer'), api('api/print')]);
-  PRINTER = (pr && pr.settings) || {}; HEADS = ((pr && pr.printer) || {}).heads || [];
+  PRINTER = (pr && pr.settings) || {}; HEADS = ((pr && pr.printer) || {}).heads || []; PST = (pr && pr.printer) || null;
   if (sl.error) { PROF_ERR = sl.error; toast(sl.error, 5000); }
   else { PROF = sl.profiles || {}; fixSettings(); applyMachine(); homeView(); }
   await restore();
   ui();
-  window.PLATE = { objects, arrange, select, slice, changed, setMode, layer, loadFile, homeView, state: () => ({ JOB, GC: !!GC, PREVIEW, SET, BED }) };   // for the tests
+  window.PLATE = { objects, arrange, select, slice, changed, setMode, layer, loadFile, homeView, tab, undo, redo,
+    state: () => ({ JOB, GC: !!GC, PREVIEW, SET, BED, TAB }) };   // for the tests
 })();
 </script>
 </body>

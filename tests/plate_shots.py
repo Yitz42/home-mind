@@ -192,10 +192,12 @@ def main(slicer, out):
         check("the Creator 5 Pro is chosen with its own bed", "Creator 5" in st["SET"]["machine"] and st["BED"][2] - st["BED"][0] > 100, st)
         gl = pg.evaluate("(() => { const c = document.querySelector('#view canvas'); return !!c && c.width > 0; })()")
         check("the 3D view is drawn", gl)
-        fit = pg.evaluate("""(() => { const t = document.querySelector('#top').getBoundingClientRect();
-          return [...document.querySelectorAll('#top .tb')].every(x => { const r = x.getBoundingClientRect();
-            return r.left >= t.left && r.right <= t.right + 0.5 && r.width >= 30; }); })()""")
-        check("every top bar button fits on a phone's screen", fit)
+        fit = pg.evaluate("""(() => { const w = document.documentElement.clientWidth;
+          return [...document.querySelectorAll('#tools .tb, #tabs button, #head button')].every(x => { const r = x.getBoundingClientRect();
+            return r.left >= 0 && r.right <= w + 0.5 && r.width >= 30; }); })()""")
+        check("every tab and tool button fits on a phone's screen", fit)
+        tabs = pg.evaluate("[...document.querySelectorAll('#tabs button')].map(b => b.textContent.trim())")
+        check("the Prepare, Preview and Device tabs are there", tabs == ["Prepare", "Preview", "Device"], tabs)
         pg.wait_for_timeout(800)
         pg.screenshot(path=os.path.join(out, "plate-1-empty.jpg"), quality=80)
 
@@ -219,10 +221,27 @@ def main(slicer, out):
         pg.click("#b_arrange")
         pg.wait_for_timeout(600)
         pg.screenshot(path=os.path.join(out, "plate-2-models.jpg"), quality=80)
+        rows = pg.evaluate("document.querySelectorAll('#objs [data-rm]').length")
+        check("the plate list shows both models with Remove", rows == 2, rows)
+        pg.evaluate("document.querySelector('#main').scrollTop = 99999")
+        pg.wait_for_timeout(300)
+        pg.screenshot(path=os.path.join(out, "plate-2b-presets.jpg"), quality=80)
+        pg.evaluate("document.querySelector('#main').scrollTop = 0")
+        # undo takes back the arrange, redo puts it back
+        before = pg.evaluate("PLATE.objects.map(o => [o.position.x, o.position.y])")
+        pg.evaluate("PLATE.undo()")
+        pg.evaluate("PLATE.redo()")
+        after = pg.evaluate("PLATE.objects.map(o => [o.position.x, o.position.y])")
+        check("undo then redo leaves the plate as it was", before == after, (before, after))
         pg.click("#b_set")
         pg.wait_for_selector("#sheet:not(.hide)")
         pg.wait_for_timeout(300)
         pg.screenshot(path=os.path.join(out, "plate-4-settings.jpg"), quality=80)
+        pg.fill("#x_wall_loops", "3")
+        pg.select_option("#x_seam_position", "back")
+        pg.evaluate("document.querySelector('#sheet').scrollTop = 99999")
+        pg.wait_for_timeout(300)
+        pg.screenshot(path=os.path.join(out, "plate-4b-settings-more.jpg"), quality=80)
         pg.click("#s_ok")
         pg.click("#b_menu")
         pg.wait_for_timeout(300)
@@ -242,6 +261,10 @@ def main(slicer, out):
         q, body = state["posted"]
         check("the plate goes as a 3MF with the chosen settings", body[:2] == b"PK" and q["name"].endswith(".3mf")
               and q["machine"] == st["SET"]["machine"] and len(q["filaments"].split("|")) == 2, q)
+        check("the extra settings go with the slice", set((q.get("set") or "").split(",")) == {"wall_loops:3", "seam_position:back"}, q)
+        g0 = (state.get("gcode") or b"").decode(errors="replace")
+        check("the slicer used them", re.search(r"^; wall_loops = 3$", g0, re.M) and re.search(r"^; seam_position = back$", g0, re.M), "")
+        check("a finished slice opens the Preview tab", pg.evaluate("PLATE.state().TAB") == "preview")
         # every model is printed where it sits on the plate: extrusions inside each one's outline, a few mm up
         g = state.get("gcode") or b""
         open(os.path.join(out, "plate.gcode"), "wb").write(g)
@@ -277,6 +300,7 @@ def main(slicer, out):
         pg.click("#go")
         pg.wait_for_function("document.querySelector('#go').textContent === 'Start…'", timeout=10000)
         pg.wait_for_timeout(300)
+        check("sending opens the Device tab", pg.evaluate("PLATE.state().TAB") == "device")
         pg.screenshot(path=os.path.join(out, "plate-8-sent.jpg"), quality=80)
         # Start goes back to the 3D Print tab, which asks the head questions; the plate itself never starts a print
         pg.click("#go")

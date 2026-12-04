@@ -385,7 +385,7 @@ class Printing:
             raise ValueError("a slice is already running; wait for it to finish")
         jid = uuid.uuid4().hex[:12]
         q = {k: str(v) for k, v in (params or {}).items()
-             if k in ("machine", "process", "supports", "infill", "orient", "project") and v not in (None, "")}
+             if k in ("machine", "process", "supports", "infill", "orient", "project", "set") and v not in (None, "")}
         fl = params.get("filaments") if params else None
         if isinstance(fl, (list, tuple)):
             fl = "|".join(str(x) for x in fl if x)
