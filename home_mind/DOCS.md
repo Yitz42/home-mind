@@ -965,7 +965,12 @@ folders you make, so the Samba share and the File Explorer app show the same one
 - **Moving and deleting.** Drag a file (press and hold on a phone): a **Trash** zone shows at the bottom and the folders
   light up. Drop it on a folder to move it there, or on Trash to delete it; **Undo** in the bar at the bottom puts it
   back. With a keyboard, Delete on a file does the same. Deleted files stay in the trash (`.trash` in the folder) for
-  30 days; **⋯ › Trash** puts one back.
+  30 days; **⋯ › Trash** puts one back. A folder drags the same way (0.71.0): drop it on Trash and everything in it
+  goes to the trash, and **Undo** puts the folder back as it was.
+- **Transfers.** While a file downloads or uploads, a bar at the top shows its name, how much has come across and a
+  **Stop** button (0.71.0). On an iPhone, a downloaded file gets a **Save** button that opens the share sheet.
+- **Storage.** The circle at the top shows how full the whole Home Assistant drive is, with the free space under it
+  and the space Home Mind's own files take below that (0.71.0).
 
 ## Documents, filing and your other apps
 
@@ -1506,6 +1511,7 @@ note), 502 (a model failed) or 500.
 | GET | `/api/files/trash` | read | files in the trash |
 | POST | `/api/files/trash` | write | put a file back: `{trash}` |
 | POST | `/api/files/folder` | write | make a folder: `{folder}` (`Taxes/2025` for one inside another) |
+| POST | `/api/files/folder/remove` | write | a folder and everything in it to the trash: `{folder}`; answers the trash names to put back |
 | GET | `/files/{fid}` | read | the panel with that file shown (the link a phone notification opens) |
 | GET | `/api/docs` | read | documents |
 | POST | `/api/docs` | write | add documents (multipart files) |

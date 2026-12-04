@@ -395,14 +395,19 @@ class Drive:
 
     def stats(self):
         n, size = self.store.db.execute("SELECT COUNT(*), COALESCE(SUM(size), 0) FROM drive_files").fetchone()
-        free = None
+        free = total = None
         try:
             if self.ready and os.path.isdir(self.root):
-                free = shutil.disk_usage(self.root).free
+                du = shutil.disk_usage(self.root)
+                free, total = du.free, du.total
         except OSError:
             pass
+        used = total - free if total is not None and free is not None else None
         return {"files": n, "size": size, "size_text": nice_size(size), "free": free,
-                "free_text": nice_size(free) if free is not None else None, "root": self.root}
+                "free_text": nice_size(free) if free is not None else None,
+                "total": total, "total_text": nice_size(total) if total is not None else None,
+                "used": used, "used_text": nice_size(used) if used is not None else None,
+                "used_pct": round(used / total * 100, 1) if used is not None and total else None, "root": self.root}
 
     def search(self, query, k=20, folder=None):
         """Files for a query, best first: a word in the name counts most, then the folder and the note, then the words
@@ -505,6 +510,31 @@ class Drive:
         self._forget(d["rel"])
         self._remove_empty(os.path.dirname(src))
         return {"removed": True, "trash": os.path.basename(dst)}
+
+    def remove_folder(self, folder):
+        """A folder and everything in it to the trash: each file goes on its own (kept TRASH_DAYS days, put back one by
+        one or all together), then the folders left empty go. Anything the index doesn't know (a file being copied in
+        over the network) stays, and so does its folder."""
+        f = clean_folder(folder)
+        if not f:
+            raise ValueError("give a folder")
+        base = self._abs(f)
+        if not os.path.isdir(base) and not self.list(f, deep=True, limit=1):
+            raise KeyError("no such folder")
+        trashed = []
+        for d in self.list(f, deep=True, limit=100000):
+            trashed.append(self.remove(d["id"])["trash"])
+        kept = 0
+        if os.path.isdir(base):
+            for dirpath, dirs, files in os.walk(base, topdown=False):
+                kept += len(files)
+                try:
+                    if not os.listdir(dirpath):
+                        os.rmdir(dirpath)
+                except OSError:
+                    continue
+        return {"removed": True, "folder": f, "files": len(trashed), "trash": trashed, "kept": kept,
+                "gone": not os.path.isdir(base)}
 
     def trash(self):
         t = os.path.join(self.root, TRASH)

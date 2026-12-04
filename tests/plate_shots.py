@@ -329,8 +329,12 @@ def main(slicer, out):
             inside = [p for p in pts2 if x0 - 1 <= p[0] <= x1 + 1 and y0 - 1 <= p[1] <= y1 + 1]
             check(f"moved apart, model {i + 1} is printed where it was put", len(inside) > 50 and sorted({p[2] for p in inside}) == [i],
                   (len(inside), sorted({p[2] for p in inside})))
+        st7 = pg.evaluate("PLATE.state()")
+        check("the layer view draws the lines as solid beads", st7["BEADS"] > 100 and not st7["LINES"], st7)
         pg.evaluate("PLATE.layer(Math.round(document.querySelector('#l_range').max * 0.4))")
         pg.wait_for_timeout(500)
+        st8 = pg.evaluate("PLATE.state()")
+        check("going down the layers draws fewer beads", 0 < st8["BEADS"] < st7["BEADS"], (st8["BEADS"], st7["BEADS"]))
         pg.screenshot(path=os.path.join(out, "plate-7-layer-40.jpg"), quality=80)
         txt = pg.inner_text("#go")
         check("after slicing the button sends to the printer", txt == "Send to printer", txt)

@@ -166,6 +166,33 @@ os.utime(old, (time.time() - 40 * 86400, time.time() - 40 * 86400))
 dv.scan()
 check("the trash is emptied after 30 days", not os.path.exists(old))
 
+# ---------- a whole folder to the trash (0.71: drag a folder to the Trash) ----------
+a1 = dv.add("a.txt", b"alpha", "Proj")
+a2 = dv.add("b.txt", b"beta", "Proj/Sub")
+os.makedirs(os.path.join(root, "Proj", "Empty"), exist_ok=True)
+rf = dv.remove_folder("Proj")
+check("a folder and its folders go to the trash, file by file", rf["files"] == 2 and len(rf["trash"]) == 2 and
+      all(os.path.isfile(os.path.join(root, ".trash", t)) for t in rf["trash"]), rf)
+check("the emptied folders are gone", rf["gone"] and not os.path.exists(os.path.join(root, "Proj")) and
+      not any(f["folder"].startswith("Proj") for f in dv.folders()), dv.folders())
+for t in rf["trash"]:
+    dv.restore(t)
+check("putting them all back rebuilds the folders", os.path.isfile(os.path.join(root, "Proj", "a.txt")) and
+      os.path.isfile(os.path.join(root, "Proj", "Sub", "b.txt")))
+try:
+    dv.remove_folder("")
+    check("no folder named, nothing removed", False)
+except ValueError:
+    check("no folder named, nothing removed", True)
+try:
+    dv.remove_folder("../etc")
+    check("a path outside the files folder is refused", False)
+except (ValueError, KeyError):
+    check("a path outside the files folder is refused", os.path.isdir("/etc"))
+st_ = dv.stats()
+check("stats give the drive's total and how much is used", st_["total"] and st_["used"] is not None and
+      0 <= st_["used_pct"] <= 100 and st_["total_text"], st_)
+
 # ---------- the folder changed by hand (Samba) ----------
 p = os.path.join(root, "Manuals", "Dishwasher manual.txt")
 os.makedirs(os.path.dirname(p))

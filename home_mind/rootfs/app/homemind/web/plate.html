@@ -977,7 +977,62 @@ const WORKER = `onmessage = e => {
   const out = pos.slice(0, segs * 6), tools = tl.slice(0, segs), e2 = Uint32Array.from(ends.filter((v, k) => k === 0 || v !== ends[k - 1]));
   postMessage({ pos: out, tools, ends: e2, zs, segs, capped: segs >= MAX }, [out.buffer, tools.buffer, e2.buffer]);
 };`;
-let LINES = null;
+let LINES = null, TUBES = null;
+// The layer view draws each extrusion as a solid bead (a flat-topped bar the width of the line and the height of a
+// layer, lit from above), so layers read as plastic, not as hairlines (0.71). A big print draws the beads for the last
+// TUBE_WIN layers and plain lines below them, so a phone keeps up.
+const TUBE_ALL = 450000, TUBE_WIN = 40, BEAD_W = 0.45;
+const TUBE_VS = `
+attribute vec3 a0; attribute vec3 a1; attribute vec3 col;
+uniform float bw; uniform float bh; uniform float topZ;
+varying vec3 vC;
+void main() {
+  vec2 d = a1.xy - a0.xy; float len = length(d);
+  vec2 dir = len > 1e-5 ? d / len : vec2(1.0, 0.0), nrm = vec2(-dir.y, dir.x);
+  vec3 p = position;
+  vec2 xy = a0.xy + dir * ((p.x + 0.5) * (len + bw) - 0.5 * bw) + nrm * (p.y * bw);
+  float z = a0.z + (p.z - 0.5) * bh;
+  vec3 wn = normalize(vec3(dir * normal.x + nrm * normal.y, normal.z));
+  float lit = 0.42 + 0.58 * max(dot(wn, normalize(vec3(-0.35, -0.55, 0.76))), 0.0);
+  float under = a0.z < topZ - 0.001 ? 0.78 : 1.0;
+  vC = col * lit * under;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(xy, z, 1.0);
+}`;
+const TUBE_FS = `varying vec3 vC; void main() { gl_FragColor = vec4(vC, 1.0); }`;
+let TUBE_MAT = null, TUBE_BOX = null;
+function beadHeight() {
+  const zs = (GC && GC.zs) || [], ds = [];
+  for (let k = 1; k < zs.length && ds.length < 400; k++) { const d = zs[k] - zs[k - 1]; if (d > 0.02 && d < 1) ds.push(d); }
+  ds.sort((a, b) => a - b);
+  return ds.length ? ds[ds.length >> 1] : 0.2;
+}
+function segColours() {
+  if (GC.col) return GC.col;
+  const cs = Array.from({ length: 8 }, (_, i) => new THREE.Color(slotColour(i % slots())));
+  // a colour too close to the background (white PLA on the light theme) is drawn a shade darker so it still shows
+  const bg = scene.background, near = c => Math.abs(c.r - bg.r) + Math.abs(c.g - bg.g) + Math.abs(c.b - bg.b) < 0.35;
+  cs.forEach(c => { if (near(c)) c.multiplyScalar(dark ? 1.6 : 0.82); });
+  const col = new Float32Array(GC.segs * 3);
+  for (let s = 0; s < GC.segs; s++) { const c = cs[GC.tools[s] % 8], o = s * 3; col[o] = c.r; col[o + 1] = c.g; col[o + 2] = c.b; }
+  return GC.col = col;
+}
+function makeTubes(from, to) {
+  if (!TUBE_MAT) {
+    TUBE_MAT = new THREE.ShaderMaterial({ vertexShader: TUBE_VS, fragmentShader: TUBE_FS,
+      uniforms: { bw: { value: BEAD_W }, bh: { value: 0.2 }, topZ: { value: 0 } } });
+    TUBE_BOX = new THREE.BoxGeometry(1, 1, 1);
+  }
+  const g = new THREE.InstancedBufferGeometry();
+  g.index = TUBE_BOX.index; g.setAttribute('position', TUBE_BOX.getAttribute('position')); g.setAttribute('normal', TUBE_BOX.getAttribute('normal'));
+  const ib = new THREE.InstancedInterleavedBuffer(GC.pos.subarray(from * 6, to * 6), 6, 1);
+  g.setAttribute('a0', new THREE.InterleavedBufferAttribute(ib, 3, 0)); g.setAttribute('a1', new THREE.InterleavedBufferAttribute(ib, 3, 3));
+  g.setAttribute('col', new THREE.InstancedBufferAttribute(segColours().subarray(from * 3, to * 3), 3));
+  g.instanceCount = to - from;
+  TUBE_MAT.uniforms.bh.value = beadHeight();
+  const m = new THREE.Mesh(g, TUBE_MAT); m.frustumCulled = false; m.userData.from = from;
+  return m;
+}
+function dropTubes() { if (TUBES) { scene.remove(TUBES); TUBES.geometry.dispose(); TUBES = null; } }
 async function loadGcode() {
   const id = JOB && JOB.id; if (!id) return;
   $('#info').textContent += ' · loading layers…';
@@ -994,27 +1049,40 @@ async function loadGcode() {
 }
 function showPreview(on) {
   if (LINES) { scene.remove(LINES); LINES.geometry.dispose(); LINES = null; }
+  dropTubes();
   PREVIEW = on && GC ? true : null;
   objects.forEach(o => o.visible = !PREVIEW);
   $('#layers').classList.toggle('hide', !PREVIEW);
   $('#modes').classList.toggle('hide', !!PREVIEW || !SEL);
   if (PREVIEW) {
     tc.detach();
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(GC.pos, 3));
-    const col = new Float32Array(GC.segs * 6), cs = Array.from({ length: 8 }, (_, i) => new THREE.Color(slotColour(i % slots())));
-    for (let s = 0; s < GC.segs; s++) { const c = cs[GC.tools[s] % 8], o = s * 6; col[o] = col[o + 3] = c.r; col[o + 1] = col[o + 4] = c.g; col[o + 2] = col[o + 5] = c.b; }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    LINES = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true }));
-    scene.add(LINES);
+    const big = GC.segs > TUBE_ALL;
+    if (big) {           // below the window: lines, a shade darker than the beads above them
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(GC.pos, 3));
+      const c3 = segColours(), col = new Float32Array(GC.segs * 6);
+      for (let s = 0; s < GC.segs; s++) { const o = s * 6, q = s * 3; for (let k = 0; k < 3; k++) col[o + k] = col[o + 3 + k] = c3[q + k] * 0.7; }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      LINES = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true }));
+      scene.add(LINES);
+    } else { TUBES = makeTubes(0, GC.segs); scene.add(TUBES); }
     const L = GC.ends.length; $('#l_range').max = L; $('#l_range').value = L; layer(L);
   } else if (SEL) tc.attach(SEL);
   ui();
 }
+let LAYER_RAF = 0;
 function layer(n) {
-  if (!GC || !LINES) return;
+  if (!GC || !(LINES || TUBES)) return;
   n = Math.max(1, Math.min(GC.ends.length, n)); $('#l_range').value = n;
-  LINES.geometry.setDrawRange(0, GC.ends[n - 1] * 2);
-  const z = GC.zs[n - 1]; $('#l_n').textContent = `${n}/${GC.ends.length}` + (z >= 0 ? `\n${z.toFixed(2)} mm` : '');
+  const end = GC.ends[n - 1], z = GC.zs[n - 1];
+  if (TUBE_MAT) TUBE_MAT.uniforms.topZ.value = z;
+  if (!LINES) TUBES.geometry.instanceCount = end;
+  else {
+    const lo = Math.max(0, n - 1 - TUBE_WIN), start = lo ? GC.ends[lo - 1] : 0;
+    LINES.geometry.setDrawRange(0, start * 2);
+    cancelAnimationFrame(LAYER_RAF);
+    LAYER_RAF = requestAnimationFrame(() => { dropTubes(); if (end > start) { TUBES = makeTubes(start, end); scene.add(TUBES); } });
+  }
+  $('#l_n').textContent = `${n}/${GC.ends.length}` + (z >= 0 ? `\n${z.toFixed(2)} mm` : '');
 }
 $('#l_range').addEventListener('input', e => layer(+e.target.value));
 $('#l_up').addEventListener('click', () => layer(+$('#l_range').value + 1));
@@ -1038,7 +1106,7 @@ function applyMachine() {
   await restore();
   ui();
   window.PLATE = { objects, arrange, select, slice, changed, setMode, layer, loadFile, homeView, tab, undo, redo,
-    state: () => ({ JOB, GC: !!GC, PREVIEW, SET, BED, TAB }) };   // for the tests
+    state: () => ({ JOB, GC: !!GC, PREVIEW, SET, BED, TAB, BEADS: TUBES ? TUBES.geometry.instanceCount : 0, LINES: !!LINES }) };   // for the tests
 })();
 </script>
 </body>

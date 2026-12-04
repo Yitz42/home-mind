@@ -65,6 +65,44 @@ def serve(ready):
     loop.run_until_complete(run())
 
 
+def files_checks(pg, fr, out):
+    """0.71: the drive ring, a folder dragged to the Trash (and Undo), a download with its progress bar."""
+    try:
+        fr.wait_for_function("document.querySelector('#fl_store .fl-ring .fl-used')", timeout=10000)
+        pct = fr.evaluate("document.querySelector('#fl_store .fl-ring').innerText")
+        check("files: the ring shows how much of the drive is used", "%" in pct and "used" in pct, pct)
+    except Exception as e:  # noqa: BLE001
+        check("files: the ring shows how much of the drive is used", False, str(e)[:120])
+    try:
+        fr.wait_for_function("document.querySelector('#fl_folders [data-folder=\"Prints\"]')", timeout=10000)
+        box = fr.evaluate("(() => { const r = document.querySelector('#fl_folders [data-folder=\"Prints\"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        pg.mouse.move(*box)
+        pg.mouse.down()
+        pg.mouse.move(box[0] + 20, box[1] + 20, steps=4)
+        tz = fr.evaluate("(() => { const r = document.querySelector('#fl_tz').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        pg.mouse.move(*tz, steps=8)
+        pg.screenshot(path=os.path.join(out, "page-files-drag-folder.jpg"), quality=80)
+        pg.mouse.up()
+        fr.wait_for_function("!document.querySelector('#fl_folders [data-folder=\"Prints\"]')", timeout=10000)
+        bar = fr.evaluate("document.querySelector('#hm_bar') ? document.querySelector('#hm_bar').innerText : document.body.innerText")
+        check("files: a folder dragged to the Trash goes, with its files", "Prints" in bar and "Trash" in bar, bar[:200])
+        pg.screenshot(path=os.path.join(out, "page-files-folder-trashed.jpg"), quality=80)
+        fr.evaluate("flUndo()")
+        fr.wait_for_function("document.querySelector('#fl_folders [data-folder=\"Prints\"]')", timeout=10000)
+        check("files: Undo puts the folder back", True)
+    except Exception as e:  # noqa: BLE001
+        check("files: a folder dragged to the Trash goes, and Undo puts it back", False, str(e)[:160])
+    try:
+        fid = fr.evaluate("Object.keys(FL.files)[0]")
+        fr.evaluate(f"flDownload(null, {fid})")
+        fr.wait_for_function("document.querySelector('#fl_xfer') && /Downloaded|ready/.test(document.querySelector('#fl_xfer').innerText)", timeout=10000)
+        pg.screenshot(path=os.path.join(out, "page-files-downloaded.jpg"), quality=80)
+        check("files: a download shows its progress and when it's done", True)
+        fr.evaluate("flXClose()")
+    except Exception as e:  # noqa: BLE001
+        check("files: a download shows its progress and when it's done", False, str(e)[:160])
+
+
 def main(out):
     os.makedirs(out, exist_ok=True)
     seed()
@@ -104,6 +142,12 @@ def main(out):
                         check("files: the folders and recent files show", True)
                     except Exception as e:  # noqa: BLE001
                         check("files: the folders and recent files show", False, str(e)[:120])
+                    if scheme == "light":
+                        files_checks(pg, fr, out)
+                if fr and scheme == "light" and name in ("files", "food"):
+                    gap = fr.evaluate("""(() => { const b = document.querySelector('#ask_fab'); if (!b || b.classList.contains('hide')) return null;
+                      const r = b.getBoundingClientRect(); return [innerWidth - r.right, innerHeight - r.bottom]; })()""")
+                    check(f"{name}: the mic sits as far from the bottom as from the side", gap and abs(gap[0] - gap[1]) < 1.5, gap)
                 pg.wait_for_timeout(1500)
                 pg.screenshot(path=os.path.join(out, f"page-{name}-{scheme}.jpg"), quality=80)
             check(f"no script errors ({scheme})", not errs, "; ".join(errs[:3]))
