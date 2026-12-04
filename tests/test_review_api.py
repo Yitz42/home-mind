@@ -430,14 +430,14 @@ BAD_VALUES = [None, "", 0, -1, 10 ** 30, 1.5, float("1e308"), "abc", "x" * 20000
               True]
 BAD_QUERY = ["", "abc", "-1", "0", "1e999", "nan", "inf", "99999999999999999999", "x" * 5000, "\x00", "1.5"]
 BAD_PATH = {"id": ["abc", "-1", "0", "99999999999999999999", "1.5", "%00"], "name": ["..", "abc", "1-x.jpg", "-"],
-            "did": ["abc", "-1"], "fid": ["abc", "-1", "99999999999999999999", "..", "%2e%2e"], "tid": ["abc"], "sid": ["abc", "-1"]}
+            "did": ["abc", "-1"], "fid": ["abc", "-1", "99999999999999999999", "..", "%2e%2e"], "tid": ["abc"], "sid": ["abc", "-1"], "jid": ["..", "%00"]}
 BAD_BODIES = [NOBODY, NOTJSON, [], [1, 2], "text", 42, None, True, {}]
 
 
 def paths_for(path):
     """The route's path filled in: with good placeholder values and each op, then with bad ones."""
     fills = {"id": ["1"], "name": ["1-ab.jpg"], "did": ["1"], "fid": ["1"], "tid": ["1"], "sid": ["1"], "topic": ["finance"], "view": ["today", "rules"],
-             "target": ["control", "persona", "memgraph", "nope"]}
+             "target": ["control", "persona", "memgraph", "nope"], "jid": ["0123456789ab"]}
     if path == "/api/item/{id}/{op}":
         return [f"/api/item/1/{op}" for op in OPS["op"]] + [f"/api/item/{i}/forget" for i in BAD_PATH["id"]]
     for key, opk in (("/api/automations/{op}", "automations_op"), ("/api/pantry/{op}", "pantry_op"),
