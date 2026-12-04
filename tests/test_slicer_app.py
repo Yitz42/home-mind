@@ -124,6 +124,21 @@ def unit():
     assert [x["name"] for x in fl["models"]] == ["part.3mf"] and [x["name"] for x in fl["prints"]] == ["two colour.gcode"], fl
     assert slicer.print_file("two colour.gcode") and not slicer.print_file("../models/part.3mf")
     assert not slicer.print_file("part.3mf") and not slicer.print_file("")
+    # the full window's first settings: the Creator 5 Pro chosen, no setup wizard
+    slicer.profiles = lambda model: {"machines": [
+        {"name": "Flashforge Creator 5 Pro 0.4 nozzle", "nozzle": 0.4, "default_process": "0.20mm Standard @FF C5",
+         "filaments": [{"name": "Flashforge PLA Basic @FF C5P"}, {"name": "Flashforge PETG Basic @FF C5P"}]},
+        {"name": "Flashforge Creator 5 Pro 0.6 nozzle", "nozzle": 0.6, "default_process": "0.30mm Standard @FF C5 0.6",
+         "filaments": [{"name": "Flashforge PLA Basic @FF C5P 0.6"}]}]}
+    home = tempfile.mkdtemp()
+    conf = slicer.seed_gui(home)
+    with open(conf) as f:
+        c = json.load(f)
+    assert c["firstguide"]["finish"] is True and c["app"]["default_page"] == "1", c
+    assert c["models"][0]["model"] == "Flashforge Creator 5 Pro" and c["models"][0]["nozzle_diameter"] == "0.4;0.6", c
+    assert c["presets"]["machine"] == "Flashforge Creator 5 Pro 0.4 nozzle" and c["presets"]["filaments"] == ["Flashforge PLA Basic @FF C5P"], c
+    assert len(c["filaments"]) == 3, c
+    assert slicer.seed_gui(home) is None   # never over the window's own settings
     for st in ("bambu", "orca", "prusa"):
         with zipfile.ZipFile(io.BytesIO(two_colour_3mf(st))) as z:
             assert "3D/3dmodel.model" in z.namelist()

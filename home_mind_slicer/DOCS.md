@@ -10,7 +10,8 @@ needs to be opened.
 
 Open the app's page (or turn on **Show in sidebar** and use **Slicer**), or press **Open the full slicer** in Home
 Mind's 3D Print tab. It is OrcaSlicer itself: pick the printer, paint colours, assign filaments to parts, and change
-any setting. The first time, its setup wizard asks which printers you have; pick Flashforge Creator 5 Pro.
+any setting. It starts with the Flashforge Creator 5 Pro and its nozzles and filaments already chosen. Its Home page
+and setup wizard are web pages that stay blank here; everything for slicing is on Prepare and Preview.
 
 Files go through the shared folder `/share/slicer`:
 

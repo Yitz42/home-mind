@@ -34,11 +34,15 @@ jobs:
       - name: The full window opens (OrcaSlicer on the virtual screen, noVNC, ingress-only socket)
         run: |
           for i in $(seq 1 90); do
-            docker exec slicer sh -c 'DISPLAY=:1 xwininfo -root -tree' 2>/dev/null | grep -i -q -E '"orca|orcaslicer' && break
+            docker exec slicer sh -c 'DISPLAY=:1 xwininfo -root -tree' 2>/dev/null | grep -q -- '- OrcaSlicer"' && break
             sleep 2
           done
+          sleep 20
           docker exec slicer sh -c 'DISPLAY=:1 xwininfo -root -tree' | grep -E '^ +0x[0-9a-f]+ "' | head -n 30
-          docker exec slicer sh -c 'DISPLAY=:1 xwininfo -root -tree' | grep -i -q -E '"orca|orcaslicer'
+          # the main window, maximized, and no setup wizard (the app presets the Creator 5 Pro)
+          docker exec slicer sh -c 'DISPLAY=:1 xwininfo -root -tree' | grep -E -- '- OrcaSlicer".*1920x1080'
+          ! docker exec slicer sh -c 'DISPLAY=:1 xwininfo -root -tree' | grep -q 'Setup Wizard'
+          docker exec slicer sh -c 'cat /data/gui-home/.config/OrcaSlicer/OrcaSlicer.conf | head -c 1500'
           python tests/test_slicer_app.py gui http://127.0.0.1:6080
           curl -sf http://127.0.0.1:8100/gui
       - name: Pictures of the window
@@ -53,7 +57,7 @@ jobs:
           done
           ls -la /tmp/shots
           for t in 2 4; do echo "SHOT-BEGIN"; base64 -w0 /tmp/shots/shot$t.png; echo; echo "SHOT-END"; done
-          docker exec slicer sh -c 'apt-get install -y -qq --no-install-recommends mesa-utils > /dev/null; DISPLAY=:1 glxinfo -B' || true
+          docker exec slicer sh -c 'ps -eo pid,rss,args | grep -i -E "webkit|orca" | grep -v grep | cut -c1-160' || true
           docker exec slicer sh -c 'ls -R /data/gui-home/.config | head -50; for f in /data/gui-home/.config/OrcaSlicer/log/*; do echo "== $f"; tail -n 60 "$f"; done' || true
       - uses: actions/upload-artifact@v4
         if: always()

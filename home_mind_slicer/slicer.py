@@ -433,6 +433,40 @@ def gui():
     return {"on": on, "running": running}
 
 
+GUI_HOME = os.environ.get("GUI_HOME", "/data/gui-home")
+GUI_PRINTER = "Flashforge Creator 5 Pro"
+
+
+def seed_gui(home=None, model=GUI_PRINTER):
+    """The full window's first start: OrcaSlicer's own settings with the Creator 5 Pro (all its nozzles and
+    filaments) already chosen, so it opens on the Prepare page instead of its setup wizard, whose pages are web views
+    that stay blank on this box. Written only when there are no settings yet; the window's own changes are kept."""
+    conf = os.path.join(home or GUI_HOME, ".config", "OrcaSlicer", "OrcaSlicer.conf")
+    if os.path.exists(conf):
+        return None
+    machines = profiles(model).get("machines") or []
+    if not machines:
+        return None
+    first = next((m for m in machines if m.get("nozzle") == 0.4), machines[0])
+    vendor = (index().get(first["name"], {}).get("path") or "").split(os.sep)
+    vendor = vendor[vendor.index("machine") - 1] if "machine" in vendor else model.split(" ")[0]
+    fils = sorted({f["name"] for m in machines for f in m.get("filaments", [])})
+    pla = next((f["name"] for f in first.get("filaments", []) if "PLA Basic" in f["name"]),
+               (first.get("filaments") or [{}])[0].get("name", ""))
+    nozzles = ";".join(sorted({f"{m['nozzle']:g}" for m in machines if m.get("nozzle")}))
+    data = {
+        "app": {"version": orca_version(), "default_page": "1", "stealth_mode": True},
+        "firstguide": {"finish": True, "privacyuse": False},
+        "models": [{"vendor": vendor, "model": model, "nozzle_diameter": nozzles}],
+        "filaments": fils,
+        "presets": {"machine": first["name"], "process": first.get("default_process") or "", "filaments": [pla] if pla else []},
+    }
+    os.makedirs(os.path.dirname(conf), exist_ok=True)
+    with open(conf, "w") as f:
+        json.dump(data, f, indent=1)
+    return conf
+
+
 # --- HTTP -------------------------------------------------------------------------------------------------------------
 
 class Handler(BaseHTTPRequestHandler):
@@ -532,6 +566,10 @@ def main():
         except OSError:
             pass
     if options().get("full_window", True) and os.path.exists("/gui.sh"):
+        try:
+            seed_gui()
+        except Exception as e:   # the window still opens, with OrcaSlicer's own setup wizard
+            print(f"Home Mind Slicer: couldn't preset the full window ({e})", flush=True)
         subprocess.Popen(["sh", "/gui.sh"])   # the full OrcaSlicer window, opened from the app's page in Home Assistant
     threading.Thread(target=index, daemon=True).start()   # warm the profile index
     print(f"Home Mind Slicer: OrcaSlicer {orca_version()} on port {PORT}", flush=True)
