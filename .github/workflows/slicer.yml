@@ -45,25 +45,33 @@ jobs:
           docker exec slicer sh -c 'cat /data/gui-home/.config/OrcaSlicer/OrcaSlicer.conf | head -c 1500'
           python tests/test_slicer_app.py gui http://127.0.0.1:6080
           curl -sf http://127.0.0.1:8100/gui
+      - name: Phone layout (pictures as a phone shows it)
+        run: |
+          mkdir -p /tmp/shots
+          grep -n -E "case '(onetap|twotap|threetap|drag|longpress|twodrag|pinch)'|_sendMouse\(x, y, mask\)|^    _sendMouse" \
+            <(docker exec slicer cat /opt/novnc-web/core/rfb.js) | head -20 || true
+          pip install -q playwright && python -m playwright install --with-deps chromium > /dev/null
+          ( sleep 45; docker exec slicer sh -c 'DISPLAY=:1 xwininfo -root -tree' | grep -E '^ +0x[0-9a-f]+ "' | head -n 8 ) &
+          python tests/phone_shots.py http://127.0.0.1:6080 /tmp/shots
+          wait
+          for f in /tmp/shots/phone-*.jpg; do echo "SHOT-BEGIN $(basename $f)"; base64 -w0 "$f"; echo; echo "SHOT-END"; done
       - name: Pictures of the window
         if: always()
         run: |
           mkdir -p /tmp/shots
           docker exec slicer sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends x11-apps imagemagick > /dev/null' || true
-          for t in 1 2 3 4; do
-            docker exec slicer sh -c 'DISPLAY=:1 xwd -root -silent | convert xwd:- png:-' > /tmp/shots/shot$t.png || true
-            docker exec slicer sh -c 'DISPLAY=:1 xwininfo -root -tree' | grep -E '^ +0x[0-9a-f]+ "' | head -n 12 || true
-            sleep 50
-          done
+          sleep 20
+          docker exec slicer sh -c 'DISPLAY=:1 xwd -root -silent | convert xwd:- jpg:-' > /tmp/shots/desktop.jpg || true
+          docker exec slicer sh -c 'DISPLAY=:1 xwininfo -root -tree' | grep -E '^ +0x[0-9a-f]+ "' | head -n 12 || true
           ls -la /tmp/shots
-          for t in 2 4; do echo "SHOT-BEGIN"; base64 -w0 /tmp/shots/shot$t.png; echo; echo "SHOT-END"; done
+          echo "SHOT-BEGIN desktop.jpg"; base64 -w0 /tmp/shots/desktop.jpg; echo; echo "SHOT-END"
           docker exec slicer sh -c 'ps -eo pid,rss,args | grep -i -E "webkit|orca" | grep -v grep | cut -c1-160' || true
           docker exec slicer sh -c 'ls -R /data/gui-home/.config | head -50; for f in /data/gui-home/.config/OrcaSlicer/log/*; do echo "== $f"; tail -n 60 "$f"; done' || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: slicer-window
-          path: /tmp/shots/*.png
+          path: /tmp/shots/*
           if-no-files-found: ignore
       - name: App log and profile files
         if: always()

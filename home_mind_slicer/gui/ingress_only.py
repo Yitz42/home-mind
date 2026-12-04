@@ -6,10 +6,14 @@ on localhost and has no password, so this is the gate."""
 from websockify.auth_plugins import AuthenticationError
 
 
+def from_ingress(headers):
+    return (headers.get("X-Ingress-Path") or "").startswith("/api/hassio_ingress/")
+
+
 class IngressOnly:
     def __init__(self, src=None):
         self.src = src
 
     def authenticate(self, headers, target_host, target_port):
-        if not (headers.get("X-Ingress-Path") or "").startswith("/api/hassio_ingress/"):
+        if not from_ingress(headers):
             raise AuthenticationError(response_code=403, response_msg="Open the slicer from Home Assistant")

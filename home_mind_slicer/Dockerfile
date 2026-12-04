@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libsecret-1-0 libnotify4 libsm6 libxkbcommon0 \
         libavcodec61 libavformat61 libavutil59 libswscale8 libmspack0t64 \
         fonts-dejavu-core locales \
-        xvfb x11vnc x11-utils openbox novnc websockify libgl1-mesa-dri dbus \
+        xvfb x11vnc x11-utils x11-xserver-utils openbox novnc websockify libgl1-mesa-dri dbus \
     && rm -rf /var/lib/apt/lists/*
 RUN curl -fsSL -o /tmp/orca.AppImage \
         "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v${ORCA_VERSION}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V${ORCA_VERSION}.AppImage" \
@@ -23,9 +23,10 @@ COPY slicer.py /slicer.py
 COPY check_libs.sh /check_libs.sh
 COPY gui.sh /gui.sh
 COPY gui /gui
-# noVNC's page, with an index that finds the VNC socket under Home Assistant's ingress path
-RUN cp -rL /usr/share/novnc /opt/novnc-web && cp /gui/index.html /opt/novnc-web/index.html \
-    && test -f /opt/novnc-web/vnc.html
+# noVNC's pages, with an index that finds the VNC socket under Home Assistant's ingress path and picks the phone
+# layout on a phone
+RUN cp -rL /usr/share/novnc /opt/novnc-web && cp /gui/index.html /gui/phone.html /opt/novnc-web/ \
+    && test -f /opt/novnc-web/vnc.html && test -f /opt/novnc-web/core/rfb.js && test -f /opt/novnc-web/core/input/keysymdef.js
 # The release packs its printer profiles into .opc files; take the same tag's profile JSON (only the .json files) from
 # OrcaSlicer's own repository, to list them and to hand them to the command line.
 RUN git clone -q --depth 1 --branch "v${ORCA_VERSION}" --filter=blob:none --no-checkout \

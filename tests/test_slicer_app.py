@@ -144,6 +144,11 @@ def unit():
     for st in ("bambu", "orca", "prusa"):
         with zipfile.ZipFile(io.BytesIO(two_colour_3mf(st))) as z:
             assert "3D/3dmodel.model" in z.namelist()
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "home_mind_slicer", "gui"))
+    import screen
+    assert screen.fit(412.9, 915) == (640, 914)
+    assert screen.fit("824", "1700") == (824, 1700)
+    assert screen.fit(99999, 1) == (2560, 480)
     print("unit: G-code reading ok")
 
 
@@ -276,7 +281,32 @@ def gui(base):
     assert status == 101, head
     # the first websocket frame carries the VNC server's greeting
     assert b"RFB 003." in payload, payload[:40]
+    st, b = call(base, "/phone.html", timeout=5)
+    assert st == 200 and b"core/rfb.js" in b, (st, b[:200])
+    # /screen sizes the virtual screen, only through ingress
+    assert screen(base, "POST", "?w=824&h=1700", ingress=False)[0] == 403
+    st, size = screen(base, "POST", "?w=824&h=1700")
+    print("screen for a phone:", st, size)
+    assert st == 200 and size == {"w": 824, "h": 1700}, size
+    st, size = screen(base, "GET", "")
+    assert st == 200 and size == {"w": 824, "h": 1700}, size
+    assert screen(base, "POST", "?w=x&h=1")[0] == 400
+    st, size = screen(base, "POST", "?w=99999&h=1")
+    assert st == 200 and size == {"w": 2560, "h": 480}, size
+    st, size = screen(base, "POST", "?w=1920&h=1080")
+    assert st == 200 and size == {"w": 1920, "h": 1080}, size
     print("gui: ok")
+
+
+def screen(base, method, query, ingress=True):
+    headers = {"X-Ingress-Path": "/api/hassio_ingress/test/"} if ingress else {}
+    req = urllib.request.Request(base + "/screen" + query, method=method, headers=headers,
+                                 data=b"" if method == "POST" else None)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, None
 
 
 if __name__ == "__main__":
