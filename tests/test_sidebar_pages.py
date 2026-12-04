@@ -59,6 +59,7 @@ check("web page knows every sidebar page", m and sorted("hm-" + k for k in keys)
 check("no Slicer item in the order: the slicer opens inside 3D Print", "'hm-slicer'" not in re.search(r"HOST_ORDER = \[[^\]]*\]", html).group(0))
 check("the old Slicer item is hidden once", "slicer_in_print" in html and "hostWithSlicer(order) { return order.filter(k => k !== 'hm-slicer')" in html)
 check("the full slicer opens in a frame under 3D Print", 'id="pr_full_frame"' in html and "supervisor/api" in html)
+check("with HA's bar hidden, the frame takes the full height", "f.style.setProperty('height', '100%', 'important')" in html)
 check("Overview stays last in the order", re.search(r"HOST_ORDER = \[[^\]]*'lovelace'\]", html) is not None)
 
 import json  # noqa: E402

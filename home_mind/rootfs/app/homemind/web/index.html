@@ -5390,6 +5390,9 @@ function hostHead() {
     const f = window.frameElement, h = f && f.previousElementSibling;
     if (!h || !h.classList || !h.classList.contains('header')) return;
     h.style.display = 'none';
+    // Home Assistant sizes the frame under its bar as 100% less the bar (".header + iframe"), and that still applies
+    // with the bar hidden, so the page stopped short of the bottom edge (0.70.1): the frame takes the full height.
+    f.style.setProperty('height', '100%', 'important');
     document.body.classList.add('own-head');
     if (EDGE.ins) edgeInsets(EDGE.ins);
   } catch (e) {}

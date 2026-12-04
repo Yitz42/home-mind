@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.70.1
+- **Pages reach the bottom again:** with Home Assistant's bar hidden, each sidebar page stopped short of the bottom of
+  the screen by the bar's height, because Home Assistant still sized the page as if the bar were there. The page now
+  takes the full height.
+
 ## 0.70.0
 - **Slicer inside 3D Print:** the full slicer no longer has its own sidebar item. **Open the full slicer** in 3D Print
   opens OrcaSlicer's window right there, under 3D Print, with **‹ 3D Print** to go back and **Full screen** for its own
