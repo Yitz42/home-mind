@@ -625,7 +625,6 @@
   .fl-store b { font:800 28px/1.15 var(--head); letter-spacing:-.02em }
   .fl-ring { flex:none; position:relative; width:72px; height:72px; display:grid; place-items:center; text-align:center } .fl-ring svg { position:absolute; inset:0; width:72px; height:72px }
   .fl-ring span { position:relative; font-size:10px; line-height:1.1; color:var(--acc-ink) } .fl-ring span b { display:block; font:800 16px/1.1 var(--head); color:var(--ink) }
-  .fl-store small { font-size:12px; color:var(--mute); margin-top:2px }
   #files [data-folder] { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none }
   .fl-xfer { position:fixed; z-index:55; left:12px; right:12px; top:calc(12px + var(--sa-top)); max-width:520px; margin:0 auto; display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:18px; background:var(--card); border:1px solid var(--line); box-shadow:0 14px 36px rgba(0,0,0,.22) }
   .fl-xfer.hide { display:none } .fl-xfer .fl-xm { flex:1; min-width:0; display:flex; flex-direction:column; gap:6px }
@@ -5111,8 +5110,7 @@ async function flLoad() {
   $('#fl_stats').textContent = `${st.files || 0} file${st.files === 1 ? '' : 's'} · ${st.size_text || '0 bytes'}`;
   const store = $('#fl_store');
   store.classList.toggle('hide', !st.free_text);
-  if (st.free_text) store.innerHTML = `<div><span>Free on the Home Assistant drive</span><b>${esc(st.free_text)}</b>`
-    + `<small>${st.total_text ? `${esc(st.used_text)} used of ${esc(st.total_text)} · ` : ''}Home Mind's files: ${esc(st.size_text || '0 bytes')}</small></div>`
+  if (st.free_text) store.innerHTML = `<div><span>Free</span><b>${esc(st.free_text)}</b></div>`
     + (st.used_pct != null ? flRing(st.used_pct) : `<div class="fl-ring"><span>${esc(st.size_text || '0 bytes')}</span></div>`);
   $('#fl_folders').innerHTML = flSubs('').map(f => `<button class="fl-fold" data-folder="${esc(f.folder)}" onclick="flGo(${jsq(f.folder)})">${FL_FOLDER_SVG(34)}<b>${esc(f.folder)}</b><small>${flCount(f)}</small></button>`).join('')
     || '<span class="mute">No folders yet.</span>';

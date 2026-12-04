@@ -7,8 +7,8 @@
 - **Files, download and upload status:** a bar at the top shows the file's name, how much has come across and a
   **Stop** button while a file downloads or uploads, then "Downloaded" when it's done. On an iPhone a **Save** button
   opens the share sheet, so the file can go to Files or Photos.
-- **Files, the storage circle:** the circle now shows how full the whole Home Assistant drive is (used of total), with
-  the free space under it and Home Mind's own files as a line below. It turns red at 90% full.
+- **Files, the storage circle:** the circle now shows how full the whole Home Assistant drive is (used of total),
+  beside how much is free. It turns red at 90% full.
 - **Mic button:** the round mic button sits as far from the bottom of the screen as from its side.
 - **Plate, layers you can see:** the slice preview draws each line as a solid, shaded bead the width of the nozzle,
   coloured by its filament, rather than a thin line. Layers below the one you're on are dimmed a little, so the

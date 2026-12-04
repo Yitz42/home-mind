@@ -132,6 +132,12 @@ def comfort_shot(pg, fr, out, scheme):
         pg.wait_for_timeout(300)
         pg.screenshot(path=os.path.join(out, f"page-house-comfort-{scheme}.jpg"), quality=80)
         fr.evaluate("document.querySelector('#cf_demo').remove()")
+        js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "comfort_compact.js")).read()
+        k = fr.evaluate(f"({js.strip().rstrip(';')})({DEMO_DEVS})")
+        check(f"house: three compact comfort layouts to pick from ({scheme})", k == 3, k)
+        pg.wait_for_timeout(300)
+        pg.screenshot(path=os.path.join(out, f"page-house-compact-{scheme}.jpg"), quality=80)
+        fr.evaluate("document.querySelector('#cf_compact').remove()")
     except Exception as e:  # noqa: BLE001
         check(f"house: three comfort rows with wide sliders and options ({scheme})", False, str(e)[:160])
 
