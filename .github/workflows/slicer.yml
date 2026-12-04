@@ -31,9 +31,9 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8100/health && break; sleep 2; done
       - name: Slice a cube and a two-filament model for the Creator 5 Pro
         run: python tests/test_slicer_app.py http://127.0.0.1:8100
-      - name: App log and profile folders
+      - name: App log and profile files
         if: always()
         run: |
           docker logs slicer || true
-          docker exec slicer sh -c 'ls /opt/orca /opt/orca/resources | head -60; find /opt/orca -maxdepth 6 -iname "*flashforge*" | head -20; find /opt/orca/resources/profiles/Flashforge -maxdepth 2 | grep -v "\.png\|\.stl\|\.svg" | head -30; ls /opt/orca/resources/profiles | head -30; ls -la /opt/orca/resources/profiles/Flashforge/machine 2>&1 | head -10; find /opt/orca/resources/profiles -type f | sed "s/.*\.//" | sort | uniq -c' || true
-          docker exec slicer python3 -c 'import sys; sys.path.insert(0, "/"); import slicer; r = slicer.profiles_root(); i = slicer.index(); print(r, len(i)); print([n for n in i if "Creator 5" in n][:20])' || true
+          docker exec slicer python3 -c 'import zipfile; n = zipfile.ZipFile("/opt/orca/resources/profiles/Flashforge.opc").namelist(); print(len(n), n[:12])' || true
+          docker exec slicer sh -c 'ls /opt/orca-profiles | head; ls /opt/orca-profiles/Flashforge | head; ls /data/jobs/*/error.log 2>/dev/null | head -3 | xargs -r tail -c 3000' || true

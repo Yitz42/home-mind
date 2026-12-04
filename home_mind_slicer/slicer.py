@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -69,12 +70,48 @@ _INDEX = {}
 _INDEX_LOCK = threading.Lock()
 
 
+UNPACKED = os.environ.get("PROFILES_DIR", "/opt/orca-profiles")
+
+
 def profiles_root():
+    """OrcaSlicer's own profiles folder (vendor folders, or since 2.5 one packed .opc file per vendor)."""
     for c in (os.path.join(ORCA, "resources", "profiles"), os.path.join(ORCA, "usr", "share", "OrcaSlicer", "profiles")):
         if os.path.isdir(c):
             return c
-    hits = glob.glob(os.path.join(ORCA, "**", "profiles", "Flashforge.json"), recursive=True)
+    hits = glob.glob(os.path.join(ORCA, "**", "profiles", "Flashforge*"), recursive=True)
     return os.path.dirname(hits[0]) if hits else os.path.join(ORCA, "resources", "profiles")
+
+
+def unpack_profiles(src=None, dest=None):
+    """Since 2.5 each vendor's machine, process and filament profiles are packed in <Vendor>.opc (a zip). Unpack them
+    once (at image build) into dest/<Vendor>/..., so they can be listed and handed to the command line as files."""
+    src, dest = src or profiles_root(), dest or UNPACKED
+    n = 0
+    for opc in sorted(glob.glob(os.path.join(src, "*.opc"))):
+        vendor = os.path.splitext(os.path.basename(opc))[0]
+        try:
+            z = zipfile.ZipFile(opc)
+        except zipfile.BadZipFile:
+            continue
+        with z:
+            for m in z.infolist():
+                if m.is_dir() or not m.filename.lower().endswith(".json"):
+                    continue
+                parts = [x for x in m.filename.replace("\\", "/").split("/") if x not in ("", ".", "..")]
+                if not parts:
+                    continue
+                out = os.path.join(dest, vendor, *parts)
+                os.makedirs(os.path.dirname(out), exist_ok=True)
+                with z.open(m) as fi, open(out, "wb") as fo:
+                    shutil.copyfileobj(fi, fo)
+                n += 1
+    return n
+
+
+def profile_dirs():
+    """Where the profile JSON files are: the unpacked copy when there is one, and the plain vendor folders."""
+    dirs = [d for d in (UNPACKED, profiles_root()) if os.path.isdir(d)]
+    return dirs
 
 
 def index():
@@ -82,17 +119,21 @@ def index():
     with _INDEX_LOCK:
         if _INDEX:
             return _INDEX
-        root = profiles_root()
-        for kind in ("machine", "process", "filament"):
-            for path in glob.glob(os.path.join(root, "*", kind, "**", "*.json"), recursive=True):
+        for root in profile_dirs():
+            for path in sorted(glob.glob(os.path.join(root, "*", "**", "*.json"), recursive=True)):
+                folder = os.path.relpath(path, root).split(os.sep)
+                kind = next((k for k in ("machine", "process", "filament") if k in folder[1:-1]), None)
                 try:
                     with open(path, encoding="utf-8") as f:
                         d = json.load(f)
                 except (OSError, ValueError):
                     continue
+                if not isinstance(d, dict):
+                    continue
+                t = d.get("type") or kind
                 name = d.get("name")
-                if name and name not in _INDEX:
-                    _INDEX[name] = {"path": path, "type": d.get("type") or kind, "data": d}
+                if t in ("machine", "process", "filament") and name and name not in _INDEX:
+                    _INDEX[name] = {"path": path, "type": t, "data": d}
         return _INDEX
 
 
@@ -441,4 +482,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--unpack"]:
+        print(f"unpacked {unpack_profiles()} profiles into {UNPACKED}")
+    else:
+        main()

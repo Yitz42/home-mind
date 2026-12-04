@@ -19,5 +19,5 @@ RUN curl -fsSL -o /tmp/orca.AppImage \
     && echo "${ORCA_VERSION}" > /opt/orca/VERSION
 COPY slicer.py /slicer.py
 COPY check_libs.sh /check_libs.sh
-RUN sh /check_libs.sh
+RUN sh /check_libs.sh && python3 /slicer.py --unpack
 CMD ["python3", "/slicer.py"]
