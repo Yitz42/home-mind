@@ -1,7 +1,7 @@
 name: Home Mind Slicer
-version: "0.1.0"
+version: "0.2.0"
 slug: home_mind_slicer
-description: OrcaSlicer for Home Mind's Print tab (slices on this box, for the Flashforge Creator 5 and others)
+description: OrcaSlicer for Home Mind's Print tab, and its full window in Home Assistant (for the Flashforge Creator 5 and others)
 url: https://github.com/Yitz42/home-mind
 arch:
   - amd64
@@ -9,6 +9,13 @@ init: false
 startup: application
 boot: auto
 timeout: 20
+ingress: true
+ingress_port: 6080
+panel_icon: mdi:printer-3d
+panel_title: Slicer
+map:
+  - type: share
+    read_only: false
 ports:
   8100/tcp: null
 ports_description:
@@ -16,6 +23,8 @@ ports_description:
 options:
   keep_hours: 48
   max_minutes: 20
+  full_window: true
 schema:
   keep_hours: int(1,720)
   max_minutes: int(1,120)
+  full_window: bool

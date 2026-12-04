@@ -5402,6 +5402,19 @@ def build(app_state):
         except PrintError as e:
             return J({"error": str(e), "slicer_url": A.printing.slicer_url}, status=502)
 
+    @r.get("/api/print/slicer/files")
+    async def print_slicer_files(_):
+        return await _pr(A.printing.slicer_files())
+
+    @r.post("/api/print/slicer/model")
+    async def print_slicer_model(q):
+        return await _pr(A.printing.slicer_save_model(q.query.get("name") or "model.stl", await q.read()))
+
+    @r.post("/api/print/slicer/send")
+    async def print_slicer_send(q):
+        b = await read_body(q, name=str)
+        return await _pr(A.printing.send_export(b["name"]))
+
     @r.post("/api/print/slice")
     async def print_slice(q):
         data = await q.read()

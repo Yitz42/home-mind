@@ -1224,6 +1224,13 @@
         <div id="pr_result"></div>
       </div>
       <div class="ck-card">
+        <div class="hrow"><h2>Full slicer</h2><span class="mute" id="pr_gui" style="font-size:12px"></span></div>
+        <p class="mute" style="font-size:12px;margin:0 0 8px">OrcaSlicer's own window, for painting colours, giving each part its own filament and every other setting. It's slower than on a computer. Export the G-code to the Prints folder, then send it from here.</p>
+        <div class="row"><button class="go" onclick="prOpenUi()">Open the full slicer</button><button class="soft" onclick="prToUi()">Open the chosen model in it</button></div>
+        <div class="mute" id="pr_umsg" style="font-size:12px"></div>
+        <div id="pr_exports" class="mute" style="font-size:13px;margin-top:6px">–</div>
+      </div>
+      <div class="ck-card">
         <h2>Files on the printer</h2>
         <div id="pr_files" class="mute">–</div>
       </div>
@@ -4239,7 +4246,7 @@ function homeTab(t) {
   else if (HTAB !== 'c') houseTab();
 }
 // --- 3D Print: the Flashforge in LAN mode and the Home Mind Slicer app. Nothing starts a print but Start and its question.
-let PR = {}, PRSL = null, PRJOB = null, PRTIMER = 0;
+let PR = {}, PRSL = null, PRJOB = null, PRTIMER = 0, PREXP = {};
 const prMin = s => s == null ? '–' : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : `${Math.round(s / 60)} min`;
 async function prLoad() {
   clearTimeout(PRTIMER);
@@ -4276,7 +4283,39 @@ async function prSlicer() {
   PRSL = d.profiles || {}; $('#pr_slice').disabled = false; $('#pr_smsg').textContent = d.health && d.health.orca ? 'OrcaSlicer ' + d.health.orca : '';
   const ms = PRSL.machines || [];
   $('#pr_machine').innerHTML = ms.map(m => `<option value="${esc(m.name)}" ${/0\.4/.test(m.name) ? 'selected' : ''}>${esc(m.nozzle ? m.nozzle + ' mm nozzle' : m.name)}</option>`).join('');
-  prMachine();
+  prMachine(); prExports();
+}
+// The full OrcaSlicer window (Home Mind Slicer's own page in Home Assistant) and its shared folder
+async function prExports() {
+  const d = await api('api/print/slicer/files');
+  if (d.error) { $('#pr_gui').textContent = ''; $('#pr_exports').textContent = d.error; return; }
+  const g = d.gui || {};
+  $('#pr_gui').textContent = !g.on ? 'turned off in the slicer app' : g.running ? 'running' : 'starting';
+  const ps = (d.files || {}).prints || [];
+  $('#pr_exports').innerHTML = ps.length ? '<div class="mute" style="font-size:12px">Exported to Prints</div>' + ps.slice(0, 10).map(f => `<div class="hrow"><span>${esc(f.name)} <span class="mute" style="font-size:11px">${new Date(f.modified * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></span><button class="soft sm" onclick="prSendExport(${jsq(f.name)}, this)">Send to printer</button></div>`).join('') : 'Nothing exported to the Prints folder yet.';
+}
+function prOpenUi() {
+  const u = (PR.settings || {}).slicer_ui;
+  if (!u) return;
+  try { window.top.location.href = u; } catch (e) { window.open(u, '_blank'); }
+}
+async function prToUi() {
+  const f = $('#pr_file').files[0];
+  if (!f) { $('#pr_umsg').textContent = 'Choose a model file under Slice a model first.'; return; }
+  $('#pr_umsg').textContent = 'Saving ' + f.name + '…';
+  const j = await jfetch('api/print/slicer/model?' + new URLSearchParams({ name: f.name }), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
+  if (j.error) { $('#pr_umsg').textContent = j.error; return; }
+  $('#pr_umsg').textContent = '';
+  alert(`${j.saved} is in the slicer's Models folder. In OrcaSlicer, use File, Import, and pick the Models bookmark.`);
+  prOpenUi();
+}
+async function prSendExport(name, b) {
+  b.disabled = true; b.textContent = 'Sending…';
+  const d = await api('api/print/slicer/send', { name });
+  if (d.error) { b.disabled = false; b.textContent = 'Send to printer'; $('#pr_umsg').textContent = d.error; return; }
+  PREXP[d.sent] = { tools: d.tools, filament_type: d.filament_type, filament_colour: d.filament_colour };
+  b.outerHTML = `<button class="soft sm" onclick="prStartAsk(${jsq(d.sent)})">Start…</button>`;
+  prFiles();
 }
 const prMach = () => ((PRSL && PRSL.machines) || []).find(m => m.name === $('#pr_machine').value) || {};
 function prMachine() {
@@ -4322,7 +4361,7 @@ async function prSend() {
 }
 // Start: which print head each slicer filament uses, then one question. Only this press starts a print.
 function prStartAsk(name) {
-  const heads = ((PR.printer || {}).heads || []), r = (PRJOB && PRJOB.sent === name && PRJOB.result) || {};
+  const heads = ((PR.printer || {}).heads || []), r = (PRJOB && PRJOB.sent === name && PRJOB.result) || PREXP[name] || {};
   const n = Math.max(1, (r.tools || [0]).length), types = r.filament_type || [], cols = r.filament_colour || [];
   const picks = [];
   for (let i = 0; i < n; i++) {

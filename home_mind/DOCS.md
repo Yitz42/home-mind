@@ -968,6 +968,12 @@ House > **3D Print** connects to a Flashforge printer in LAN mode (Creator 5 / 5
 4. **Send to printer** uploads the G-code without starting it. **Start…** asks which print head each filament uses,
    whether to level the bed, and then whether to start. Only that last answer starts a print.
 
+5. **Open the full slicer** opens OrcaSlicer's own window on Home Mind Slicer's page in Home Assistant (0.2 or later),
+   for painting colours, giving each part its own filament and every other setting. **Open the chosen model in it**
+   puts the model chosen under Slice a model into the slicer's Models folder first (File > Import, Models bookmark).
+   Export the G-code to the Prints folder in the window; the **Full slicer** card lists those files with **Send to
+   printer**, and **Start…** then works as above.
+
 Turning LAN mode off and on gives the printer a new Check Code; type the new one in the same card.
 
 ## TickTick tasks
@@ -1627,6 +1633,9 @@ note), 502 (a model failed) or 500.
 | POST | `/api/print/find` | admin | search a home network (`subnet` like 192.168.8) for the printer's API |
 | GET | `/api/print/files` | admin | the G-code files on the printer |
 | GET | `/api/print/slicer` | admin | the slicer app's health and the printer's nozzles, qualities and filaments (`model`) |
+| GET | `/api/print/slicer/files` | admin | the slicer's shared folder (models for the full window, G-code it exported), the window's state and its page |
+| POST | `/api/print/slicer/model` | admin | save the model file in the body (`name`) to the slicer's Models folder, for the full window |
+| POST | `/api/print/slicer/send` | admin | put a G-code file from the slicer's Prints folder (`name`) on the printer without starting it |
 | POST | `/api/print/slice` | admin | slice the model file in the body (`name`, `machine`, `process`, `filaments` one per head, `supports`, `infill`, `orient`); a background job |
 | GET | `/api/print/job/{jid}` | admin | a slice job: state, time, grams, layers |
 | GET | `/api/print/job/{jid}/thumb.png` | admin | the sliced plate's picture |

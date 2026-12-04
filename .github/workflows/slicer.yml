@@ -27,13 +27,39 @@ jobs:
         run: |
           mkdir -p /tmp/slicer-data
           echo '{"keep_hours": 48, "max_minutes": 20}' > /tmp/slicer-data/options.json
-          docker run -d --name slicer -p 127.0.0.1:8100:8100 -v /tmp/slicer-data:/data home-mind-slicer
+          docker run -d --name slicer -p 127.0.0.1:8100:8100 -p 127.0.0.1:6080:6080 -v /tmp/slicer-data:/data home-mind-slicer
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8100/health && break; sleep 2; done
       - name: Slice a cube and a two-filament model for the Creator 5 Pro
         run: python tests/test_slicer_app.py http://127.0.0.1:8100
+      - name: The full window opens (OrcaSlicer on the virtual screen, noVNC, ingress-only socket)
+        run: |
+          for i in $(seq 1 90); do
+            docker exec slicer sh -c 'DISPLAY=:1 xwininfo -root -tree' 2>/dev/null | grep -i -q -E '"orca|orcaslicer' && break
+            sleep 2
+          done
+          docker exec slicer sh -c 'DISPLAY=:1 xwininfo -root -tree' | grep -E '^ +0x[0-9a-f]+ "' | head -n 30
+          docker exec slicer sh -c 'DISPLAY=:1 xwininfo -root -tree' | grep -i -q -E '"orca|orcaslicer'
+          python tests/test_slicer_app.py gui http://127.0.0.1:6080
+          curl -sf http://127.0.0.1:8100/gui
+      - name: Pictures of the window
+        if: always()
+        run: |
+          mkdir -p /tmp/shots
+          docker exec slicer sh -c 'DISPLAY=:1 xwd -root -silent' > /tmp/shots/first.xwd || true
+          sleep 45
+          docker exec slicer sh -c 'DISPLAY=:1 xwd -root -silent' > /tmp/shots/later.xwd || true
+          for f in /tmp/shots/*.xwd; do convert "$f" "${f%.xwd}.png" || true; done
+          ls -la /tmp/shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: slicer-window
+          path: /tmp/shots/*.png
+          if-no-files-found: ignore
       - name: App log and profile files
         if: always()
         run: |
           docker logs slicer || true
+          docker exec slicer sh -c 'tail -n 40 /tmp/orca-gui.log /tmp/websockify.log /tmp/x11vnc.log /tmp/xvfb.log' || true
           docker exec slicer python3 /slicer.py --count || true
           docker exec slicer sh -c 'for f in /data/jobs/*/error.log; do [ -f "$f" ] && tail -c 3000 "$f"; done' || true

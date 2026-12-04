@@ -57,6 +57,13 @@ def default_slicer_url():
     return "http://local-home-mind-slicer:8100"
 
 
+def slicer_panel():
+    """The slicer app's own page in Home Assistant (its full OrcaSlicer window): /hassio/ingress/<its slug>."""
+    host = os.environ.get("HOSTNAME", "")
+    slug = (host + "-slicer").replace("-", "_") if host.endswith("-home-mind") else "local_home_mind_slicer"
+    return f"/hassio/ingress/{slug}"
+
+
 class Printing:
     def __init__(self, path, opts=None, ha=None):
         self.path = path
@@ -117,7 +124,7 @@ class Printing:
         d = self.load()
         return {"ip": d.get("ip", ""), "serial": d.get("serial", ""), "name": d.get("name", ""),
                 "check_code": _mask(d.get("check_code", "")), "configured": self.configured,
-                "slicer_url": self.slicer_url}
+                "slicer_url": self.slicer_url, "slicer_ui": slicer_panel()}
 
     @property
     def configured(self):
@@ -430,6 +437,67 @@ class Printing:
         out = await self.upload(name or res.get("gcode_name") or "model.gcode", g, start=False)
         job["sent"] = out["sent"]
         return out
+
+
+    # --- the full window's shared folder (Home Mind Slicer 0.2) ------------------------------------------------
+
+    async def slicer_files(self):
+        """The slicer's shared folder (models to open in the full window, G-code it exported) and the window's state."""
+        try:
+            async with self.session().get(self.slicer_url + "/files", timeout=aiohttp.ClientTimeout(total=8)) as r:
+                files = await r.json(content_type=None) if r.status == 200 else None
+            async with self.session().get(self.slicer_url + "/gui", timeout=aiohttp.ClientTimeout(total=8)) as r:
+                gui = await r.json(content_type=None) if r.status == 200 else None
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
+            raise PrintError(f"the slicer app didn't answer ({e.__class__.__name__}); is Home Mind Slicer running?")
+        if files is None:
+            raise PrintError("this slicer app has no shared folder yet; update Home Mind Slicer to 0.2 or later")
+        return {"files": files, "gui": gui or {"on": False, "running": False}, "ui": slicer_panel()}
+
+    async def slicer_save_model(self, name, data):
+        """Put a model into the slicer's shared folder, for the full window to open."""
+        name = safe_name(name)
+        if not name.lower().endswith(MODEL_TYPES):
+            raise ValueError(f"the slicer opens {', '.join(MODEL_TYPES)} files")
+        if not data:
+            raise ValueError("send the model file as the request body")
+        try:
+            async with self.session().post(self.slicer_url + "/files/model", params={"name": name}, data=data,
+                                           timeout=aiohttp.ClientTimeout(total=120)) as r:
+                out = await r.json(content_type=None)
+                if r.status != 200:
+                    raise PrintError((out or {}).get("error") or f"the slicer app answered {r.status}")
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
+            raise PrintError(f"the slicer app didn't answer ({e.__class__.__name__})")
+        return dict(out, ui=slicer_panel())
+
+    async def send_export(self, name):
+        """Upload a G-code file the full window exported (prints/ in the shared folder), without starting it."""
+        name = os.path.basename(str(name or ""))
+        if not name or name != safe_name(name) or not name.lower().endswith(".gcode"):
+            raise ValueError("pick a G-code file from the slicer's prints folder")
+        from urllib.parse import quote
+        try:
+            async with self.session().get(self.slicer_url + "/files/print/" + quote(name),
+                                          timeout=aiohttp.ClientTimeout(total=300)) as r:
+                if r.status == 404:
+                    raise PrintError(f"{name} isn't in the slicer's prints folder any more")
+                if r.status != 200:
+                    raise PrintError(f"the slicer app answered {r.status}")
+                g = await r.read()
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
+            raise PrintError(f"the slicer app didn't answer ({e.__class__.__name__})")
+        out = await self.upload(name, g, start=False)
+        return dict(out, **gcode_tools(g))
+
+
+def gcode_tools(g):
+    """The heads a G-code file uses, and its filament types and colours, from the slicer's comments."""
+    tools = sorted({int(x) for x in re.findall(rb"^T(\d)\b", g, re.M)})
+    def field(key):
+        m = re.search(rb"^; " + key + rb" = (.*)$", g, re.M)
+        return [x.strip() for x in m.group(1).decode("utf-8", "replace").split(";")] if m else []
+    return {"tools": tools or [0], "filament_type": field(rb"filament_type"), "filament_colour": field(rb"filament_colour")}
 
 
 def safe_name(name, ext=None):

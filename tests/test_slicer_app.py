@@ -2,9 +2,13 @@
 
   python tests/test_slicer_app.py http://127.0.0.1:8100     the live service (CI)
   python tests/test_slicer_app.py unit                       G-code reading only (no image needed)
+  python tests/test_slicer_app.py gui http://127.0.0.1:6080  the full window's noVNC page and its ingress-only socket
 """
 import base64
+import io
 import json
+import socket
+import zipfile
 import os
 import struct
 import sys
@@ -33,6 +37,61 @@ def cube_stl(size=20.0):
     return bytes(out)
 
 
+def cube_mesh(size, ox=0.0):
+    s = size
+    v = [(0, 0, 0), (s, 0, 0), (s, s, 0), (0, s, 0), (0, 0, s), (s, 0, s), (s, s, s), (0, s, s)]
+    faces = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6),
+             (3, 0, 4), (3, 4, 7)]
+    vs = "".join(f'<vertex x="{x + ox}" y="{y}" z="{z}"/>' for x, y, z in v)
+    ts = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in faces)
+    return f"<mesh><vertices>{vs}</vertices><triangles>{ts}</triangles></mesh>"
+
+
+CT = ('<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+      '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>')
+RELS = ('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>'
+        '</Relationships>')
+
+
+def two_colour_3mf(style):
+    """Two 15 mm cubes, the first on filament 1 and the second on filament 2, as a slicer project would save them.
+    style "bambu": Bambu Studio / OrcaSlicer's Metadata/model_settings.config; "prusa": PrusaSlicer's Slic3r_PE_model.config."""
+    app = {"bambu": "BambuStudio-01.10.00.89", "orca": "OrcaSlicer-02.05.03", "prusa": "PrusaSlicer-2.8.1"}[style]
+    meta = f'<metadata name="Application">{app}</metadata>'
+    if style != "prusa":
+        meta += '<metadata name="BambuStudio:3mfVersion">1</metadata>'
+    model = ('<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" '
+             'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
+             'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" '
+             'xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06">' + meta + '<resources>'
+             f'<object id="1" type="model" name="red">{cube_mesh(15)}</object>'
+             f'<object id="2" type="model" name="blue">{cube_mesh(15)}</object></resources><build>'
+             '<item objectid="1" transform="1 0 0 0 1 0 0 0 1 85 100 0" printable="1"/>'
+             '<item objectid="2" transform="1 0 0 0 1 0 0 0 1 120 100 0" printable="1"/></build></model>')
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", CT)
+        z.writestr("_rels/.rels", RELS)
+        z.writestr("3D/3dmodel.model", model)
+        if style == "prusa":
+            objs = "".join(f'<object id="{i}" instances_count="1"><metadata type="object" key="name" value="{n}"/>'
+                           f'<metadata type="object" key="extruder" value="{i}"/><volume firstid="0" lastid="11">'
+                           f'<metadata type="volume" key="extruder" value="{i}"/></volume></object>'
+                           for i, n in ((1, "red"), (2, "blue")))
+            z.writestr("Metadata/Slic3r_PE_model.config", f'<?xml version="1.0" encoding="UTF-8"?><config>{objs}</config>')
+        else:
+            objs = "".join(f'<object id="{i}"><metadata key="name" value="{n}"/><metadata key="extruder" value="{i}"/>'
+                           f'<part id="{i}" subtype="normal_part"><metadata key="name" value="{n}"/>'
+                           f'<metadata key="extruder" value="{i}"/></part></object>' for i, n in ((1, "red"), (2, "blue")))
+            plate = ('<plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value=""/>'
+                     + "".join(f'<model_instance><metadata key="object_id" value="{i}"/><metadata key="instance_id" value="0"/>'
+                               f'<metadata key="identify_id" value="{100 + i}"/></model_instance>' for i in (1, 2)) + '</plate>')
+            z.writestr("Metadata/model_settings.config", f'<?xml version="1.0" encoding="UTF-8"?><config>{objs}{plate}</config>')
+    return buf.getvalue()
+
+
 def unit():
     import slicer
     png = base64.b64encode(b"\x89PNG\r\n\x1a\nfake").decode()
@@ -50,6 +109,24 @@ def unit():
     assert slicer._dur("2d 1h") == 2 * 86400 + 3600
     assert slicer._safe_name("../../etc/passwd") == "passwd"
     assert slicer._safe_name("my model (v2).stl") == "my model _v2_.stl"
+    d = tempfile.mkdtemp()
+    slicer.FILES = d
+    assert slicer.save_model("../part.3mf", b"PK")["saved"] == "part.3mf" and os.path.exists(os.path.join(d, "models", "part.3mf"))
+    try:
+        slicer.save_model("run.sh", b"x")
+        raise AssertionError("saved a non-model file")
+    except ValueError:
+        pass
+    os.makedirs(os.path.join(d, "prints"))
+    with open(os.path.join(d, "prints", "two colour.gcode"), "w") as f:
+        f.write("G1")
+    fl = slicer.files()
+    assert [x["name"] for x in fl["models"]] == ["part.3mf"] and [x["name"] for x in fl["prints"]] == ["two colour.gcode"], fl
+    assert slicer.print_file("two colour.gcode") and not slicer.print_file("../models/part.3mf")
+    assert not slicer.print_file("part.3mf") and not slicer.print_file("")
+    for st in ("bambu", "orca", "prusa"):
+        with zipfile.ZipFile(io.BytesIO(two_colour_3mf(st))) as z:
+            assert "3D/3dmodel.model" in z.namelist()
     print("unit: G-code reading ok")
 
 
@@ -109,9 +186,87 @@ def live(base):
     assert st == 400, b
     st, b = call(base, "/slice?" + urllib.parse.urlencode(dict(q, name="x.exe")), stl)
     assert st == 400, b
+    # multicolour: a 3MF whose two objects are on filaments 1 and 2 keeps them apart
+    q3 = dict(q, filaments="|".join([pla, pla]))
+    worked = []
+    for st in ("orca", "bambu", "prusa"):
+        q3["name"] = f"two colour {st}.3mf"
+        t = time.time()
+        code, b = call(base, "/slice?" + urllib.parse.urlencode(q3), two_colour_3mf(st))
+        j = json.loads(b) if b[:1] == b"{" else {}
+        print(f"two-colour 3MF ({st}, {time.time() - t:.0f}s):", code, {k: j.get(k) for k in ("tools", "filament_g", "total_g", "error")})
+        if code == 200 and j.get("tools") == [0, 1] and all((g or 0) > 0 for g in (j.get("filament_g") or [])[:2]):
+            worked.append(st)
+    print("two-colour 3MF styles that kept both filaments:", worked)
+    assert worked, "no two-colour 3MF kept its second filament"
+    st, fl = call(base, "/files")
+    print("files:", fl.decode())
+    st, b = call(base, "/files/model?name=" + urllib.parse.quote("../cube.stl"), stl)
+    assert st == 200 and json.loads(b)["saved"] == "cube.stl", b
+    st, b = call(base, "/files/print/" + urllib.parse.quote("../../etc/passwd"))
+    assert st == 404, b
+    st, b = call(base, "/gui")
+    print("gui:", b.decode())
+    assert st == 200 and json.loads(b)["on"] is True, b
     print("live: ok")
+
+
+def ws_handshake(host, port, ingress):
+    """A websocket upgrade to /websockify, the way noVNC opens it; with ingress, as Home Assistant's proxy forwards it."""
+    s = socket.create_connection((host, port), timeout=10)
+    key = base64.b64encode(os.urandom(16)).decode()
+    extra = "X-Ingress-Path: /api/hassio_ingress/abc123\r\n" if ingress else ""
+    s.sendall((f"GET /websockify HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+               f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: binary\r\n{extra}\r\n").encode())
+    data = b""
+    while b"\r\n\r\n" not in data:
+        chunk = s.recv(4096)
+        if not chunk:
+            break
+        data += chunk
+    head, _, rest = data.partition(b"\r\n\r\n")
+    status = int(head.split(b" ")[1]) if head.startswith(b"HTTP/") else 0
+    payload = rest
+    if status == 101:
+        s.settimeout(10)
+        while len(payload) < 14:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            payload += chunk
+    s.close()
+    return status, head.decode(errors="replace"), payload
+
+
+def gui(base):
+    u = urllib.parse.urlparse(base)
+    for _ in range(60):
+        try:
+            st, b = call(base, "/", timeout=5)
+            if st == 200:
+                break
+        except OSError:
+            pass
+        time.sleep(2)
+    assert b"vnc.html" in b and b"websockify" in b, b[:500]
+    st, b = call(base, "/vnc.html", timeout=5)
+    assert st == 200 and b"noVNC" in b, (st, b[:200])
+    status, head, payload = ws_handshake(u.hostname, u.port, ingress=False)
+    print("socket without ingress:", status)
+    assert status != 101, head
+    status, head, payload = ws_handshake(u.hostname, u.port, ingress=True)
+    print("socket through ingress:", status, payload[:20])
+    assert status == 101, head
+    # the first websocket frame carries the VNC server's greeting
+    assert b"RFB 003." in payload, payload[:40]
+    print("gui: ok")
 
 
 if __name__ == "__main__":
     arg = sys.argv[1] if len(sys.argv) > 1 else "unit"
-    unit() if arg == "unit" else live(arg.rstrip("/"))
+    if arg == "unit":
+        unit()
+    elif arg == "gui":
+        gui(sys.argv[2].rstrip("/"))
+    else:
+        live(arg.rstrip("/"))

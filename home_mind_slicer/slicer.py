@@ -7,6 +7,11 @@
        per tool, layers, the tools it uses, the filament types and colours, warnings, and whether it has a picture.
   GET  /job/<id>/gcode              the sliced G-code
   GET  /job/<id>/thumb.png          the slicer's picture of the plate
+  GET  /files                       the shared slicer folder: models waiting to be opened in the full window, and the
+                                    G-code the full window exported (newest first)
+  POST /files/model?name=           body = a model file; saves it into the folder's models/ for the full window
+  GET  /files/print/<name>          an exported G-code from the folder's prints/
+  GET  /gui                         whether the full OrcaSlicer window is on (option full_window) and running
 
 Only Home Mind calls it, on the internal network (no port is published). One slice runs at a time. Jobs older than
 keep_hours are deleted. Standard library only.
@@ -34,6 +39,8 @@ MODEL_TYPES = (".stl", ".3mf", ".obj", ".step", ".stp", ".amf")
 MAX_UPLOAD = 200 * 1024 * 1024
 LOCK = threading.Lock()
 ID_RE = re.compile(r"^[0-9a-f]{32}$")
+FILES = os.environ.get("FILES_DIR", "/share/slicer")   # shared with the full window (see gui.sh)
+PRINT_TYPES = (".gcode",)
 
 
 def options():
@@ -374,10 +381,62 @@ def tidy():
             pass
 
 
+# --- the shared folder and the full window ----------------------------------------------------------------------------
+
+def _listing(sub, types):
+    d = os.path.join(FILES, sub)
+    out = []
+    for p in glob.glob(os.path.join(d, "*")):
+        n = os.path.basename(p)
+        if os.path.isfile(p) and n.lower().endswith(types) and not n.startswith("."):
+            st = os.stat(p)
+            out.append({"name": n, "bytes": st.st_size, "modified": int(st.st_mtime)})
+    return sorted(out, key=lambda x: -x["modified"])[:100]
+
+
+def files():
+    return {"folder": FILES, "models": _listing("models", MODEL_TYPES), "prints": _listing("prints", PRINT_TYPES)}
+
+
+def save_model(name, body):
+    name = _safe_name(name)
+    if not name.lower().endswith(MODEL_TYPES):
+        raise ValueError(f"the full window opens {', '.join(MODEL_TYPES)} files")
+    d = os.path.join(FILES, "models")
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, name), "wb") as f:
+        f.write(body)
+    return {"saved": name, "folder": d}
+
+
+def print_file(name):
+    """An exported file's path, or None. Only a plain name in prints/ (no folders)."""
+    if not name or name != _safe_name(name) or not name.lower().endswith(PRINT_TYPES):
+        return None
+    p = os.path.join(FILES, "prints", name)
+    return p if os.path.isfile(p) else None
+
+
+def gui():
+    on = bool(options().get("full_window", True))
+    running = False
+    if on:
+        for c in glob.glob("/proc/[0-9]*/cmdline"):
+            try:
+                with open(c, "rb") as f:
+                    args = f.read().split(b"\0")
+            except OSError:
+                continue
+            if os.path.basename(args[0]).lower().startswith(b"orca") and b"--slice" not in args:
+                running = True
+                break
+    return {"on": on, "running": running}
+
+
 # --- HTTP -------------------------------------------------------------------------------------------------------------
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "HomeMindSlicer/0.1"
+    server_version = "HomeMindSlicer/0.2"
 
     def log_message(self, fmt, *args):
         if os.environ.get("SLICER_LOG"):
@@ -413,6 +472,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "orca": orca_version(), "busy": LOCK.locked()})
         if path == "/profiles":
             return self._json(profiles(q.get("model") or "Flashforge Creator 5 Pro"))
+        if path == "/files":
+            return self._json(files())
+        if path == "/gui":
+            return self._json(gui())
+        m = re.fullmatch(r"/files/print/([^/]+)", path)
+        if m:
+            from urllib.parse import unquote
+            p = print_file(unquote(m.group(1)))
+            if not p:
+                return self._json({"error": "no such file in the prints folder"}, 404)
+            return self._file(p, "application/octet-stream")
         m = re.fullmatch(r"/job/([0-9a-f]{32})/(gcode|thumb\.png|info)", path)
         if m:
             jdir = os.path.join(JOBS, m.group(1))
@@ -425,7 +495,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path, q = self._query()
-        if path != "/slice":
+        if path not in ("/slice", "/files/model"):
             return self._json({"error": "not found"}, 404)
         try:
             n = int(self.headers.get("Content-Length") or 0)
@@ -436,6 +506,11 @@ class Handler(BaseHTTPRequestHandler):
         if n > MAX_UPLOAD:
             return self._json({"error": "the model file is larger than 200 MB"}, 413)
         body = self.rfile.read(n)
+        if path == "/files/model":
+            try:
+                return self._json(save_model(q.get("name", ""), body))
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
         if not LOCK.acquire(timeout=1):
             return self._json({"error": "another slice is running; try again when it's done"}, 409)
         try:
@@ -451,6 +526,13 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     os.makedirs(JOBS, exist_ok=True)
+    for sub in ("models", "prints"):
+        try:
+            os.makedirs(os.path.join(FILES, sub), exist_ok=True)
+        except OSError:
+            pass
+    if options().get("full_window", True) and os.path.exists("/gui.sh"):
+        subprocess.Popen(["sh", "/gui.sh"])   # the full OrcaSlicer window, opened from the app's page in Home Assistant
     threading.Thread(target=index, daemon=True).start()   # warm the profile index
     print(f"Home Mind Slicer: OrcaSlicer {orca_version()} on port {PORT}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

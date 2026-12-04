@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.66.1
+- **3D Print, Full slicer:** **Open the full slicer** opens OrcaSlicer's own window (Home Mind Slicer 0.2's page in
+  Home Assistant). **Open the chosen model in it** puts the model into the slicer's Models folder first. G-code
+  exported to the slicer's Prints folder is listed with **Send to printer**, and **Start…** asks about each head the
+  file uses.
+
 ## 0.66.0
 - **3D Print** (House, new tab): connects to a Flashforge in LAN mode (Creator 5 / 5 Pro, Adventurer 5M, AD5X) over its
   own HTTP API on port 8898. Type the printer's address (or press **Find** to search your network), serial number and
