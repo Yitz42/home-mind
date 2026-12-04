@@ -4985,18 +4985,38 @@ async function hostSlicerItem(hass, mine, cur) {
                       value: Object.assign({}, cur, { panelOrder: hostWithSlicer(cur.panelOrder || [], panels), hiddenPanels: hid }) });
   await hass.callWS({ type: 'frontend/set_user_data', key: 'home_mind', value: Object.assign({}, mine, { slicer_item: true }) });
 }
-// Each visit, after setup: if the start page is still Home Mind's own app page (so the sidebar lists Home Mind twice),
-// make Home Mind's Home page the start page. Not after Undo.
+// Each visit, after setup: if the start page is not Home Mind's Home page but is named Home Mind (an older app page,
+// so the sidebar lists Home Mind twice), make Home Mind's Home page the start page, and hide any other item named
+// Home Mind. Not after Undo. What it saw goes to Home Mind's log.
 async function hostStartFix(hass, mine) {
-  if (!mine || mine.undone) return;
-  const start = hostStartPage(hass);
-  if (!start || start === 'hm-home' || !/_home_mind$/.test(start) || !hass.panels['hm-home']) return;
-  const core = await hass.callWS({ type: 'frontend/get_user_data', key: 'core' }).catch(() => null);
-  const c = (core && core.value) || {};
-  const value = Object.assign({}, mine, { start_before: mine.start_before || { had: 'default_panel' in c, panel: c.default_panel || null } });
-  await hass.callWS({ type: 'frontend/set_user_data', key: 'core', value: Object.assign({}, c, { default_panel: 'hm-home' }) });
-  await hass.callWS({ type: 'frontend/set_user_data', key: 'home_mind', value });
-  Object.assign(mine, value);
+  const panels = hass.panels, start = hostStartPage(hass);
+  const named = Object.values(panels).filter(x => x && x.url_path !== 'hm-home' && (x.title === 'Home Mind'
+    || x.title === 'home_mind' || /_home_mind$/.test(x.url_path || ''))).map(x => x.url_path);
+  let fixed = '';
+  if (mine && !mine.undone && panels['hm-home']) {
+    if (start && start !== 'hm-home' && (named.includes(start) || /_home_mind$/.test(start) || !panels[start])) {
+      const core = await hass.callWS({ type: 'frontend/get_user_data', key: 'core' }).catch(() => null);
+      const c = (core && core.value) || {};
+      const value = Object.assign({}, mine, { start_before: mine.start_before || { had: 'default_panel' in c, panel: c.default_panel || null } });
+      await hass.callWS({ type: 'frontend/set_user_data', key: 'core', value: Object.assign({}, c, { default_panel: 'hm-home' }) });
+      await hass.callWS({ type: 'frontend/set_user_data', key: 'home_mind', value });
+      Object.assign(mine, value); fixed += 'start ';
+    }
+    const sb = await hass.callWS({ type: 'frontend/get_user_data', key: 'sidebar' }).catch(() => null);
+    const cur = (sb && sb.value) || {}, hid = cur.hiddenPanels || [];
+    const add = named.filter(k => !hid.includes(k));
+    if (add.length) {
+      await hass.callWS({ type: 'frontend/set_user_data', key: 'sidebar', value: Object.assign({}, cur, { hiddenPanels: hid.concat(add),
+        panelOrder: (cur.panelOrder || []).filter(k => !add.includes(k)) }) });
+      fixed += 'hid:' + add.join(',');
+    }
+  }
+  let path = ''; try { path = window.top.location.pathname; } catch (e) {}
+  const sb2 = await hass.callWS({ type: 'frontend/get_user_data', key: 'sidebar' }).catch(() => null);
+  api('api/ui/sidebar', { start: String(start || ''), path, done: (mine && mine.sidebar) || 0, fixed,
+    items: Object.values(panels).filter(x => x && (x.title || '').toLowerCase().includes('home mind') || (x && x.icon === 'mdi:brain'))
+      .map(x => [x.url_path, x.component_name, x.title, x.icon, JSON.stringify(x.config || {}).slice(0, 60)].join('|')),
+    hidden: ((sb2 && sb2.value) || {}).hiddenPanels || [] }).catch(() => {});
 }
 async function hostSidebarOnce() {
   const hass = topHass();
@@ -5006,7 +5026,7 @@ async function hostSidebarOnce() {
   const done = (mine.value && mine.value.sidebar) || 0;
   const before = await hass.callWS({ type: 'frontend/get_user_data', key: 'sidebar' }).catch(() => null);
   const panels = hass.panels, cur = (before && before.value) || {};
-  if (done >= 4) { await hostStartFix(hass, mine.value); return hostSlicerItem(hass, mine.value, cur); }
+  if (done >= 4) { await hostStartFix(hass, mine.value || {}); return hostSlicerItem(hass, mine.value || {}, cur); }
   const order = done === 3 && (cur.panelOrder || []).length ? hostWithSlicer(cur.panelOrder, panels)
     : HOST_ORDER.filter(k => panels[k]);
   const keep = new Set(order);
