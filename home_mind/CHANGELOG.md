@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.69.0
+- **Pages, one header:** each sidebar page (Fitness, Food, Health, House, Files, System) has one row at the top: the
+  sidebar button, the page's name, and its own buttons. Inside Home Assistant this replaces Home Assistant's own bar
+  (the one that said "Home Mind" on every page), so the page starts higher; the button opens Home Assistant's sidebar.
+  Where Home Assistant's bar can't be reached, it stays and the page's button doesn't show.
+- **Tabs as icons:** the tabs at the top of each page are icons in one even row (the name shows when you hover, and
+  screen readers read it). On a wide screen the names show next to the icons.
+- **Mic in the corner:** every page but Home has a mic button in the bottom-right corner. It opens the ask bar as a
+  sheet from the bottom and starts listening; the answer shows there. Home keeps the mic in its own ask bar.
+- **Files, new layout:** a search bar, the free space on the drive, folders as cards, **Recent files** (newest
+  anywhere), and an **Add files** box. A folder opens in a window over the page with its folders, then its files, and
+  **Add files to this folder**; search results and the Trash open in the same window. Each file's **⋯** opens a sheet
+  with Open, Download, To phone and Rename / move. The **⋯** at the top has Trash, New folder and Add files.
+- **Files, drag to move or delete:** drag a file (press and hold on a phone) and a **Trash** zone slides up at the
+  bottom while the folders light up. Drop it on a folder to move it, or on Trash to delete it, with **Undo** in the
+  bar. Delete on a file with the keyboard does the same. Files from a computer can be dropped anywhere on the page.
+- **Fitness:** the quick log has its button inside the box; Workout gets its own row above the four goals on a phone;
+  the day chips are one row you swipe; the rest timer and exercises are larger and easier to tap; Sync Home/Food is a
+  switch.
+- **Food:** the day's totals are one even row; the date buttons and the meal box are larger; **Today** only shows when
+  another day is open.
+- **Health:** Send report is an icon at the top. The rated-days ring counts to 10 until patterns unlock, then to 21
+  (when they get reliable), instead of showing 16/10.
+- **House and System:** the four scenes are one even row; System's getting-started notes are an amber card, the six
+  numbers a 3 by 2 grid, and the Persona on/off is a switch.
+- **Colours:** in light mode the page, borders and blue match the Home page.
+
 ## 0.68.1
 - **Sidebar, Home Mind twice:** each visit, if the start page is any item named Home Mind other than Home Mind's Home
   page, Home Mind's Home page becomes the start page, and other items named Home Mind are hidden. Not after **Undo**.

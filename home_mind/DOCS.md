@@ -935,9 +935,12 @@ The **Files** page keeps any file you want back later: PDFs, Word, Excel and Pow
 videos. Files are real files in the documents folder (option `docs_folder`, default `/share/home-mind/docs`), in
 folders you make, so the Samba share and the File Explorer app show the same ones.
 
-- **Adding.** On the Files page, choose files (on a phone this opens Photos, the camera or the Files app) or drop them
-  on the box, with an optional note to find them by. Or copy them into the folder over the network (Samba): they show
-  up within five minutes. Or `POST /api/files`.
+- **The page.** Folders are cards; tap one and it opens in a window over the page with its own folders, then its
+  files, and **Add files to this folder**. **Recent files** lists the newest files anywhere, and each file's **⋯** opens
+  Open, Download, To phone and Rename / move. The **⋯** at the top has Trash, New folder and Add files.
+- **Adding.** On the Files page, **Add files** (on a phone this opens Photos, the camera or the Files app), or drop
+  files from a computer anywhere on the page. A note to find a file by is set with Rename / move. Or copy them into the
+  folder over the network (Samba): they show up within five minutes. Or `POST /api/files`.
 - **Finding.** Search finds a file by its name, its folder, its note, or the words inside it (PDF, text, Markdown,
   HTML, Word, Excel, PowerPoint, OpenDocument, CSV, RTF and saved emails). Photos and other files are found by name,
   folder and note. Files with words are also documents, so a question about what one says ("when does my lease end?")
@@ -949,7 +952,10 @@ folders you make, so the Samba share and the File Explorer app show the same one
   garage" still goes to the house.
 - **Opening.** Open shows a PDF, picture, video or text file in the browser; Download saves any file. Rename / move
   changes the name, folder or note.
-- **Deleting** moves a file to the trash (`.trash` in the folder) for 30 days; Trash on the Files page puts it back.
+- **Moving and deleting.** Drag a file (press and hold on a phone): a **Trash** zone shows at the bottom and the folders
+  light up. Drop it on a folder to move it there, or on Trash to delete it; **Undo** in the bar at the bottom puts it
+  back. With a keyboard, Delete on a file does the same. Deleted files stay in the trash (`.trash` in the folder) for
+  30 days; **⋯ › Trash** puts one back.
 
 ## Documents, filing and your other apps
 
