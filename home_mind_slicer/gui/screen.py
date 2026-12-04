@@ -2,16 +2,20 @@
 
 Xvfb starts with a 2560x2560 frame (the largest size allowed) and RandR sets the size in use: 1920x1080 for a
 computer, or the phone's own shape when the phone page asks (serve.py). Each size is added as a mode the first time it
-is asked for, then the frame and the screen's one output switch to it together; x11vnc (-xrandr resize) tells noVNC the
-new size and openbox re-fits the maximized window.
+is asked for, then the frame and the screen's one output switch to it together, and openbox re-fits the maximized
+window. x11vnc can't follow a size change (it crashes), so it is restarted at the new size (gui.sh keeps it running) and
+the viewers reconnect on their own.
 
     python3 screen.py            prints the current size
     python3 screen.py 824 1700   switches to 824x1700"""
 import fcntl
 import os
 import re
+import signal
+import socket
 import subprocess
 import sys
+import time
 
 MAX = 2560
 MIN_W, MIN_H = 640, 480
@@ -54,7 +58,31 @@ def resize(w, h):
         r = _xrandr("--fb", name, "--output", output, "--mode", name)
         if r.returncode:
             sys.stderr.write(f"screen: couldn't switch to {name}: {r.stderr.strip()}\n")
+        else:
+            restart_vnc()
     return current()
+
+
+def restart_vnc(port=5900, wait=8.0):
+    """Stop x11vnc (gui.sh starts it again at the screen's new size) and wait until it listens again."""
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(f"/proc/{pid}/comm") as f:
+                if f.read().strip() == "x11vnc":
+                    os.kill(int(pid), signal.SIGTERM)
+        except (OSError, ValueError):
+            pass
+    time.sleep(0.5)
+    end = time.time() + wait
+    while time.time() < end:
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=1).close()
+            return True
+        except OSError:
+            time.sleep(0.25)
+    return False
 
 
 if __name__ == "__main__":

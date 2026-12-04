@@ -84,12 +84,13 @@ const K = { Escape: 0xff1b, Return: 0xff0d, Tab: 0xff09, BackSpace: 0xff08, Dele
             Control: 0xffe3, Shift: 0xffe1, Alt: 0xffe9 };
 const sym = ch => ch.length === 1 ? keysyms.lookup(ch.codePointAt(0)) : K[ch];
 
-// The virtual screen takes the phone's shape at about 1700 pixels on its long side, so OrcaSlicer lays its window out
-// for the phone; the page then shows it scaled to fit. Zoom shows it at full size instead.
+// The virtual screen takes the phone's shape at about 1700 pixels on its long side (and at least 920 wide and 640 high,
+// OrcaSlicer's smallest window), so OrcaSlicer lays its window out for the phone; the page then shows it scaled to fit.
+// Zoom shows it at full size instead.
 function wantSize() {
   const r = $('#screen').getBoundingClientRect();
   const w = Math.max(1, r.width), h = Math.max(1, r.height);
-  const k = Math.min(3, Math.max(1.5, 1700 / Math.max(w, h)));
+  const k = Math.min(4, Math.max(1.5, 1700 / Math.max(w, h), 920 / w, 640 / h));
   return [Math.round(w * k), Math.round(h * k)];
 }
 let asked = '';

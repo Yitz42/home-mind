@@ -16,7 +16,11 @@ Xvfb :1 -screen 0 2560x2560x24 +extension GLX +render -nolisten tcp -noreset > /
 for i in $(seq 1 100); do xdpyinfo > /dev/null 2>&1 && break; sleep 0.2; done
 python3 /gui/screen.py 1920 1080
 HOME="$GUI_HOME" openbox --config-file /gui/openbox.xml > /tmp/openbox.log 2>&1 &
-x11vnc -display :1 -localhost -rfbport 5900 -forever -shared -nopw -noxdamage -xrandr resize -quiet > /tmp/x11vnc.log 2>&1 &
+# x11vnc is started again whenever it stops: screen.py stops it after a size change, since it can't follow one
+( while true; do
+    x11vnc -display :1 -localhost -rfbport 5900 -forever -shared -nopw -noxdamage -quiet >> /tmp/x11vnc.log 2>&1
+    sleep 0.3
+  done ) &
 python3 /gui/serve.py > /tmp/websockify.log 2>&1 &
 
 BIN=$(cat /opt/orca/BIN)
