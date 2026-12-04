@@ -10,9 +10,18 @@
   out to Home Mind Slicer (0.3 or later), then shows the print layer by layer with a slider. **Send to printer**
   uploads it, and **Start…** goes back to 3D Print, which asks about the heads and the bed before anything starts. The
   plate stays in the phone's browser between visits. The 3D view uses three.js (MIT), served by Home Mind itself.
+- **Plate, edge to edge:** inside Home Assistant the plate page's bars sit clear of the notch and home bar, using the
+  sizes Home Assistant sends.
 - **Slicer in the sidebar:** the bridge (0.4.1) adds a **Slicer** item after 3D Print that opens Home Mind Slicer's
   page, when that app is installed. Admins who already have Home Mind's sidebar get it put after 3D Print, and the
   slicer app's own item is hidden. Home Assistant needs one restart to load the new bridge.
+
+## 0.67.1
+- **Edge to edge on a phone:** inside Home Assistant, Home Mind now draws under the phone's home bar and notch itself
+  (Home Assistant sends the sizes), so its pages reach the bottom of the screen. On a sidebar page, a tile's window
+  opens all the way to the bottom edge.
+- **Sidebar, once more:** items added since Home Mind set up the sidebar (a second Home Mind item, a new dashboard)
+  are hidden too. What was hidden stays hidden, and **Undo** still puts back the sidebar from before Home Mind.
 
 ## 0.67.0
 - **Pages in the sidebar:** the Home Mind Bridge (0.4.0) adds Home Mind, Fitness, Food, Health, House, 3D Print, Files

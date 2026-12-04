@@ -13,7 +13,7 @@
   #view canvas { display:block; width:100%; height:100%; touch-action:none }
   button { font:inherit; color:inherit; border:0; background:none; cursor:pointer }
   .bar { position:fixed; left:10px; right:10px; background:var(--bar); border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,.08); z-index:5 }
-  #top { top:calc(10px + env(safe-area-inset-top)); display:flex; gap:10px; padding:8px; overflow-x:auto; scrollbar-width:none }
+  #top { top:calc(10px + var(--sa-top, env(safe-area-inset-top))); display:flex; gap:10px; padding:8px; overflow-x:auto; scrollbar-width:none }
   #top::-webkit-scrollbar { display:none }
   .tb { flex:0 0 auto; width:46px; height:46px; border-radius:11px; border:2px solid var(--acc); color:var(--acc); display:grid; place-items:center; background:var(--bar) }
   .tb svg { width:24px; height:24px }
@@ -26,7 +26,7 @@
   .sb svg { width:26px; height:26px }
   .sb.on { color:var(--acc); background:color-mix(in srgb, var(--acc) 12%, transparent) }
   .sb:disabled { opacity:.35 }
-  #bottom { bottom:calc(10px + env(safe-area-inset-bottom)); display:flex; align-items:center; gap:10px; padding:10px 10px 10px 16px; min-height:64px }
+  #bottom { bottom:calc(10px + var(--sa-bottom, env(safe-area-inset-bottom))); display:flex; align-items:center; gap:10px; padding:10px 10px 10px 16px; min-height:64px }
   #count { font-size:17px; white-space:nowrap }
   #info { flex:1; text-align:right; color:var(--mute); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
   #go { background:var(--acc); color:#fff; border-radius:10px; padding:12px 18px; font-size:16px; font-weight:600; min-width:92px }
@@ -39,7 +39,7 @@
   #layers button { width:36px; height:30px; border-radius:8px; color:var(--acc); font-size:18px }
   #shade { position:fixed; inset:0; background:rgba(0,0,0,.25); z-index:8 }
   #sheet { position:fixed; left:0; right:0; bottom:0; max-height:78vh; overflow-y:auto; background:var(--sheet); border-radius:18px 18px 0 0; z-index:9;
-           padding:8px 16px calc(18px + env(safe-area-inset-bottom)); box-shadow:0 -4px 20px rgba(0,0,0,.15) }
+           padding:8px 16px calc(18px + var(--sa-bottom, env(safe-area-inset-bottom))); box-shadow:0 -4px 20px rgba(0,0,0,.15) }
   #sheet .grab { width:40px; height:5px; border-radius:3px; background:var(--line); margin:4px auto 10px }
   #sheet h3 { margin:6px 0 10px; font-size:17px }
   #sheet .row { display:flex; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--line) }
@@ -54,7 +54,7 @@
   .btnrow { display:flex; gap:10px; margin-top:12px }
   .btn { flex:1; padding:12px; border-radius:10px; background:var(--bg); border:1px solid var(--line); font-weight:600 }
   .btn.go { background:var(--acc); color:#fff; border-color:var(--acc) }
-  #toast { position:fixed; left:50%; bottom:calc(92px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:rgba(20,24,32,.92); color:#fff;
+  #toast { position:fixed; left:50%; bottom:calc(92px + var(--sa-bottom, env(safe-area-inset-bottom))); transform:translateX(-50%); background:rgba(20,24,32,.92); color:#fff;
            padding:10px 14px; border-radius:10px; font-size:14px; z-index:10; max-width:88vw; text-align:center }
   .hide { display:none !important }
 </style>
@@ -103,6 +103,24 @@
 <div id="toast" class="hide" role="status"></div>
 <input type="file" id="file" class="hide" accept=".stl,.3mf,.obj" multiple>
 
+<script>
+// Inside Home Assistant the app panel can stop padding this page for the notch and home bar and send the sizes
+// instead (Home Mind 0.67.1 asks for that), so the bars here take them from --sa-*.
+(function () {
+  if (!window.parent || window.parent === window || !window.addEventListener) return;
+  const v = x => /^[0-9.]+px$/.test(String(x || '').trim()) ? String(x).trim() : '0px';
+  window.addEventListener('message', e => {
+    const d = e.data || {};
+    if (e.source !== window.parent || d.type !== 'home-assistant/properties' || !d.safeAreaInsets) return;
+    let header = false;
+    try { const f = window.frameElement, h = f && f.previousElementSibling; header = !!(h && h.classList.contains('header')); } catch (x) {}
+    const r = document.documentElement.style, i = d.safeAreaInsets;
+    r.setProperty('--sa-top', header ? '0px' : v(i.top)); r.setProperty('--sa-bottom', v(i.bottom));
+    r.setProperty('--sa-left', v(i.left)); r.setProperty('--sa-right', v(i.right));
+  });
+  try { window.parent.postMessage({ type: 'home-assistant/subscribe-properties', handleSafeArea: true }, '*'); } catch (x) {}
+})();
+</script>
 <script type="module">
 import * as THREE from './vendor/three.bundle.js';
 const { OrbitControls, TransformControls, STLLoader, OBJLoader, ThreeMFLoader, mergeVertices, mergeGeometries, zipSync, strToU8 } = THREE;
@@ -540,6 +558,10 @@ function plate3mf() {
     const id = i + 1;
     o.updateMatrixWorld(true);
     let g = o.geometry.clone(); g.applyMatrix4(o.matrixWorld);
+    // OrcaSlicer's command line reads a 3MF from another app as laid out on its default 200 mm bed and moves it by the
+    // difference between that bed's centre and the printer's (28 mm on the Creator 5's 256 mm bed), so the plate is
+    // written that much the other way and comes out where it was put
+    g.translate(100 - (BED[0] + BED[2]) / 2, 100 - (BED[1] + BED[3]) / 2, 0);
     for (const k of Object.keys(g.attributes)) if (k !== 'position') g.deleteAttribute(k);
     g = mergeVertices(g, 1e-4);
     const p = g.attributes.position.array, idx = g.index ? g.index.array : null;
@@ -561,10 +583,6 @@ function plate3mf() {
     '_rels/.rels': strToU8('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'),
     '3D/3dmodel.model': strToU8(model),
     'Metadata/model_settings.config': strToU8(config),
-    // the bed the plate was laid out on: without it OrcaSlicer takes a 200 mm bed and moves everything by the
-    // difference between the two beds' centres (28 mm on the Creator 5's 256 mm bed)
-    'Metadata/project_settings.config': strToU8(JSON.stringify({ printable_area:
-      [`${num(BED[0])}x${num(BED[1])}`, `${num(BED[2])}x${num(BED[1])}`, `${num(BED[2])}x${num(BED[3])}`, `${num(BED[0])}x${num(BED[3])}`] })),
   }, { level: 6 });
 }
 function plateName() {

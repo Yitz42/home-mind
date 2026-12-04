@@ -558,6 +558,15 @@
   .pr-plate > span:nth-child(2) { flex:1; display:flex; flex-direction:column; gap:2px } .pr-plate .mute { font-size:12px }
   .pr-plate-i { width:40px; height:40px; border-radius:10px; display:grid; place-items:center; background:var(--acc); color:#fff; font-size:22px }
   body.solo #nav { display:none !important } body.solo main { padding-bottom:24px }
+  /* Edge to edge (0.67.1): inside Home Assistant the app draws under the phone's home bar and notch itself, so the page
+     and its windows reach the bottom edge. --sa-* are the insets Home Assistant sends (0px elsewhere). */
+  :root { --sa-top:0px; --sa-right:0px; --sa-bottom:0px; --sa-left:0px }
+  body.edge { padding:var(--sa-top) var(--sa-right) 0 var(--sa-left) }
+  body.edge main { padding-bottom:calc(80px + var(--sa-bottom)) } body.edge.solo main { padding-bottom:calc(24px + var(--sa-bottom)) }
+  body.edge #nav { padding-bottom:calc(5px + var(--sa-bottom)) }
+  body.edge .hb-ck { padding-bottom:calc(22px + var(--sa-bottom)) }
+  .hb-win.edge { bottom:0 !important; border-bottom-left-radius:0 !important; border-bottom-right-radius:0 !important; border-bottom:0; padding-bottom:var(--sa-bottom) }
+  @media (max-width: 640px) { body.solo .hub { min-height:calc(100dvh - 40px - var(--sa-top) - var(--sa-bottom)) } }
   body.solo-print #house .ck-tabs, body.solo-print #ho_sub { display:none } body.solo-house #hs_p { display:none }
   .hm-bar { position:fixed; z-index:30; left:50%; bottom:18px; transform:translateX(-50%); max-width:min(560px, calc(100vw - 24px)); display:flex; gap:12px; align-items:center; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:14px; padding:10px 14px; box-shadow:0 8px 28px rgba(0,0,0,.25); font-size:14px }
   .hm-bar a { font-weight:600; cursor:pointer; color:var(--acc-ink); white-space:nowrap }
@@ -2692,7 +2701,9 @@ function hbOpen(w) {
   const el = $('#hb_win'), k = stat ? w.slice(5) : w, d = stat ? null : hbTile(k);
   el.className = 'hb-win' + (stat ? ' stat' : ' ' + d.cls);
   const top = stat ? $('#hb_tabs').getBoundingClientRect().bottom - 1 : $('#hb_bar').getBoundingClientRect().bottom + 10;
-  el.style.top = Math.max(8, top) + 'px'; el.style.bottom = '74px';
+  el.style.top = Math.max(8, top) + 'px';
+  const solo = document.body.classList.contains('solo');      // a sidebar page has no bottom menu: the window reaches the edge
+  el.style.bottom = solo ? '0px' : 'calc(74px + var(--sa-bottom))'; el.classList.toggle('edge', solo);
   el.style.borderRadius = stat ? `${k === 'energy' ? 0 : 22}px ${k === 'readiness' ? 0 : 22}px 22px 22px` : '22px';
   $('#hb_win_t').textContent = stat ? hbStatTitle(k) : d.title; $('#hb_win_m').textContent = stat ? '' : (d.meta || '');
   $('#hb_win_b').innerHTML = stat ? hbStatBody(k, false) : d.big();
@@ -4955,30 +4966,36 @@ async function hostSidebarOnce() {
   if (!hass || !hass.callWS || !hass.panels || !hass.panels['hm-home']) return;   // not until the bridge has added them
   const mine = await hass.callWS({ type: 'frontend/get_user_data', key: 'home_mind' }).catch(() => null);
   if (!mine) return;
-  const done = (mine.value && mine.value.sidebar) || 0, panels = hass.panels;
-  if (done >= 2) return;
+  const done = (mine.value && mine.value.sidebar) || 0;
+  if (done >= 4) return;
   const before = await hass.callWS({ type: 'frontend/get_user_data', key: 'sidebar' }).catch(() => null);
-  if (done === 1) {     // set up before the Slicer had its own item: put it after 3D Print, and change nothing else
-    const cur = (before && before.value) || {};
+  const panels = hass.panels, cur = (before && before.value) || {};
+  if (done === 3) {     // set up before the Slicer had its own item: put it after 3D Print, and change nothing else
+    if (!panels['hm-slicer']) return;
     const order = (cur.panelOrder || []).filter(k => k !== 'hm-slicer');
-    if (panels['hm-slicer']) {
-      const at = order.indexOf('hm-print');
-      order.splice(at >= 0 ? at + 1 : Math.max(0, order.indexOf('lovelace')), 0, 'hm-slicer');
-      const hid = (cur.hiddenPanels || []).filter(k => k !== 'hm-slicer');
-      Object.keys(panels).filter(k => /home_mind_slicer$/.test(k)).forEach(k => { if (!hid.includes(k)) hid.push(k); });
-      await hass.callWS({ type: 'frontend/set_user_data', key: 'sidebar', value: Object.assign({}, cur, { panelOrder: order, hiddenPanels: hid }) });
-    }
-    await hass.callWS({ type: 'frontend/set_user_data', key: 'home_mind', value: Object.assign({}, mine.value, { sidebar: 2 }) });
+    const at = order.indexOf('hm-print');
+    order.splice(at >= 0 ? at + 1 : Math.max(0, order.indexOf('lovelace')), 0, 'hm-slicer');
+    const hid = (cur.hiddenPanels || []).filter(k => k !== 'hm-slicer');
+    Object.keys(panels).filter(k => /home_mind_slicer$/.test(k)).forEach(k => { if (!hid.includes(k)) hid.push(k); });
+    await hass.callWS({ type: 'frontend/set_user_data', key: 'sidebar', value: Object.assign({}, cur, { panelOrder: order, hiddenPanels: hid }) });
+    await hass.callWS({ type: 'frontend/set_user_data', key: 'home_mind', value: Object.assign({}, mine.value, { sidebar: 4 }) });
     return;
   }
   const order = HOST_ORDER.filter(k => panels[k]);
   const keep = new Set(order);
-  const hidden = Object.values(panels).filter(x => x && x.title && x.show_in_sidebar !== false && !keep.has(x.url_path)
-    && !['config', 'profile', 'notifications', 'developer-tools'].includes(x.url_path)).map(x => x.url_path);
-  await hass.callWS({ type: 'frontend/set_user_data', key: 'sidebar', value: { panelOrder: order, hiddenPanels: hidden } });
+  // 0.67.1: done before (sidebar 1) -> keep what was hidden and also hide items added since, like a second Home Mind
+  // item or a new dashboard
+  const hidden = new Set(done ? (cur.hiddenPanels || []).filter(k => !keep.has(k)) : []);
+  Object.values(panels).forEach(x => {
+    if (x && x.title && x.show_in_sidebar !== false && !keep.has(x.url_path)
+        && !['config', 'profile', 'notifications', 'developer-tools'].includes(x.url_path)) hidden.add(x.url_path);
+  });
+  await hass.callWS({ type: 'frontend/set_user_data', key: 'sidebar',
+                      value: Object.assign({}, cur, { panelOrder: order, hiddenPanels: [...hidden] }) });
   await hass.callWS({ type: 'frontend/set_user_data', key: 'home_mind',
-                      value: { sidebar: 2, before: (before && before.value) || null } });
-  hmBar('<span style="flex:1">Home Mind\'s pages are in the sidebar now, with Overview at the bottom.</span><a onclick="hostSidebarUndo()">Undo</a><a onclick="hmBar(\'\')">OK</a>');
+                      value: { sidebar: panels['hm-slicer'] ? 4 : 3,
+                               before: done ? (mine.value.before || null) : (before && before.value) || null } });
+  if (!done) hmBar('<span style="flex:1">Home Mind\'s pages are in the sidebar now, with Overview at the bottom.</span><a onclick="hostSidebarUndo()">Undo</a><a onclick="hmBar(\'\')">OK</a>');
 }
 async function hostSidebarUndo() {
   const hass = topHass(); if (!hass) return;
@@ -4991,6 +5008,37 @@ let RESUME = null; try { RESUME = JSON.parse(sessionStorage.getItem('hm_resume')
 if (RESUME && RESUME.q && $('#hb_q')) $('#hb_q').value = RESUME.q;
 hbBtn(); loadViewerOpts(); if (RESUME && /^[a-z]+$/.test(RESUME.sec || '') && RESUME.sec !== 'today' && document.getElementById(RESUME.sec)) go(RESUME.sec); else load('today'); setInterval(() => { if (!$('#today').classList.contains('hide') && !document.hidden && !HB.mode && !$('#hb_q').value && !HB.win) hubLoad(); }, 120000);
 if (hostPage()) followHost();
+// Edge to edge: ask Home Assistant's app panel to stop padding this page for the notch and home bar, and take the insets
+// it sends instead. A Home Assistant too old for that keeps its padding unless the frame can be reached (same origin).
+function edgeInsets(ins) {
+  let header = false;
+  try { const f = window.frameElement, h = f && f.previousElementSibling; header = !!(h && h.classList.contains('header')); } catch (e) {}
+  const r = document.documentElement.style, v = x => /^[0-9.]+px$/.test(String(x || '').trim()) ? String(x).trim() : '0px';
+  r.setProperty('--sa-top', header ? '0px' : v(ins.top)); r.setProperty('--sa-right', v(ins.right));
+  r.setProperty('--sa-bottom', v(ins.bottom)); r.setProperty('--sa-left', v(ins.left));
+  document.body.classList.add('edge');
+}
+(function () {
+  if (!window.parent || window.parent === window || !window.addEventListener) return;
+  let got = false;
+  window.addEventListener('message', e => {
+    const d = e.data || {};
+    if (e.source !== window.parent || d.type !== 'home-assistant/properties' || !d.safeAreaInsets) return;
+    got = true; edgeInsets(d.safeAreaInsets);
+  });
+  try { window.parent.postMessage({ type: 'home-assistant/subscribe-properties', handleSafeArea: true }, '*'); } catch (e) {}
+  setTimeout(() => {
+    if (got) return;
+    try {
+      const f = window.frameElement; if (!f || !f.getRootNode) return;
+      const host = f.getRootNode().host; if (!host) return;
+      if (!(parseFloat(getComputedStyle(f).paddingBottom) > 0)) return;
+      const cs = getComputedStyle(host), g = n => cs.getPropertyValue('--safe-area-inset-' + n);
+      f.style.setProperty('padding', '0', 'important');
+      edgeInsets({ top: g('top'), right: g('right'), bottom: g('bottom'), left: g('left') });
+    } catch (e) {}
+  }, 1500);
+})();
 try {   // the plate page sent a file and asked to start it: open 3D Print and ask the Start questions here
   const ps = JSON.parse(sessionStorage.getItem('hm_print_start') || 'null'); sessionStorage.removeItem('hm_print_start');
   if (ps && ps.name) { PREXP[ps.name] = { tools: ps.tools, filament_type: ps.filament_type, filament_colour: ps.filament_colour };
