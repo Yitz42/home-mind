@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.69.0
+## 0.70.0
 - **Pages, one header:** each sidebar page (Fitness, Food, Health, House, Files, System) has one row at the top: the
   sidebar button, the page's name, and its own buttons. Inside Home Assistant this replaces Home Assistant's own bar
   (the one that said "Home Mind" on every page), so the page starts higher; the button opens Home Assistant's sidebar.
@@ -26,6 +26,19 @@
 - **House and System:** the four scenes are one even row; System's getting-started notes are an amber card, the six
   numbers a 3 by 2 grid, and the Persona on/off is a switch.
 - **Colours:** in light mode the page, borders and blue match the Home page.
+- **3D Print, Plate, Home Mind's Files:** **Add a model** also lists the STL, 3MF and OBJ files in Home Mind's Files
+  (every folder, newest first, with the folder's name), under the slicer's Models folder. Files has `?ext=` for this.
+
+## 0.69.0
+- **3D Print, Plate:** a new layout, laid out like a phone slicer. Tabs at the top: **Prepare**, **Preview** and
+  **Device**. The 3D view sits in a card with undo, redo, see-the-whole-plate and full screen, and stays in place
+  while the lists under it scroll. Under it, a row of
+  tools (add, copy, arrange, lay flat, colour, delete), then **Presets** (printer, each filament slot, process) and
+  **Plate** (each model with its filament, its size in mm and Remove). A finished slice opens Preview (time,
+  filament, layers and the layer slider); sending opens Device (the printer, its loaded filaments, and Start).
+- **More print settings** in the Process sheet: layer height, walls, top and bottom layers, infill and its pattern,
+  supports and their style, brim, seam and prime tower. Anything left on Preset uses the preset's own value. They go
+  to Home Mind Slicer as `set` on `/api/print/slice` (needs Slicer 0.4).
 
 ## 0.68.1
 - **Sidebar, Home Mind twice:** each visit, if the start page is any item named Home Mind other than Home Mind's Home
