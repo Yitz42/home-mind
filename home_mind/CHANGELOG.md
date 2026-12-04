@@ -4,6 +4,10 @@
 - **Pages reach the bottom again:** with Home Assistant's bar hidden, each sidebar page stopped short of the bottom of
   the screen by the bar's height, because Home Assistant still sized the page as if the bar were there. The page now
   takes the full height.
+- **Plate, top bar under the notch:** with Home Assistant's bar hidden, the plate page took no room for the phone's
+  status bar, so its top bar sat under the notch. It now leaves that room.
+- **Plate, default filament:** a new slot starts as Bambu PLA Basic (or Generic PLA Basic) rather than the first
+  name that ends in PLA Basic.
 
 ## 0.70.0
 - **Slicer inside 3D Print:** the full slicer no longer has its own sidebar item. **Open the full slicer** in 3D Print

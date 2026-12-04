@@ -196,7 +196,7 @@
     const d = e.data || {};
     if (e.source !== window.parent || d.type !== 'home-assistant/properties' || !d.safeAreaInsets) return;
     let header = false;
-    try { const f = window.frameElement, h = f && f.previousElementSibling; header = !!(h && h.classList.contains('header')); } catch (x) {}
+    try { const f = window.frameElement, h = f && f.previousElementSibling; header = !!(h && h.classList.contains('header') && h.style.display !== 'none'); } catch (x) {}  // Home Mind hides HA's bar (0.70.1)
     const r = document.documentElement.style, i = d.safeAreaInsets;
     r.setProperty('--sa-top', header ? '0px' : v(i.top)); r.setProperty('--sa-bottom', v(i.bottom));
     r.setProperty('--sa-left', v(i.left)); r.setProperty('--sa-right', v(i.right));
@@ -244,7 +244,7 @@ function fixSettings() {
   if (!ms.some(m => m.name === SET.machine)) SET.machine = (ms.find(m => /0\.4/.test(m.name)) || ms[0]).name;
   const m = mach();
   if (!(m.processes || []).includes(SET.process)) SET.process = m.default_process || (m.processes || [])[0] || '';
-  const names = (m.filaments || []).map(f => f.name), dflt = names.find(n => /PLA Basic/.test(n)) || names[0];
+  const names = (m.filaments || []).map(f => f.name), dflt = names.find(n => /^(Bambu|Generic) PLA Basic\b/.test(n)) || names.find(n => /PLA Basic/.test(n)) || names[0];
   for (let i = 0; i < slots(); i++) if (!names.includes(SET.fils[i])) SET.fils[i] = dflt;
   SET.fils.length = slots();
   saveSettings();
