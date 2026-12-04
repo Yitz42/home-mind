@@ -35,5 +35,5 @@ jobs:
         if: always()
         run: |
           docker logs slicer || true
-          docker exec slicer python3 -c 'import zipfile; n = zipfile.ZipFile("/opt/orca/resources/profiles/Flashforge.opc").namelist(); print(len(n), n[:12])' || true
-          docker exec slicer sh -c 'ls /opt/orca-profiles | head; ls /opt/orca-profiles/Flashforge | head; ls /data/jobs/*/error.log 2>/dev/null | head -3 | xargs -r tail -c 3000' || true
+          docker exec slicer python3 /slicer.py --count || true
+          docker exec slicer sh -c 'for f in /data/jobs/*/error.log; do [ -f "$f" ] && tail -c 3000 "$f"; done' || true

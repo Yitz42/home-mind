@@ -70,7 +70,7 @@ _INDEX = {}
 _INDEX_LOCK = threading.Lock()
 
 
-UNPACKED = os.environ.get("PROFILES_DIR", "/opt/orca-profiles")
+UNPACKED = os.environ.get("PROFILES_DIR", "/opt/orca-profiles")   # this version's profile JSON (see the Dockerfile)
 
 
 def profiles_root():
@@ -82,34 +82,9 @@ def profiles_root():
     return os.path.dirname(hits[0]) if hits else os.path.join(ORCA, "resources", "profiles")
 
 
-def unpack_profiles(src=None, dest=None):
-    """Since 2.5 each vendor's machine, process and filament profiles are packed in <Vendor>.opc (a zip). Unpack them
-    once (at image build) into dest/<Vendor>/..., so they can be listed and handed to the command line as files."""
-    src, dest = src or profiles_root(), dest or UNPACKED
-    n = 0
-    for opc in sorted(glob.glob(os.path.join(src, "*.opc"))):
-        vendor = os.path.splitext(os.path.basename(opc))[0]
-        try:
-            z = zipfile.ZipFile(opc)
-        except zipfile.BadZipFile:
-            continue
-        with z:
-            for m in z.infolist():
-                if m.is_dir() or not m.filename.lower().endswith(".json"):
-                    continue
-                parts = [x for x in m.filename.replace("\\", "/").split("/") if x not in ("", ".", "..")]
-                if not parts:
-                    continue
-                out = os.path.join(dest, vendor, *parts)
-                os.makedirs(os.path.dirname(out), exist_ok=True)
-                with z.open(m) as fi, open(out, "wb") as fo:
-                    shutil.copyfileobj(fi, fo)
-                n += 1
-    return n
-
-
 def profile_dirs():
-    """Where the profile JSON files are: the unpacked copy when there is one, and the plain vendor folders."""
+    """Where the profile JSON files are. Since 2.5 the release packs each vendor's profiles into one .opc file, so the
+    image also checks out the same version's profile JSON from OrcaSlicer's own repository into PROFILES_DIR."""
     dirs = [d for d in (UNPACKED, profiles_root()) if os.path.isdir(d)]
     return dirs
 
@@ -482,7 +457,7 @@ def main():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--unpack"]:
-        print(f"unpacked {unpack_profiles()} profiles into {UNPACKED}")
+    if sys.argv[1:] == ["--count"]:
+        print(f"{len(index())} profiles in {', '.join(profile_dirs())}")
     else:
         main()
