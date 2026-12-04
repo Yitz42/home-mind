@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.65.3
+- **"I don't know" says what to tell:** a personal question the notes don't answer now always ends with what you can
+  tell it, worded from your question: "I do not have information about where you park at work. Tell me where you park
+  at work and I'll remember it." Answers that already say so ("you haven't told me your work location") are left as
+  they are, and a real answer like "You don't have anything on Monday" isn't touched.
+
 ## 0.65.2
 - **Personal answers say "you":** notes are often saved in your own words ("I had a burrito", "My automation ..."),
   and the answering model copied them back as "I" and "my". It is now told that "I" and "my" in a note mean the person
