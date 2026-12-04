@@ -770,6 +770,34 @@ def missing_clause(question):
     return out if 2 <= len(out.split()) <= 14 else None
 
 
+_PSG = (r"(?:(?:the|these|any|provided|given|offline)\s+)*(?:(?:reference|wikipedia)(?:\s+passages?)?|passages?)\b")
+_PSG_AFTER = re.compile(r"(\bnotes)\s*,?\s*(?:or|and|nor)\s+(?:in\s+|from\s+)?" + _PSG, re.I)
+_PSG_BEFORE = re.compile(r"\b" + _PSG + r"\s+(?:or|and|nor)\s+(?=(?:in\s+|from\s+)?(?:your|the|my)\s+(?:memory\s+)?notes\b)",
+                         re.I)
+_PSG_NEITHER = re.compile(r"\bneither\s+(?:" + _PSG + r"\s+nor\s+((?:your|the|my)\s+(?:memory\s+)?notes)|"
+                          r"((?:your|the|my)\s+(?:memory\s+)?notes)\s+nor\s+(?:in\s+|from\s+)?" + _PSG + r")"
+                          r"\s+(say|mention|list|include|contain|have|show|cover|state)s?\b", re.I)
+_PSG_ALONE = re.compile(r"\s*,?\s*\b(?:in|from)\s+(?:(?:the|these|any|provided|given|offline)\s+)*"
+                        r"(?:reference|wikipedia)(?:\s+passages?)?\b", re.I)
+
+
+def drop_passage_talk(text):
+    """A personal "I don't know" used no reference passage, so it doesn't name them: "that isn't in your notes or
+    reference passages" -> "that isn't in your notes", "I couldn't find it in the reference passages" -> "I couldn't
+    find it". An answer that found nothing is the only one this touches; one that used a passage keeps it (0.65.4)."""
+    t = text or ""
+    if not t or not _UNKNOWN.search(t):
+        return text
+    out = _PSG_NEITHER.sub(lambda m: f"{m.group(1) or m.group(2)} don't {m.group(3)}", t)
+    out = _PSG_AFTER.sub(r"\1", out)
+    out = _PSG_BEFORE.sub("", out)
+    out = _PSG_ALONE.sub("", out)
+    if out == t:
+        return text
+    out = re.sub(r"\s+([.,!?])", r"\1", out).strip()
+    return (out[0].upper() + out[1:]) if out else text
+
+
 def add_missing_hint(text, question):
     """A personal "I don't know" ends with what to tell, so the person knows how to fix it: "I don't know where you
     park at work. Tell me where you park at work and I'll remember it." Kept as it is when it already says so
@@ -2275,6 +2303,8 @@ class Mind:
                 text = drop_notes_talk(text)
         if use_brain and system is None:
             text = own_notes_talk(text)
+            if not general:
+                text = drop_passage_talk(text)
             if not general and not open_ended:
                 text = add_missing_hint(text, question)
         if mg is not None and store is self.store and graph_links and not DONT_KNOW.search(text):
