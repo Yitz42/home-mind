@@ -2820,7 +2820,7 @@ def build(app_state):
 
     @r.get("/")
     async def index(_):
-        return web.FileResponse(os.path.join(WEB, "index.html"))
+        return web.FileResponse(os.path.join(WEB, "index.html"), headers={"Cache-Control": "no-cache"})
 
     @r.get("/plate")
     async def plate_page(_):

@@ -15,6 +15,15 @@
 - **Slicer in the sidebar:** the bridge (0.4.1) adds a **Slicer** item after 3D Print that opens Home Mind Slicer's
   page, when that app is installed. Admins who already have Home Mind's sidebar get it put after 3D Print, and the
   slicer app's own item is hidden. Home Assistant needs one restart to load the new bridge.
+- **Plate, top bar:** the buttons along the top shrink to fit a phone's width, so none runs off the edge.
+- **Sidebar, the second Home Mind for good:** each visit checks the start page, and if it is still Home Mind's own app
+  page (so the sidebar lists Home Mind twice), Home Mind's Home page becomes the start page. Not after **Undo**. The
+  page is no longer kept by the phone between updates, so a new version shows the next time it opens.
+
+## 0.67.2
+- **Sidebar, the second Home Mind:** Home Assistant always lists the page it opens on first, even when it is hidden,
+  so an older start page (Home Mind's own app page) showed as a second **Home Mind**. Home Mind's Home page becomes
+  the start page instead, and items set not to show in the sidebar are hidden too. **Undo** puts both back.
 
 ## 0.67.1
 - **Edge to edge on a phone:** inside Home Assistant, Home Mind now draws under the phone's home bar and notch itself

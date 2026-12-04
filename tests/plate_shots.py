@@ -192,6 +192,10 @@ def main(slicer, out):
         check("the Creator 5 Pro is chosen with its own bed", "Creator 5" in st["SET"]["machine"] and st["BED"][2] - st["BED"][0] > 100, st)
         gl = pg.evaluate("(() => { const c = document.querySelector('#view canvas'); return !!c && c.width > 0; })()")
         check("the 3D view is drawn", gl)
+        fit = pg.evaluate("""(() => { const t = document.querySelector('#top').getBoundingClientRect();
+          return [...document.querySelectorAll('#top .tb')].every(x => { const r = x.getBoundingClientRect();
+            return r.left >= t.left && r.right <= t.right + 0.5 && r.width >= 30; }); })()""")
+        check("every top bar button fits on a phone's screen", fit)
         pg.wait_for_timeout(800)
         pg.screenshot(path=os.path.join(out, "plate-1-empty.jpg"), quality=80)
 
