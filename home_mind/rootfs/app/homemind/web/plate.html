@@ -196,7 +196,7 @@
     const d = e.data || {};
     if (e.source !== window.parent || d.type !== 'home-assistant/properties' || !d.safeAreaInsets) return;
     let header = false;
-    try { const f = window.frameElement, h = f && f.previousElementSibling; header = !!(h && h.classList.contains('header')); } catch (x) {}
+    try { const f = window.frameElement, h = f && f.previousElementSibling; header = !!(h && h.classList.contains('header') && h.style.display !== 'none'); } catch (x) {}  // Home Mind hides HA's bar (0.70.1)
     const r = document.documentElement.style, i = d.safeAreaInsets;
     r.setProperty('--sa-top', header ? '0px' : v(i.top)); r.setProperty('--sa-bottom', v(i.bottom));
     r.setProperty('--sa-left', v(i.left)); r.setProperty('--sa-right', v(i.right));
@@ -227,12 +227,12 @@ const DEFAULT_COLOURS = ['#f2f2f2', '#2b2b2b', '#e53935', '#1e88e5'];
 // --- settings: printer profiles, the filament in each slot, the slot colours --------------------------------------
 const SET = Object.assign({ machine: '', process: '', fils: [], supports: false, infill: '', extra: {} }, JSON.parse(localStorage.getItem('hm_plate_settings') || '{}'));
 if (!SET.extra || typeof SET.extra !== 'object') SET.extra = {};
-let PROF = null, PRINTER = {}, HEADS = [];
+let PROF = null, PRINTER = {}, HEADS = [], A1ST = null;   // A1ST: the A1's AMS lite, read over the network (0.70.1)
 const saveSettings = () => localStorage.setItem('hm_plate_settings', JSON.stringify(SET));
 const mach = () => ((PROF && PROF.machines) || []).find(m => m.name === SET.machine) || {};
 const slots = () => Math.max(1, mach().slots || mach().extruders || 4);
 const sends = () => mach().send !== false;            // Home Mind sends to the Creator; the A1's slices are downloaded
-const heads = () => sends() ? HEADS : [];             // what's loaded in the Creator's heads, not the A1's
+const heads = () => sends() ? HEADS : ((A1ST && A1ST.online && A1ST.heads) || []);   // the Creator's heads, or the A1's AMS lite
 function slotColour(i) {
   const h = heads()[i];
   if (h && h.colour) return h.colour;
@@ -244,7 +244,7 @@ function fixSettings() {
   if (!ms.some(m => m.name === SET.machine)) SET.machine = (ms.find(m => /0\.4/.test(m.name)) || ms[0]).name;
   const m = mach();
   if (!(m.processes || []).includes(SET.process)) SET.process = m.default_process || (m.processes || [])[0] || '';
-  const names = (m.filaments || []).map(f => f.name), dflt = names.find(n => /PLA Basic/.test(n)) || names[0];
+  const names = (m.filaments || []).map(f => f.name), dflt = names.find(n => /^(Bambu|Generic) PLA Basic\b/.test(n)) || names.find(n => /PLA Basic/.test(n)) || names[0];
   for (let i = 0; i < slots(); i++) if (!names.includes(SET.fils[i])) SET.fils[i] = dflt;
   SET.fils.length = slots();
   saveSettings();
@@ -559,7 +559,7 @@ function renderPresets() {
     + Array.from({ length: slots() }, (_, i) => {
       const h = heads()[i], used = objects.some(o => o.userData.fil === i + 1);
       return `<button class="row" data-slot="${i}">${dotFor(i)}<span class="tx"><span class="lab">Filament ${i + 1}${used ? ' · on the plate' : ''}</span><b>${esc(short(SET.fils[i]) || 'Filament')}</b>
-        <small>${h && h.material ? 'Loaded: ' + esc(h.material) : 'What the printer has loaded shows once it\'s connected'}</small></span><span class="edit">EDIT</span></button>`;
+        <small>${h && h.material ? 'Loaded: ' + esc(h.name || h.material) : h && h.loaded === false ? 'Empty' : 'What the printer has loaded shows once it\'s connected'}</small></span><span class="edit">EDIT</span></button>`;
     }).join('')
     + `<button class="row" id="b_set"><span class="ic">${ICON.process}</span><span class="tx"><span class="lab">Process${changedN ? ` · ${changedN} changed` : ''}</span><b>${esc(short(SET.process) || 'Quality')}</b>
       <small>${esc(processSummary())}</small></span><span class="edit">EDIT</span></button>`;
@@ -596,13 +596,19 @@ function renderPreview() {
 function renderDevice() {
   const box = $('#p_device'), p = PST, r = JOB && JOB.result;
   if (!sends()) {
+    const a = A1ST, apill = !a ? '<span class="pill">Checking…</span>' : !a.configured ? '<span class="pill">Not set up</span>'
+      : a.online ? `<span class="pill good">${esc(a.status_text || 'Online')}</span>` : '<span class="pill bad">Offline</span>';
+    const trays = (a && a.online && a.heads) || [];
     box.innerHTML = `<h4>PRINTER</h4><div class="list"><div class="row"><span class="ic">${ICON.printer}</span><span class="tx"><b>${esc(machName(mach()))}</b>
-        <small>Slicing only for now</small></span></div></div>
+        <small>${a && a.online && a.progress != null && a.status === 'running' ? esc(a.progress) + '% · ' : ''}${a && !a.configured ? 'Set up its connection in 3D Print to see its AMS lite' : a && a.error ? esc(a.error) : 'Prints from Bambu Studio or its microSD card'}</small></span>${apill}</div></div>
+      ${trays.length ? `<h4>AMS LITE</h4><div class="list">${trays.map((t, i) => `<div class="row">${dotFor(i)}<span class="tx"><b>${esc(t.loaded ? t.name || t.material : 'Empty')}</b>
+        <small>Slot ${i + 1}${t.loaded && t.remain != null ? ` · ${t.remain}% left` : ''}</small></span></div>`).join('')}</div>` : ''}
       <h4>THIS PLATE</h4><div class="list"><div class="row"><span class="tx"><b>${esc(r ? plateName().replace(/\.3mf$/, ' A1.gcode') : 'Not sliced yet')}</b>
         <small>${r ? `${esc(minutes(r.time_s))} · ${esc(r.total_g ?? '–')} g` : 'Slice it on Prepare first'}</small></span></div></div>
       <div class="note">Download the G-code, then print it from Bambu Studio or from the A1's microSD card.</div>
-      <div class="btnrow"><button class="btn" id="d_dl" ${r ? '' : 'disabled'}>Download G-code</button></div>`;
+      <div class="btnrow"><button class="btn" id="d_dl" ${r ? '' : 'disabled'}>Download G-code</button><button class="btn" id="d_a1ref">Refresh</button></div>`;
     const dl = $('#d_dl'); if (dl) dl.onclick = download;
+    $('#d_a1ref').onclick = () => refreshA1(true);
     return;
   }
   const pill = !p ? '<span class="pill">Checking…</span>' : !p.configured ? '<span class="pill">Not set up</span>'
@@ -620,6 +626,26 @@ function renderDevice() {
     <div class="btnrow"><button class="btn" id="d_print">Open 3D Print</button><button class="btn" id="d_ref">Refresh</button></div>`;
   $('#d_print').onclick = () => { location.href = './'; };
   $('#d_ref').onclick = refreshPrinter;
+}
+// The A1's AMS lite (0.70.1): each slot's filament is set to the matching Bambu profile (or Generic for the
+// material), as OrcaSlicer does when it syncs with the AMS. Slots with no match keep what was picked.
+function matchA1() {
+  const trays = (A1ST && A1ST.online && A1ST.heads) || [], names = (mach().filaments || []).map(f => f.name);
+  let n = 0;
+  trays.forEach((t, i) => {
+    if (!t.loaded || i >= slots()) return;
+    const want = [t.name && `Bambu ${t.name} @`, t.material && `Generic ${t.material} @`, t.material && `Generic ${t.material}`].filter(Boolean);
+    let hit = null; for (const w of want) { hit = names.find(x => x.startsWith(w)); if (hit) break; }
+    if (hit && SET.fils[i] !== hit) { SET.fils[i] = hit; n++; }
+  });
+  if (n) { saveSettings(); toast(`Filaments set from the A1's AMS lite.`, 2600); }
+  return n;
+}
+async function refreshA1(fresh) {
+  A1ST = await api('api/print/a1' + (fresh ? '?fresh=1' : ''));
+  if (A1ST && A1ST.error && A1ST.configured === undefined) A1ST = { configured: false };
+  if (!sends()) { matchA1(); objects.forEach(paint); }
+  ui();
 }
 async function refreshPrinter() {
   const pr = await api('api/print');
@@ -742,7 +768,7 @@ function printerSheet() {
     + ms.map((x, i) => `<button class="item ${x.name === SET.machine ? 'on' : ''}" data-m="${i}">${icon(x.send === false ? '#2e7d32' : 'var(--acc)', esc(x.nozzle || '?'))}<span>${esc(machName(x))}${x.nozzle ? ' · ' + esc(x.nozzle) + ' mm nozzle' : ''}
       <small>${(x.processes || []).length} qualities · ${(x.filaments || []).length} filaments</small></span></button>`).join(''));
   $('#sheet_body').querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
-    SET.machine = ms[+b.dataset.m].name; fixSettings(); applyMachine(); closeSheet(); resetSlice(); ui();
+    SET.machine = ms[+b.dataset.m].name; fixSettings(); if (!sends()) matchA1(); applyMachine(); closeSheet(); resetSlice(); ui();
   });
 }
 function slotSheet(i) {
@@ -1006,6 +1032,7 @@ function applyMachine() {
   ui();
   const [sl, pr] = await Promise.all([api('api/print/slicer'), api('api/print')]);
   PRINTER = (pr && pr.settings) || {}; HEADS = ((pr && pr.printer) || {}).heads || []; PST = (pr && pr.printer) || null;
+  refreshA1(false).catch(() => {});
   if (sl.error) { PROF_ERR = sl.error; toast(sl.error, 5000); }
   else { PROF = sl.profiles || {}; fixSettings(); applyMachine(); homeView(); }
   await restore();

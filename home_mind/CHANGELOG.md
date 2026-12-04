@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.70.1
+- **Bambu Lab A1, its AMS lite:** 3D Print has a **Bambu Lab A1** card for the A1's address, serial number and access
+  code (on its screen with the network settings; kept on the box, never shown again). Home Mind then reads what's
+  loaded in the AMS lite's 4 slots over the home network (`GET /api/print/a1`), read-only: nothing starts or changes
+  on the A1. On the plate, with the A1 picked, each slot's filament follows what's loaded (the matching Bambu profile,
+  or Generic for the material, as OrcaSlicer does when it syncs), the slot colours are the spools' colours, and the
+  Printer tab shows the slots and how much is left. Sending prints to the A1 is still to come.
+- **Pages reach the bottom again:** with Home Assistant's bar hidden, each sidebar page stopped short of the bottom of
+  the screen by the bar's height, because Home Assistant still sized the page as if the bar were there. The page now
+  takes the full height.
+- **Plate, top bar under the notch:** with Home Assistant's bar hidden, the plate page took no room for the phone's
+  status bar, so its top bar sat under the notch. It now leaves that room.
+- **Plate, default filament:** a new slot starts as Bambu PLA Basic (or Generic PLA Basic) rather than the first
+  name that ends in PLA Basic.
+
 ## 0.70.0
 - **Slicer inside 3D Print:** the full slicer no longer has its own sidebar item. **Open the full slicer** in 3D Print
   opens OrcaSlicer's window right there, under 3D Print, with **‹ 3D Print** to go back and **Full screen** for its own
