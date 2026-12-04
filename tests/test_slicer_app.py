@@ -10,6 +10,7 @@ import json
 import socket
 import zipfile
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -123,6 +124,16 @@ def unit():
     fl = slicer.files()
     assert [x["name"] for x in fl["models"]] == ["part.3mf"] and [x["name"] for x in fl["prints"]] == ["two colour.gcode"], fl
     assert slicer.print_file("two colour.gcode") and not slicer.print_file("../models/part.3mf")
+    # the plate page's extra settings: only known keys and values go to the command line
+    assert slicer.parse_set("layer_height:0.16, wall_loops:3,sparse_infill_pattern:gyroid") == \
+        [("layer_height", "0.16"), ("wall_loops", "3"), ("sparse_infill_pattern", "gyroid")]
+    assert slicer.parse_set("") == [] and slicer.parse_set("top_shell_layers:5.0") == [("top_shell_layers", "5")]
+    for bad in ("post_process:rm -rf", "wall_loops:2.5", "layer_height:9", "brim_type:--load x", "wall_loops"):
+        try:
+            slicer.parse_set(bad)
+            raise AssertionError(f"took {bad!r}")
+        except ValueError:
+            pass
     assert not slicer.print_file("part.3mf") and not slicer.print_file("")
     assert slicer.model_file("part.3mf") and not slicer.model_file("../part.3mf") and not slicer.model_file("gone.stl")
     real_index = slicer.index
@@ -213,6 +224,23 @@ def live(base):
     st, b = call(base, "/slice?" + urllib.parse.urlencode(q2), stl)
     print("two filaments:", st, b[:400].decode(errors="replace"))
     assert st == 200, b
+    # the plate page's extra settings reach the slicer: they're in the G-code's own list of settings
+    extra = {"layer_height": "0.16", "wall_loops": "3", "top_shell_layers": "6", "bottom_shell_layers": "4",
+             "sparse_infill_pattern": "gyroid", "brim_type": "outer_only", "seam_position": "back"}
+    pv = m04.get("process_values", {}).get(m04["default_process"], {})
+    print("default quality's values:", pv)
+    assert pv.get("layer_height") and pv.get("wall_loops"), pv
+    st, b = call(base, "/slice?" + urllib.parse.urlencode(dict(q, set=",".join(f"{k}:{v}" for k, v in extra.items()))), stl)
+    print("extra settings:", st, b[:300].decode(errors="replace"))
+    assert st == 200, b
+    st, g = call(base, f"/job/{json.loads(b)['id']}/gcode")
+    text = g.decode(errors="replace")
+    for k, v in extra.items():
+        got = re.search(rf"^; {k} = (.*)$", text, re.M)
+        print(f"  {k}: asked {v}, G-code says {got.group(1) if got else None}")
+        assert got and got.group(1).strip() == v, (k, v, got and got.group(1))
+    st, b = call(base, "/slice?" + urllib.parse.urlencode(dict(q, set="post_process:x")), stl)
+    assert st == 400, b
     st, b = call(base, "/slice?" + urllib.parse.urlencode(dict(q, machine="nope")), stl)
     assert st == 400, b
     st, b = call(base, "/slice?" + urllib.parse.urlencode(dict(q, name="x.exe")), stl)

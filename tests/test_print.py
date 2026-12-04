@@ -253,7 +253,7 @@ async def main():
             check(f"slice refuses {why}", True)
     job = P.slice_start("../../etc/My Cube!.stl", b"solid cube\nendsolid", {"machine": "Flashforge Creator 5 Pro 0.4 nozzle",
                         "process": "0.20mm Standard @FF C5", "filaments": ["Flashforge PLA Basic @FF C5P"], "supports": "1",
-                        "infill": "", "evil": "x"})
+                        "infill": "", "evil": "x", "set": "wall_loops:3"})
     check("slice starts as a background job", job["state"] == "slicing")
     try:
         P.slice_start("b.stl", b"x", {})
@@ -268,7 +268,7 @@ async def main():
     check("slice finished", j["state"] == "done", j)
     q = list(SLICES.values())[0]["q"]
     check("slicer got a safe name and only known settings", q["name"] == "My Cube_.stl" and "evil" not in q and "infill" not in q
-          and q["filaments"] == "Flashforge PLA Basic @FF C5P" and q["supports"] == "1", q)
+          and q["filaments"] == "Flashforge PLA Basic @FF C5P" and q["supports"] == "1" and q["set"] == "wall_loops:3", q)
     pj = public_job(j)
     check("the tab sees time, grams and a thumbnail, not paths", pj["result"]["time_s"] == 1234 and pj["result"]["thumb"]
           and "secret_path" not in json.dumps(pj))

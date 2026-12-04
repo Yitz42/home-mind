@@ -2,7 +2,7 @@
 
   GET  /health                      {"ok": true, "orca": "2.5.3", "busy": false}
   GET  /profiles?model=<printer>    the printer's nozzles, and for each nozzle its qualities and filaments
-  POST /slice?name=&machine=&process=&filaments=a|b&supports=0&infill=&orient=0&project=0
+  POST /slice?name=&machine=&process=&filaments=a|b&supports=0&infill=&orient=0&project=0&set=key:value,…
        body = the model file (STL, 3MF, OBJ, STEP). Slices plate 1 and answers with the job: print time, filament
        per tool, layers, the tools it uses, the filament types and colours, warnings, and whether it has a picture.
   GET  /job/<id>/gcode              the sliced G-code
@@ -164,6 +164,52 @@ def nozzle_of(machine):
         return float(m.group(1)) if m else None
 
 
+# Print settings the phone's plate page can change on top of the quality profile: key -> the values it takes (a list),
+# or (low, high, whole numbers only) for a number. Each goes to OrcaSlicer's command line as --key-with-dashes=value.
+SETTABLE = {
+    "layer_height": (0.04, 0.6, False),
+    "wall_loops": (0, 20, True),
+    "top_shell_layers": (0, 50, True),
+    "bottom_shell_layers": (0, 50, True),
+    "sparse_infill_pattern": ["zig-zag", "grid", "triangles", "cubic", "gyroid", "honeycomb", "lightning"],
+    "support_type": ["normal(auto)", "tree(auto)"],
+    "brim_type": ["auto_brim", "outer_only", "brim_ears", "no_brim"],
+    "seam_position": ["aligned", "nearest", "back", "random"],
+    "enable_prime_tower": ["0", "1"],
+}
+
+
+def parse_set(text):
+    """'layer_height:0.16,wall_loops:3' -> [(key, value)], refusing anything not in SETTABLE."""
+    out = []
+    for part in [x for x in (text or "").split(",") if x.strip()]:
+        key, _, val = part.partition(":")
+        key, val = key.strip(), val.strip()
+        rule = SETTABLE.get(key)
+        if rule is None:
+            raise ValueError(f"the plate can't change {key!r}")
+        if isinstance(rule, list):
+            if val not in rule:
+                raise ValueError(f"{key} can't be {val!r}")
+        else:
+            lo, hi, whole = rule
+            try:
+                num = float(val)
+            except ValueError:
+                raise ValueError(f"{key} needs a number")
+            if not lo <= num <= hi or (whole and num != int(num)):
+                raise ValueError(f"{key} must be {'a whole number ' if whole else ''}from {lo:g} to {hi:g}")
+            val = str(int(num)) if whole else f"{num:g}"
+        out.append((key, val))
+    return out
+
+
+def process_values(process):
+    """What a quality profile sets for each SETTABLE key, as text ('15%' for infill)."""
+    out = {k: first(value(process, k)) for k in list(SETTABLE) + ["sparse_infill_density", "enable_support"]}
+    return {k: str(v) for k, v in out.items() if v not in (None, "")}
+
+
 def profiles(model):
     """The machines whose printer_model is `model` (e.g. "Flashforge Creator 5 Pro"), with what fits each."""
     idx = index()
@@ -183,6 +229,7 @@ def profiles(model):
         out["machines"].append({"name": m, "nozzle": nozzle_of(m), "extruders": len(value(m, "nozzle_diameter") or [1]),
                                 "bed": bed, "height": height,
                                 "processes": procs, "default_process": dflt if dflt in procs else (procs[0] if procs else None),
+                                "process_values": {p: process_values(p) for p in procs},
                                 "filaments": fils})
     out["machines"] = sorted((m for m in out["machines"] if m["filaments"] and m["processes"]), key=lambda x: (x["nozzle"] or 0))
     return out
@@ -288,6 +335,7 @@ def slice_model(body, q):
     idx = index()
     machine, process = q.get("machine", ""), q.get("process", "")
     fils = [x for x in (q.get("filaments") or "").split("|") if x]
+    extra = parse_set(q.get("set", ""))
     if not project:
         if idx.get(machine, {}).get("type") != "machine":
             raise ValueError(f"unknown printer profile {machine!r}")
@@ -319,6 +367,7 @@ def slice_model(body, q):
         infill = q.get("infill", "")
         if re.fullmatch(r"\d{1,3}", infill or "") and 0 <= int(infill) <= 100:
             cmd += [f"--sparse-infill-density={int(infill)}%"]
+        cmd += [f"--{k.replace('_', '-')}={v}" for k, v in extra]
     if ext == ".3mf":
         cmd += ["--allow-newer-file"]   # a bool: a value after it would be read as an input file
     cmd += [model]
@@ -352,7 +401,7 @@ def slice_model(body, q):
         with open(os.path.join(jdir, "thumb.png"), "wb") as f:
             f.write(png)
     stem = os.path.splitext(name)[0]
-    meta = dict(info, id=jid, name=name, gcode_name=f"{stem}.gcode", machine=machine, process=process,
+    meta = dict(info, id=jid, name=name, gcode_name=f"{stem}.gcode", machine=machine, process=process, settings=dict(extra),
                 filaments=fils, project=project, seconds=round(time.time() - started, 1), thumb=bool(png),
                 bytes=os.path.getsize(final),
                 warnings=[w.get("msg") if isinstance(w, dict) else str(w) for w in (result.get("warnings") or [])][:10])
