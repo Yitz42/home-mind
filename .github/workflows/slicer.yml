@@ -3,11 +3,17 @@ on:
   push:
     paths:
       - "home_mind_slicer/**"
+      - "tests/plate_shots.py"
+      - "home_mind/rootfs/app/homemind/web/plate.html"
+      - "home_mind/rootfs/app/homemind/web/vendor/**"
       - "tests/test_slicer_app.py"
       - ".github/workflows/slicer.yml"
   pull_request:
     paths:
       - "home_mind_slicer/**"
+      - "tests/plate_shots.py"
+      - "home_mind/rootfs/app/homemind/web/plate.html"
+      - "home_mind/rootfs/app/homemind/web/vendor/**"
       - "tests/test_slicer_app.py"
       - ".github/workflows/slicer.yml"
 jobs:
@@ -55,6 +61,14 @@ jobs:
           python tests/phone_shots.py http://127.0.0.1:6080 /tmp/shots
           wait
           for f in /tmp/shots/phone-*.jpg; do echo "SHOT-BEGIN $(basename $f)"; base64 -w0 "$f"; echo; echo "SHOT-END"; done
+      - name: Home Mind's phone plate page (pictures, and its plate sliced for real)
+        run: |
+          mkdir -p /tmp/shots
+          python tests/plate_shots.py http://127.0.0.1:8100 /tmp/shots
+      - name: Plate pictures
+        if: always()
+        run: |
+          for f in /tmp/shots/plate-*.jpg; do [ -f "$f" ] || continue; echo "SHOT-BEGIN $(basename $f)"; base64 -w0 "$f"; echo; echo "SHOT-END"; done
       - name: Pictures of the window
         if: always()
         run: |

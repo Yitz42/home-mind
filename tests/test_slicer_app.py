@@ -124,6 +124,13 @@ def unit():
     assert [x["name"] for x in fl["models"]] == ["part.3mf"] and [x["name"] for x in fl["prints"]] == ["two colour.gcode"], fl
     assert slicer.print_file("two colour.gcode") and not slicer.print_file("../models/part.3mf")
     assert not slicer.print_file("part.3mf") and not slicer.print_file("")
+    assert slicer.model_file("part.3mf") and not slicer.model_file("../part.3mf") and not slicer.model_file("gone.stl")
+    real_index = slicer.index
+    slicer.index = lambda: {"base": {"data": {"printable_area": ["0x0", "250x0", "250x250", "0x250"], "printable_height": "250"}},
+                            "C5P": {"data": {"inherits": "base"}}, "bare": {"data": {}}}
+    assert slicer.bed_of("C5P") == ([0, 0, 250, 250], 250), slicer.bed_of("C5P")
+    assert slicer.bed_of("bare") == (None, None)
+    slicer.index = real_index
     # the full window's first settings: the Creator 5 Pro chosen, no setup wizard
     slicer.profiles = lambda model: {"machines": [
         {"name": "Flashforge Creator 5 Pro 0.4 nozzle", "nozzle": 0.4, "default_process": "0.20mm Standard @FF C5", "extruders": 4,
@@ -182,6 +189,8 @@ def live(base):
     print("0.4 filaments:", len(m04["filaments"]), [f["name"] for f in m04["filaments"]][:8])
     pla = next(f["name"] for f in m04["filaments"] if f["name"].startswith("Flashforge PLA Basic"))
     assert m04["default_process"] and m04["extruders"] == 4
+    print("0.4 bed:", m04.get("bed"), "height:", m04.get("height"))
+    assert m04.get("bed") and m04["bed"][2] - m04["bed"][0] > 100, m04.get("bed")
     stl = cube_stl()
     q = {"name": "cube.stl", "machine": m04["name"], "process": m04["default_process"], "filaments": pla, "infill": "15"}
     t = time.time()
@@ -225,6 +234,10 @@ def live(base):
     print("files:", fl.decode())
     st, b = call(base, "/files/model?name=" + urllib.parse.quote("../cube.stl"), stl)
     assert st == 200 and json.loads(b)["saved"] == "cube.stl", b
+    st, b = call(base, "/files/model/cube.stl")
+    assert st == 200 and b == stl, (st, len(b))
+    st, b = call(base, "/files/model/" + urllib.parse.quote("nope.stl"))
+    assert st == 404, b
     st, b = call(base, "/files/print/" + urllib.parse.quote("../../etc/passwd"))
     assert st == 404, b
     st, b = call(base, "/gui")

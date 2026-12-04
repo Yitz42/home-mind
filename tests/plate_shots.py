@@ -1,0 +1,250 @@
+"""Home Mind's phone plate page (web/plate.html) in a phone-sized Chromium, against the real slicer app.
+
+The page is served from the repository; Home Mind's /api/print calls are answered here, passing the slicing calls to
+the running Home Mind Slicer container. It takes pictures (empty plate, models, filament and settings sheets, the
+layer view, dark mode) and checks that the plate it sends slices with both filaments and the objects where they were
+put on the plate.
+
+    python tests/plate_shots.py http://127.0.0.1:8100 /tmp/shots
+"""
+import base64
+import json
+import math
+import os
+import re
+import struct
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+from playwright.sync_api import sync_playwright
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+WEB = os.path.join(ROOT, "home_mind", "rootfs", "app", "homemind", "web")
+ORIGIN = "http://hm.test/"
+FAILS = []
+
+
+def check(name, cond, extra=""):
+    print(("ok   " if cond else "FAIL ") + name + (f"  ({extra})" if extra and not cond else ""), flush=True)
+    if not cond:
+        FAILS.append(name)
+
+
+def stl(tris):
+    out = [b"\0" * 80, struct.pack("<I", len(tris))]
+    for t in tris:
+        out.append(struct.pack("<3f", 0, 0, 0) + b"".join(struct.pack("<3f", *p) for p in t) + b"\0\0")
+    return b"".join(out)
+
+
+def box(w, d, h):
+    v = [(x, y, z) for z in (0, h) for y in (0, d) for x in (0, w)]
+    f = [(0, 2, 1), (1, 2, 3), (4, 5, 6), (5, 7, 6), (0, 1, 4), (1, 5, 4), (2, 6, 3), (3, 6, 7), (0, 4, 2), (2, 4, 6), (1, 3, 5), (3, 7, 5)]
+    return stl([[v[a], v[b], v[c]] for a, b, c in f])
+
+
+def cylinder(r, h, n=48):
+    tris = []
+    for i in range(n):
+        a, b = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
+        p, q = (r * math.cos(a), r * math.sin(a)), (r * math.cos(b), r * math.sin(b))
+        tris += [[(0, 0, 0), (q[0], q[1], 0), (p[0], p[1], 0)], [(0, 0, h), (p[0], p[1], h), (q[0], q[1], h)],
+                 [(p[0], p[1], 0), (q[0], q[1], 0), (q[0], q[1], h)], [(p[0], p[1], 0), (q[0], q[1], h), (p[0], p[1], h)]]
+    return stl(tris)
+
+
+def http(base, path, body=None, timeout=1200):
+    req = urllib.request.Request(base + path, data=body, method="POST" if body is not None else "GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def main(slicer, out):
+    os.makedirs(out, exist_ok=True)
+    state = {"jobs": {}, "posted": None}
+    heads = [{"head": 1, "material": "PLA", "colour": "#F4F4F4"}, {"head": 2, "material": "PLA", "colour": "#E53935"},
+             {"head": 3, "material": "PETG", "colour": "#1E88E5"}, {"head": 4, "material": "PLA", "colour": "#2B2B2B"}]
+
+    def route(r):
+        u = urllib.parse.urlparse(r.request.url)
+        path, q = u.path, urllib.parse.parse_qs(u.query)
+        js = lambda o, st=200: r.fulfill(status=st, content_type="application/json", body=json.dumps(o))
+        if path in ("/plate", "/plate.html"):
+            return r.fulfill(path=os.path.join(WEB, "plate.html"), content_type="text/html")
+        if path.startswith("/vendor/"):
+            return r.fulfill(path=os.path.join(WEB, "vendor", os.path.basename(path)), content_type="text/javascript")
+        if path == "/api/print":
+            return js({"settings": {"configured": True, "slicer_ui": "/hassio/ingress/x_home_mind_slicer"},
+                       "printer": {"configured": True, "online": True, "heads": heads}})
+        if path == "/api/print/slicer":
+            st, h = http(slicer, "/health")
+            st2, p = http(slicer, "/profiles?model=" + urllib.parse.quote("Flashforge Creator 5 Pro"))
+            return js({"health": json.loads(h), "profiles": json.loads(p)})
+        if path == "/api/print/slicer/files":
+            return js({"files": {"models": [{"name": "bracket.stl", "bytes": 81234}, {"name": "gear set.3mf", "bytes": 431000}],
+                                 "prints": []}, "gui": {"on": True, "running": True}})
+        if path == "/api/print/slice":
+            body = r.request.post_data_buffer
+            state["posted"] = (dict((k, v[0]) for k, v in q.items()), body)
+            t = time.time()
+            st, b = http(slicer, "/slice?" + u.query, body)
+            print(f"real slice of the page's plate ({time.time() - t:.0f}s):", st, b[:600].decode(errors="replace"), flush=True)
+            res = json.loads(b) if b[:1] == b"{" else {"error": b[:200].decode(errors="replace")}
+            if st != 200 or res.get("error"):
+                return js({"error": res.get("error") or f"slicer answered {st}"}, 502)
+            state["jobs"]["p1"] = res
+            return js({"id": "p1", "state": "slicing", "name": q.get("name", ["plate.3mf"])[0]})
+        m = re.fullmatch(r"/api/print/job/(\w+)(/gcode|/send)?", path)
+        if m:
+            res = state["jobs"].get(m.group(1))
+            if not res:
+                return js({"error": "no such slice"}, 404)
+            if m.group(2) == "/gcode":
+                st, g = http(slicer, f"/job/{res['id']}/gcode")
+                state["gcode"] = g
+                return r.fulfill(status=st, content_type="text/plain", body=g)
+            if m.group(2) == "/send":
+                return js({"sent": res.get("gcode_name") or "plate.gcode"})
+            return js({"id": m.group(1), "state": "done", "name": "plate.3mf", "result": res})
+        return r.fulfill(status=404, body="not here")
+
+    args = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-webgl"]
+    with sync_playwright() as p:
+        b = p.chromium.launch(args=args)
+        ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True,
+                            color_scheme="light")
+        ctx.route(ORIGIN + "**", route)
+        pg = ctx.new_page()
+        logs = []
+        pg.on("console", lambda m: logs.append(f"{m.type}: {m.text}"))
+        pg.on("pageerror", lambda e: logs.append(f"pageerror: {e}"))
+        pg.goto(ORIGIN + "plate")
+        try:
+            pg.wait_for_function("window.PLATE && window.PLATE.state().SET.machine", timeout=60000)
+        finally:
+            print("\n".join(logs[-30:]), flush=True)
+        st = pg.evaluate("PLATE.state()")
+        print("settings:", st["SET"], "bed:", st["BED"], flush=True)
+        check("the Creator 5 Pro is chosen with its own bed", "Creator 5" in st["SET"]["machine"] and st["BED"][2] - st["BED"][0] > 100, st)
+        gl = pg.evaluate("(() => { const c = document.querySelector('#view canvas'); return !!c && c.width > 0; })()")
+        check("the 3D view is drawn", gl)
+        pg.wait_for_timeout(800)
+        pg.screenshot(path=os.path.join(out, "plate-1-empty.jpg"), quality=80)
+
+        def load(name, data):
+            pg.evaluate("([n, b]) => PLATE.loadFile(n, Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer)",
+                        [name, base64.b64encode(data).decode()])
+
+        load("Phone stand.stl", box(40, 30, 18))
+        load("Pen cup.stl", cylinder(14, 30))
+        pg.wait_for_timeout(300)
+        n = pg.evaluate("PLATE.objects.length")
+        check("two models on the plate", n == 2, n)
+        # the pen cup on filament 2, through the filament sheet
+        pg.click("#b_fil")
+        pg.wait_for_selector("#sheet:not(.hide)")
+        pg.wait_for_timeout(300)
+        pg.screenshot(path=os.path.join(out, "plate-3-filament.jpg"), quality=80)
+        pg.click("#sheet [data-f='2']")
+        fils = pg.evaluate("PLATE.objects.map(o => o.userData.fil)")
+        check("the picked model moves to filament 2", fils == [1, 2], fils)
+        pg.click("#b_arrange")
+        pg.wait_for_timeout(600)
+        pg.screenshot(path=os.path.join(out, "plate-2-models.jpg"), quality=80)
+        pg.click("#b_set")
+        pg.wait_for_selector("#sheet:not(.hide)")
+        pg.wait_for_timeout(300)
+        pg.screenshot(path=os.path.join(out, "plate-4-settings.jpg"), quality=80)
+        pg.click("#s_ok")
+        pg.click("#b_menu")
+        pg.wait_for_timeout(300)
+        pg.screenshot(path=os.path.join(out, "plate-5-menu.jpg"), quality=80)
+        pg.click("#shade")
+        boxes = pg.evaluate("PLATE.objects.map(o => { const T = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld); return [T.min.x, T.min.y, T.max.x, T.max.y]; })")
+        print("objects on the plate (mm):", boxes, flush=True)
+        pg.click("#go")
+        try:
+            pg.wait_for_function("PLATE.state().GC", timeout=20 * 60000)
+        finally:
+            print("\n".join(logs[-20:]), flush=True)
+        pg.wait_for_timeout(800)
+        pg.screenshot(path=os.path.join(out, "plate-6-layers.jpg"), quality=80)
+        job = state["jobs"]["p1"]
+        check("the plate slices with both filaments", job.get("tools") == [0, 1], job.get("tools"))
+        q, body = state["posted"]
+        check("the plate goes as a 3MF with the chosen settings", body[:2] == b"PK" and q["name"].endswith(".3mf")
+              and q["machine"] == st["SET"]["machine"] and len(q["filaments"].split("|")) == 2, q)
+        # every model is printed where it sits on the plate: extrusions inside each one's outline, a few mm up
+        g = state.get("gcode") or b""
+        pts, x, y, zz, tool = [], 0.0, 0.0, 0.0, 0
+        for line in g.decode(errors="replace").splitlines():
+            w = line.split(";")[0].split()
+            if not w:
+                continue
+            if re.fullmatch(r"T\d", w[0]):
+                tool = int(w[0][1])
+            if w[0] in ("G1", "G2", "G3"):
+                e = None
+                for a in w[1:]:
+                    try:
+                        v = float(a[1:])
+                    except ValueError:
+                        continue
+                    if a[0] == "X":
+                        x = v
+                    elif a[0] == "Y":
+                        y = v
+                    elif a[0] == "Z":
+                        zz = v
+                    elif a[0] == "E":
+                        e = v
+                if e and e > 0 and 3 < zz < 12:
+                    pts.append((x, y, tool))
+        if pts:
+            print("extrusions 3-12 mm up: x", min(p[0] for p in pts), "-", max(p[0] for p in pts),
+                  " y", min(p[1] for p in pts), "-", max(p[1] for p in pts), flush=True)
+        for i, (x0, y0, x1, y1) in enumerate(boxes):
+            inside = [p for p in pts if x0 - 1 <= p[0] <= x1 + 1 and y0 - 1 <= p[1] <= y1 + 1]
+            tools = sorted({p[2] for p in inside})
+            check(f"model {i + 1} is printed where it was put, with filament {i + 1}", len(inside) > 50 and tools == [i], (len(inside), tools))
+        pg.evaluate("PLATE.layer(Math.round(document.querySelector('#l_range').max * 0.4))")
+        pg.wait_for_timeout(500)
+        pg.screenshot(path=os.path.join(out, "plate-7-layer-40.jpg"), quality=80)
+        txt = pg.inner_text("#go")
+        check("after slicing the button sends to the printer", txt == "Send to printer", txt)
+        pg.click("#go")
+        pg.wait_for_function("document.querySelector('#go').textContent === 'Start…'", timeout=10000)
+        pg.wait_for_timeout(300)
+        pg.screenshot(path=os.path.join(out, "plate-8-sent.jpg"), quality=80)
+        # Start goes back to the 3D Print tab, which asks the head questions; the plate itself never starts a print
+        pg.click("#go")
+        pg.wait_for_timeout(500)
+        hand = pg.evaluate("sessionStorage.getItem('hm_print_start')")
+        check("Start hands over to the 3D Print tab", hand and json.loads(hand)["tools"] == [0, 1], hand)
+        # the plate is still there after reopening the page (kept in this browser)
+        pg.goto(ORIGIN + "plate")
+        pg.wait_for_function("window.PLATE && PLATE.objects.length === 2", timeout=30000)
+        check("the plate is kept between visits", True)
+        ctx.close()
+        # dark mode, as a phone set to dark shows it
+        ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True,
+                            color_scheme="dark")
+        ctx.route(ORIGIN + "**", route)
+        pg = ctx.new_page()
+        pg.goto(ORIGIN + "plate")
+        pg.wait_for_function("window.PLATE && PLATE.state().SET.machine", timeout=60000)
+        load("Phone stand.stl", box(40, 30, 18))
+        pg.wait_for_timeout(800)
+        pg.screenshot(path=os.path.join(out, "plate-9-dark.jpg"), quality=80)
+        b.close()
+    print("\nall passed" if not FAILS else f"\n{len(FAILS)} failed: {FAILS}")
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1].rstrip("/"), sys.argv[2]))

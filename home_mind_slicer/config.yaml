@@ -1,5 +1,5 @@
 name: Home Mind Slicer
-version: "0.2.0"
+version: "0.3.0"
 slug: home_mind_slicer
 description: OrcaSlicer for Home Mind's Print tab, and its full window in Home Assistant (for the Flashforge Creator 5 and others)
 url: https://github.com/Yitz42/home-mind

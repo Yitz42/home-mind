@@ -982,6 +982,17 @@ House > **3D Print** connects to a Flashforge printer in LAN mode (Creator 5 / 5
    Export the G-code to the Prints folder in the window; the **Full slicer** card lists those files with **Send to
    printer**, and **Start…** then works as above.
 
+6. **Plate** (the card at the top of 3D Print, or the address `/plate` under Home Mind) is a slicer laid out for a
+   phone. Tap **+** to add STL, 3MF or OBJ models from the phone or the slicer's Models folder. One finger turns the
+   view, two fingers move and zoom, and a double-tap on an empty spot shows the whole plate. Tap a model to pick it,
+   then use **Move**, **Rotate** or **Scale** on the left and drag the handles; tap the same button again to type
+   numbers. The top bar also duplicates, arranges, lays a face flat (tap it, then the face), picks the filament for
+   the chosen model (or every model when none is chosen), opens Print settings (nozzle, quality, the filament in each
+   slot, supports, infill) and deletes. Models off the bed turn red and stop **Slice**. After slicing, the right side
+   has a slider to see the print layer by layer, and the button becomes **Send to printer**, then **Start…**, which
+   goes back to 3D Print for the head and bed questions. Painted colours in a 3MF need the full slicer; on the plate
+   each model has one filament. The plate is kept in the phone's browser until you clear it from the menu.
+
 Turning LAN mode off and on gives the printer a new Check Code; type the new one in the same card.
 
 ## TickTick tasks

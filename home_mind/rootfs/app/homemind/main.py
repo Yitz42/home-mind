@@ -2822,6 +2822,22 @@ def build(app_state):
     async def index(_):
         return web.FileResponse(os.path.join(WEB, "index.html"))
 
+    @r.get("/plate")
+    async def plate_page(_):
+        """The phone slicer: the printer's plate full screen (3D Print > Plate). Its calls go to /api/print (admin)."""
+        return web.FileResponse(os.path.join(WEB, "plate.html"), headers={"Cache-Control": "no-cache"})
+
+    @r.get("/vendor/{name}")
+    async def vendor_file(q):
+        """Libraries the pages load (three.js for the plate), shipped in web/vendor."""
+        name = q.match_info["name"]
+        if not re.fullmatch(r"[A-Za-z0-9._-]+\.js", name):
+            raise web.HTTPNotFound()
+        path = os.path.join(WEB, "vendor", name)
+        if not os.path.isfile(path):
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Content-Type": "text/javascript", "Cache-Control": "public, max-age=604800"})
+
     @r.get("/api/status")
     async def status(_):
         return J(A.status())
@@ -5409,6 +5425,21 @@ def build(app_state):
     @r.post("/api/print/slicer/model")
     async def print_slicer_model(q):
         return await _pr(A.printing.slicer_save_model(q.query.get("name") or "model.stl", await q.read()))
+
+    @r.get("/api/print/slicer/model/{name}")
+    async def print_slicer_model_get(q):
+        try:
+            data = await A.printing.slicer_model(q.match_info["name"])
+        except PrintError as e:
+            return J({"error": str(e)}, status=502)
+        return web.Response(body=data, content_type="application/octet-stream", headers={"Cache-Control": "no-store"})
+
+    @r.get("/api/print/job/{jid}/gcode")
+    async def print_job_gcode(q):
+        g = await A.printing.gcode(q.match_info["jid"])
+        if not g:
+            raise web.HTTPNotFound()
+        return web.Response(body=g, content_type="text/plain", headers={"Cache-Control": "no-store"})
 
     @r.post("/api/print/slicer/send")
     async def print_slicer_send(q):

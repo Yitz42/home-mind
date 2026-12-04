@@ -554,6 +554,9 @@
   .rc-bc { padding:8px 10px; border-radius:10px; background:var(--food-bg); border:1px solid var(--food-line); font-size:12px; margin-top:6px }
   body.simple [data-adv] { display:none !important }
   /* Home Mind's pages as Home Assistant sidebar items (0.67): Home Assistant's sidebar is the menu, so this one steps aside */
+  .pr-plate { display:flex; align-items:center; gap:12px; padding:14px 16px; margin:0 0 12px; border-radius:14px; background:var(--card); border:1px solid var(--line); color:inherit; text-decoration:none }
+  .pr-plate > span:nth-child(2) { flex:1; display:flex; flex-direction:column; gap:2px } .pr-plate .mute { font-size:12px }
+  .pr-plate-i { width:40px; height:40px; border-radius:10px; display:grid; place-items:center; background:var(--acc); color:#fff; font-size:22px }
   body.solo #nav { display:none !important } body.solo main { padding-bottom:24px }
   body.solo-print #house .ck-tabs, body.solo-print #ho_sub { display:none } body.solo-house #hs_p { display:none }
   .hm-bar { position:fixed; z-index:30; left:50%; bottom:18px; transform:translateX(-50%); max-width:min(560px, calc(100vw - 24px)); display:flex; gap:12px; align-items:center; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:14px; padding:10px 14px; box-shadow:0 8px 28px rgba(0,0,0,.25); font-size:14px }
@@ -1212,6 +1215,7 @@
     <iframe class="he-frame" id="he_frame" title="Home Assistant dashboard"></iframe>
   </div>
   <div id="h_print" class="hide">
+    <a class="pr-plate" href="plate" aria-label="Open the plate"><span class="pr-plate-i">▦</span><span><b>Plate</b><span class="mute">Add models, place them and slice, made for a phone</span></span><span aria-hidden="true">›</span></a>
     <div class="ck-grid">
       <div class="ck-card" id="pr_card">
         <div class="hrow"><h2 id="pr_title">Flashforge</h2><span class="mute" id="pr_state" style="font-size:12px"></span></div>
@@ -4924,7 +4928,7 @@ async function flOpenId(id) {
 // each showing this app; the app shows the page for the sidebar item it is under, and its own menu steps aside.
 const HOST_PAGES = { home: ['today'], fitness: ['fitness'], food: ['pantry'], health: ['health'], house: ['house', 'c'],
                      print: ['house', 'p'], files: ['files'], system: ['more'] };
-const HOST_ORDER = ['hm-home', 'hm-fitness', 'hm-food', 'hm-health', 'hm-house', 'hm-print', '*slicer', 'hm-files',
+const HOST_ORDER = ['hm-home', 'hm-fitness', 'hm-food', 'hm-health', 'hm-house', 'hm-print', 'hm-slicer', 'hm-files',
                     'hm-system', 'lovelace'];
 let HOST = null;
 function hostPage() {
@@ -4950,17 +4954,30 @@ async function hostSidebarOnce() {
   const hass = topHass();
   if (!hass || !hass.callWS || !hass.panels || !hass.panels['hm-home']) return;   // not until the bridge has added them
   const mine = await hass.callWS({ type: 'frontend/get_user_data', key: 'home_mind' }).catch(() => null);
-  if (!mine || (mine.value && mine.value.sidebar)) return;
+  if (!mine) return;
+  const done = (mine.value && mine.value.sidebar) || 0, panels = hass.panels;
+  if (done >= 2) return;
   const before = await hass.callWS({ type: 'frontend/get_user_data', key: 'sidebar' }).catch(() => null);
-  const panels = hass.panels;
-  const slicer = Object.keys(panels).find(k => /home_mind_slicer$/.test(k));
-  const order = HOST_ORDER.map(k => k === '*slicer' ? slicer : k).filter(k => k && panels[k]);
+  if (done === 1) {     // set up before the Slicer had its own item: put it after 3D Print, and change nothing else
+    const cur = (before && before.value) || {};
+    const order = (cur.panelOrder || []).filter(k => k !== 'hm-slicer');
+    if (panels['hm-slicer']) {
+      const at = order.indexOf('hm-print');
+      order.splice(at >= 0 ? at + 1 : Math.max(0, order.indexOf('lovelace')), 0, 'hm-slicer');
+      const hid = (cur.hiddenPanels || []).filter(k => k !== 'hm-slicer');
+      Object.keys(panels).filter(k => /home_mind_slicer$/.test(k)).forEach(k => { if (!hid.includes(k)) hid.push(k); });
+      await hass.callWS({ type: 'frontend/set_user_data', key: 'sidebar', value: Object.assign({}, cur, { panelOrder: order, hiddenPanels: hid }) });
+    }
+    await hass.callWS({ type: 'frontend/set_user_data', key: 'home_mind', value: Object.assign({}, mine.value, { sidebar: 2 }) });
+    return;
+  }
+  const order = HOST_ORDER.filter(k => panels[k]);
   const keep = new Set(order);
   const hidden = Object.values(panels).filter(x => x && x.title && x.show_in_sidebar !== false && !keep.has(x.url_path)
     && !['config', 'profile', 'notifications', 'developer-tools'].includes(x.url_path)).map(x => x.url_path);
   await hass.callWS({ type: 'frontend/set_user_data', key: 'sidebar', value: { panelOrder: order, hiddenPanels: hidden } });
   await hass.callWS({ type: 'frontend/set_user_data', key: 'home_mind',
-                      value: { sidebar: 1, before: (before && before.value) || null } });
+                      value: { sidebar: 2, before: (before && before.value) || null } });
   hmBar('<span style="flex:1">Home Mind\'s pages are in the sidebar now, with Overview at the bottom.</span><a onclick="hostSidebarUndo()">Undo</a><a onclick="hmBar(\'\')">OK</a>');
 }
 async function hostSidebarUndo() {
@@ -4974,6 +4991,11 @@ let RESUME = null; try { RESUME = JSON.parse(sessionStorage.getItem('hm_resume')
 if (RESUME && RESUME.q && $('#hb_q')) $('#hb_q').value = RESUME.q;
 hbBtn(); loadViewerOpts(); if (RESUME && /^[a-z]+$/.test(RESUME.sec || '') && RESUME.sec !== 'today' && document.getElementById(RESUME.sec)) go(RESUME.sec); else load('today'); setInterval(() => { if (!$('#today').classList.contains('hide') && !document.hidden && !HB.mode && !$('#hb_q').value && !HB.win) hubLoad(); }, 120000);
 if (hostPage()) followHost();
+try {   // the plate page sent a file and asked to start it: open 3D Print and ask the Start questions here
+  const ps = JSON.parse(sessionStorage.getItem('hm_print_start') || 'null'); sessionStorage.removeItem('hm_print_start');
+  if (ps && ps.name) { PREXP[ps.name] = { tools: ps.tools, filament_type: ps.filament_type, filament_colour: ps.filament_colour };
+    go('house'); homeTab('p'); prLoad().then(() => prStartAsk(ps.name)); }
+} catch (e) {}
 if (topHass()) hostSidebarOnce().catch(() => {});
 setInterval(followHost, 800);
 try { window.top.addEventListener('location-changed', () => setTimeout(followHost, 50)); } catch (e) {}
