@@ -728,6 +728,60 @@ def own_notes_talk(text):
     return (out[0].upper() + out[1:]) if out else text
 
 
+# "I don't have ..." is a don't-know; "You don't have anything on Monday" is an answer
+_UNKNOWN = re.compile(r"\b(?:I (?:don'?t|do not) know|not sure|(?:no|any) (?:record|note|information|details?)s?\b|"
+                      r"nothing in memory|can'?t find|cannot find|I (?:don'?t|do not) (?:have|hold)\b|I have no\b|"
+                      r"notes? (?:don'?t|doesn'?t|do not|does not) (?:say|mention|list|include|have)\b|"
+                      r"haven'?t (?:told|mentioned|said))", re.I)
+_PARTICIPLE = re.compile(r"^(?:\w+ed|kept|held|found|made|done|left|put|built|set|stored|hidden|shown|known|seen)$",
+                         re.I)
+_TOLD = re.compile(r"\b(?:tell me|let me know|you can (?:add|tell|say)|haven'?t told me|if you tell)\b", re.I)
+_SWAP = {"i": "you", "me": "you", "my": "your", "mine": "yours", "myself": "yourself", "am": "are", "i'm": "you're",
+         "i've": "you've", "i'd": "you'd", "i'll": "you'll", "we": "you", "us": "you", "our": "your", "ours": "yours"}
+_WHQ = re.compile(r"^(what|where|when|who|which(?: \w+)?|how(?: \w+)?)\s+(do|does|is|are|was|were)\s+(.+)$", re.I)
+
+
+def _swap(words):
+    return " ".join(_SWAP.get(w.lower(), w) for w in words.split())
+
+
+def missing_clause(question):
+    """The fact a question asks for, as something to tell: "Where do I park at work?" -> "where you park at work",
+    "What is my locker code?" -> "what your locker code is", "How far is it to work?" -> "how far it is to work".
+    None for any other shape (0.65.3)."""
+    q = re.sub(r"[?.!\s]+$", "", (question or "").strip())
+    m = _WHQ.match(q)
+    if not m:
+        return None
+    wh, aux, rest = m.group(1).lower(), m.group(2).lower(), m.group(3)
+    if aux in ("do", "does"):
+        out = f"{wh} {_swap(rest)}"
+    else:
+        aux = {"am": "are"}.get(aux, aux)
+        first, _, tail = rest.partition(" ")
+        if first.lower() in ("it", "there"):
+            out = f"{wh} {first.lower()} {aux}" + (f" {tail}" if tail else "")
+        else:
+            words = _swap(rest).split()
+            if len(words) > 1 and _PARTICIPLE.match(words[-1]):
+                out = f"{wh} {' '.join(words[:-1])} {aux} {words[-1]}"     # "where the batteries are kept"
+            else:
+                out = f"{wh} {' '.join(words)} {aux}"
+    return out if 2 <= len(out.split()) <= 14 else None
+
+
+def add_missing_hint(text, question):
+    """A personal "I don't know" ends with what to tell, so the person knows how to fix it: "I don't know where you
+    park at work. Tell me where you park at work and I'll remember it." Kept as it is when it already says so
+    (0.65.3)."""
+    t = (text or "").strip()
+    if not t or not _UNKNOWN.search(t) or _TOLD.search(t) or len(t) > 400:
+        return text
+    clause = missing_clause(question)
+    hint = f"Tell me {clause} and I'll remember it." if clause else "If you tell me, I'll remember it."
+    return t + ("" if t[-1] in ".!?" else ".") + " " + hint
+
+
 def unclaim_wiki(text):
     """The answer without its "according to Wikipedia" when the passages don't back it (0.53.7)."""
     out = _WIKI_CLAIM.sub("", text or "").strip()
@@ -2221,6 +2275,8 @@ class Mind:
                 text = drop_notes_talk(text)
         if use_brain and system is None:
             text = own_notes_talk(text)
+            if not general and not open_ended:
+                text = add_missing_hint(text, question)
         if mg is not None and store is self.store and graph_links and not DONT_KNOW.search(text):
             try:
                 used_ids = [i for i in mg.used_links(text, graph_links) if i not in loop_back_ids]

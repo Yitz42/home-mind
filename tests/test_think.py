@@ -183,6 +183,19 @@ check("personal answers say 'your notes', not 'the memory notes' (0.65.2)",
       M.own_notes_talk("According to the memory notes, you work Mondays.") == "You work Mondays." and
       M.own_notes_talk("You took notes on Monday.") == "You took notes on Monday." and
       "'you' and 'your'" in M.ANSWER_SYSTEM and "Tell me the address" in M.MISSING_SYSTEM)
+check("a personal don't-know ends with what to tell (0.65.3)",
+      M.add_missing_hint("I do not have information about where you park at work.", "Where do I park at work?") ==
+      "I do not have information about where you park at work. Tell me where you park at work and I'll remember it." and
+      M.add_missing_hint("I don't know your locker code.", "What is my locker code?").endswith(
+          "Tell me what your locker code is and I'll remember it.") and
+      M.add_missing_hint("I don't have a note about that.", "Where are the spare batteries kept?").endswith(
+          "Tell me where the spare batteries are kept and I'll remember it.") and
+      M.add_missing_hint("I don't know.", "When did I last change the filter?") ==
+      "I don't know. If you tell me, I'll remember it." and
+      M.add_missing_hint("You haven't told me your work location.", "How far is it to work?") ==
+      "You haven't told me your work location." and
+      M.add_missing_hint("You don't have anything on Monday.", "What do I have on Monday?") ==
+      "You don't have anything on Monday.")
 from homemind.knowledge import _cover, _phrases, WHEN_Q
 _Q = "What is the highest mountain in Spain?"
 _T = {"highest", "mountain", "spain"}
