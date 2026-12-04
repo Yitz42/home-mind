@@ -297,7 +297,7 @@ def slice_model(body, q):
         if re.fullmatch(r"\d{1,3}", infill or "") and 0 <= int(infill) <= 100:
             cmd += [f"--sparse-infill-density={int(infill)}%"]
     if ext == ".3mf":
-        cmd += ["--allow-newer-file", "1"]
+        cmd += ["--allow-newer-file"]   # a bool: a value after it would be read as an input file
     cmd += [model]
     env = dict(os.environ, HOME=os.environ.get("HOME", "/data/home"))
     if libs:
