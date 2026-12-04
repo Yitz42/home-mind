@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.65.4
+- **No "reference passages" in a personal "I don't know":** when a question about you finds nothing, the answer no
+  longer names the reference passages it never used: "that information isn't in your notes or reference passages"
+  becomes "that information isn't in your notes". An answer that does come from a passage keeps saying so.
+
 ## 0.65.3
 - **"I don't know" says what to tell:** a personal question the notes don't answer now always ends with what you can
   tell it, worded from your question: "I do not have information about where you park at work. Tell me where you park

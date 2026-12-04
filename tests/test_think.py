@@ -196,6 +196,18 @@ check("a personal don't-know ends with what to tell (0.65.3)",
       "You haven't told me your work location." and
       M.add_missing_hint("You don't have anything on Monday.", "What do I have on Monday?") ==
       "You don't have anything on Monday.")
+check("a personal don't-know names no reference passages; an answer that used one keeps it (0.65.4)",
+      M.drop_passage_talk("I don't know how far it is to work because that information isn't in your notes or "
+                          "reference passages.") ==
+      "I don't know how far it is to work because that information isn't in your notes." and
+      M.drop_passage_talk("I don't know; neither the reference passages nor your notes say where you work.") ==
+      "I don't know; your notes don't say where you work." and
+      M.drop_passage_talk("I couldn't find it in the reference passages, and I don't know where you park.") ==
+      "I couldn't find it, and I don't know where you park." and
+      M.drop_passage_talk("I'm not sure, but according to Wikipedia the store opens at 9.") ==
+      "I'm not sure, but according to Wikipedia the store opens at 9." and
+      M.drop_passage_talk("Everest is 8,849 m tall, from the reference passages.") ==
+      "Everest is 8,849 m tall, from the reference passages.")
 from homemind.knowledge import _cover, _phrases, WHEN_Q
 _Q = "What is the highest mountain in Spain?"
 _T = {"highest", "mountain", "spain"}
