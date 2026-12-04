@@ -1,0 +1,117 @@
+"""Pictures of Home Mind's sidebar pages (Files, Fitness, Food, Health, House, System) on a phone, against the real app.
+
+Starts Home Mind with an empty data folder and a few files in its Files folder, opens each page the way Home
+Assistant's sidebar does (the app inside a frame under /hm-<page>), and saves phone-sized pictures. No Home Assistant.
+
+  python tests/pages_shots.py /tmp/pages
+"""
+import asyncio
+import os
+import sys
+import tempfile
+import threading
+import time
+
+os.environ["HOME_MIND_DATA"] = tempfile.mkdtemp()
+os.environ["HOME_MIND_OPTIONS"] = os.path.join(os.environ["HOME_MIND_DATA"], "options.json")
+DOCS = os.path.join(os.environ["HOME_MIND_DATA"], "docs")
+with open(os.environ["HOME_MIND_OPTIONS"], "w") as _fh:
+    _fh.write('{"docs_folder": "%s"}' % DOCS)
+os.environ["HOME_MIND_OPEN"] = "1"
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, os.path.join(ROOT, "home_mind", "rootfs", "app"))
+from homemind import main as M  # noqa: E402
+
+PORT = 8187
+ORIGIN = f"http://127.0.0.1:{PORT}/"
+FAILS = []
+
+
+def check(name, cond, extra=""):
+    print(("ok   " if cond else "FAIL ") + name + (f"  ({extra})" if extra and not cond else ""), flush=True)
+    if not cond:
+        FAILS.append(name)
+
+
+def seed():
+    files = {"Prints/Desk/Cable clip.stl": b"solid c\nendsolid c\n", "Prints/Shelf bracket.3mf": b"PK\x03\x04",
+             "Receipts/Couch receipt.pdf": b"%PDF-1.4 receipt", "House/Lease.txt": b"Lease for the apartment.",
+             "Cube.obj": b"v 0 0 0\n"}
+    for rel, data in files.items():
+        p = os.path.join(DOCS, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as fh:
+            fh.write(data)
+        old = time.time() - 3600 * (len(rel) % 7 + 1)     # settled files (a file still being written waits a scan)
+        os.utime(p, (old, old))
+
+
+def serve(ready):
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+
+    async def run():
+        from aiohttp import web
+        A = M.App()
+        await A.on_start(None)
+        for t in A.tasks:
+            t.cancel()
+        runner = web.AppRunner(M.build(A))
+        await runner.setup()
+        await web.TCPSite(runner, "127.0.0.1", PORT).start()
+        ready.set()
+        while True:
+            await asyncio.sleep(3600)
+    loop.run_until_complete(run())
+
+
+def main(out):
+    os.makedirs(out, exist_ok=True)
+    seed()
+    ready = threading.Event()
+    threading.Thread(target=serve, args=(ready,), daemon=True).start()
+    if not ready.wait(120):
+        print("FAIL the app didn't start")
+        sys.exit(1)
+    from playwright.sync_api import sync_playwright
+    frame = ('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>'
+             '<body style="margin:0"><iframe src="/" style="border:0;width:100vw;height:100vh;display:block">'
+             '</iframe></body></html>')
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        for scheme in ("light", "dark"):
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True,
+                                has_touch=True, color_scheme=scheme)
+            ctx.route("**/hm-*", lambda r: r.fulfill(status=200, content_type="text/html", body=frame))
+            pg = ctx.new_page()
+            errs = []
+            pg.on("pageerror", lambda e: errs.append(str(e)))
+            pages = ("files", "fitness", "food", "health", "house", "system") if scheme == "light" else ("files", "food")
+            for name in pages:
+                pg.goto(ORIGIN + "hm-" + name)
+                fr = None
+                for _ in range(100):
+                    fr = next((f for f in pg.frames if f != pg.main_frame), None)
+                    if fr and fr.evaluate("document.body && document.body.classList.contains('solo')"):
+                        break
+                    time.sleep(0.1)
+                ok = bool(fr) and fr.evaluate(f"document.body.classList.contains('solo-{name}')")
+                check(f"{name}: the page opens on its own, as under the sidebar ({scheme})", ok)
+                if name == "files" and fr:
+                    try:
+                        fr.wait_for_function("document.body.innerText.includes('Cable clip.stl') || "
+                                             "document.body.innerText.includes('Prints')", timeout=10000)
+                        check("files: the folders and recent files show", True)
+                    except Exception as e:  # noqa: BLE001
+                        check("files: the folders and recent files show", False, str(e)[:120])
+                pg.wait_for_timeout(1500)
+                pg.screenshot(path=os.path.join(out, f"page-{name}-{scheme}.jpg"), quality=80)
+            check(f"no script errors ({scheme})", not errs, "; ".join(errs[:3]))
+            ctx.close()
+        b.close()
+    print("FAILED: " + ", ".join(FAILS) if FAILS else "all ok", flush=True)
+    sys.exit(1 if FAILS else 0)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else "/tmp/pages")

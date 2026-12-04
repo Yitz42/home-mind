@@ -56,7 +56,9 @@ m = re.search(r"const HOST_PAGES = \{(.*?)\};", html, re.S)
 keys = re.findall(r"(\w+)\s*:", m.group(1)) if m else []
 own = [p for p in paths if p != "hm-slicer"]   # the Slicer item opens the slicer add-on, not a Home Mind page
 check("web page knows every sidebar page", m and sorted("hm-" + k for k in keys) == sorted(own), keys)
-check("Slicer follows 3D Print in the order", re.search(r"'hm-print',\s*'hm-slicer'", html) is not None)
+check("no Slicer item in the order: the slicer opens inside 3D Print", "'hm-slicer'" not in re.search(r"HOST_ORDER = \[[^\]]*\]", html).group(0))
+check("the old Slicer item is hidden once", "slicer_in_print" in html and "hostWithSlicer(order) { return order.filter(k => k !== 'hm-slicer')" in html)
+check("the full slicer opens in a frame under 3D Print", 'id="pr_full_frame"' in html and "supervisor/api" in html)
 check("Overview stays last in the order", re.search(r"HOST_ORDER = \[[^\]]*'lovelace'\]", html) is not None)
 
 import json  # noqa: E402

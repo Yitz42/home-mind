@@ -309,6 +309,23 @@ def http_checks():
             check("rename and move over HTTP", d2.get("rel") == "House/gate.txt", d2)
             r = await client.delete(f"/api/files/{d2['id']}", headers=h)
             check("delete over HTTP", (await r.json()).get("removed"))
+            made = []
+            for nm, fo in (("bracket.STL", "Prints/Parts"), ("vase.3mf", "Prints"), ("cube.obj", "")):
+                r = await client.post("/api/files", json={"name": nm, "folder": fo,
+                                                           "data": base64.b64encode(b"solid x\nendsolid x\n").decode()},
+                                      headers=h)
+                made.append((await r.json())[0])
+            r = await client.get("/api/files?ext=stl,3mf,obj", headers=h)
+            d = await r.json()
+            names = sorted(f["name"] for f in d.get("files", []))
+            check("?ext= lists the 3D models from every folder and nothing else (the plate page)",
+                  names == ["bracket.STL", "cube.obj", "vase.3mf"], d)
+            check("each model has its folder and id for the plate page",
+                  all("id" in f and "folder" in f for f in d["files"]), d)
+            r = await client.get("/api/files?ext=stl;drop table", headers=h)
+            check("?ext= ignores anything that isn't an extension", (await r.json()).get("files") == [])
+            for x in made:
+                await client.delete(f"/api/files/{x['id']}", headers=h)
             r = await client.get("/api/files/999999/raw", headers=h)
             check("a missing file is a 404", r.status == 404, r.status)
             r = await client.get("/api/files/1/raw")

@@ -143,10 +143,20 @@ def main(slicer, out):
         if path == "/api/print/slicer":
             st, h = http(slicer, "/health")
             st2, p = http(slicer, "/profiles?model=" + urllib.parse.quote("Flashforge Creator 5 Pro"))
-            return js({"health": json.loads(h), "profiles": json.loads(p)})
+            prof = json.loads(p)       # as Home Mind serves it: the Creator, then the A1 (slicing only)
+            prof["machines"] = [dict(m, model="Flashforge Creator 5 Pro", send=True) for m in prof["machines"]]
+            st3, a = http(slicer, "/profiles?model=" + urllib.parse.quote("Bambu Lab A1"))
+            prof["machines"] += [dict(m, model="Bambu Lab A1", send=False, slots=4) for m in json.loads(a)["machines"]
+                                 if re.fullmatch(r"Bambu Lab A1 [\d.]+ ?(mm )?nozzle", m["name"], re.I)]
+            return js({"health": json.loads(h), "profiles": prof})
         if path == "/api/print/slicer/files":
             return js({"files": {"models": [{"name": "bracket.stl", "bytes": 81234}, {"name": "gear set.3mf", "bytes": 431000}],
                                  "prints": []}, "gui": {"on": True, "running": True}})
+        if path == "/api/files" and q.get("ext"):
+            return js({"files": [{"id": 7, "name": "Cable clip.stl", "folder": "Prints/Desk", "size_text": "84 KB"},
+                                 {"id": 8, "name": "Shelf bracket.3mf", "folder": "Prints", "size_text": "1.2 MB"}]})
+        if path == "/api/files/7/raw":
+            return r.fulfill(status=200, content_type="application/octet-stream", body=box(20, 8, 6))
         if path == "/api/print/slice":
             body = r.request.post_data_buffer
             state["posted"] = (dict((k, v[0]) for k, v in q.items()), body)
@@ -198,6 +208,8 @@ def main(slicer, out):
         check("every tab and tool button fits on a phone's screen", fit)
         tabs = pg.evaluate("[...document.querySelectorAll('#tabs button')].map(b => b.textContent.trim())")
         check("the Prepare, Preview and Device tabs are there", tabs == ["Prepare", "Preview", "Device"], tabs)
+        acc = pg.evaluate("document.querySelector('#file').getAttribute('accept')")
+        check("the phone's file picker isn't limited by type (iOS greys out .stl otherwise)", not acc, acc)
         pg.wait_for_timeout(800)
         pg.screenshot(path=os.path.join(out, "plate-1-empty.jpg"), quality=80)
 
@@ -223,6 +235,22 @@ def main(slicer, out):
         pg.screenshot(path=os.path.join(out, "plate-2-models.jpg"), quality=80)
         rows = pg.evaluate("document.querySelectorAll('#objs [data-rm]').length")
         check("the plate list shows both models with Remove", rows == 2, rows)
+        # Add a model: the slicer's Models folder, then Home Mind's Files
+        pg.click("#b_add")
+        pg.wait_for_selector("#s_hm button[data-h]", timeout=10000)
+        pg.wait_for_timeout(300)
+        hm = pg.evaluate("[...document.querySelectorAll('#s_hm button[data-h]')].map(b => b.textContent)")
+        check("Add a model lists Home Mind's Files with their folders",
+              len(hm) == 2 and "Cable clip.stl" in hm[0] and "Prints/Desk" in hm[0], hm)
+        pg.screenshot(path=os.path.join(out, "plate-2c-add.jpg"), quality=80)
+        pg.click("#s_hm button[data-h='0']")
+        pg.wait_for_function("PLATE.objects.length === 3", timeout=10000)
+        names = pg.evaluate("PLATE.objects.map(o => o.userData.name)")
+        check("a model from Home Mind's Files opens on the plate", "Cable clip.stl" in names, names)
+        pg.evaluate("PLATE.undo()")
+        pg.wait_for_timeout(200)
+        n = pg.evaluate("PLATE.objects.length")
+        check("undo takes it off again", n == 2, n)
         top0 = pg.evaluate("document.querySelector('#stage').getBoundingClientRect().top")
         pg.evaluate("document.querySelector('#main').scrollTop = 99999")
         pg.wait_for_timeout(300)
@@ -314,6 +342,29 @@ def main(slicer, out):
         pg.goto(ORIGIN + "plate")
         pg.wait_for_function("window.PLATE && PLATE.objects.length === 2", timeout=30000)
         check("the plate is kept between visits", True)
+        # the Bambu Lab A1: picked under Presets, it slices for its own bed and downloads the G-code instead of sending
+        pg.wait_for_function("PLATE.state().SET.machine", timeout=60000)
+        pg.click("#pr_printer")
+        pg.wait_for_selector("#sheet:not(.hide)")
+        pg.wait_for_timeout(300)
+        pg.screenshot(path=os.path.join(out, "plate-10-printers.jpg"), quality=80)
+        pg.click("#sheet button.item:has-text('Bambu Lab A1 · 0.4')")
+        pg.wait_for_timeout(500)
+        st = pg.evaluate("PLATE.state()")
+        check("the A1 is picked, with its 256 mm bed", st["SET"]["machine"] == "Bambu Lab A1 0.4 nozzle" and
+              255 <= st["BED"][2] - st["BED"][0] <= 257, (st["SET"]["machine"], st["BED"]))
+        check("the A1 has four filament slots (AMS lite)", len(st["SET"]["fils"]) == 4, st["SET"]["fils"])
+        pg.evaluate("PLATE.arrange()")
+        state["jobs"].pop("p1", None)
+        pg.evaluate("PLATE.slice()")
+        pg.wait_for_function("PLATE.state().GC", timeout=20 * 60000)
+        check("an A1 plate slices with the A1's own profile", state["posted"][0].get("machine") == "Bambu Lab A1 0.4 nozzle",
+              state["posted"][0])
+        txt = pg.inner_text("#go")
+        check("after slicing for the A1 the button downloads the G-code, nothing is sent", txt == "Download G-code", txt)
+        pg.evaluate("PLATE.tab('device')")
+        pg.wait_for_timeout(400)
+        pg.screenshot(path=os.path.join(out, "plate-11-a1-device.jpg"), quality=80)
         ctx.close()
         # dark mode, as a phone set to dark shows it
         ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True,

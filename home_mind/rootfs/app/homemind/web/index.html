@@ -165,6 +165,7 @@
   .ht .trend { width:100%; height:34px; display:block } .ht .trend path { fill:none; stroke:var(--acc); stroke-width:1.6; stroke-linejoin:round; stroke-linecap:round }
   .ht input[type=time] { width:100%; min-height:38px; font-size:18px }
   .ht-pick { margin-top:12px; border-top:1px solid var(--line); padding-top:12px } .ht-pick .r { display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); font-size:13px } .ht-pick .r span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  .pr-full-frame { width:100%; height:calc(100dvh - 120px - var(--sa-top, 0px) - var(--sa-bottom, 0px)); min-height:360px; border:0; border-radius:14px; background:#222 }
   .he-frame { width:100%; height:75vh; border:0; border-radius:14px; background:var(--card) }
   .hc-plugs { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px 6px } .hc-plugs button { display:flex; flex-direction:column; align-items:center; gap:4px; background:none; border:0; color:var(--ink); font:inherit; cursor:pointer; padding:0 }
   .hc-plugs .pring { width:52px; height:52px; border-radius:99px; display:flex; align-items:center; justify-content:center; background:var(--card2); color:var(--mute); border:1px solid var(--line) }
@@ -570,11 +571,132 @@
   body.solo-print #house .ck-tabs, body.solo-print #ho_sub { display:none } body.solo-house #hs_p { display:none }
   .hm-bar { position:fixed; z-index:30; left:50%; bottom:18px; transform:translateX(-50%); max-width:min(560px, calc(100vw - 24px)); display:flex; gap:12px; align-items:center; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:14px; padding:10px 14px; box-shadow:0 8px 28px rgba(0,0,0,.25); font-size:14px }
   .hm-bar a { font-weight:600; cursor:pointer; color:var(--acc-ink); white-space:nowrap }
+  /* Page redesign (0.69): one header row (Home Assistant's sidebar button, the title, the page's own buttons), tabs as
+     icons, a mic in the bottom-right corner, cards that match Home, and the Files page with folder cards, a file sheet,
+     a Trash zone while dragging and folders that open in a window. */
+  :root { --fl-folder:#e7b96a; --pg-r:22px }
+  @media (prefers-color-scheme: light) { :root { --acc:#3f62bf; --acc-ink:#2f55b4; --bg:#f3f5f8; --line:#e2e4e7; --mem-bg:#eaf1fc; --mem-line:#ccd9f9 } }
+  .ck-head, .ft-head { flex-direction:column; align-items:stretch; flex-wrap:nowrap; gap:12px; margin-bottom:14px }
+  .pg-top { display:flex; align-items:center; gap:12px; min-width:0 }
+  .pg-t { flex:1; min-width:0; display:flex; flex-direction:column }
+  .pg-t h1 { margin:0; font:800 28px/1.1 var(--head); letter-spacing:-.02em } .pg-t .ck-sub { font-size:13px }
+  .pg-t .ft-streak { align-self:flex-start; margin-top:4px }
+  .pg-ib { flex:none; width:44px; height:44px; padding:0; border-radius:14px; border:1px solid var(--line); background:var(--card); color:var(--ink); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; font:inherit }
+  .pg-ib:hover { background:var(--card2) }
+  .pg-menu { display:none } body.own-head .pg-menu { display:inline-flex }
+  .ck-tabs.pg-tabs, .ft-tabs.pg-tabs { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:4px; padding:4px; border-radius:16px; background:var(--card); border:1px solid var(--line); width:100% }
+  .pg-tabs button { position:relative; min-height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center; gap:8px; padding:0 8px; font-size:13px }
+  .pg-tabs button svg { flex:none }
+  .pg-tabs .tl { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .pg-tabs .badge { position:absolute; top:4px; right:6px; margin:0 !important }
+  @media (max-width: 860px) { .pg-tabs .tl { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap } }
+  @media (min-width: 861px) { .pg-tabs { max-width:760px } }
+  .ck-card, .ft-card { border-radius:var(--pg-r) } .card { border-radius:var(--pg-r) }
+  @media (max-width: 860px) { .ck-card, .ft-card { padding:16px } }
+  .sw-on, #ft_sync, #ps_on { appearance:none; -webkit-appearance:none; flex:none; width:46px; height:28px; min-height:0; padding:0; margin:0; border:0; border-radius:14px; background:var(--line); position:relative; cursor:pointer; transition:background .15s }
+  .sw-on::after, #ft_sync::after, #ps_on::after { content:''; position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.2); transition:left .15s }
+  .sw-on:checked, #ft_sync:checked, #ps_on:checked { background:var(--acc) } .sw-on:checked::after, #ft_sync:checked::after, #ps_on:checked::after { left:21px }
+  /* the mic: bottom-right on every page but Home (Home has its own in the ask bar); it opens the ask bar as a sheet */
+  .ask-fab { position:fixed; z-index:30; right:calc(16px + var(--sa-right)); bottom:calc(22px + var(--sa-bottom)); width:62px; height:62px; border-radius:22px; border:0; background:var(--acc); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 10px 24px color-mix(in srgb, var(--acc) 40%, transparent) }
+  @media (max-width: 860px) { body:not(.solo) .ask-fab { bottom:calc(76px + var(--sa-bottom)) } }
+  body.fl-dragging .ask-fab, body.wall .ask-fab, body.kiosk .ask-fab { display:none }
+  body.solo main { padding-bottom:calc(104px + var(--sa-bottom)) }
+  .ask-sheet { position:fixed; z-index:42; left:0; right:0; bottom:0; max-width:640px; margin:0 auto; max-height:85vh; overflow:auto; background:var(--bg); border-radius:28px 28px 0 0; padding:12px 14px calc(18px + var(--sa-bottom)); box-shadow:0 -12px 40px rgba(0,0,0,.2) }
+  .ask-top { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px } .ask-top b { font:700 17px var(--head) }
+  @media (min-width: 861px) { .ask-sheet { bottom:24px; border-radius:28px } }
+  .pg-pop { position:fixed; z-index:45; min-width:190px; padding:6px; border-radius:16px; background:var(--card); border:1px solid var(--line); box-shadow:0 14px 36px rgba(0,0,0,.18); display:flex; flex-direction:column }
+  .pg-pop button { min-height:44px; padding:0 14px; border:0; border-radius:10px; background:none; color:var(--ink); font:inherit; font-size:15px; text-align:left; cursor:pointer } .pg-pop button:hover { background:var(--card2) }
+  /* Files */
+  .fl-search { display:flex; align-items:center; gap:10px; min-height:52px; padding:0 16px; border-radius:var(--pg-r); background:var(--card); border:2px solid var(--mem-line); color:var(--mute) }
+  .fl-search input { flex:1; min-width:0; border:0; background:transparent; padding:0; font-size:16px; outline:none; color:var(--ink) }
+  .fl-store { display:flex; align-items:center; gap:16px; margin-top:14px; padding:16px 18px; border-radius:var(--pg-r); background:var(--mem-bg); border:1px solid var(--mem-line) }
+  .fl-store > div:first-child { flex:1; display:flex; flex-direction:column } .fl-store span { font-size:13px; font-weight:700; color:var(--acc-ink) }
+  .fl-store b { font:800 28px/1.15 var(--head); letter-spacing:-.02em }
+  .fl-ring { flex:none; width:58px; height:58px; border-radius:50%; border:6px solid var(--mem-line); border-top-color:var(--acc); display:grid; place-items:center; text-align:center } .fl-ring span { font-size:10px; line-height:1.1; color:var(--acc-ink) }
+  .fl-h { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:20px 0 10px } .fl-h h2 { margin:0; font-size:17px }
+  .fl-h button.soft { min-height:36px; padding:0 12px; border-radius:12px; font-size:13px; font-weight:600; color:var(--acc-ink); background:var(--card) }
+  .fl-folders { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:12px }
+  .fl-fold { display:flex; flex-direction:column; align-items:flex-start; gap:8px; min-height:108px; padding:16px; border-radius:var(--pg-r); border:1px solid var(--food-line); background:var(--food-bg); color:var(--food-ink); font:inherit; text-align:left; cursor:pointer; min-width:0 }
+  .fl-fold b { font-size:15px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .fl-fold small { color:var(--mute); font-size:12px }
+  .fl-over { outline:3px solid var(--acc) !important; outline-offset:2px }
+  .fl-card { padding:2px 14px !important }
+  #files .fl-row { gap:12px; padding:10px 0; border-bottom:1px solid var(--line) } #files .fl-row:last-child { border-bottom:0 }
+  #files .fl-row[data-id] { cursor:grab; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none }
+  #files .fl-row:focus-visible { outline:2px solid var(--acc); outline-offset:2px; border-radius:12px }
+  #files .fl-ic { width:44px; height:44px; border-radius:14px; font-size:10px; font-weight:800 } #files .fl-ic img { width:44px; height:44px }
+  .fl-ic.t-food { background:var(--food-bg); color:var(--food-ink) } .fl-ic.t-house { background:var(--house-bg); color:var(--house-ink) } .fl-ic.t-mem { background:var(--mem-bg); color:var(--acc-ink) }
+  #files .fl-main b { font-size:15px } #files .fl-main small { font-size:13px }
+  .fl-dots { border:0; background:transparent }
+  .fl-drop { display:flex; align-items:center; gap:12px; width:100%; margin-top:14px; padding:14px 16px; border:2px dashed var(--mem-line); border-radius:var(--pg-r); background:var(--card); color:var(--ink); font:inherit; text-align:left; cursor:pointer }
+  .fl-drop b { display:block; font-size:15px } .fl-drop small { color:var(--mute); font-size:13px } .fl-drop.on { border-color:var(--acc); background:var(--mem-bg) }
+  .fl-drop-i { flex:none; width:40px; height:40px; border-radius:14px; background:var(--mem-bg); color:var(--acc-ink); display:grid; place-items:center }
+  .fl-out { margin-top:8px; font-size:13px } .fl-out:empty { display:none }
+  .fl-scrim { position:fixed; inset:0; z-index:40; background:rgba(12,14,20,.42) }
+  .fl-win { position:fixed; z-index:41; top:calc(12px + var(--sa-top)); left:8px; right:8px; bottom:calc(8px + var(--sa-bottom)); max-width:760px; margin:0 auto; padding:12px 16px 16px; border-radius:28px; background:var(--card); border:1px solid var(--line); display:flex; flex-direction:column; box-shadow:0 20px 50px rgba(0,0,0,.2) }
+  .fl-win.hide, .fl-sheet.hide, .fl-scrim.hide { display:none }
+  .fl-win-h { display:flex; align-items:center; gap:10px } .fl-win-h .pg-ib { background:var(--card2); border-color:transparent }
+  .fl-win-h h2 { margin:0; font:800 20px/1.2 var(--head); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  .fl-win-i { display:flex } .fl-win-i.hide { display:none }
+  .fl-win .fl-crumb button { padding:0 2px; font-size:13px }
+  .fl-win-b { flex:1; overflow:auto; margin-top:6px; overscroll-behavior:contain }
+  .fl-lbl { font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--mute); padding:14px 0 6px }
+  .fl-frow { width:100%; background:none; border:0; border-bottom:1px solid var(--line) !important; font:inherit; color:var(--ink); text-align:left; cursor:pointer; display:flex; align-items:center }
+  .fl-win-add { justify-content:center; color:var(--acc-ink); font-weight:700; margin-top:10px }
+  .fl-sheet { position:fixed; z-index:41; left:0; right:0; bottom:0; max-width:520px; margin:0 auto; padding:10px 20px calc(24px + var(--sa-bottom)); border-radius:28px 28px 0 0; background:var(--card); display:flex; flex-direction:column; gap:16px; box-shadow:0 -12px 40px rgba(0,0,0,.2) }
+  @media (min-width: 861px) { .fl-sheet { bottom:24px; border-radius:28px } }
+  .fl-grab { width:40px; height:5px; border-radius:3px; background:var(--line); align-self:center }
+  .fl-sh-top { display:flex; align-items:center; gap:14px } .fl-sh-top .fl-ic { width:56px !important; height:56px !important; border-radius:16px !important }
+  .fl-sh-top b { font-size:19px !important; white-space:normal !important }
+  .fl-open { display:flex; align-items:center; background:var(--acc); color:#fff !important; font-weight:700; justify-content:center; min-height:54px; border-radius:18px !important; font-size:16px; text-decoration:none }
+  .fl-acts { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px }
+  .fl-act { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; min-height:84px; border:0; border-radius:18px; background:var(--card2); color:var(--ink); font:600 13px Inter,system-ui,sans-serif; text-decoration:none; text-align:center; cursor:pointer; padding:6px }
+  .fl-tz { position:fixed; z-index:50; left:0; right:0; bottom:0; height:calc(128px + var(--sa-bottom)); padding-bottom:var(--sa-bottom); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; border-radius:32px 32px 0 0; background:color-mix(in srgb, var(--bad) 12%, var(--card)); border-top:2px solid color-mix(in srgb, var(--bad) 40%, var(--line)); color:var(--bad); font-size:16px; transform:translateY(110%); transition:transform .18s ease; pointer-events:none }
+  body.fl-dragging .fl-tz { transform:none; pointer-events:auto }
+  .fl-tz.fl-over { outline:none !important; background:color-mix(in srgb, var(--bad) 24%, var(--card)) }
+  .fl-tz-i { width:52px; height:52px; border-radius:50%; background:var(--bad); color:#fff; display:grid; place-items:center; transition:transform .12s } .fl-tz.fl-over .fl-tz-i { transform:scale(1.12) }
+  .fl-ghost { position:fixed; z-index:60; pointer-events:none; transform:translate(-30%, -130%) rotate(-4deg); display:flex; align-items:center; gap:10px; max-width:260px; padding:10px 14px; border-radius:18px; background:var(--card); border:1px solid var(--line); box-shadow:0 18px 40px rgba(0,0,0,.28) }
+  .fl-ghost b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .fl-ghost.hide { display:none }
+  body.fl-dragging { -webkit-user-select:none; user-select:none }
+  /* Fitness */
+  .ft-qlog { max-width:none; flex:none; padding:4px 4px 4px 14px; border-radius:var(--pg-r); background:var(--card); border:2px solid var(--mem-line) }
+  .ft-qlog input { border:0; background:transparent; min-height:42px; font-size:15px; padding:0 }
+  .ft-qlog button { min-height:42px; padding:0 18px; border-radius:16px; font-size:15px }
+  .ft-pills { grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px }
+  @media (min-width: 921px) { .ft-pills { grid-template-columns:repeat(5, minmax(0,1fr)) } }
+  @media (max-width: 920px) { .ft-pills > :first-child { grid-column:1 / -1; background:var(--house-bg); border-color:var(--house-line) } }
+  .ft-pill { border:0; border-radius:16px; padding:12px 14px; background:var(--card2) } .ft-pill .pt { font-size:13px } .ft-pill b { font-size:20px }
+  .ft-days { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; gap:8px; padding-bottom:2px } .ft-days::-webkit-scrollbar { display:none }
+  .ft-days button { flex:none; min-height:38px; padding:0 14px; border-radius:19px; font-size:14px; background:var(--card) }
+  .ft-timer { padding:8px 10px; border-radius:16px; gap:8px; background:var(--card2); border:0 } .ft-timer b { font:800 18px var(--head); min-width:58px }
+  .ft-timer button { min-height:36px; padding:0 9px; border-radius:12px; font-size:13px }
+  .ft-ex { background:none; border:0; border-top:1px solid var(--line); border-radius:0; padding:12px 0; margin:0; font-size:14px; gap:10px }
+  .ft-ex input[type=checkbox] { width:24px; height:24px }
+  .ft-ex-in input { width:48px; min-height:40px; font-size:15px; font-weight:700; border-radius:12px }
+  .ft-tag { border:0; border-radius:11px; padding:2px 8px; font-size:12px; background:var(--card2) }
+  .ft-tag.rec { background:var(--house-bg); color:var(--house-ink) }
+  /* Food */
+  .ml-nav button { min-height:40px; min-width:44px; border-radius:12px; font-size:14px }
+  .ml-nav input[type=date] { min-height:40px; border-radius:12px; font-size:14px; font-weight:600 }
+  .ml-tot { display:grid; grid-template-columns:repeat(auto-fill, minmax(58px, 1fr)); gap:6px }
+  .ml-chip { flex-direction:column; justify-content:center; gap:0; padding:8px 4px; border-radius:14px; text-align:center; font-size:11px; color:var(--mute); border-color:var(--food-line) }
+  .ml-chip b { font-size:16px; color:var(--ink) }
+  .ml-add input:not([type=time]) { min-height:44px; font-size:15px; border-radius:14px } .ml-add input[type=time] { min-height:44px; border-radius:14px }
+  .ml-add button { min-height:44px; padding:0 18px; border-radius:14px; font-size:15px }
+  /* Health, House, System */
+  .hrow label:has(#ps_on), label:has(> #ft_sync) { display:inline-flex; align-items:center; gap:8px }
+  #hl_report { line-height:1.7 }
+  .hc-scenes { display:grid !important; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px }
+  #start { background:var(--food-bg); border-color:var(--food-line) }
+  #stats.grid { grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; margin-bottom:0 }
+  @media (min-width: 861px) { #stats.grid { grid-template-columns:repeat(6, minmax(0,1fr)) } }
 </style>
 </head>
 <body>
 <button id="wall_exit" class="go wall-exit hide" onclick="toggleWall(false)">✕ Exit Wall</button>
 <div id="hm_bar" class="hm-bar hide" role="status"></div>
+<button id="ask_fab" class="ask-fab hide" onclick="askOpen()" aria-label="Ask Home Mind" title="Ask"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+<div id="ask_bg" class="fl-scrim hide" onclick="askClose()"></div>
+<div id="ask_sheet" class="ask-sheet hide" role="dialog" aria-modal="true" aria-labelledby="ask_t"><div class="ask-top"><b id="ask_t">Ask Home Mind</b><button class="pg-ib" onclick="askClose()" aria-label="Close" title="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="ask_slot"></div></div>
 <div class="app">
 <nav id="nav" aria-label="Sections">
   <div class="brand"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:var(--acc-ink)"><path d="M3 11l9-7 9 7M5 10v10h14V10M9 15a3 3 0 0 1 6 0"/></svg>Home Mind</div>
@@ -638,16 +760,13 @@
 </section>
 <section id="health" class="hide" style="--tint:var(--health);--tint-on:var(--health-on)">
   <div class="ck-head">
-    <div class="ck-head-l">
-      <h1>Health</h1>
-      <div class="ck-tabs" role="tablist" aria-label="Health views">
+    <div class="pg-top"><button class="pg-ib pg-menu" onclick="hostMenu()" aria-label="Open the sidebar" title="Sidebar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button><div class="pg-t"><h1>Health</h1></div><button class="pg-ib" onclick="sendReport()" aria-label="Send report" title="Send report"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button></div>
+    <div class="ck-tabs pg-tabs" role="tablist" aria-label="Health views">
         <button id="hl_t_pat" class="on" onclick="hlTab('pat')">Patterns</button>
         <button id="hl_t_meds" onclick="hlTab('meds')">Meds &amp; Habits</button>
         <button id="hl_t_logs" onclick="hlTab('logs')">Logs &amp; Sleep</button>
         <button id="hl_t_pb" data-adv onclick="hlTab('pb')">Voice Learning</button>
       </div>
-    </div>
-    <button class="go" style="background:var(--health);color:var(--health-on);min-height:32px;padding:5px 12px;font-size:12px" onclick="sendReport()">Send report</button>
   </div>
   <div id="hl_p_pat" class="ck-col">
     <div class="ck-grid">
@@ -711,18 +830,15 @@
 </section>
 <section id="fitness" class="hide">
   <div class="ft-head">
-    <div class="ft-head-l">
-      <h1>Fitness</h1>
-      <span id="ft_streak" class="ft-streak hide"></span>
-      <div class="ft-tabs" role="tablist" aria-label="Fitness views">
-        <button id="ft_tab_today" class="on" onclick="fitTab('today')">Today</button>
-        <button id="ft_tab_progress" onclick="fitTab('progress')">Progress</button>
-        <button id="ft_tab_goals" onclick="fitTab('goals')">Goals &amp; Review</button>
-      </div>
+    <div class="pg-top"><button class="pg-ib pg-menu" onclick="hostMenu()" aria-label="Open the sidebar" title="Sidebar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button><div class="pg-t"><h1>Fitness</h1><span id="ft_streak" class="ft-streak hide"></span></div></div>
+    <div class="ft-tabs pg-tabs" role="tablist" aria-label="Fitness views">
+      <button id="ft_tab_today" class="on" onclick="fitTab('today')">Today</button>
+      <button id="ft_tab_progress" onclick="fitTab('progress')">Progress</button>
+      <button id="ft_tab_goals" onclick="fitTab('goals')">Goals &amp; Review</button>
     </div>
     <div class="ft-qlog">
       <input id="ft_q" placeholder="Quick log: bench 3x8 @ 165 · weigh 177.2 · ran 3 mi" aria-label="Quick log workout or weigh-in" onkeydown="if (event.key === 'Enter') fitQuickLog()">
-      <button class="go" onclick="fitQuickLog()">+ Log</button>
+      <button class="go" onclick="fitQuickLog()">Log</button>
     </div>
   </div>
   <div id="ft_toast" class="ft-toast hide"></div>
@@ -736,7 +852,7 @@
           <a onclick="fitToggleDrawer()">Why &amp; Context ▾</a>
         </div>
         <label style="display:inline-flex;align-items:center;gap:5px;color:var(--mute);cursor:pointer;font-size:12px">
-          <input id="ft_sync" type="checkbox" style="width:14px;height:14px;min-height:0;padding:0;margin:0" onchange="fitSetPref('sync_adaptive', this.checked)">
+          <input id="ft_sync" type="checkbox" role="switch" onchange="fitSetPref('sync_adaptive', this.checked)">
           <span>Sync Home/Food</span>
         </label>
       </div>
@@ -908,24 +1024,21 @@
 </section>
 <section id="more" class="hide">
   <div class="ck-head">
-    <div class="ck-head-l">
-      <h1>System</h1>
-      <span class="ck-sub" id="mo_sub"></span>
-      <div class="ck-tabs" role="tablist" aria-label="System views">
+    <div class="pg-top"><button class="pg-ib pg-menu" onclick="hostMenu()" aria-label="Open the sidebar" title="Sidebar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button><div class="pg-t"><h1>System</h1><span class="ck-sub" id="mo_sub"></span></div></div>
+    <div class="ck-tabs pg-tabs" role="tablist" aria-label="System views">
         <button id="sy_t_over" class="on" onclick="sysTab('over')">Overview &amp; Persona</button>
         <button id="sy_t_brain" onclick="sysTab('brain')">Brain <b class="badge hide" id="sy_br_rev" style="margin-left:4px;font-size:10px;padding:0 5px;vertical-align:middle"></b></button>
         <button id="sy_t_models" data-adv onclick="sysTab('models')">Models &amp; Training</button>
         <button id="sy_t_tests" data-adv onclick="sysTab('tests')">Tests</button>
         <button id="sy_t_access" onclick="sysTab('access')">Access &amp; Updates</button>
       </div>
-    </div>
   </div>
   <div id="sy_p_over" class="ck-col">
     <div class="ck-card hide" id="start"></div>
     <div class="grid" id="stats" style="margin-bottom:0"></div>
     <div class="ck-grid">
       <div class="ck-col">
-        <div class="ck-card"><div class="hrow"><h2>Persona</h2><label class="mute" style="font-size:12px"><input type="checkbox" id="ps_on" onchange="savePersona()"> On</label></div>
+        <div class="ck-card"><div class="hrow"><h2>Persona</h2><label class="mute" style="font-size:12px"><input type="checkbox" id="ps_on" role="switch" onchange="savePersona()"> On</label></div>
           <div class="mute" style="font-size:12px;margin-bottom:8px">Who answers and how. Facts are checked so plain numbers never change.</div>
           <div class="row" style="flex-wrap:wrap;gap:6px"><label>For <select id="ps_for" onchange="loadPersona()"><option value="">everyone</option></select></label><label id="ps_name_l">Name <input id="ps_name" style="width:104px" onchange="savePersona()"></label>
             <label>Calls you <select id="ps_address" onchange="savePersona()"><option value="name">by name</option><option value="sir">sir</option><option value="madam">madam</option><option value="none">nothing</option></select></label>
@@ -1156,10 +1269,8 @@
 </section>
 <section id="house" class="hide" style="--tint:var(--house);--tint-on:var(--house-on)">
   <div class="ck-head">
-    <div class="ck-head-l">
-      <h1>House</h1>
-      <span class="ck-sub" id="ho_sub">Bedroom</span>
-      <div class="ck-tabs" role="tablist" aria-label="House views">
+    <div class="pg-top"><button class="pg-ib pg-menu" onclick="hostMenu()" aria-label="Open the sidebar" title="Sidebar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button><div class="pg-t"><h1>House</h1><span class="ck-sub" id="ho_sub">Bedroom</span></div></div>
+    <div class="ck-tabs pg-tabs" role="tablist" aria-label="House views">
         <button class="on" id="hs_c" onclick="homeTab('c')">Live Controls</button>
         <button id="hs_u" onclick="homeTab('u')">Upkeep</button>
         <button id="hs_a" data-adv onclick="homeTab('a')">Automations</button>
@@ -1167,7 +1278,6 @@
         <button id="hs_d" onclick="homeTab('d')">Dashboards</button>
         <button id="hs_p" onclick="homeTab('p')">3D Print</button>
       </div>
-    </div>
     <div class="wpill" id="hc_wpill"></div>
   </div>
   <div id="h_controls">
@@ -1224,6 +1334,11 @@
     <iframe class="he-frame" id="he_frame" title="Home Assistant dashboard"></iframe>
   </div>
   <div id="h_print" class="hide">
+    <div id="pr_full" class="hide">
+      <div class="hrow" style="align-items:center;margin-bottom:8px"><button class="soft" onclick="prCloseUi()">‹ 3D Print</button><b style="flex:1;text-align:center">Full slicer</b><button class="soft" onclick="prUiTop()">Full screen</button></div>
+      <iframe class="pr-full-frame" id="pr_full_frame" title="Full slicer" allow="clipboard-read; clipboard-write; fullscreen"></iframe>
+    </div>
+    <div id="pr_main">
     <a class="pr-plate" href="plate" aria-label="Open the plate"><span class="pr-plate-i">▦</span><span><b>Plate</b><span class="mute">Add models, place them and slice, made for a phone</span></span><span aria-hidden="true">›</span></a>
     <div class="ck-grid">
       <div class="ck-card" id="pr_card">
@@ -1234,7 +1349,7 @@
       </div>
       <div class="ck-card">
         <h2>Slice a model</h2>
-        <div class="row"><input type="file" id="pr_file" aria-label="Model file" accept=".stl,.3mf,.obj,.step,.stp,.amf" style="flex:1"></div>
+        <div class="row"><input type="file" id="pr_file" aria-label="Model file" style="flex:1"></div>
         <div class="row"><label class="mute" style="width:70px">Nozzle</label><select id="pr_machine" aria-label="Nozzle" style="flex:1" onchange="prMachine()"></select></div>
         <div class="row"><label class="mute" style="width:70px">Quality</label><select id="pr_process" aria-label="Quality" style="flex:1"></select></div>
         <div id="pr_fils"></div>
@@ -1262,6 +1377,7 @@
         <div class="row"><input id="pr_code" type="password" autocomplete="off" placeholder="Check Code" style="flex:1"></div>
         <div class="row"><button class="go" onclick="prSave()">Save and connect</button><button class="soft" onclick="prForget()">Forget</button><span class="mute" id="pr_cmsg" style="font-size:12px"></span></div>
       </div>
+    </div>
     </div>
   </div>
   <div id="h_upkeep" class="hide">
@@ -1315,17 +1431,14 @@
 </section>
 <section id="pantry" class="hide" style="--tint:var(--food);--tint-on:var(--food-on)">
   <div class="ck-head">
-    <div class="ck-head-l">
-      <h1>Food</h1>
-      <span class="ck-sub" id="pa_sub">Food in the house</span>
-      <div class="ck-tabs" role="tablist" aria-label="Food views">
+    <div class="pg-top"><button class="pg-ib pg-menu" onclick="hostMenu()" aria-label="Open the sidebar" title="Sidebar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button><div class="pg-t"><h1>Food</h1><span class="ck-sub" id="pa_sub">Food in the house</span></div></div>
+    <div class="ck-tabs pg-tabs" role="tablist" aria-label="Food views">
         <button id="fd_t_today" class="on" onclick="foodTab('today')">Today</button>
         <button id="fd_t_plan" onclick="foodTab('plan')">Meal Plan</button>
         <button id="fd_t_recipes" onclick="foodTab('recipes')">Recipes</button>
         <button id="fd_t_pantry" onclick="foodTab('pantry')">Pantry</button>
         <button id="fd_t_rules" data-adv onclick="foodTab('rules')">Rules</button>
       </div>
-    </div>
   </div>
   <div id="fd_p_today">
     <div class="ck-grid">
@@ -1336,7 +1449,7 @@
             <button onclick="mlShift(-1)" aria-label="Previous day">‹</button>
             <input id="ml_date" type="date" aria-label="Meal log date" onchange="mlPickDate(this.value)">
             <button onclick="mlShift(1)" aria-label="Next day">›</button>
-            <button onclick="mlPickDate('')">Today</button>
+            <button id="ml_today" class="hide" onclick="mlPickDate('')">Today</button>
           </div>
         </div>
         <div id="ml_tot" class="ml-tot"></div>
@@ -1454,29 +1567,32 @@
 </section>
 <section id="files" class="hide">
   <div class="ck-head">
-    <div class="ck-head-l"><h1>Files</h1><span class="ck-sub" id="fl_stats"></span></div>
-    <div class="row" style="margin:0"><button class="soft" onclick="flTrash()">Trash</button></div>
+    <div class="pg-top"><button class="pg-ib pg-menu" onclick="hostMenu()" aria-label="Open the sidebar" title="Sidebar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button><div class="pg-t"><h1>Files</h1><span class="ck-sub" id="fl_stats"></span></div><button class="pg-ib" id="fl_more_b" onclick="pgMenu(this, FL_MENU)" aria-label="More" aria-haspopup="menu" title="More"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button></div>
   </div>
   <div class="ck-card" id="fl_sent" style="margin-bottom:10px" hidden></div>
-  <div class="ck-card" style="margin-bottom:10px">
-    <div class="row" style="margin:0"><input id="fl_q" type="search" style="flex:1" placeholder="Search names, folders, notes and what's inside" aria-label="search files" onkeydown="if (event.key === 'Enter') flSearch()"> <button class="go" onclick="flSearch()">Search</button></div>
-  </div>
-  <div class="ck-grid">
-    <div class="ck-card">
-      <div class="fl-bar fl-crumb" id="fl_crumb"></div>
-      <div class="fl-bar" id="fl_folders"></div>
-      <div id="fl_list"><span class="mute">Loading…</span></div>
+  <label class="fl-search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="fl_q" type="search" enterkeyhint="search" placeholder="Search names, folders, notes and what's inside" aria-label="Search files" onkeydown="if (event.key === 'Enter') flSearch()"></label>
+  <div class="fl-store hide" id="fl_store"></div>
+  <div class="fl-h"><h2>Folders</h2><button class="soft" onclick="flMkdir()">+ New folder</button></div>
+  <div class="fl-folders" id="fl_folders"></div>
+  <div class="fl-h"><h2>Recent files</h2></div>
+  <div class="ck-card fl-card" id="fl_list"><span class="mute">Loading…</span></div>
+  <div class="fl-drop" id="fl_drop" role="button" tabindex="0" onclick="flPick()" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); flPick(); }"><span class="fl-drop-i"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg></span><span><b>Add files</b><small id="fl_into_t">Photos, camera or Files</small></span><input type="file" id="fl_file" multiple hidden aria-label="Choose files to add" onchange="flUpload(this.files)"></div>
+  <div id="fl_out" class="mute fl-out" aria-live="polite"></div>
+  <div class="fl-scrim hide" id="fl_scrim" onclick="flWinClose()"></div>
+  <section class="fl-win hide" id="fl_win" role="dialog" aria-modal="true" aria-labelledby="fl_win_t">
+    <div class="fl-win-h">
+      <button class="pg-ib" onclick="flWinBack()" aria-label="Back" title="Back"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <span id="fl_win_i" class="fl-win-i"><svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" fill="var(--fl-folder)"/></svg></span>
+      <div class="pg-t"><h2 id="fl_win_t">Files</h2><div class="ck-sub fl-crumb" id="fl_crumb"></div></div>
+      <button class="pg-ib" onclick="flWinClose()" aria-label="Close" title="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
-    <div class="ck-card">
-      <h2>Add files</h2>
-      <div class="fl-drop" id="fl_drop">Drop files here, or <label style="color:var(--acc-ink);cursor:pointer;text-decoration:underline">choose them<input type="file" id="fl_file" multiple hidden onchange="flUpload(this.files)"></label></div>
-      <div class="row" style="margin-top:8px"><span class="mute">Into</span> <span id="fl_into" style="font-weight:600"></span></div>
-      <div class="row"><input id="fl_note" style="flex:1" placeholder="a note to find them by (optional)" aria-label="note"></div>
-      <div class="row" style="margin-bottom:0"><input id="fl_newdir" style="flex:1" placeholder="new folder name" aria-label="new folder"> <button class="soft" onclick="flMkdir()">New folder</button></div>
-      <div id="fl_out" class="mute" style="margin-top:6px"></div>
-      <p class="mute" style="font-size:12px;margin:10px 0 0">On a phone, choose them opens Photos, the camera or Files. Files dropped in the <span id="fl_root"></span> folder over the network (Samba) show up within five minutes. Ask Home Mind "find my lease" or "send my lease to my phone".</p>
-    </div>
-  </div>
+    <div class="fl-win-b" id="fl_win_b"></div>
+    <button class="fl-drop fl-win-add" id="fl_win_add" onclick="flPick()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><span>Add files to this folder</span></button>
+  </section>
+  <div class="fl-scrim hide" id="fl_sheet_bg" onclick="flSheetClose()"></div>
+  <section class="fl-sheet hide" id="fl_sheet" role="dialog" aria-modal="true" aria-labelledby="fl_sh_t"></section>
+  <div class="fl-tz" id="fl_tz" aria-hidden="true"><span class="fl-tz-i"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></span><b>Trash</b></div>
+  <div class="fl-ghost hide" id="fl_ghost" aria-hidden="true"></div>
 </section>
 </main>
 </div>
@@ -1582,6 +1698,7 @@ function go(t) {
   document.querySelectorAll('main section').forEach(s => s.classList.toggle('hide', s.id !== sec));
   if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
   if (sub) sub[1](); else load(sec);
+  askFab();
 }
 let HL_TAB = 'pat', FD_TAB = 'today', BR_TAB = 'notes', SY_TAB = 'over';
 function hlTab(t) {
@@ -1653,7 +1770,8 @@ const tag = f => { const k = Object.keys(TAGS).find(k => f.startsWith(k)); retur
 async function loadHealth() {
   const p = await api('api/patterns?days=14'), need = 10;
   const fd = p.fog_days ?? p.days.filter(d => d.fog != null).length;
-  $('#hl_days').innerHTML = `${fd}<span style="font-size:15px;color:var(--health-ink)">/${need}</span>`; ring('#hl_ring', fd, need);
+  const goal = fd >= need ? 21 : need;    // unlocks at 10 rated days, reliable at 21
+  $('#hl_days').innerHTML = `${fd}<span style="font-size:15px;color:var(--health-ink)">/${goal}</span>`; ring('#hl_ring', Math.min(fd, goal), goal);
   $('#hl_head').textContent = fd >= 21 ? 'Patterns are reliable now' : fd >= need ? 'Patterns are unlocking' : `Patterns unlock at ${need}`;
   $('#hl_sub').textContent = fd >= 21 ? 'Findings below are tested against chance.' : 'They get reliable around 21 days. One tap a day on the check-in is all it needs.';
   $('#hl_report').textContent = p.report || '';
@@ -3292,6 +3410,7 @@ async function mlLoad(day) {
   const d = ML_DAY || mlTodayIso();
   ML_DAY = d;
   if ($('#ml_date')) $('#ml_date').value = d;
+  if ($('#ml_today')) $('#ml_today').classList.toggle('hide', d === mlTodayIso());   // Today only shows on another day
   const r = await api('api/pantry/meals?day=' + encodeURIComponent(d));
   if (r.error) { $('#ml_msg').textContent = r.error; return; }
   ML_DATA = r;
@@ -4315,14 +4434,35 @@ async function prExports() {
   const ps = (d.files || {}).prints || [];
   $('#pr_exports').innerHTML = ps.length ? '<div class="mute" style="font-size:12px">Exported to Prints</div>' + ps.slice(0, 10).map(f => `<div class="hrow"><span>${esc(f.name)} <span class="mute" style="font-size:11px">${new Date(f.modified * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></span><button class="soft sm" onclick="prSendExport(${jsq(f.name)}, this)">Send to printer</button></div>`).join('') : 'Nothing exported to the Prints folder yet.';
 }
-function prOpenUi() {
+// The full slicer opens inside 3D Print (0.70): the slicer app's ingress address, from Home Assistant, in a frame
+// under 3D Print, so it has no sidebar item of its own. If that address can't be read, it opens as its own page.
+let PRUI = null;
+function prUiTop() {
   const u = (PR.settings || {}).slicer_ui;
   if (!u) return;
   try { window.top.location.href = u; } catch (e) { window.open(u, '_blank'); }
 }
+async function prUiUrl() {
+  if (PRUI) return PRUI;
+  const hass = topHass(), u = (PR.settings || {}).slicer_ui || '', slug = u.split('/').pop();
+  if (!hass || !hass.callWS || !slug) return null;
+  const info = await hass.callWS({ type: 'supervisor/api', endpoint: `/addons/${slug}/info`, method: 'get' }).catch(() => null);
+  const url = info && (info.ingress_url || (info.data && info.data.ingress_url));
+  return (PRUI = url && /^\/api\/hassio_ingress\/[\w-]+\/?$/.test(url) ? url : null);
+}
+async function prOpenUi() {
+  const url = await prUiUrl();
+  if (!url) return prUiTop();
+  const f = $('#pr_full_frame');
+  if (!f.getAttribute('src')) f.src = url;
+  $('#pr_main').classList.add('hide'); $('#pr_full').classList.remove('hide');
+  window.scrollTo(0, 0);
+}
+function prCloseUi() { $('#pr_full').classList.add('hide'); $('#pr_main').classList.remove('hide'); prExports(); }
 async function prToUi() {
   const f = $('#pr_file').files[0];
   if (!f) { $('#pr_umsg').textContent = 'Choose a model file under Slice a model first.'; return; }
+  if (!/\.(stl|3mf|obj|step|stp|amf)$/i.test(f.name)) { $('#pr_umsg').textContent = 'Choose an STL, 3MF, OBJ, STEP or AMF file.'; return; }
   $('#pr_umsg').textContent = 'Saving ' + f.name + '…';
   const j = await jfetch('api/print/slicer/model?' + new URLSearchParams({ name: f.name }), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
   if (j.error) { $('#pr_umsg').textContent = j.error; return; }
@@ -4353,6 +4493,7 @@ function prAddFil() {
 async function prSlice() {
   const f = $('#pr_file').files[0];
   if (!f) { $('#pr_smsg').textContent = 'Choose a model file first.'; return; }
+  if (!/\.(stl|3mf|obj|step|stp|amf)$/i.test(f.name)) { $('#pr_smsg').textContent = 'Choose an STL, 3MF, OBJ, STEP or AMF file.'; return; }
   const q = new URLSearchParams({ name: f.name, machine: $('#pr_machine').value, process: $('#pr_process').value,
     filaments: [...document.querySelectorAll('.pr-fil')].map(s => s.value).join('|'), supports: $('#pr_supports').checked ? '1' : '' });
   const inf = $('#pr_infill').value.trim(); if (inf) q.set('infill', inf.replace('%', ''));
@@ -4810,45 +4951,95 @@ async function rcDel(id) {
   rcLoad();
 }
 
-// ---- Files (0.56): a personal drive ----
-const FL = {folder: '', q: '', open: null, trash: false};
+// ---- Files (0.56, page 0.69): a personal drive. Folders are cards; a folder, a search or the Trash opens in a window
+// over the page; a file's ⋯ opens its actions; dragging a file shows a Trash zone at the bottom and the folders as places
+// to drop it. ----
+const FL = {folder: '', q: '', open: null, trash: false, win: null, stats: null, folders: [], files: {}};
 const flExt = n => { const m = /\.([a-z0-9]{1,5})$/i.exec(n || ''); return m ? m[1] : 'file'; };
+const FL_TINT = {pdf: 'food', doc: 'mem', docx: 'mem', pages: 'food', txt: 'mem', md: 'mem', jpg: 'house', jpeg: 'house',
+                 png: 'house', heic: 'house', gif: 'house', webp: 'house', xls: 'house', xlsx: 'house', csv: 'house'};
 function flIcon(f) {
-  return f.kind === 'image' && /\.(jpe?g|png|gif|webp)$/i.test(f.name) ? `<span class="fl-ic"><img loading="lazy" alt="" src="api/files/${+f.id}/raw"></span>` : `<span class="fl-ic">${esc(flExt(f.name))}</span>`;
+  if (f.kind === 'image' && /\.(jpe?g|png|gif|webp)$/i.test(f.name)) return `<span class="fl-ic"><img loading="lazy" alt="" src="api/files/${+f.id}/raw"></span>`;
+  const x = flExt(f.name).toLowerCase();
+  return `<span class="fl-ic t-${FL_TINT[x] || 'none'}">${esc(x)}</span>`;
 }
+const flWhen = f => f.added ? new Date(f.added * 1000).toLocaleDateString(undefined, {month: 'short', day: 'numeric', year: 'numeric'}) : '';
 function flRow(f) {
-  const when = f.added ? new Date(f.added * 1000).toLocaleDateString() : '';
-  const where = FL.q && f.folder ? ` · in ${esc(f.folder)}` : '';
-  return `<div class="fl-row${FL.open === f.id ? ' fl-sel' : ''}" id="fl_r_${+f.id}">${flIcon(f)}<div class="fl-main"><b title="${esc(f.name)}">${esc(f.name)}</b><small>${esc(f.size_text || '')} · ${esc(when)}${where}${f.note ? ' · ' + esc(f.note) : ''}</small>${f.snippet ? `<div class="fl-snip">${esc(f.snippet).replace(/\[/g, '<b>').replace(/\]/g, '</b>')}</div>` : ''}</div>`
-    + `<div class="fl-act"><a class="go" style="text-decoration:none;font-size:13px;padding:5px 9px" href="api/files/${+f.id}/raw" target="_blank" rel="noopener">Open</a>`
-    + `<a class="soft" style="text-decoration:none;font-size:13px;padding:5px 9px" href="api/files/${+f.id}/raw?download=1">Download</a>`
-    + `<button class="soft" onclick="flSend(${+f.id}, this)">To phone</button><button class="soft" onclick="flEdit(${+f.id})">Rename / move</button>`
-    + `<button class="soft" style="color:var(--bad)" onclick="flDel(${+f.id}, ${jsq(f.name)})">Delete</button></div></div>`;
+  FL.files[+f.id] = f;
+  const where = (FL.q || FL.win === null) && f.folder ? ` · ${esc(f.folder)}` : '';
+  return `<div class="fl-row${FL.open === f.id ? ' fl-sel' : ''}" id="fl_r_${+f.id}" data-id="${+f.id}" tabindex="0" onkeydown="flRowKey(event, ${+f.id})">${flIcon(f)}`
+    + `<div class="fl-main"><b title="${esc(f.name)}">${esc(f.name)}</b><small>${esc(f.size_text || '')} · ${esc(flWhen(f))}${where}${f.note ? ' · ' + esc(f.note) : ''}</small>`
+    + `${f.snippet ? `<div class="fl-snip">${esc(f.snippet).replace(/\[/g, '<b>').replace(/\]/g, '</b>')}</div>` : ''}</div>`
+    + `<button class="pg-ib fl-dots" onclick="flSheet(${+f.id})" aria-label="Actions for ${esc(f.name)}" aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button></div>`;
 }
+const FL_FOLDER_SVG = n => `<svg width="${n}" height="${n}" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" fill="var(--fl-folder)"/></svg>`;
+const flSubs = folder => FL.folders.filter(f => f.folder && (folder ? f.folder.startsWith(folder + '/') && !f.folder.slice(folder.length + 1).includes('/') : !f.folder.includes('/')));
+const flCount = f => f.files ? `${f.files} file${f.files === 1 ? '' : 's'}` : 'Empty';
 function flCrumb() {
   const parts = FL.folder ? FL.folder.split('/') : [];
   let html = `<button onclick="flGo('')">All files</button>`;
   parts.forEach((p, i) => { html += ` › <button onclick="flGo(${jsq(parts.slice(0, i + 1).join('/'))})">${esc(p)}</button>`; });
-  if (FL.q) html += ` › <span class="mute">search: ${esc(FL.q)}</span> <button onclick="flGo(FL.folder)">clear</button>`;
-  if (FL.trash) html = `<button onclick="flGo('')">All files</button> › <span class="mute">Trash (kept 30 days)</span>`;
+  if (FL.win === 'search') html = `Search in all files`;
+  if (FL.win === 'trash') html = `Kept 30 days`;
   $('#fl_crumb').innerHTML = html;
-  $('#fl_into').textContent = FL.folder || 'All files (top)';
+  $('#fl_into_t').textContent = 'Photos, camera or Files';
 }
 async function flLoad() {
   const done = fresh('files');
-  const r = await api('api/files' + (FL.folder ? '?folder=' + encodeURIComponent(FL.folder) : ''));
+  const [r, rec] = await Promise.all([api('api/files'), api('api/files?recent=1')]);
   if (!done()) return;
   if (r.error) { $('#fl_list').innerHTML = `<span class="bad">${esc(r.error)}</span>`; return; }
-  FL.q = ''; FL.trash = false; flCrumb();
-  const st = r.stats || {};
-  $('#fl_stats').textContent = `${st.files || 0} files · ${st.size_text || '0 bytes'}` + (st.free_text ? ` · ${st.free_text} free` : '');
-  $('#fl_root').textContent = st.root || '';
-  const subs = (r.folders || []).filter(f => FL.folder ? f.folder.startsWith(FL.folder + '/') && !f.folder.slice(FL.folder.length + 1).includes('/') : !f.folder.includes('/'));
-  $('#fl_folders').innerHTML = subs.map(f => `<button class="soft" onclick="flGo(${jsq(f.folder)})">📁 ${esc(f.folder.split('/').pop())}${f.files ? ` <span class="mute">${f.files}</span>` : ''}</button>`).join('');
-  const fs = r.files || [];
-  $('#fl_list').innerHTML = fs.map(flRow).join('') || `<span class="mute">${FL.folder ? 'No files in this folder yet.' : 'No files yet. Add some on the right.'}</span>`;
+  const st = FL.stats = r.stats || {};
+  FL.folders = r.folders || [];
+  $('#fl_stats').textContent = `${st.files || 0} file${st.files === 1 ? '' : 's'} · ${st.size_text || '0 bytes'}`;
+  const store = $('#fl_store');
+  store.classList.toggle('hide', !st.free_text);
+  if (st.free_text) store.innerHTML = `<div><span>Free on the Home Assistant drive</span><b>${esc(st.free_text)}</b></div><div class="fl-ring" title="Home Mind's files"><span>${esc(st.size_text || '0 bytes')}</span></div>`;
+  $('#fl_folders').innerHTML = flSubs('').map(f => `<button class="fl-fold" data-folder="${esc(f.folder)}" onclick="flGo(${jsq(f.folder)})">${FL_FOLDER_SVG(34)}<b>${esc(f.folder)}</b><small>${flCount(f)}</small></button>`).join('')
+    || '<span class="mute">No folders yet.</span>';
+  const fs = (rec && !rec.error && rec.files) || r.files || [];
+  const keep = FL.win; FL.win = null;
+  $('#fl_list').innerHTML = fs.map(flRow).join('') || '<span class="mute">No files yet. Add some below.</span>';
+  FL.win = keep;
   flSent(FL.pick || r.sent); FL.pick = null;
+  if (FL.folder) flWin('folder');
+  else if (FL.open) { const el = $('#fl_r_' + FL.open); if (el && el.scrollIntoView) el.scrollIntoView({block: 'center'}); }
+}
+// the window over the page: a folder (with its folders, then its files), search results, or the Trash
+async function flWin(kind) {
+  FL.win = kind || 'folder';
+  const box = $('#fl_win_b'), done = fresh('flwin');
+  $('#fl_win').classList.remove('hide'); $('#fl_scrim').classList.remove('hide');
+  $('#fl_win_add').classList.toggle('hide', FL.win !== 'folder');
+  $('#fl_win_i').classList.toggle('hide', FL.win !== 'folder');
+  $('#fl_win_t').textContent = FL.win === 'trash' ? 'Trash' : FL.win === 'search' ? `“${FL.q}”` : FL.folder.split('/').pop();
+  flCrumb();
+  box.innerHTML = '<span class="mute">Loading…</span>';
+  if (FL.win === 'trash') {
+    const r = await api('api/files/trash'); if (!done()) return;
+    box.innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>` : ((r.trash || []).map(t => `<div class="fl-row"><span class="fl-ic">${esc(flExt(t.name))}</span><div class="fl-main"><b>${esc(t.name)}</b><small>${esc(t.folder || 'All files')} · ${esc(t.size_text)} · gone in ${+t.gone_in_days} days</small></div><button class="soft" onclick="flRestore(${jsq(t.trash)})">Put back</button></div>`).join('') || '<span class="mute">The trash is empty.</span>');
+    return;
+  }
+  if (FL.win === 'search') {
+    const r = await api('api/files?q=' + encodeURIComponent(FL.q)); if (!done()) return;
+    box.innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>` : ((r.files || []).map(flRow).join('') || '<span class="mute">Nothing matches.</span>');
+    return;
+  }
+  const r = await api('api/files?folder=' + encodeURIComponent(FL.folder)); if (!done()) return;
+  if (r.error) { box.innerHTML = `<span class="bad">${esc(r.error)}</span>`; return; }
+  FL.folders = r.folders || FL.folders;
+  const subs = flSubs(FL.folder);
+  box.innerHTML = (subs.length ? '<div class="fl-lbl">Folders</div>' + subs.map(f => `<button class="fl-row fl-frow" data-folder="${esc(f.folder)}" onclick="flGo(${jsq(f.folder)})">${FL_FOLDER_SVG(40)}<span class="fl-main"><b>${esc(f.folder.split('/').pop())}</b><small>${flCount(f)}</small></span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>`).join('') : '')
+    + '<div class="fl-lbl">Files</div>' + ((r.files || []).map(flRow).join('') || '<span class="mute">No files in this folder yet.</span>');
   if (FL.open) { const el = $('#fl_r_' + FL.open); if (el && el.scrollIntoView) el.scrollIntoView({block: 'center'}); }
+}
+function flWinClose() {
+  FL.win = null; FL.folder = ''; FL.q = ''; FL.open = null;
+  $('#fl_win').classList.add('hide'); $('#fl_scrim').classList.add('hide');
+}
+function flWinBack() {
+  if (FL.win === 'folder' && FL.folder.includes('/')) return flGo(FL.folder.split('/').slice(0, -1).join('/'));
+  flWinClose();
 }
 function flSent(s) {
   const box = $('#fl_sent');
@@ -4857,34 +5048,34 @@ function flSent(s) {
   box.hidden = !fresh15;
   if (fresh15) box.innerHTML = `${s.picked ? 'Here it is' : 'Sent to your phone'}: <b>${esc(s.name)}</b> <a class="go" style="text-decoration:none;font-size:13px;padding:5px 9px" href="api/files/${+s.id}/raw" target="_blank" rel="noopener">Open</a>`;
 }
-function flGo(folder) { FL.folder = folder || ''; FL.open = null; flLoad(); }
-async function flSearch() {
+function flGo(folder) { FL.folder = folder || ''; FL.open = null; FL.q = ''; if (FL.folder) flWin('folder'); else flWinClose(); }
+function flSearch() {
   const q = $('#fl_q').value.trim();
-  if (!q) return flGo(FL.folder);
-  const done = fresh('files');
-  const r = await api('api/files?q=' + encodeURIComponent(q));
-  if (!done()) return;
-  FL.q = q; FL.trash = false; flCrumb(); $('#fl_folders').innerHTML = '';
-  $('#fl_list').innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>` : ((r.files || []).map(flRow).join('') || '<span class="mute">Nothing matches.</span>');
+  if (!q) return;
+  FL.q = q; FL.folder = ''; flWin('search');
 }
+function flTrash() { FL.folder = ''; FL.q = ''; flWin('trash'); }
+function flPick() { $('#fl_file').click(); }
 async function flUpload(files) {
   if (!files || !files.length) return;
+  const into = FL.win === 'folder' ? FL.folder : '';
   const fd = new FormData();
-  fd.append('folder', FL.folder); fd.append('note', $('#fl_note').value.trim());
+  fd.append('folder', into); fd.append('note', '');
   let total = 0; for (const f of files) { fd.append('file', f, f.name); total += f.size || 0; }
   $('#fl_out').textContent = `Uploading ${files.length} file${files.length === 1 ? '' : 's'} (${Math.round(total / 1048576 * 10) / 10} MB)…`;
   const r = await jfetch('api/files', {method: 'POST', body: fd});
   if (r.error) { $('#fl_out').textContent = r.error; return; }
   const bad = (r || []).filter(x => x.error), ok = (r || []).filter(x => !x.error);
   $('#fl_out').textContent = `Added ${ok.length}` + (ok.some(x => x.already) ? ' (some were already here)' : '') + (bad.length ? `. Couldn't add: ${bad.map(x => x.name + ' (' + x.error + ')').join(', ')}` : '.');
-  $('#fl_note').value = ''; $('#fl_file').value = '';
+  $('#fl_file').value = '';
   flLoad();
 }
 async function flMkdir() {
-  const n = $('#fl_newdir').value.trim(); if (!n) return;
-  const r = await api('api/files/folder', {folder: (FL.folder ? FL.folder + '/' : '') + n});
+  const base = FL.win === 'folder' ? FL.folder : '';
+  const n = (prompt(base ? `New folder in ${base}:` : 'New folder name:') || '').trim(); if (!n) return;
+  const r = await api('api/files/folder', {folder: (base ? base + '/' : '') + n});
   if (r.error) { $('#fl_out').textContent = r.error; return; }
-  $('#fl_newdir').value = ''; flGo(r.folder);
+  FL.folder = r.folder; flLoad();
 }
 async function flSend(id, b) {
   b.disabled = true; b.textContent = 'Sending…';
@@ -4892,36 +5083,122 @@ async function flSend(id, b) {
   b.textContent = r.error ? r.error : r.sent ? 'Sent ✓' : (r.answer || 'Not sent');
 }
 async function flEdit(id) {
+  flSheetClose();
   const r0 = await api('api/files/' + (+id)); if (r0.error) return;
   const name = prompt('Name:', r0.name); if (name === null) return;
   const folder = prompt('Folder (blank for the top; use / for a folder inside a folder):', r0.folder || ''); if (folder === null) return;
   const note = prompt('Note to find it by:', r0.note || ''); if (note === null) return;
   const r = await api('api/files/' + (+id), {name, folder, note});
   if (r.error) { $('#fl_out').textContent = r.error; return; }
-  FL.open = r.id; FL.folder = r.folder || ''; flLoad();
+  FL.open = r.id; if (FL.win === 'folder') FL.folder = r.folder || ''; flLoad();
 }
+// to the trash (kept 30 days) without asking first: the bar at the bottom puts it back
 async function flDel(id, name) {
-  if (!confirm(`Move ${name} to the trash? It's kept for 30 days.`)) return;
   const r = await jfetch('api/files/' + (+id), {method: 'DELETE'});
   if (r.error) { $('#fl_out').textContent = r.error; return; }
+  FL.undo = r.trash || null;
+  hmBar(`<span style="flex:1">${esc(name || 'The file')} is in the Trash.</span>${r.trash ? '<a onclick="flUndo()">Undo</a>' : ''}<a onclick="hmBar(\'\')">OK</a>`);
   flLoad();
 }
-async function flTrash() {
-  const r = await api('api/files/trash');
-  FL.trash = true; FL.q = ''; flCrumb(); $('#fl_folders').innerHTML = '';
-  $('#fl_list').innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>` : ((r.trash || []).map(t => `<div class="fl-row"><span class="fl-ic">${esc(flExt(t.name))}</span><div class="fl-main"><b>${esc(t.name)}</b><small>${esc(t.folder || 'top')} · ${esc(t.size_text)} · gone in ${+t.gone_in_days} days</small></div><div class="fl-act"><button class="soft" onclick="flRestore(${jsq(t.trash)})">Put back</button></div></div>`).join('') || '<span class="mute">The trash is empty.</span>');
+async function flUndo() { const t = FL.undo; FL.undo = null; hmBar(''); if (t) await flRestore(t); }
+async function flMove(id, folder) {
+  const f = FL.files[+id];
+  if (f && (f.folder || '') === folder) return;
+  const r = await api('api/files/' + (+id), {folder});
+  if (r.error) { $('#fl_out').textContent = r.error; return; }
+  $('#fl_out').textContent = `Moved ${r.name || 'it'} to ${folder || 'All files'}.`;
+  flLoad();
 }
 async function flRestore(t) {
   const r = await api('api/files/trash', {trash: t});
   if (r.error) { $('#fl_out').textContent = r.error; return; }
-  FL.open = r.id; FL.folder = r.folder || ''; flLoad();
+  FL.open = r.id; FL.folder = r.folder || ''; if (!FL.folder) flWinClose(); flLoad();
 }
+// a file's actions, as a sheet from the bottom (a small window on a wide screen)
+function flSheet(id) {
+  const f = FL.files[+id]; if (!f) return;
+  const box = $('#fl_sheet');
+  box.innerHTML = `<div class="fl-grab" aria-hidden="true"></div><div class="fl-sh-top">${flIcon(f)}<div class="fl-main"><b id="fl_sh_t">${esc(f.name)}</b><small>${esc(f.size_text || '')} · ${esc(flWhen(f))}${f.folder ? ' · ' + esc(f.folder) : ''}</small></div></div>`
+    + `<a class="go fl-open" href="api/files/${+f.id}/raw" target="_blank" rel="noopener" onclick="flSheetClose()">Open</a>`
+    + `<div class="fl-acts"><a class="fl-act" href="api/files/${+f.id}/raw?download=1" onclick="flSheetClose()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Download</a>`
+    + `<button class="fl-act" onclick="flSend(${+f.id}, this)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>To phone</button>`
+    + `<button class="fl-act" onclick="flEdit(${+f.id})"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>Rename / move</button></div>`;
+  box.classList.remove('hide'); $('#fl_sheet_bg').classList.remove('hide');
+  const o = box.querySelector && box.querySelector('.fl-open'); if (o && o.focus) o.focus();
+}
+function flSheetClose() { $('#fl_sheet').classList.add('hide'); $('#fl_sheet_bg').classList.add('hide'); }
+// keyboard: Delete or Backspace on a file sends it to the Trash (with Undo), the same as dragging it there
+function flRowKey(e, id) {
+  if (e.target !== e.currentTarget) return;
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); const f = FL.files[+id]; flDel(id, f && f.name); }
+  if (e.key === 'Enter') flSheet(id);
+}
+// Dragging a file: a mouse drags after a small move, a finger after a short press. While it moves, the Trash zone
+// shows at the bottom and folders light up; letting go over one moves the file there.
 (function () {
-  const d = document.getElementById && document.getElementById('fl_drop'); if (!d || !d.addEventListener) return;
-  d.addEventListener('dragover', e => { e.preventDefault(); d.classList.add('on'); });
-  d.addEventListener('dragleave', () => d.classList.remove('on'));
-  d.addEventListener('drop', e => { e.preventDefault(); d.classList.remove('on'); flUpload(e.dataTransfer.files); });
+  if (!document.addEventListener) return;
+  const D = {id: null, t: null, x: 0, y: 0, on: false, over: null};
+  const target = (x, y) => {
+    const el = document.elementFromPoint && document.elementFromPoint(x, y);
+    if (!el || !el.closest) return null;
+    if (el.closest('#fl_tz')) return {trash: true, el: $('#fl_tz')};
+    const fo = el.closest('[data-folder]'); return fo ? {folder: fo.dataset.folder, el: fo} : null;
+  };
+  const start = (x, y) => {
+    const f = FL.files[+D.id]; if (!f) return;
+    D.on = true; document.body.classList.add('fl-dragging');
+    const g = $('#fl_ghost'); g.innerHTML = flIcon(f) + `<b>${esc(f.name)}</b>`; g.classList.remove('hide');
+    move(x, y);
+    if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) {}
+  };
+  const move = (x, y) => {
+    const g = $('#fl_ghost'); g.style.left = x + 'px'; g.style.top = y + 'px';
+    const t = target(x, y), el = t && t.el;
+    if (D.over && D.over !== el) D.over.classList.remove('fl-over');
+    if (el) el.classList.add('fl-over'); D.over = el;
+  };
+  const end = (x, y) => {
+    clearTimeout(D.t);
+    if (D.on) {
+      const t = target(x, y), f = FL.files[+D.id];
+      if (t && t.trash) flDel(D.id, f && f.name); else if (t && t.folder != null) flMove(D.id, t.folder);
+      if (D.over) D.over.classList.remove('fl-over');
+      $('#fl_ghost').classList.add('hide'); document.body.classList.remove('fl-dragging');
+      D.block = Date.now();
+    }
+    D.id = null; D.on = false; D.over = null;
+  };
+  const rowOf = e => e.target && e.target.closest && !e.target.closest('button, a, input') && e.target.closest('#files .fl-row[data-id]');
+  document.addEventListener('mousedown', e => { const r = rowOf(e); if (!r || e.button) return; D.id = r.dataset.id; D.x = e.clientX; D.y = e.clientY; });
+  document.addEventListener('mousemove', e => {
+    if (D.id == null) return;
+    if (!D.on && Math.hypot(e.clientX - D.x, e.clientY - D.y) > 6) start(e.clientX, e.clientY);
+    if (D.on) { e.preventDefault(); move(e.clientX, e.clientY); }
+  });
+  document.addEventListener('mouseup', e => { if (D.id != null) end(e.clientX, e.clientY); });
+  document.addEventListener('touchstart', e => {
+    const r = rowOf(e); if (!r || e.touches.length !== 1) return;
+    const t = e.touches[0]; D.id = r.dataset.id; D.x = t.clientX; D.y = t.clientY;
+    D.t = setTimeout(() => { if (D.id != null) start(D.x, D.y); }, 380);
+  }, {passive: true});
+  document.addEventListener('touchmove', e => {
+    if (D.id == null) return;
+    const t = e.touches[0];
+    if (!D.on) { if (Math.hypot(t.clientX - D.x, t.clientY - D.y) > 8) { clearTimeout(D.t); D.id = null; } return; }
+    e.preventDefault(); D.x = t.clientX; D.y = t.clientY; move(t.clientX, t.clientY);
+  }, {passive: false});
+  document.addEventListener('touchend', () => { if (D.id != null) end(D.x, D.y); });
+  document.addEventListener('touchcancel', () => { clearTimeout(D.t); if (D.on) { $('#fl_ghost').classList.add('hide'); document.body.classList.remove('fl-dragging'); } D.id = null; D.on = false; });
+  document.addEventListener('contextmenu', e => { if (D.on || (e.target && e.target.closest && e.target.closest('#files .fl-row[data-id]') && D.id != null)) e.preventDefault(); });
+  document.addEventListener('click', e => { if (D.block && Date.now() - D.block < 400) { e.preventDefault(); e.stopPropagation(); } }, true);
+  // files from the computer: drop them anywhere on the Files page
+  const pg = document.getElementById && document.getElementById('files'); if (!pg || !pg.addEventListener) return;
+  const d = $('#fl_drop');
+  pg.addEventListener('dragover', e => { if (e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files')) { e.preventDefault(); d.classList.add('on'); } });
+  pg.addEventListener('dragleave', e => { if (e.target === pg || e.target === d) d.classList.remove('on'); });
+  pg.addEventListener('drop', e => { if (!e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); d.classList.remove('on'); flUpload(e.dataTransfer.files); });
 })();
+const FL_MENU = [['Trash', 'flTrash()'], ['New folder', 'flMkdir()'], ['Add files', 'flPick()']];
 async function flOpenFolder(id) {
   const r = await api('api/files/' + (+id)); FL.folder = (r && r.folder) || ''; FL.open = +id; go('files');
 }
@@ -4939,7 +5216,8 @@ async function flOpenId(id) {
 // each showing this app; the app shows the page for the sidebar item it is under, and its own menu steps aside.
 const HOST_PAGES = { home: ['today'], fitness: ['fitness'], food: ['pantry'], health: ['health'], house: ['house', 'c'],
                      print: ['house', 'p'], files: ['files'], system: ['more'] };
-const HOST_ORDER = ['hm-home', 'hm-fitness', 'hm-food', 'hm-health', 'hm-house', 'hm-print', 'hm-slicer', 'hm-files',
+// The full slicer has no item of its own (0.70): it opens inside 3D Print, so hm-slicer stays hidden.
+const HOST_ORDER = ['hm-home', 'hm-fitness', 'hm-food', 'hm-health', 'hm-house', 'hm-print', 'hm-files',
                     'hm-system', 'lovelace'];
 let HOST = null;
 function hostPage() {
@@ -4948,9 +5226,11 @@ function hostPage() {
 }
 function followHost() {
   const p = hostPage();
+  if (p) hostHead();
   if (!p || p === HOST) return;
   HOST = p;
   document.body.classList.add('solo');
+  hostHead();
   Object.keys(HOST_PAGES).forEach(k => document.body.classList.toggle('solo-' + k, k === p));
   const [sec, tab] = HOST_PAGES[p];
   go(sec);
@@ -4968,22 +5248,17 @@ function hostStartPage(hass) {
   let legacy = null; try { legacy = JSON.parse(window.top.localStorage.getItem('defaultPanel') || 'null'); } catch (e) {}
   return (hass.userData && hass.userData.default_panel) || (hass.systemData && hass.systemData.default_panel) || legacy || null;
 }
-// The Slicer's own item (bridge 0.4.1): put it after 3D Print once, for sidebars set up before it existed, and hide
-// the slicer app's own item. Nothing else in the sidebar changes.
-function hostWithSlicer(order, panels) {
-  if (!panels['hm-slicer']) return order;
-  const o = order.filter(k => k !== 'hm-slicer'), at = o.indexOf('hm-print');
-  o.splice(at >= 0 ? at + 1 : Math.max(0, o.indexOf('lovelace')), 0, 'hm-slicer');
-  return o;
-}
+// The slicer lives in 3D Print (0.70): once per person, the Slicer item (bridge 0.4.1) and the slicer app's own item
+// are hidden and leave the order. Nothing else in the sidebar changes.
+function hostWithSlicer(order) { return order.filter(k => k !== 'hm-slicer'); }
 async function hostSlicerItem(hass, mine, cur) {
   const panels = hass.panels;
-  if ((mine && mine.slicer_item) || !panels['hm-slicer']) return;
-  const hid = (cur.hiddenPanels || []).filter(k => k !== 'hm-slicer');
-  Object.keys(panels).filter(k => /home_mind_slicer$/.test(k)).forEach(k => { if (!hid.includes(k)) hid.push(k); });
+  if (mine && mine.slicer_in_print) return;
+  const hid = (cur.hiddenPanels || []).slice();
+  Object.keys(panels).filter(k => k === 'hm-slicer' || /home_mind_slicer$/.test(k)).forEach(k => { if (!hid.includes(k)) hid.push(k); });
   await hass.callWS({ type: 'frontend/set_user_data', key: 'sidebar',
-                      value: Object.assign({}, cur, { panelOrder: hostWithSlicer(cur.panelOrder || [], panels), hiddenPanels: hid }) });
-  await hass.callWS({ type: 'frontend/set_user_data', key: 'home_mind', value: Object.assign({}, mine, { slicer_item: true }) });
+                      value: Object.assign({}, cur, { panelOrder: hostWithSlicer(cur.panelOrder || []), hiddenPanels: hid }) });
+  await hass.callWS({ type: 'frontend/set_user_data', key: 'home_mind', value: Object.assign({}, mine, { slicer_item: true, slicer_in_print: true }) });
 }
 // Each visit, after setup: if the start page is not Home Mind's Home page but is named Home Mind (an older app page,
 // so the sidebar lists Home Mind twice), make Home Mind's Home page the start page, and hide any other item named
@@ -5027,7 +5302,7 @@ async function hostSidebarOnce() {
   const before = await hass.callWS({ type: 'frontend/get_user_data', key: 'sidebar' }).catch(() => null);
   const panels = hass.panels, cur = (before && before.value) || {};
   if (done >= 4) { await hostStartFix(hass, mine.value || {}); return hostSlicerItem(hass, mine.value || {}, cur); }
-  const order = done === 3 && (cur.panelOrder || []).length ? hostWithSlicer(cur.panelOrder, panels)
+  const order = done === 3 && (cur.panelOrder || []).length ? hostWithSlicer(cur.panelOrder)
     : HOST_ORDER.filter(k => panels[k]);
   const keep = new Set(order);
   // set up before (sidebar 1 to 3): keep what was hidden and also hide items added since, like a new dashboard
@@ -5040,7 +5315,7 @@ async function hostSidebarOnce() {
                       value: Object.assign({}, cur, { panelOrder: order, hiddenPanels: [...hidden] }) });
   const start = hostStartPage(hass), value = { sidebar: 4,
     before: done ? (mine.value.before || null) : (before && before.value) || null,
-    start_before: (mine.value && mine.value.start_before) || null, slicer_item: !!panels['hm-slicer'] };
+    start_before: (mine.value && mine.value.start_before) || null, slicer_item: true, slicer_in_print: true };
   if (start && !keep.has(start)) {
     const core = await hass.callWS({ type: 'frontend/get_user_data', key: 'core' }).catch(() => null);
     const c = (core && core.value) || {};
@@ -5064,15 +5339,118 @@ async function hostSidebarUndo() {
   }
   hmBar('<span style="flex:1">The sidebar is back the way it was.</span><a onclick="hmBar(\'\')">OK</a>');
 }
+// ---- Page redesign (0.69): tabs as icons, Home Assistant's sidebar button in the page's own header, a mic in the
+// corner that opens the ask bar as a sheet, and a small ⋯ menu ----
+const TAB_ICONS = {
+  cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="12" cy="15.5" r="1.6" fill="currentColor" stroke="none"/>',
+  chart: '<path d="M4 20h16M5 16l4-5 4 3 6-8"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>',
+  spark: '<path d="M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8zM19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2-2.2-.8 2.2-.8z"/>',
+  pill: '<rect x="3" y="8.5" width="18" height="7" rx="3.5" transform="rotate(-45 12 12)"/><path d="M9.5 9.5l5 5"/>',
+  moon: '<path d="M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z"/>',
+  wave: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>',
+  person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  nodes: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="9" cy="18" r="2.5"/><circle cx="19" cy="18" r="2"/><path d="M8.3 7l7.3.8M7 8.3l1.5 7.3M16.5 10l-5.8 6.2M11.5 18H17"/>',
+  chip: '<path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/>',
+  flask: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3M7.5 14h9"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M18 5l2 2"/>',
+  toggle: '<rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="16" cy="12" r="3" fill="currentColor"/>',
+  wrench: '<path d="M14.5 5.5a4 4 0 0 0-5 5L4 16l4 4 5.5-5.5a4 4 0 0 0 5-5l-2.5 2.5-3-3z"/>',
+  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  gauge: '<path d="M4 18a8 8 0 1 1 16 0M12 18l4-6"/><circle cx="12" cy="18" r="1.5" fill="currentColor"/>',
+  grid: '<path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z"/>',
+  cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5"/>',
+  fork: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-2 1-3 3-3 6v3h3v9"/>',
+  book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7M8 11h5"/>',
+  jar: '<path d="M8 3h8v3H8zM6 6h12l-1 15H7zM9 12h6"/>',
+  sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h10M18 18h2"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>'};
+const TAB_FOR = {ft_tab_today: 'cal', ft_tab_progress: 'chart', ft_tab_goals: 'target', hl_t_pat: 'spark', hl_t_meds: 'pill',
+  hl_t_logs: 'moon', hl_t_pb: 'wave', sy_t_over: 'person', sy_t_brain: 'nodes', sy_t_models: 'chip', sy_t_tests: 'flask',
+  sy_t_access: 'key', hs_c: 'toggle', hs_u: 'wrench', hs_a: 'bolt', hs_s: 'gauge', hs_d: 'grid', hs_p: 'cube',
+  fd_t_today: 'cal', fd_t_plan: 'fork', fd_t_recipes: 'book', fd_t_pantry: 'jar', fd_t_rules: 'sliders'};
+function tabIcons() {
+  Object.keys(TAB_FOR).forEach(id => {
+    const b = document.getElementById && document.getElementById(id);
+    if (!b || !b.querySelector || b.querySelector('.tl')) return;
+    const label = document.createElement('span'); label.className = 'tl';
+    [...b.childNodes].filter(n => n.nodeType === 3).forEach(n => label.append(n));
+    label.textContent = label.textContent.trim();
+    b.title = label.textContent;
+    b.insertAdjacentHTML('afterbegin', `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TAB_ICONS[TAB_FOR[id]]}</svg>`);
+    b.insertBefore(label, b.children[1] || null);
+  });
+}
+// Inside Home Assistant a page has Home Assistant's header above it (its sidebar button and "Home Mind"). The page's
+// own header has the same button with the page's name, so Home Assistant's is hidden; the button asks Home Assistant to
+// open its sidebar. Where the header can't be reached, it stays and the page's button doesn't show.
+const EDGE = {ins: null};
+function hostHead() {
+  if (document.body.classList.contains('own-head')) return;
+  try {
+    const f = window.frameElement, h = f && f.previousElementSibling;
+    if (!h || !h.classList || !h.classList.contains('header')) return;
+    h.style.display = 'none';
+    document.body.classList.add('own-head');
+    if (EDGE.ins) edgeInsets(EDGE.ins);
+  } catch (e) {}
+}
+function hostMenu() {
+  try { const f = window.frameElement; if (f) f.dispatchEvent(new Event('hass-toggle-menu', {bubbles: true, composed: true})); } catch (e) {}
+}
+// the mic in the corner: on every page but Home, it opens the ask bar in a sheet and starts listening
+const ASK = {home: null, next: null};
+function askFab() {
+  const fab = $('#ask_fab'); if (!fab) return;
+  fab.classList.toggle('hide', CUR_SEC === 'today' || !$('#ask_sheet').classList.contains('hide'));
+}
+function askOpen() {
+  const bar = $('#hb_bar'); if (!bar) return;
+  if (!ASK.home) { ASK.home = bar.parentNode; ASK.next = bar.nextSibling; }
+  $('#ask_slot').append(bar);
+  $('#ask_sheet').classList.remove('hide'); $('#ask_bg').classList.remove('hide'); askFab();
+  const q = $('#hb_q'); if (q && q.focus) q.focus();
+  if (!(q && q.value.trim())) hbMic();
+}
+function askClose() {
+  try { if (HB.listening && HB.rec) HB.rec.stop(); } catch (e) {}
+  const bar = $('#hb_bar');
+  if (bar && ASK.home) ASK.home.insertBefore(bar, ASK.next && ASK.next.parentNode === ASK.home ? ASK.next : null);
+  $('#ask_sheet').classList.add('hide'); $('#ask_bg').classList.add('hide'); askFab();
+}
+// a small menu under a ⋯ button: items are [label, function]
+function pgMenu(btn, items) {
+  const old = pgMenu.open; pgMenu.open = null;
+  if (old && old.isConnected) { old.remove(); if (old.dataset.for === btn.id) return; }
+  const m = pgMenu.open = document.createElement('div'); m.className = 'pg-pop'; m.setAttribute('role', 'menu'); m.dataset.for = btn.id || '';
+  items.forEach(([label, fn]) => {
+    const b = document.createElement('button'); b.setAttribute('role', 'menuitem'); b.textContent = label;
+    b.onclick = () => { m.remove(); fn(); }; m.append(b);
+  });
+  document.body.append(m);
+  const r = btn.getBoundingClientRect();
+  m.style.top = (r.bottom + 6) + 'px'; m.style.right = Math.max(8, window.innerWidth - r.right) + 'px';
+  const first = m.querySelector('button'); if (first) first.focus();
+  const close = e => { if (e.type === 'keydown' && e.key !== 'Escape') return; if (e.type === 'click' && (m.contains(e.target) || btn.contains(e.target))) return;
+    m.remove(); document.removeEventListener('click', close, true); document.removeEventListener('keydown', close); };
+  setTimeout(() => { document.addEventListener('click', close, true); document.addEventListener('keydown', close); }, 0);
+}
+tabIcons();
+document.addEventListener && document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!$('#ask_sheet').classList.contains('hide')) return askClose();
+  if (!$('#fl_sheet').classList.contains('hide')) return flSheetClose();
+  if (!$('#fl_win').classList.contains('hide')) return flWinClose();
+});
 let RESUME = null; try { RESUME = JSON.parse(sessionStorage.getItem('hm_resume') || 'null'); sessionStorage.removeItem('hm_resume'); } catch (e) {}
 if (RESUME && RESUME.q && $('#hb_q')) $('#hb_q').value = RESUME.q;
 hbBtn(); loadViewerOpts(); if (RESUME && /^[a-z]+$/.test(RESUME.sec || '') && RESUME.sec !== 'today' && document.getElementById(RESUME.sec)) go(RESUME.sec); else load('today'); setInterval(() => { if (!$('#today').classList.contains('hide') && !document.hidden && !HB.mode && !$('#hb_q').value && !HB.win) hubLoad(); }, 120000);
 if (hostPage()) followHost();
+askFab();
 // Edge to edge: ask Home Assistant's app panel to stop padding this page for the notch and home bar, and take the insets
 // it sends instead. A Home Assistant too old for that keeps its padding unless the frame can be reached (same origin).
 function edgeInsets(ins) {
-  let header = false;
-  try { const f = window.frameElement, h = f && f.previousElementSibling; header = !!(h && h.classList.contains('header')); } catch (e) {}
+  let header = false; EDGE.ins = ins;
+  try { const f = window.frameElement, h = f && f.previousElementSibling; header = !!(h && h.classList.contains('header') && h.style.display !== 'none'); } catch (e) {}
   const r = document.documentElement.style, v = x => /^[0-9.]+px$/.test(String(x || '').trim()) ? String(x).trim() : '0px';
   r.setProperty('--sa-top', header ? '0px' : v(ins.top)); r.setProperty('--sa-right', v(ins.right));
   r.setProperty('--sa-bottom', v(ins.bottom)); r.setProperty('--sa-left', v(ins.left));

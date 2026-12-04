@@ -184,7 +184,7 @@
 <div id="shade" class="hide"></div>
 <div id="sheet" class="hide" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheet_body"></div></div>
 <div id="toast" class="hide" role="status"></div>
-<input type="file" id="file" class="hide" accept=".stl,.3mf,.obj" multiple>
+<input type="file" id="file" class="hide" multiple><!-- no accept: iOS greys out .stl/.3mf it has no type for; parseModel checks the name -->
 
 <script>
 // Inside Home Assistant the app panel can stop padding this page for the notch and home bar and send the sizes
@@ -230,9 +230,11 @@ if (!SET.extra || typeof SET.extra !== 'object') SET.extra = {};
 let PROF = null, PRINTER = {}, HEADS = [];
 const saveSettings = () => localStorage.setItem('hm_plate_settings', JSON.stringify(SET));
 const mach = () => ((PROF && PROF.machines) || []).find(m => m.name === SET.machine) || {};
-const slots = () => Math.max(1, mach().extruders || 4);
+const slots = () => Math.max(1, mach().slots || mach().extruders || 4);
+const sends = () => mach().send !== false;            // Home Mind sends to the Creator; the A1's slices are downloaded
+const heads = () => sends() ? HEADS : [];             // what's loaded in the Creator's heads, not the A1's
 function slotColour(i) {
-  const h = HEADS[i];
+  const h = heads()[i];
   if (h && h.colour) return h.colour;
   return DEFAULT_COLOURS[i % DEFAULT_COLOURS.length];
 }
@@ -452,9 +454,9 @@ $('#file').addEventListener('change', async e => {
   for (const f of fs) { toast(`Opening ${f.name}…`, 60000); await loadFile(f.name, await f.arrayBuffer()); }
   $('#toast').classList.add('hide');
 });
-async function loadSaved(name) {
+async function loadSaved(name, url) {
   closeSheet(); toast(`Opening ${name}…`, 60000);
-  const r = await fetch('api/print/slicer/model/' + encodeURIComponent(name));
+  const r = await fetch(url || 'api/print/slicer/model/' + encodeURIComponent(name));
   if (!r.ok) { let j = {}; try { j = await r.json(); } catch (e) {} toast(j.error || `Couldn't open ${name}`); return; }
   await loadFile(name, await r.arrayBuffer()); $('#toast').classList.add('hide');
 }
@@ -555,7 +557,7 @@ function renderPresets() {
   box.innerHTML = `<button class="row" id="pr_printer"><span class="ic">${ICON.printer}</span><span class="tx"><span class="lab">Printer</span><b>${esc(machName(m))}</b>
       <small>${m.nozzle ? esc(m.nozzle) + ' mm nozzle · ' : ''}${Math.round(b[2] - b[0])} × ${Math.round(b[3] - b[1])} × ${Math.round(HEIGHT)} mm</small></span><span class="edit">EDIT</span></button>`
     + Array.from({ length: slots() }, (_, i) => {
-      const h = HEADS[i], used = objects.some(o => o.userData.fil === i + 1);
+      const h = heads()[i], used = objects.some(o => o.userData.fil === i + 1);
       return `<button class="row" data-slot="${i}">${dotFor(i)}<span class="tx"><span class="lab">Filament ${i + 1}${used ? ' · on the plate' : ''}</span><b>${esc(short(SET.fils[i]) || 'Filament')}</b>
         <small>${h && h.material ? 'Loaded: ' + esc(h.material) : 'What the printer has loaded shows once it\'s connected'}</small></span><span class="edit">EDIT</span></button>`;
     }).join('')
@@ -593,6 +595,16 @@ function renderPreview() {
 }
 function renderDevice() {
   const box = $('#p_device'), p = PST, r = JOB && JOB.result;
+  if (!sends()) {
+    box.innerHTML = `<h4>PRINTER</h4><div class="list"><div class="row"><span class="ic">${ICON.printer}</span><span class="tx"><b>${esc(machName(mach()))}</b>
+        <small>Slicing only for now</small></span></div></div>
+      <h4>THIS PLATE</h4><div class="list"><div class="row"><span class="tx"><b>${esc(r ? plateName().replace(/\.3mf$/, ' A1.gcode') : 'Not sliced yet')}</b>
+        <small>${r ? `${esc(minutes(r.time_s))} · ${esc(r.total_g ?? '–')} g` : 'Slice it on Prepare first'}</small></span></div></div>
+      <div class="note">Download the G-code, then print it from Bambu Studio or from the A1's microSD card.</div>
+      <div class="btnrow"><button class="btn" id="d_dl" ${r ? '' : 'disabled'}>Download G-code</button></div>`;
+    const dl = $('#d_dl'); if (dl) dl.onclick = download;
+    return;
+  }
   const pill = !p ? '<span class="pill">Checking…</span>' : !p.configured ? '<span class="pill">Not set up</span>'
     : p.online ? `<span class="pill good">${esc(p.status_text || 'Online')}</span>` : '<span class="pill bad">Offline</span>';
   const heads = (p && p.heads) || HEADS;
@@ -639,6 +651,7 @@ function ui() {
   for (const m of ['translate', 'rotate', 'scale']) $('#m_' + m).classList.toggle('on', MODE === m);
   const go = $('#go');
   if (JOB && JOB.state === 'slicing') { go.disabled = true; go.textContent = 'Slicing…'; }
+  else if (JOB && JOB.state === 'done' && !sends()) { go.disabled = false; go.textContent = 'Download G-code'; }
   else if (JOB && JOB.state === 'done') { go.disabled = SENDING; go.textContent = JOB.sent ? 'Start…' : SENDING ? 'Sending…' : 'Send to printer'; }
   else { go.disabled = !n || !PROF; go.textContent = 'Slice'; }
   const r = JOB && JOB.result;
@@ -677,7 +690,7 @@ $('#b_dup').addEventListener('click', () => {
 });
 $('#b_del').addEventListener('click', () => remove(SEL));
 $('#go').addEventListener('click', () => {
-  if (JOB && JOB.state === 'done') return JOB.sent ? startOnPrinter() : send();
+  if (JOB && JOB.state === 'done') return !sends() ? download() : JOB.sent ? startOnPrinter() : send();
   slice();
 });
 
@@ -687,8 +700,9 @@ function closeSheet() { $('#sheet').classList.add('hide'); $('#shade').classList
 $('#shade').addEventListener('click', closeSheet);
 const icon = (bg, txt, fg) => `<span class="dot" style="background:${esc(bg)};color:${esc(fg || '#fff')}">${esc(txt)}</span>`;
 async function addSheet() {
-  openSheet(`<h3>Add a model</h3><button class="item" id="s_phone">${icon('var(--acc)', '+')}<span>From this phone<small>STL, 3MF or OBJ</small></span></button><div id="s_saved"><div class="item"><span class="mute">Looking in the Models folder…</span></div></div>`);
+  openSheet(`<h3>Add a model</h3><button class="item" id="s_phone">${icon('var(--acc)', '+')}<span>From this phone<small>STL, 3MF or OBJ</small></span></button><div id="s_saved"><div class="item"><span class="mute">Looking in the Models folder…</span></div></div><div id="s_hm"></div>`);
   $('#s_phone').onclick = () => $('#file').click();
+  hmFiles();
   const d = await api('api/print/slicer/files');
   const ms = ((d.files || {}).models || []).filter(f => /\.(stl|3mf|obj)$/i.test(f.name));
   const box = $('#s_saved'); if (!box) return;
@@ -697,11 +711,23 @@ async function addSheet() {
     : `<div class="item"><span><small>The slicer's Models folder has no STL, 3MF or OBJ files yet.</small></span></div>`;
   box.querySelectorAll('button[data-i]').forEach(b => b.onclick = () => loadSaved(ms[+b.dataset.i].name));
 }
+async function hmFiles() {
+  // Home Mind's Files (the drive): STL, 3MF and OBJ in every folder, newest first. Hidden when Files isn't set up.
+  const d = await api('api/files?ext=stl,3mf,obj');
+  const box = $('#s_hm'); if (!box || d.error) return;
+  const fs = (d.files || []).slice(0, 40);
+  box.innerHTML = `<h4 class="shead">HOME MIND FILES</h4>` + (fs.length
+    ? fs.map((f, i) => `<button class="item" data-h="${i}">${icon('#5b8def', '▤')}<span>${esc(f.name)}<small>${esc(f.folder || 'Files')} · ${esc(f.size_text || '')}</small></span></button>`).join('')
+    : `<div class="item"><span><small>No STL, 3MF or OBJ files in Home Mind's Files yet.</small></span></div>`);
+  box.querySelectorAll('button[data-h]').forEach(b => b.onclick = () => {
+    const f = fs[+b.dataset.h]; loadSaved(f.name, `api/files/${encodeURIComponent(f.id)}/raw?download=1`);
+  });
+}
 function filamentSheet() {
   const who = SEL ? esc(SEL.userData.name) : 'every object';
   const cur = SEL ? SEL.userData.fil : 0;
   openSheet(`<h3>Filament for ${who}</h3>` + Array.from({ length: slots() }, (_, i) =>
-    `<button class="item ${cur === i + 1 ? 'on' : ''}" data-f="${i + 1}">${dotFor(i)}<span>Filament ${i + 1}<small>${esc(short(SET.fils[i]) || 'Filament')}${HEADS[i] && HEADS[i].material ? ' · loaded: ' + esc(HEADS[i].material) : ''}</small></span></button>`).join('')
+    `<button class="item ${cur === i + 1 ? 'on' : ''}" data-f="${i + 1}">${dotFor(i)}<span>Filament ${i + 1}<small>${esc(short(SET.fils[i]) || 'Filament')}${heads()[i] && heads()[i].material ? ' · loaded: ' + esc(heads()[i].material) : ''}</small></span></button>`).join('')
     + `<div class="note">Change what each filament is under Presets.</div>`);
   $('#sheet_body').querySelectorAll('[data-f]').forEach(b => b.onclick = () => {
     const f = +b.dataset.f;
@@ -712,8 +738,8 @@ function filamentSheet() {
 function printerSheet() {
   if (!PROF) return settingsSheet();
   const ms = PROF.machines || [];
-  openSheet(`<h3>Printer</h3><p class="sub">${esc(machName(mach()))}. The printer's own connection is set up in the 3D Print tab.</p>`
-    + ms.map((x, i) => `<button class="item ${x.name === SET.machine ? 'on' : ''}" data-m="${i}">${icon('var(--acc)', esc(x.nozzle || '?'))}<span>${esc(x.nozzle ? x.nozzle + ' mm nozzle' : short(x.name))}
+  openSheet(`<h3>Printer</h3><p class="sub">${esc(machName(mach()))}. The Creator's connection is set up in the 3D Print tab; an A1 slice is downloaded to print from Bambu Studio or the A1's microSD card.</p>`
+    + ms.map((x, i) => `<button class="item ${x.name === SET.machine ? 'on' : ''}" data-m="${i}">${icon(x.send === false ? '#2e7d32' : 'var(--acc)', esc(x.nozzle || '?'))}<span>${esc(machName(x))}${x.nozzle ? ' · ' + esc(x.nozzle) + ' mm nozzle' : ''}
       <small>${(x.processes || []).length} qualities · ${(x.filaments || []).length} filaments</small></span></button>`).join(''));
   $('#sheet_body').querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
     SET.machine = ms[+b.dataset.m].name; fixSettings(); applyMachine(); closeSheet(); resetSlice(); ui();
@@ -722,7 +748,7 @@ function printerSheet() {
 function slotSheet(i) {
   if (!PROF) return settingsSheet();
   const fs = mach().filaments || [];
-  openSheet(`<h3>Filament ${i + 1}</h3><p class="sub">${HEADS[i] && HEADS[i].material ? `The printer has ${esc(HEADS[i].material)} loaded in head ${i + 1}.` : 'Pick what this filament is.'}</p>`
+  openSheet(`<h3>Filament ${i + 1}</h3><p class="sub">${heads()[i] && heads()[i].material ? `The printer has ${esc(heads()[i].material)} loaded in head ${i + 1}.` : 'Pick what this filament is.'}</p>`
     + fs.map((f, k) => `<button class="item ${f.name === SET.fils[i] ? 'on' : ''}" data-k="${k}">${icon(f.colour || '#8a94a6', '', '#fff')}<span>${esc(short(f.name))}<small>${esc(f.type || '')}</small></span></button>`).join(''));
   $('#sheet_body').querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
     SET.fils[i] = fs[+b.dataset.k].name; saveSettings(); closeSheet(); resetSlice(); ui();
@@ -873,6 +899,12 @@ async function send() {
   SENDING = false;
   if (d.error) { ui(); toast(d.error, 5000); return; }
   JOB.sent = d.sent; tab('device'); toast(`${d.sent} is on the printer. Start asks which head each filament uses.`, 4000);
+}
+function download() {
+  const a = document.createElement('a');
+  a.href = 'api/print/job/' + JOB.id + '/gcode'; a.download = plateName().replace(/\.3mf$/, '') + ' A1.gcode';
+  document.body.appendChild(a); a.click(); a.remove();
+  toast('Saved the G-code. Print it from Bambu Studio, or copy it to the A1\'s microSD card.', 4500);
 }
 function startOnPrinter() {
   const r = JOB.result || {};

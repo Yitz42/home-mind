@@ -1,0 +1,25 @@
+name: pages
+on:
+  push:
+    paths:
+      - "home_mind/rootfs/app/homemind/web/index.html"
+      - "tests/pages_shots.py"
+      - ".github/workflows/pages.yml"
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install "aiohttp>=3.10,<4" "metaphone==0.6" "libzim>=3.4,<5" "numpy>=1.26,<3" "cryptography>=42" "pypdf>=4" jinja2 pyyaml playwright
+      - run: python -m playwright install --with-deps chromium > /dev/null
+      - name: Home Mind's sidebar pages on a phone (pictures)
+        run: |
+          set +e
+          python tests/pages_shots.py /tmp/pages
+          rc=$?
+          for f in /tmp/pages/*.jpg; do echo "SHOT-BEGIN $(basename $f)"; base64 -w0 "$f"; echo; echo "SHOT-END"; done
+          exit $rc
