@@ -28,6 +28,10 @@
 - **Colours:** in light mode the page, borders and blue match the Home page.
 - **3D Print, Plate, Home Mind's Files:** **Add a model** also lists the STL, 3MF and OBJ files in Home Mind's Files
   (every folder, newest first, with the folder's name), under the slicer's Models folder. Files has `?ext=` for this.
+- **3D Print, Plate, Bambu Lab A1:** the printer list under Presets has the Bambu Lab A1 (each nozzle) after the
+  Creator 5 Pro. Picked, the plate becomes the A1's 256 mm bed with four filament slots (AMS lite) and its own
+  qualities and filaments. Home Mind doesn't send to the A1: after slicing, **Download G-code** saves the file, to
+  print from Bambu Studio or the A1's microSD card. Needs Slicer 0.4 (no update).
 - **3D Print, choosing a model on an iPhone:** STL and 3MF files are no longer greyed out in the phone's file picker
   (iOS has no type for them, so the picker now shows every file, and the page checks the name instead).
 

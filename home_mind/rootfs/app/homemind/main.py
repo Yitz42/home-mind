@@ -5427,7 +5427,18 @@ def build(app_state):
     async def print_slicer(q):
         try:
             health = await A.printing.slicer_health()
-            prof = await A.printing.profiles(q.query.get("model") or "Flashforge Creator 5 Pro")
+            if q.query.get("model"):
+                return J({"health": health, "profiles": await A.printing.profiles(q.query["model"])})
+            # the plate page: the Creator 5 Pro first, then the Bambu Lab A1 (slices only; Home Mind sends to the Creator)
+            prof = await A.printing.profiles("Flashforge Creator 5 Pro")
+            prof["machines"] = [dict(m, model="Flashforge Creator 5 Pro", send=True) for m in prof.get("machines") or []]
+            try:
+                a1 = await A.printing.profiles("Bambu Lab A1")
+                for m in a1.get("machines") or []:     # not the A1 mini, whose names start the same way
+                    if re.fullmatch(r"Bambu Lab A1 [\d.]+ ?(mm )?nozzle", m.get("name") or "", re.I):
+                        prof["machines"].append(dict(m, model="Bambu Lab A1", send=False, slots=4))
+            except PrintError:
+                pass
             return J({"health": health, "profiles": prof})
         except PrintError as e:
             return J({"error": str(e), "slicer_url": A.printing.slicer_url}, status=502)

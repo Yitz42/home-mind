@@ -271,6 +271,27 @@ def live(base):
     st, b = call(base, "/gui")
     print("gui:", b.decode())
     assert st == 200 and json.loads(b)["on"] is True, b
+    # the Bambu Lab A1: its own profiles and bed, a plain slice, and two filaments through its AMS lite
+    st, b = call(base, "/profiles?" + urllib.parse.urlencode({"model": "Bambu Lab A1"}))
+    a1 = json.loads(b)
+    print("A1 machines:", [m["name"] for m in a1.get("machines", [])])
+    a04 = next((m for m in a1.get("machines", []) if m["name"] == "Bambu Lab A1 0.4 nozzle"), None)
+    assert st == 200 and a04, a1
+    print("A1 0.4 bed:", a04.get("bed"), "height:", a04.get("height"), "default:", a04["default_process"],
+          "filaments:", [f["name"] for f in a04["filaments"]][:6])
+    assert a04.get("bed") and 250 <= a04["bed"][2] - a04["bed"][0] <= 260, a04.get("bed")
+    apla = next(f["name"] for f in a04["filaments"] if f["name"].startswith("Bambu PLA Basic"))
+    qa = {"name": "cube.stl", "machine": a04["name"], "process": a04["default_process"], "filaments": apla}
+    t = time.time()
+    st, b = call(base, "/slice?" + urllib.parse.urlencode(qa), stl)
+    print(f"A1 slice ({time.time() - t:.0f}s):", st, b[:400].decode(errors="replace"))
+    assert st == 200 and (json.loads(b).get("total_g") or 0) > 1, b
+    qa2 = dict(qa, name="two colour orca.3mf", filaments="|".join([apla, apla]))
+    t = time.time()
+    st, b = call(base, "/slice?" + urllib.parse.urlencode(qa2), two_colour_3mf("orca"))
+    j = json.loads(b) if b[:1] == b"{" else {}
+    print(f"A1 two-colour 3MF ({time.time() - t:.0f}s):", st, {k: j.get(k) for k in ("tools", "filament_g", "total_g", "error")})
+    assert st == 200 and j.get("tools") == [0, 1], b[:400]
     print("live: ok")
 
 
