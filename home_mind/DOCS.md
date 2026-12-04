@@ -1226,6 +1226,7 @@ you turn them on are listed after the tables.
 | `ticktick_client_secret` | empty | TickTick app Client Secret |
 | `ticktick_redirect` | empty | TickTick redirect URL, if not `http://localhost/` |
 | `ticktick_reminders` | on | "Remind me" and "add a task" go to TickTick |
+| `slicer_url` | (empty) | where the Home Mind Slicer app answers; empty uses the one from this repository |
 
 **Learning and upkeep**
 
@@ -1620,6 +1621,20 @@ note), 502 (a model failed) or 500.
 | POST | `/api/ticktick/connect` | admin | finish connecting with the pasted address or code (`pasted`) |
 | POST | `/api/ticktick/sync` | admin | copy TickTick tasks now |
 | POST | `/api/ticktick/disconnect` | admin | forget the TickTick connection and the copied tasks |
+| GET | `/api/print` | admin | the Flashforge's settings (Check Code masked) and its state, temperatures, heads and job |
+| POST | `/api/print/settings` | admin | save the printer's `ip`, `serial`, `check_code` (empty keeps the saved one) and `name` |
+| POST | `/api/print/forget` | admin | forget the printer's address, serial and Check Code |
+| POST | `/api/print/find` | admin | search a home network (`subnet` like 192.168.8) for the printer's API |
+| GET | `/api/print/files` | admin | the G-code files on the printer |
+| GET | `/api/print/slicer` | admin | the slicer app's health and the printer's nozzles, qualities and filaments (`model`) |
+| POST | `/api/print/slice` | admin | slice the model file in the body (`name`, `machine`, `process`, `filaments` a\|b, `supports`, `infill`, `orient`); a background job |
+| GET | `/api/print/job/{jid}` | admin | a slice job: state, time, grams, layers |
+| GET | `/api/print/job/{jid}/thumb.png` | admin | the sliced plate's picture |
+| POST | `/api/print/job/{jid}/send` | admin | put a finished slice on the printer without starting it |
+| POST | `/api/print/start` | admin | start a file on the printer (`name`, `mappings` of filament to head, `level`, `confirm: true`) |
+| POST | `/api/print/job_control` | admin | `action` pause, continue or cancel |
+| POST | `/api/print/light` | admin | the printer's light (`on`) |
+| GET | `/api/print/camera.jpg` | admin | one picture from the printer's camera |
 | GET | `/api/fitness` | read | fitness dashboard: goals, auto-baseline, adaptive daily plan, progressive routine, progress, today's tally, workouts, lift/cardio/weight series, volume, bests, stalls, suggestions, review |
 | GET | `/api/fitness/review` | read | the week in review and suggested changes |
 | GET | `/api/fitness/workouts` | read | `days?`, `exercise?`: logged workouts with bests and stalled lifts |
