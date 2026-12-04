@@ -597,7 +597,7 @@ function renderDevice() {
   const box = $('#p_device'), p = PST, r = JOB && JOB.result;
   if (!sends()) {
     box.innerHTML = `<h4>PRINTER</h4><div class="list"><div class="row"><span class="ic">${ICON.printer}</span><span class="tx"><b>${esc(machName(mach()))}</b>
-        <small>Slicing only: Home Mind doesn't send to the A1 yet</small></span></div></div>
+        <small>Slicing only for now</small></span></div></div>
       <h4>THIS PLATE</h4><div class="list"><div class="row"><span class="tx"><b>${esc(r ? plateName().replace(/\.3mf$/, ' A1.gcode') : 'Not sliced yet')}</b>
         <small>${r ? `${esc(minutes(r.time_s))} · ${esc(r.total_g ?? '–')} g` : 'Slice it on Prepare first'}</small></span></div></div>
       <div class="note">Download the G-code, then print it from Bambu Studio or from the A1's microSD card.</div>
