@@ -384,6 +384,8 @@ class App:
         from .ticktick import TickTick
         self.ticktick = TickTick(self.mind.store, self.opts, lambda: self.models.session,
                                  os.path.join(DATA, "ticktick.json"))
+        from .printing import Printing
+        self.printing = Printing(os.path.join(DATA, "flashforge.json"), self.opts, self.ha)
         self._mark_secrets()
         if self.mind.store.kv_get("structure_backfill") != 1:
             from . import structure
@@ -5345,6 +5347,113 @@ def build(app_state):
     @r.post("/api/ticktick/disconnect")
     async def tt_disconnect(_):
         return J(A.ticktick.disconnect())
+
+    # --- 3D printing (admin: /api/print is in ADMIN_PATHS; nothing starts a print but the Start press) ----------
+    from .printing import PrintError, public_job
+
+    async def _pr(coro):
+        try:
+            return J(await coro)
+        except PrintError as e:
+            return J({"error": str(e)}, status=502)
+
+    @r.get("/api/print")
+    async def print_status(_):
+        P = A.printing
+        out = {"settings": P.settings(), "slicer_url": P.slicer_url}
+        if P.configured:
+            try:
+                out["printer"] = await P.status()
+            except PrintError as e:
+                out["printer_error"] = str(e)
+        return J(out)
+
+    @r.post("/api/print/settings")
+    async def print_settings(q):
+        b = await read_body(q, ip=str, serial=str, check_code=str, name=str)
+        A.printing.save(b.get("ip"), b.get("serial"), b.get("check_code"), b.get("name"))
+        out = {"settings": A.printing.settings()}
+        try:
+            out["printer"] = await A.printing.status()
+        except PrintError as e:
+            out["printer_error"] = str(e)
+        return J(out)
+
+    @r.post("/api/print/forget")
+    async def print_forget(_):
+        A.printing.forget()
+        return J({"settings": A.printing.settings()})
+
+    @r.post("/api/print/find")
+    async def print_find(q):
+        b = await read_body(q, optional=True, subnet=str)
+        return await _pr(A.printing.find(b.get("subnet") or None))
+
+    @r.get("/api/print/files")
+    async def print_files(_):
+        return await _pr(A.printing.files())
+
+    @r.get("/api/print/slicer")
+    async def print_slicer(q):
+        try:
+            health = await A.printing.slicer_health()
+            prof = await A.printing.profiles(q.query.get("model") or "Flashforge Creator 5 Pro")
+            return J({"health": health, "profiles": prof})
+        except PrintError as e:
+            return J({"error": str(e), "slicer_url": A.printing.slicer_url}, status=502)
+
+    @r.post("/api/print/slice")
+    async def print_slice(q):
+        data = await q.read()
+        params = {k: q.query.get(k) for k in ("machine", "process", "filaments", "supports", "infill", "orient")}
+        job = A.printing.slice_start(q.query.get("name") or "model.stl", data, params)
+        return J(public_job(job))
+
+    @r.get("/api/print/job/{jid}")
+    async def print_job(q):
+        job = A.printing.jobs.get(q.match_info["jid"])
+        if not job:
+            raise web.HTTPNotFound(text=json.dumps({"error": "no such slice"}), content_type="application/json")
+        return J(public_job(job))
+
+    @r.get("/api/print/job/{jid}/thumb.png")
+    async def print_thumb(q):
+        png = await A.printing.thumb(q.match_info["jid"])
+        if not png:
+            raise web.HTTPNotFound()
+        return web.Response(body=png, content_type="image/png")
+
+    @r.post("/api/print/job/{jid}/send")
+    async def print_send(q):
+        b = await read_body(q, optional=True, name=str)
+        return await _pr(A.printing.send(q.match_info["jid"], b.get("name")))
+
+    @r.post("/api/print/start")
+    async def print_start(q):
+        b = await read_body(q, name=str)
+        if b.get("confirm") is not True:
+            raise ValueError("starting a print needs confirm: true (the Start button's own question)")
+        return await _pr(A.printing.start(b["name"], b.get("mappings"), bool(b.get("level"))))
+
+    @r.post("/api/print/job_control")
+    async def print_job_control(q):
+        b = await read_body(q, action=str)
+        return await _pr(A.printing.job(b["action"]))
+
+    @r.post("/api/print/light")
+    async def print_light(q):
+        b = await read_body(q)
+        return await _pr(A.printing.light(bool(b.get("on"))))
+
+    @r.get("/api/print/camera.jpg")
+    async def print_camera(_):
+        try:
+            jpg = await A.printing.camera_frame()
+        except PrintError as e:
+            return J({"error": str(e)}, status=502)
+        if not jpg:
+            raise web.HTTPNotFound()
+        return web.Response(body=jpg, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     @r.post("/api/body/backfill")
     async def body_backfill(_):

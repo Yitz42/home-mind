@@ -1147,6 +1147,7 @@
         <button id="hs_a" data-adv onclick="homeTab('a')">Automations</button>
         <button id="hs_s" data-adv onclick="homeTab('s')">Sensors &amp; Habits</button>
         <button id="hs_d" onclick="homeTab('d')">Dashboards</button>
+        <button id="hs_p" onclick="homeTab('p')">3D Print</button>
       </div>
     </div>
     <div class="wpill" id="hc_wpill"></div>
@@ -1203,6 +1204,39 @@
       <div class="row" style="margin-top:10px"><input id="he_name" placeholder="Name" style="width:120px"><input id="he_path" placeholder="/dashboard-bedroom/0" style="flex:1" onkeydown="if (event.key === 'Enter') embAdd()"><button class="go" onclick="embAdd()">+ Add</button></div>
     </div>
     <iframe class="he-frame" id="he_frame" title="Home Assistant dashboard"></iframe>
+  </div>
+  <div id="h_print" class="hide">
+    <div class="ck-grid">
+      <div class="ck-card" id="pr_card">
+        <div class="hrow"><h2 id="pr_title">Flashforge</h2><span class="mute" id="pr_state" style="font-size:12px"></span></div>
+        <div id="pr_live" class="mute">Loading…</div>
+        <div class="hc-btns" id="pr_ctl" style="margin-top:10px"></div>
+        <img id="pr_cam" class="hide" alt="Printer camera" style="width:100%;border-radius:10px;margin-top:10px">
+      </div>
+      <div class="ck-card">
+        <h2>Slice a model</h2>
+        <div class="row"><input type="file" id="pr_file" accept=".stl,.3mf,.obj,.step,.stp,.amf" style="flex:1"></div>
+        <div class="row"><label class="mute" style="width:70px">Nozzle</label><select id="pr_machine" style="flex:1" onchange="prMachine()"></select></div>
+        <div class="row"><label class="mute" style="width:70px">Quality</label><select id="pr_process" style="flex:1"></select></div>
+        <div id="pr_fils"></div>
+        <div class="row"><button class="soft" onclick="prAddFil()">+ Another filament</button><label style="margin-left:auto"><input type="checkbox" id="pr_supports"> Supports</label><input id="pr_infill" placeholder="Infill %" style="width:80px" inputmode="numeric"></div>
+        <div class="row"><button class="go" id="pr_slice" onclick="prSlice()">Slice</button><span class="mute" id="pr_smsg" style="font-size:12px"></span></div>
+        <div id="pr_result"></div>
+      </div>
+      <div class="ck-card">
+        <h2>Files on the printer</h2>
+        <div id="pr_files" class="mute">–</div>
+      </div>
+      <div class="ck-card">
+        <h2>Printer connection</h2>
+        <p class="mute" style="font-size:12px;margin:0 0 8px">On the printer: Settings, Network, LAN mode shows the Check Code. The serial number is in Settings, About. Both stay on your Home Assistant box.</p>
+        <div class="row"><input id="pr_ip" placeholder="Printer address, like 192.168.8.50" style="flex:1"><button class="soft" onclick="prFind()">Find</button></div>
+        <div id="pr_found" class="mute" style="font-size:12px"></div>
+        <div class="row"><input id="pr_serial" placeholder="Serial number" style="flex:1"></div>
+        <div class="row"><input id="pr_code" type="password" autocomplete="off" placeholder="Check Code" style="flex:1"></div>
+        <div class="row"><button class="go" onclick="prSave()">Save and connect</button><button class="soft" onclick="prForget()">Forget</button><span class="mute" id="pr_cmsg" style="font-size:12px"></span></div>
+      </div>
+    </div>
   </div>
   <div id="h_upkeep" class="hide">
     <div class="ck-grid">
@@ -4195,14 +4229,133 @@ const DEVCOL = { climate: '#fbbf24', fan: '#2dd4bf', humidifier: '#2dd4bf', cove
 const dev = id => (H.devices || []).find(d => d.id === id);
 function homeTab(t) {
   HTAB = t === 'l' ? 'a' : (t || 'c');
-  [['c', 'h_controls'], ['u', 'h_upkeep'], ['a', 'h_autos'], ['s', 'h_sensors'], ['d', 'h_embeds']].forEach(([k, p]) => {
+  [['c', 'h_controls'], ['u', 'h_upkeep'], ['a', 'h_autos'], ['s', 'h_sensors'], ['d', 'h_embeds'], ['p', 'h_print']].forEach(([k, p]) => {
     $('#hs_' + k).classList.toggle('on', HTAB === k);
     $('#' + p).classList.toggle('hide', HTAB !== k);
   });
   if (HTAB === 'u') upLoad();
   else if (HTAB === 'd') embLoad();
+  else if (HTAB === 'p') prLoad();
   else if (HTAB !== 'c') houseTab();
 }
+// --- 3D Print: the Flashforge in LAN mode and the Home Mind Slicer app. Nothing starts a print but Start and its question.
+let PR = {}, PRSL = null, PRJOB = null, PRTIMER = 0;
+const prMin = s => s == null ? '–' : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : `${Math.round(s / 60)} min`;
+async function prLoad() {
+  clearTimeout(PRTIMER);
+  const d = await api('api/print'); PR = d;
+  const st = d.settings || {}, p = d.printer || {};
+  if (document.activeElement !== $('#pr_ip')) $('#pr_ip').value = st.ip || '';
+  if (document.activeElement !== $('#pr_serial')) $('#pr_serial').value = st.serial || '';
+  $('#pr_code').placeholder = st.check_code ? `Check Code (saved ${st.check_code})` : 'Check Code';
+  $('#pr_title').textContent = p.name || st.name || 'Flashforge';
+  if (!st.configured) {
+    $('#pr_state').textContent = 'not connected'; $('#pr_live').textContent = 'Type the printer\'s address, serial number and Check Code under Printer connection.';
+    $('#pr_ctl').innerHTML = ''; $('#pr_files').textContent = '–';
+  } else if (!p.online) {
+    $('#pr_state').textContent = 'offline'; $('#pr_live').textContent = p.error || d.printer_error || 'The printer isn\'t answering.'; $('#pr_ctl').innerHTML = '';
+  } else {
+    $('#pr_state').textContent = p.status_text;
+    const heads = (p.heads || []).map(h => `<div class="hrow" style="font-size:13px"><span>Head ${h.head}${h.material ? ' · ' + esc(h.material) : ''}${h.colour ? ` <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${esc(h.colour)};vertical-align:middle"></span>` : ''}</span><span class="mute">${h.temp ?? '–'}°${h.target ? ' / ' + h.target + '°' : ''}</span></div>`).join('');
+    $('#pr_live').innerHTML = (p.file ? `<div><b>${esc(p.file)}</b> · ${p.progress ?? 0}%${p.left_s ? ' · ' + prMin(p.left_s) + ' left' : ''}</div><div class="bar" style="height:6px;background:var(--line);border-radius:3px;margin:6px 0"><div style="height:6px;border-radius:3px;background:var(--acc);width:${Math.min(100, p.progress || 0)}%"></div></div>` : '')
+      + `<div class="mute" style="font-size:12px;margin-bottom:6px">Bed ${p.bed ?? '–'}°${p.chamber != null ? ' · chamber ' + p.chamber + '°' : ''}</div>` + heads;
+    const run = p.printing;
+    $('#pr_ctl').innerHTML = `<button ${run && p.status !== 'paused' ? '' : 'disabled'} onclick="prJob('pause')">Pause</button><button ${p.status === 'paused' ? '' : 'disabled'} onclick="prJob('continue')">Resume</button><button class="stop" ${run ? '' : 'disabled'} onclick="confirm('Cancel the current print?') && prJob('cancel')">Cancel…</button><button onclick="prLight(${p.light === 'open' ? 'false' : 'true'})">Light ${p.light === 'open' ? 'off' : 'on'}</button><button onclick="prCam()">Camera</button>`;
+    prFiles();
+    if (!$('#house').classList.contains('hide') && HTAB === 'p') PRTIMER = setTimeout(prLoad, run ? 8000 : 20000);
+  }
+  if (!PRSL) prSlicer();
+}
+async function prFiles() {
+  const f = await api('api/print/files');
+  $('#pr_files').innerHTML = Array.isArray(f) && f.length ? f.slice(0, 30).map(n => `<div class="hrow" style="font-size:13px"><span>${esc(n)}</span><button class="soft sm" onclick="prStartAsk(${jsq(n)})">Start…</button></div>`).join('') : esc(f.error || 'No files on the printer.');
+}
+async function prSlicer() {
+  const d = await api('api/print/slicer');
+  if (d.error) { $('#pr_smsg').textContent = d.error; $('#pr_slice').disabled = true; return; }
+  PRSL = d.profiles || {}; $('#pr_slice').disabled = false; $('#pr_smsg').textContent = d.health && d.health.orca ? 'OrcaSlicer ' + d.health.orca : '';
+  const ms = PRSL.machines || [];
+  $('#pr_machine').innerHTML = ms.map(m => `<option value="${esc(m.name)}" ${/0\.4/.test(m.name) ? 'selected' : ''}>${esc(m.nozzle ? m.nozzle + ' mm nozzle' : m.name)}</option>`).join('');
+  prMachine();
+}
+const prMach = () => ((PRSL && PRSL.machines) || []).find(m => m.name === $('#pr_machine').value) || {};
+function prMachine() {
+  const m = prMach();
+  $('#pr_process').innerHTML = (m.processes || []).map(p => `<option ${p === m.default_process ? 'selected' : ''}>${esc(p)}</option>`).join('');
+  $('#pr_fils').innerHTML = ''; prAddFil();
+}
+function prAddFil() {
+  const m = prMach(), n = $('#pr_fils').children.length;
+  if (n >= (m.extruders || 4)) return;
+  const opts = (m.filaments || []).map(f => `<option value="${esc(f.name)}" ${/PLA Basic/.test(f.name) ? 'selected' : ''}>${esc(f.name.replace(/ @FF.*$/, ''))}</option>`).join('');
+  $('#pr_fils').insertAdjacentHTML('beforeend', `<div class="row"><label class="mute" style="width:70px">Filament ${n + 1}</label><select class="pr-fil" style="flex:1">${opts}</select></div>`);
+}
+async function prSlice() {
+  const f = $('#pr_file').files[0];
+  if (!f) { $('#pr_smsg').textContent = 'Choose a model file first.'; return; }
+  const q = new URLSearchParams({ name: f.name, machine: $('#pr_machine').value, process: $('#pr_process').value,
+    filaments: [...document.querySelectorAll('.pr-fil')].map(s => s.value).join('|'), supports: $('#pr_supports').checked ? '1' : '' });
+  const inf = $('#pr_infill').value.trim(); if (inf) q.set('infill', inf.replace('%', ''));
+  $('#pr_slice').disabled = true; $('#pr_smsg').textContent = 'Uploading…'; $('#pr_result').innerHTML = '';
+  const j = await jfetch('api/print/slice?' + q, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
+  if (j.error) { $('#pr_slice').disabled = false; $('#pr_smsg').textContent = j.error; return; }
+  PRJOB = j; prPoll();
+}
+async function prPoll() {
+  const j = PRJOB = await api('api/print/job/' + PRJOB.id);
+  if (j.state === 'slicing') { $('#pr_smsg').textContent = `Slicing ${j.name}…`; setTimeout(prPoll, 2500); return; }
+  $('#pr_slice').disabled = false;
+  if (j.state !== 'done') { $('#pr_smsg').textContent = j.error || 'The slice failed.'; return; }
+  const r = j.result || {};
+  $('#pr_smsg').textContent = '';
+  $('#pr_result').innerHTML = `${r.thumb ? `<img src="api/print/job/${esc(j.id)}/thumb.png" alt="Sliced plate" style="width:140px;float:right;border-radius:8px">` : ''}
+    <div><b>${prMin(r.time_s)}</b> · ${r.total_g ?? '–'} g filament${r.layers ? ' · ' + r.layers + ' layers' : ''}</div>
+    <div class="mute" style="font-size:12px">${esc(r.process || '')}</div>
+    ${(r.warnings || []).map(w => `<div class="mute" style="font-size:12px">${esc(w)}</div>`).join('')}
+    <div class="row" style="margin-top:8px;clear:both"><button class="go" id="pr_send" onclick="prSend()">${j.sent ? 'Sent' : 'Send to printer'}</button>${j.sent ? `<button class="soft" onclick="prStartAsk(${jsq(j.sent)})">Start…</button>` : ''}</div>`;
+}
+async function prSend() {
+  $('#pr_send').disabled = true; $('#pr_send').textContent = 'Sending…';
+  const d = await api('api/print/job/' + PRJOB.id + '/send', {});
+  if (d.error) { $('#pr_send').disabled = false; $('#pr_send').textContent = 'Send to printer'; $('#pr_smsg').textContent = d.error; return; }
+  PRJOB.sent = d.sent; prPoll(); prFiles();
+}
+// Start: which print head each slicer filament uses, then one question. Only this press starts a print.
+function prStartAsk(name) {
+  const heads = ((PR.printer || {}).heads || []), r = (PRJOB && PRJOB.sent === name && PRJOB.result) || {};
+  const n = Math.max(1, (r.tools || [0]).length), types = r.filament_type || [], cols = r.filament_colour || [];
+  const picks = [];
+  for (let i = 0; i < n; i++) {
+    const tool = (r.tools || [0])[i] ?? i, def = heads.findIndex(h => h.loaded && (!types[tool] || (h.material || '').toUpperCase().startsWith(String(types[tool]).toUpperCase())));
+    const ans = prompt(`Filament ${tool + 1}${types[tool] ? ' (' + types[tool] + ')' : ''}: which print head (1 to 4)?`, String((def >= 0 ? def : i) + 1));
+    if (ans === null) return;
+    const slot = parseInt(ans, 10); if (!(slot >= 1 && slot <= 4)) { alert('Print heads are 1 to 4.'); return; }
+    const h = heads[slot - 1] || {};
+    picks.push({ toolId: tool, slotId: slot, materialName: types[tool] || h.material || 'PLA', toolMaterialColor: cols[tool] || h.colour || '#FFFFFF', slotMaterialColor: h.colour || cols[tool] || '#FFFFFF' });
+  }
+  const level = confirm('Level the bed before printing? (OK = yes, Cancel = no)');
+  if (!confirm(`Start printing ${name} on the ${(PR.printer || {}).name || 'printer'}? ${picks.map(p => `Filament ${p.toolId + 1} on head ${p.slotId}`).join(', ')}.`)) return;
+  api('api/print/start', { name, mappings: picks, level, confirm: true }).then(d => { if (d.error) alert(d.error); prLoad(); });
+}
+async function prJob(action) { const d = await api('api/print/job_control', { action }); if (d.error) alert(d.error); prLoad(); }
+async function prLight(on) { await api('api/print/light', { on }); prLoad(); }
+function prCam() { const i = $('#pr_cam'); i.classList.toggle('hide'); if (!i.classList.contains('hide')) i.src = 'api/print/camera.jpg?t=' + Date.now(); }
+async function prFind() {
+  const net = $('#pr_ip').value.trim().match(/^(\d+\.\d+\.\d+)/);
+  $('#pr_found').textContent = 'Searching your network (up to a minute)…';
+  const d = await api('api/print/find', net ? { subnet: net[1] } : {});
+  if (d.error) { $('#pr_found').textContent = d.error; return; }
+  const f = d.found || [];
+  $('#pr_found').innerHTML = f.length ? f.map(x => `<button class="soft sm" onclick="$('#pr_ip').value=${jsq(x.ip)}">${esc(x.ip)}${x.lan_mode ? '' : ' (LAN mode off)'}</button>`).join(' ') : `Nothing answered on ${esc((d.searched || []).join(', '))}. Type the address from the printer's network screen.`;
+}
+async function prSave() {
+  $('#pr_cmsg').textContent = 'Checking…';
+  const d = await api('api/print/settings', { ip: $('#pr_ip').value.trim(), serial: $('#pr_serial').value.trim(), check_code: $('#pr_code').value.trim() });
+  $('#pr_code').value = '';
+  $('#pr_cmsg').textContent = d.error || d.printer_error || ((d.printer || {}).online ? 'Connected.' : (d.printer || {}).error || 'Saved.');
+  prLoad();
+}
+async function prForget() { if (!confirm('Forget this printer\'s address, serial and Check Code?')) return; await api('api/print/forget', {}); prLoad(); }
 async function homeLoad() {
   if (HBUSY > 0) return;
   H = await api('api/controls'); homeRender(); tilesLoad();

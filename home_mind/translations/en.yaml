@@ -136,6 +136,9 @@ configuration:
   ticktick_reminders:
     name: New tasks go to TickTick
     description: When TickTick is connected, "add a task", "remind me to" and "add … to my task list" go to your TickTick inbox instead of a Home Assistant list.
+  slicer_url:
+    name: Slicer address
+    description: Where the Home Mind Slicer app answers. Leave empty to use the one installed from this same app repository.
   paperless_url:
     name: Paperless-ngx URL
     description: Your Paperless-ngx server, asked at question time about receipts, warranties and other papers.

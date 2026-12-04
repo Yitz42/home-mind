@@ -1,5 +1,5 @@
 name: Home Mind
-version: "0.65.4"
+version: "0.66.0"
 slug: home_mind
 description: A brain for small models — memory, model connections, updates and tests
 url: https://github.com/Yitz42/home-mind
@@ -114,6 +114,7 @@ options:
   ticktick_client_secret: ""
   ticktick_redirect: ""
   ticktick_reminders: true
+  slicer_url: ""
   paperless_url: ""
   paperless_token: ""
   rerank_model: ""
@@ -292,6 +293,7 @@ schema:
   ticktick_client_secret: password?
   ticktick_redirect: str?
   ticktick_reminders: bool?
+  slicer_url: str?
   paperless_url: str?
   paperless_token: password?
   rerank_model: str?

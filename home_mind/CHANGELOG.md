@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.66.0
+- **3D Print** (House, new tab): connects to a Flashforge in LAN mode (Creator 5 / 5 Pro, Adventurer 5M, AD5X) over its
+  own HTTP API on port 8898. Type the printer's address (or press **Find** to search your network), serial number and
+  Check Code once; they stay in `/data/flashforge.json` and the Check Code is never shown again. The tab shows the
+  state, progress, time left, bed, chamber and each head's temperature and loaded filament, files on the printer,
+  Pause / Resume / Cancel, the light and a camera picture.
+- **Slicing:** a model file (STL, 3MF, OBJ, STEP) goes to the new **Home Mind Slicer** app (OrcaSlicer with the
+  printer's own profiles), picked by nozzle, quality and a filament per head, with supports and infill. It answers with
+  the print time, grams of filament and a picture of the plate. **Send** puts the G-code on the printer without
+  starting it; **Start** asks which head each filament uses and starts only after its own question. Nothing else
+  starts a print: `/api/print` is admin only and not a model tool.
+- **`slicer_url`** (empty): where the slicer app answers, when it isn't the one from this repository.
+
 ## 0.65.4
 - **No "reference passages" in a personal "I don't know":** when a question about you finds nothing, the answer no
   longer names the reference passages it never used: "that information isn't in your notes or reference passages"
