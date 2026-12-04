@@ -1,0 +1,21 @@
+# OrcaSlicer's own Linux build (Ubuntu 24.04 AppImage, extracted) driven from the command line, with a small
+# standard-library service in front. The command-line path never opens a window, so no display is needed.
+FROM ubuntu:24.04
+ARG ORCA_VERSION=2.5.3
+ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 HOME=/data/home LANG=C.UTF-8
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3 ca-certificates curl file binutils \
+        libgtk-3-0t64 libwebkit2gtk-4.1-0 libgl1 libegl1 libglu1-mesa libosmesa6 libopengl0 \
+        libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libsecret-1-0 libnotify4 libsm6 libxkbcommon0 \
+        fonts-dejavu-core locales \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL -o /tmp/orca.AppImage \
+        "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v${ORCA_VERSION}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V${ORCA_VERSION}.AppImage" \
+    && sha256sum /tmp/orca.AppImage \
+    && chmod +x /tmp/orca.AppImage && cd /opt && /tmp/orca.AppImage --appimage-extract > /dev/null \
+    && mv /opt/squashfs-root /opt/orca && rm /tmp/orca.AppImage \
+    && echo "${ORCA_VERSION}" > /opt/orca/VERSION
+COPY slicer.py /slicer.py
+COPY check_libs.sh /check_libs.sh
+RUN sh /check_libs.sh
+CMD ["python3", "/slicer.py"]

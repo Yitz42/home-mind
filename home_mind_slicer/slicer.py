@@ -1,0 +1,444 @@
+"""Home Mind Slicer: OrcaSlicer's command line behind a small HTTP service, for Home Mind's Print tab.
+
+  GET  /health                      {"ok": true, "orca": "2.5.3", "busy": false}
+  GET  /profiles?model=<printer>    the printer's nozzles, and for each nozzle its qualities and filaments
+  POST /slice?name=&machine=&process=&filaments=a|b&supports=0&infill=&orient=0&project=0
+       body = the model file (STL, 3MF, OBJ, STEP). Slices plate 1 and answers with the job: print time, filament
+       per tool, layers, the tools it uses, the filament types and colours, warnings, and whether it has a picture.
+  GET  /job/<id>/gcode              the sliced G-code
+  GET  /job/<id>/thumb.png          the slicer's picture of the plate
+
+Only Home Mind calls it, on the internal network (no port is published). One slice runs at a time. Jobs older than
+keep_hours are deleted. Standard library only.
+"""
+import base64
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+import uuid
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+OPTIONS = os.environ.get("OPTIONS", "/data/options.json")
+JOBS = os.environ.get("JOBS_DIR", "/data/jobs")
+ORCA = os.environ.get("ORCA_DIR", "/opt/orca")
+PORT = int(os.environ.get("PORT", "8100"))
+MODEL_TYPES = (".stl", ".3mf", ".obj", ".step", ".stp", ".amf")
+MAX_UPLOAD = 200 * 1024 * 1024
+LOCK = threading.Lock()
+ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def options():
+    try:
+        with open(OPTIONS) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def orca_version():
+    try:
+        with open(os.path.join(ORCA, "VERSION")) as f:
+            return f.read().strip()
+    except OSError:
+        return "unknown"
+
+
+def orca_cmd():
+    """The slicer program and the library path it runs with (found when the image was built)."""
+    try:
+        with open(os.path.join(ORCA, "BIN")) as f:
+            binary = f.read().strip()
+        with open(os.path.join(ORCA, "LIBS")) as f:
+            libs = f.read().strip()
+    except OSError:
+        binary, libs = os.path.join(ORCA, "AppRun"), ""
+    return binary, libs
+
+
+# --- profiles -----------------------------------------------------------------------------------------------------
+
+_INDEX = {}
+_INDEX_LOCK = threading.Lock()
+
+
+def profiles_root():
+    for c in (os.path.join(ORCA, "resources", "profiles"), os.path.join(ORCA, "usr", "share", "OrcaSlicer", "profiles")):
+        if os.path.isdir(c):
+            return c
+    hits = glob.glob(os.path.join(ORCA, "**", "profiles", "Flashforge.json"), recursive=True)
+    return os.path.dirname(hits[0]) if hits else os.path.join(ORCA, "resources", "profiles")
+
+
+def index():
+    """name -> (path, vendor) for every machine, process and filament profile in every vendor folder."""
+    with _INDEX_LOCK:
+        if _INDEX:
+            return _INDEX
+        root = profiles_root()
+        for kind in ("machine", "process", "filament"):
+            for path in glob.glob(os.path.join(root, "*", kind, "**", "*.json"), recursive=True):
+                try:
+                    with open(path, encoding="utf-8") as f:
+                        d = json.load(f)
+                except (OSError, ValueError):
+                    continue
+                name = d.get("name")
+                if name and name not in _INDEX:
+                    _INDEX[name] = {"path": path, "type": d.get("type") or kind, "data": d}
+        return _INDEX
+
+
+def value(name, key, depth=0):
+    """A profile's setting, following inherits like the slicer does."""
+    p = index().get(name)
+    if not p or depth > 12:
+        return None
+    d = p["data"]
+    if key in d:
+        return d[key]
+    return value(d["inherits"], key, depth + 1) if d.get("inherits") else None
+
+
+def first(v):
+    return v[0] if isinstance(v, list) and v else v
+
+
+def nozzle_of(machine):
+    v = first(value(machine, "nozzle_diameter"))
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        m = re.search(r"(\d+(?:\.\d+)?)\s*nozzle", machine, re.I)
+        return float(m.group(1)) if m else None
+
+
+def profiles(model):
+    """The machines whose printer_model is `model` (e.g. "Flashforge Creator 5 Pro"), with what fits each."""
+    idx = index()
+    machines = sorted(n for n, p in idx.items() if p["type"] == "machine" and p["data"].get("instantiation") == "true"
+                      and (value(n, "printer_model") == model or n.startswith(model + " ")))
+    out = {"model": model, "machines": []}
+    for m in machines:
+        fits = lambda p: m in (p["data"].get("compatible_printers") or [])
+        procs = sorted(n for n, p in idx.items() if p["type"] == "process" and p["data"].get("instantiation") == "true" and fits(p))
+        fils = []
+        for n, p in sorted(idx.items()):
+            if p["type"] == "filament" and p["data"].get("instantiation") == "true" and fits(p):
+                fils.append({"name": n, "type": first(value(n, "filament_type")) or "",
+                             "colour": first(value(n, "default_filament_colour")) or first(value(n, "filament_colour")) or ""})
+        dflt = value(m, "default_print_profile")
+        out["machines"].append({"name": m, "nozzle": nozzle_of(m), "extruders": len(value(m, "nozzle_diameter") or [1]),
+                                "processes": procs, "default_process": dflt if dflt in procs else (procs[0] if procs else None),
+                                "filaments": fils})
+    out["machines"] = sorted((m for m in out["machines"] if m["filaments"] and m["processes"]), key=lambda x: (x["nozzle"] or 0))
+    return out
+
+
+# --- G-code reading -----------------------------------------------------------------------------------------------
+
+def _dur(s):
+    total = 0
+    for n, u in re.findall(r"(\d+)\s*([dhms])", s or ""):
+        total += int(n) * {"d": 86400, "h": 3600, "m": 60, "s": 1}[u]
+    return total or None
+
+
+def _floats(s):
+    out = []
+    for x in re.split(r"[,;]", s or ""):
+        try:
+            out.append(round(float(x.strip()), 2))
+        except ValueError:
+            pass
+    return out
+
+
+def read_gcode(path):
+    """Print time, filament, layers, tools and the largest PNG picture from Orca's G-code comments."""
+    info = {"time_s": None, "filament_g": [], "filament_mm": [], "total_g": None, "layers": None, "tools": [],
+            "filament_type": [], "filament_colour": [], "filament_settings": []}
+    thumbs, cur, tools = [], None, set()
+    tool_re = re.compile(r"^T(\d)\b")
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if line.startswith(";"):
+                s = line[1:].strip()
+                if cur is not None:
+                    if re.match(r"thumbnail(?:_PNG)? end", s):
+                        thumbs.append(cur)
+                        cur = None
+                    else:
+                        cur["data"].append(s)
+                    continue
+                m = re.match(r"thumbnail(?:_PNG)? begin (\d+)x(\d+)", s)
+                if m:
+                    cur = {"w": int(m.group(1)), "h": int(m.group(2)), "data": []}
+                    continue
+                if "=" in s or ":" in s:
+                    k, _, v = s.partition("=") if "=" in s else s.partition(":")
+                    k, v = k.strip().lower(), v.strip()
+                    if k.startswith("estimated printing time") and "normal" in k:
+                        info["time_s"] = _dur(v)
+                    elif k == "model printing time" and not info["time_s"]:
+                        info["time_s"] = _dur(v)
+                    elif k == "total filament used [g]" or k == "total filament weight [g]":
+                        info["total_g"] = (_floats(v) or [None])[0]
+                    elif k == "filament used [g]":
+                        info["filament_g"] = _floats(v)
+                    elif k == "filament used [mm]":
+                        info["filament_mm"] = _floats(v)
+                    elif k in ("total layer number", "total layers count", "total_layer_count"):
+                        try:
+                            info["layers"] = int(float(v))
+                        except ValueError:
+                            pass
+                    elif k == "filament_type":
+                        info["filament_type"] = [x.strip() for x in v.split(";")]
+                    elif k == "filament_colour":
+                        info["filament_colour"] = [x.strip() for x in v.split(";")]
+                    elif k == "filament_settings_id":
+                        info["filament_settings"] = [x.strip().strip('"') for x in v.split(";")]
+                continue
+            m = tool_re.match(line)
+            if m:
+                tools.add(int(m.group(1)))
+    g = info["filament_g"]
+    used = sorted({i for i, x in enumerate(g) if x and x > 0} | ({0} if not tools and (info["total_g"] or 0) > 0 else set()) | tools)
+    info["tools"] = [t for t in used if t < 16]
+    if info["total_g"] is None and g:
+        info["total_g"] = round(sum(g), 2)
+    png = None
+    if thumbs:
+        best = max(thumbs, key=lambda t: t["w"] * t["h"])
+        try:
+            png = base64.b64decode("".join(best["data"]))
+        except ValueError:
+            png = None
+    return info, png
+
+
+# --- slicing --------------------------------------------------------------------------------------------------------
+
+def _safe_name(name):
+    base = os.path.basename(name or "model.stl")
+    base = re.sub(r"[^A-Za-z0-9._ -]+", "_", base).strip(" .") or "model.stl"
+    return base[:80]
+
+
+def slice_model(body, q):
+    name = _safe_name(q.get("name", "model.stl"))
+    ext = os.path.splitext(name)[1].lower()
+    if ext not in MODEL_TYPES:
+        raise ValueError(f"the slicer takes {', '.join(MODEL_TYPES)} files, not {ext or 'this kind of file'}")
+    project = q.get("project") == "1" and ext == ".3mf"
+    idx = index()
+    machine, process = q.get("machine", ""), q.get("process", "")
+    fils = [x for x in (q.get("filaments") or "").split("|") if x]
+    if not project:
+        if idx.get(machine, {}).get("type") != "machine":
+            raise ValueError(f"unknown printer profile {machine!r}")
+        if idx.get(process, {}).get("type") != "process":
+            raise ValueError(f"unknown quality profile {process!r}")
+        if not fils:
+            raise ValueError("pick at least one filament")
+        for fl in fils:
+            if idx.get(fl, {}).get("type") != "filament":
+                raise ValueError(f"unknown filament profile {fl!r}")
+    jid = uuid.uuid4().hex
+    jdir = os.path.join(JOBS, jid)
+    out = os.path.join(jdir, "out")
+    os.makedirs(out, exist_ok=True)
+    model = os.path.join(jdir, name)
+    with open(model, "wb") as f:
+        f.write(body)
+    binary, libs = orca_cmd()
+    cmd = [binary, "--slice", "1", "--outputdir", out, "--export-3mf", os.path.join(out, "sliced.3mf")]
+    if not project:
+        cmd += ["--load-settings", f"{idx[machine]['path']};{idx[process]['path']}",
+                "--load-filaments", ";".join(idx[fl]["path"] for fl in fils)]
+        if ext != ".3mf":
+            cmd += ["--arrange", "1"]
+        if q.get("orient") == "1":
+            cmd += ["--orient", "1"]
+        if q.get("supports") in ("0", "1"):
+            cmd += [f"--enable-support={q['supports']}"]
+        infill = q.get("infill", "")
+        if re.fullmatch(r"\d{1,3}", infill or "") and 0 <= int(infill) <= 100:
+            cmd += [f"--sparse-infill-density={int(infill)}%"]
+    if ext == ".3mf":
+        cmd += ["--allow-newer-file", "1"]
+    cmd += [model]
+    env = dict(os.environ, HOME=os.environ.get("HOME", "/data/home"))
+    if libs:
+        env["LD_LIBRARY_PATH"] = libs + (":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else "")
+    os.makedirs(env["HOME"], exist_ok=True)
+    limit = int(options().get("max_minutes", 20)) * 60
+    started = time.time()
+    try:
+        r = subprocess.run(cmd, cwd=jdir, env=env, capture_output=True, text=True, timeout=limit)
+        code, log = r.returncode, (r.stdout or "")[-4000:] + (r.stderr or "")[-4000:]
+    except subprocess.TimeoutExpired:
+        code, log = -1, f"stopped after {limit // 60} minutes"
+    result = {}
+    try:
+        with open(os.path.join(out, "result.json")) as f:
+            result = json.load(f)
+    except (OSError, ValueError):
+        pass
+    gcode = _find_gcode(out)
+    if not gcode:
+        err = result.get("error_string") or _last_error(log) or f"the slicer stopped (code {code})"
+        with open(os.path.join(jdir, "error.log"), "w") as f:
+            f.write(" ".join(cmd) + "\n\n" + log)
+        raise RuntimeError(err)
+    final = os.path.join(jdir, "plate.gcode")
+    shutil.move(gcode, final)
+    info, png = read_gcode(final)
+    if png:
+        with open(os.path.join(jdir, "thumb.png"), "wb") as f:
+            f.write(png)
+    stem = os.path.splitext(name)[0]
+    meta = dict(info, id=jid, name=name, gcode_name=f"{stem}.gcode", machine=machine, process=process,
+                filaments=fils, project=project, seconds=round(time.time() - started, 1), thumb=bool(png),
+                bytes=os.path.getsize(final),
+                warnings=[w.get("msg") if isinstance(w, dict) else str(w) for w in (result.get("warnings") or [])][:10])
+    with open(os.path.join(jdir, "job.json"), "w") as f:
+        json.dump(meta, f)
+    try:
+        os.remove(model)
+    except OSError:
+        pass
+    shutil.rmtree(out, ignore_errors=True)
+    return meta
+
+
+def _find_gcode(out):
+    hits = sorted(glob.glob(os.path.join(out, "**", "*.gcode"), recursive=True))
+    if hits:
+        return hits[0]
+    t = os.path.join(out, "sliced.3mf")
+    if os.path.exists(t):
+        try:
+            with zipfile.ZipFile(t) as z:
+                names = sorted(n for n in z.namelist() if re.search(r"plate_\d+\.gcode$", n))
+                if names:
+                    dest = os.path.join(out, "plate_from_3mf.gcode")
+                    with z.open(names[0]) as src, open(dest, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    return dest
+        except zipfile.BadZipFile:
+            pass
+    return None
+
+
+def _last_error(log):
+    lines = [x.strip() for x in (log or "").splitlines() if x.strip()]
+    for x in reversed(lines):
+        if re.search(r"error|fail|invalid|can not|cannot|not found", x, re.I):
+            return x[:300]
+    return lines[-1][:300] if lines else ""
+
+
+def tidy():
+    keep = int(options().get("keep_hours", 48)) * 3600
+    now = time.time()
+    for d in glob.glob(os.path.join(JOBS, "*")):
+        try:
+            if now - os.path.getmtime(d) > keep:
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            pass
+
+
+# --- HTTP -------------------------------------------------------------------------------------------------------------
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "HomeMindSlicer/0.1"
+
+    def log_message(self, fmt, *args):
+        if os.environ.get("SLICER_LOG"):
+            super().log_message(fmt, *args)
+
+    def _json(self, obj, status=200):
+        body = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _file(self, path, ctype):
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            return self._json({"error": "not found"}, 404)
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(size))
+        self.end_headers()
+        with open(path, "rb") as f:
+            shutil.copyfileobj(f, self.wfile)
+
+    def _query(self):
+        u = urlparse(self.path)
+        return u.path, {k: v[-1] for k, v in parse_qs(u.query, keep_blank_values=True).items()}
+
+    def do_GET(self):
+        path, q = self._query()
+        if path == "/health":
+            return self._json({"ok": True, "orca": orca_version(), "busy": LOCK.locked()})
+        if path == "/profiles":
+            return self._json(profiles(q.get("model") or "Flashforge Creator 5 Pro"))
+        m = re.fullmatch(r"/job/([0-9a-f]{32})/(gcode|thumb\.png|info)", path)
+        if m:
+            jdir = os.path.join(JOBS, m.group(1))
+            if m.group(2) == "gcode":
+                return self._file(os.path.join(jdir, "plate.gcode"), "text/x-gcode")
+            if m.group(2) == "thumb.png":
+                return self._file(os.path.join(jdir, "thumb.png"), "image/png")
+            return self._file(os.path.join(jdir, "job.json"), "application/json")
+        return self._json({"error": "not found"}, 404)
+
+    def do_POST(self):
+        path, q = self._query()
+        if path != "/slice":
+            return self._json({"error": "not found"}, 404)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = 0
+        if n <= 0:
+            return self._json({"error": "send the model file as the request body"}, 400)
+        if n > MAX_UPLOAD:
+            return self._json({"error": "the model file is larger than 200 MB"}, 413)
+        body = self.rfile.read(n)
+        if not LOCK.acquire(timeout=1):
+            return self._json({"error": "another slice is running; try again when it's done"}, 409)
+        try:
+            tidy()
+            return self._json(slice_model(body, q))
+        except ValueError as e:
+            return self._json({"error": str(e)}, 400)
+        except RuntimeError as e:
+            return self._json({"error": str(e)}, 422)
+        finally:
+            LOCK.release()
+
+
+def main():
+    os.makedirs(JOBS, exist_ok=True)
+    threading.Thread(target=index, daemon=True).start()   # warm the profile index
+    print(f"Home Mind Slicer: OrcaSlicer {orca_version()} on port {PORT}", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()
