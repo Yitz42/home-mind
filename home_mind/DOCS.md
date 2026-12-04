@@ -631,10 +631,11 @@ can be compared with it. The log holds everyone's requests, so it needs an admin
 ## Home Mind's pages in the sidebar (0.67)
 The Home Mind Bridge adds each Home Mind page as its own sidebar item for admins: Home Mind, Fitness, Food, Health,
 House, 3D Print, Files and System. Each shows just that page. The first time an admin opens Home Mind afterwards, their
-sidebar is set to those pages and the Slicer, with Overview at the bottom, and the other items are hidden; Energy stays
+sidebar is set to those pages, with Overview at the bottom, and the other items are hidden; Energy stays
 under Settings > Dashboards and History and the rest still open at their own address. **Undo** on the note that
 appears puts the earlier sidebar back, and Profile > Edit sidebar changes it any time. A new bridge version loads after
-one Home Assistant restart.
+one Home Assistant restart. The full slicer (OrcaSlicer's window) has no item of its own: it opens inside 3D Print
+from **Full slicer**, with **‹ 3D Print** to go back and **Full screen** to open it as its own page (0.70).
 
 ## Controls in Home Assistant
 

@@ -165,6 +165,7 @@
   .ht .trend { width:100%; height:34px; display:block } .ht .trend path { fill:none; stroke:var(--acc); stroke-width:1.6; stroke-linejoin:round; stroke-linecap:round }
   .ht input[type=time] { width:100%; min-height:38px; font-size:18px }
   .ht-pick { margin-top:12px; border-top:1px solid var(--line); padding-top:12px } .ht-pick .r { display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); font-size:13px } .ht-pick .r span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  .pr-full-frame { width:100%; height:calc(100dvh - 120px - var(--sa-top, 0px) - var(--sa-bottom, 0px)); min-height:360px; border:0; border-radius:14px; background:#222 }
   .he-frame { width:100%; height:75vh; border:0; border-radius:14px; background:var(--card) }
   .hc-plugs { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px 6px } .hc-plugs button { display:flex; flex-direction:column; align-items:center; gap:4px; background:none; border:0; color:var(--ink); font:inherit; cursor:pointer; padding:0 }
   .hc-plugs .pring { width:52px; height:52px; border-radius:99px; display:flex; align-items:center; justify-content:center; background:var(--card2); color:var(--mute); border:1px solid var(--line) }
@@ -1333,6 +1334,11 @@
     <iframe class="he-frame" id="he_frame" title="Home Assistant dashboard"></iframe>
   </div>
   <div id="h_print" class="hide">
+    <div id="pr_full" class="hide">
+      <div class="hrow" style="align-items:center;margin-bottom:8px"><button class="soft" onclick="prCloseUi()">‹ 3D Print</button><b style="flex:1;text-align:center">Full slicer</b><button class="soft" onclick="prUiTop()">Full screen</button></div>
+      <iframe class="pr-full-frame" id="pr_full_frame" title="Full slicer" allow="clipboard-read; clipboard-write; fullscreen"></iframe>
+    </div>
+    <div id="pr_main">
     <a class="pr-plate" href="plate" aria-label="Open the plate"><span class="pr-plate-i">▦</span><span><b>Plate</b><span class="mute">Add models, place them and slice, made for a phone</span></span><span aria-hidden="true">›</span></a>
     <div class="ck-grid">
       <div class="ck-card" id="pr_card">
@@ -1371,6 +1377,7 @@
         <div class="row"><input id="pr_code" type="password" autocomplete="off" placeholder="Check Code" style="flex:1"></div>
         <div class="row"><button class="go" onclick="prSave()">Save and connect</button><button class="soft" onclick="prForget()">Forget</button><span class="mute" id="pr_cmsg" style="font-size:12px"></span></div>
       </div>
+    </div>
     </div>
   </div>
   <div id="h_upkeep" class="hide">
@@ -4427,11 +4434,31 @@ async function prExports() {
   const ps = (d.files || {}).prints || [];
   $('#pr_exports').innerHTML = ps.length ? '<div class="mute" style="font-size:12px">Exported to Prints</div>' + ps.slice(0, 10).map(f => `<div class="hrow"><span>${esc(f.name)} <span class="mute" style="font-size:11px">${new Date(f.modified * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></span><button class="soft sm" onclick="prSendExport(${jsq(f.name)}, this)">Send to printer</button></div>`).join('') : 'Nothing exported to the Prints folder yet.';
 }
-function prOpenUi() {
+// The full slicer opens inside 3D Print (0.70): the slicer app's ingress address, from Home Assistant, in a frame
+// under 3D Print, so it has no sidebar item of its own. If that address can't be read, it opens as its own page.
+let PRUI = null;
+function prUiTop() {
   const u = (PR.settings || {}).slicer_ui;
   if (!u) return;
   try { window.top.location.href = u; } catch (e) { window.open(u, '_blank'); }
 }
+async function prUiUrl() {
+  if (PRUI) return PRUI;
+  const hass = topHass(), u = (PR.settings || {}).slicer_ui || '', slug = u.split('/').pop();
+  if (!hass || !hass.callWS || !slug) return null;
+  const info = await hass.callWS({ type: 'supervisor/api', endpoint: `/addons/${slug}/info`, method: 'get' }).catch(() => null);
+  const url = info && (info.ingress_url || (info.data && info.data.ingress_url));
+  return (PRUI = url && /^\/api\/hassio_ingress\/[\w-]+\/?$/.test(url) ? url : null);
+}
+async function prOpenUi() {
+  const url = await prUiUrl();
+  if (!url) return prUiTop();
+  const f = $('#pr_full_frame');
+  if (!f.getAttribute('src')) f.src = url;
+  $('#pr_main').classList.add('hide'); $('#pr_full').classList.remove('hide');
+  window.scrollTo(0, 0);
+}
+function prCloseUi() { $('#pr_full').classList.add('hide'); $('#pr_main').classList.remove('hide'); prExports(); }
 async function prToUi() {
   const f = $('#pr_file').files[0];
   if (!f) { $('#pr_umsg').textContent = 'Choose a model file under Slice a model first.'; return; }
@@ -5189,7 +5216,8 @@ async function flOpenId(id) {
 // each showing this app; the app shows the page for the sidebar item it is under, and its own menu steps aside.
 const HOST_PAGES = { home: ['today'], fitness: ['fitness'], food: ['pantry'], health: ['health'], house: ['house', 'c'],
                      print: ['house', 'p'], files: ['files'], system: ['more'] };
-const HOST_ORDER = ['hm-home', 'hm-fitness', 'hm-food', 'hm-health', 'hm-house', 'hm-print', 'hm-slicer', 'hm-files',
+// The full slicer has no item of its own (0.70): it opens inside 3D Print, so hm-slicer stays hidden.
+const HOST_ORDER = ['hm-home', 'hm-fitness', 'hm-food', 'hm-health', 'hm-house', 'hm-print', 'hm-files',
                     'hm-system', 'lovelace'];
 let HOST = null;
 function hostPage() {
@@ -5220,22 +5248,17 @@ function hostStartPage(hass) {
   let legacy = null; try { legacy = JSON.parse(window.top.localStorage.getItem('defaultPanel') || 'null'); } catch (e) {}
   return (hass.userData && hass.userData.default_panel) || (hass.systemData && hass.systemData.default_panel) || legacy || null;
 }
-// The Slicer's own item (bridge 0.4.1): put it after 3D Print once, for sidebars set up before it existed, and hide
-// the slicer app's own item. Nothing else in the sidebar changes.
-function hostWithSlicer(order, panels) {
-  if (!panels['hm-slicer']) return order;
-  const o = order.filter(k => k !== 'hm-slicer'), at = o.indexOf('hm-print');
-  o.splice(at >= 0 ? at + 1 : Math.max(0, o.indexOf('lovelace')), 0, 'hm-slicer');
-  return o;
-}
+// The slicer lives in 3D Print (0.70): once per person, the Slicer item (bridge 0.4.1) and the slicer app's own item
+// are hidden and leave the order. Nothing else in the sidebar changes.
+function hostWithSlicer(order) { return order.filter(k => k !== 'hm-slicer'); }
 async function hostSlicerItem(hass, mine, cur) {
   const panels = hass.panels;
-  if ((mine && mine.slicer_item) || !panels['hm-slicer']) return;
-  const hid = (cur.hiddenPanels || []).filter(k => k !== 'hm-slicer');
-  Object.keys(panels).filter(k => /home_mind_slicer$/.test(k)).forEach(k => { if (!hid.includes(k)) hid.push(k); });
+  if (mine && mine.slicer_in_print) return;
+  const hid = (cur.hiddenPanels || []).slice();
+  Object.keys(panels).filter(k => k === 'hm-slicer' || /home_mind_slicer$/.test(k)).forEach(k => { if (!hid.includes(k)) hid.push(k); });
   await hass.callWS({ type: 'frontend/set_user_data', key: 'sidebar',
-                      value: Object.assign({}, cur, { panelOrder: hostWithSlicer(cur.panelOrder || [], panels), hiddenPanels: hid }) });
-  await hass.callWS({ type: 'frontend/set_user_data', key: 'home_mind', value: Object.assign({}, mine, { slicer_item: true }) });
+                      value: Object.assign({}, cur, { panelOrder: hostWithSlicer(cur.panelOrder || []), hiddenPanels: hid }) });
+  await hass.callWS({ type: 'frontend/set_user_data', key: 'home_mind', value: Object.assign({}, mine, { slicer_item: true, slicer_in_print: true }) });
 }
 // Each visit, after setup: if the start page is not Home Mind's Home page but is named Home Mind (an older app page,
 // so the sidebar lists Home Mind twice), make Home Mind's Home page the start page, and hide any other item named
@@ -5279,7 +5302,7 @@ async function hostSidebarOnce() {
   const before = await hass.callWS({ type: 'frontend/get_user_data', key: 'sidebar' }).catch(() => null);
   const panels = hass.panels, cur = (before && before.value) || {};
   if (done >= 4) { await hostStartFix(hass, mine.value || {}); return hostSlicerItem(hass, mine.value || {}, cur); }
-  const order = done === 3 && (cur.panelOrder || []).length ? hostWithSlicer(cur.panelOrder, panels)
+  const order = done === 3 && (cur.panelOrder || []).length ? hostWithSlicer(cur.panelOrder)
     : HOST_ORDER.filter(k => panels[k]);
   const keep = new Set(order);
   // set up before (sidebar 1 to 3): keep what was hidden and also hide items added since, like a new dashboard
@@ -5292,7 +5315,7 @@ async function hostSidebarOnce() {
                       value: Object.assign({}, cur, { panelOrder: order, hiddenPanels: [...hidden] }) });
   const start = hostStartPage(hass), value = { sidebar: 4,
     before: done ? (mine.value.before || null) : (before && before.value) || null,
-    start_before: (mine.value && mine.value.start_before) || null, slicer_item: !!panels['hm-slicer'] };
+    start_before: (mine.value && mine.value.start_before) || null, slicer_item: true, slicer_in_print: true };
   if (start && !keep.has(start)) {
     const core = await hass.callWS({ type: 'frontend/get_user_data', key: 'core' }).catch(() => null);
     const c = (core && core.value) || {};

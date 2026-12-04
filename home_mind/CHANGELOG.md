@@ -1,6 +1,11 @@
 # Changelog
 
 ## 0.70.0
+- **Slicer inside 3D Print:** the full slicer no longer has its own sidebar item. **Open the full slicer** in 3D Print
+  opens OrcaSlicer's window right there, under 3D Print, with **‹ 3D Print** to go back and **Full screen** for its own
+  page. The Slicer item (and the slicer app's own item) is hidden once; nothing else in the sidebar changes, and no
+  Home Assistant restart is needed. If the slicer's address can't be read from Home Assistant, the button opens it as
+  its own page as before.
 - **Pages, one header:** each sidebar page (Fitness, Food, Health, House, Files, System) has one row at the top: the
   sidebar button, the page's name, and its own buttons. Inside Home Assistant this replaces Home Assistant's own bar
   (the one that said "Home Mind" on every page), so the page starts higher; the button opens Home Assistant's sidebar.
