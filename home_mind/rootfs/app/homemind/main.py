@@ -3422,6 +3422,18 @@ def build(app_state):
         row = A.patterns.edit(b.get("day") or "", b.get("key") or "", b.get("value"))
         return J({"day": row["day"], "row": row})
 
+    @r.post("/api/ui/sidebar")
+    async def sidebar_report(q):
+        """What the page saw of Home Assistant's sidebar (start page, the items named Home Mind), written to the log so
+        a doubled item can be traced. Short strings only."""
+        b = await read_body(q, start=str, path=str, items=list, hidden=list, done=float, fixed=str)
+        def cut(x):
+            return str(x)[:80]
+        log.info("sidebar: start=%s path=%s done=%s fixed=%s home_mind_items=%s hidden=%s", cut(b.get("start")),
+                 cut(b.get("path")), b.get("done"), cut(b.get("fixed")),
+                 [cut(x) for x in (b.get("items") or [])[:8]], [cut(x) for x in (b.get("hidden") or [])[:30]])
+        return J({"ok": True})
+
     @r.post("/api/log")
     async def quick_log(q):
         """{"kind": water|coffee, "n"?: 1..6 or -1 to take the last one back}: today's counts back."""

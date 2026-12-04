@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.68.1
+- **Sidebar, Home Mind twice:** each visit, if the start page is any item named Home Mind other than Home Mind's Home
+  page, Home Mind's Home page becomes the start page, and other items named Home Mind are hidden. Not after **Undo**.
+  What the page saw of the sidebar (the start page and the items named Home Mind) goes to Home Mind's log.
+
 ## 0.68.0
 - **3D Print, Plate:** a phone slicer page (the **Plate** card at the top of 3D Print). The printer's bed fills the
   screen; one finger turns the view, two move and zoom, and a double-tap on an empty spot shows the whole plate. Add
