@@ -969,8 +969,8 @@ folders you make, so the Samba share and the File Explorer app show the same one
   goes to the trash, and **Undo** puts the folder back as it was.
 - **Transfers.** While a file downloads or uploads, a bar at the top shows its name, how much has come across and a
   **Stop** button (0.71.0). On an iPhone, a downloaded file gets a **Save** button that opens the share sheet.
-- **Storage.** The circle at the top shows how full the whole Home Assistant drive is, beside how much is free
-  (0.71.0). The count of Home Mind's own files and their size is under the page's title.
+- **Storage.** The bubble at the top shows how much of the whole Home Assistant drive is free and how much is used of
+  its total, and the circle how full it is (0.71.0). The count of Home Mind's own files and their size is under the page's title.
 
 ## Documents, filing and your other apps
 

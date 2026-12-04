@@ -125,23 +125,21 @@ DEMO_DEVS = """{
 
 
 def comfort_shot(pg, fr, out, scheme):
-    """0.71: the bedroom comfort rows, horizontal sliders with their options, with stand-in devices."""
+    """0.71: the bedroom comfort rows (layout C: a name line with a picker and a switch, then a thin slider), with stand-in devices."""
     try:
         n = fr.evaluate(f"""(() => {{ const D = {DEMO_DEVS};
           document.body.insertAdjacentHTML('beforeend', '<div id="cf_demo" style="position:fixed;inset:0;z-index:100;background:var(--bg);padding:16px;overflow:auto"><div class="card" style="padding:16px"><div class="cf-rows">' + comfortRows(id => D[id], 'house') + '</div></div></div>');
           const rows = [...document.querySelectorAll('#cf_demo .cf-row')];
-          return rows.map(r => {{ const s = r.querySelector('.cf-sl').getBoundingClientRect(); return [s.width > s.height * 3, r.querySelectorAll('.hc-pills button').length]; }}); }})()""")
+          return rows.map(r => {{ const s = r.querySelector('.cf-sl').getBoundingClientRect(); return [s.width > s.height * 3, r.querySelectorAll('select option').length]; }}); }})()""")
         check(f"house: three comfort rows with wide sliders and options ({scheme})",
               len(n) == 3 and all(w and k >= 2 for w, k in n), n)
+        moved = fr.evaluate("""(() => { const i = document.querySelector('#cf_demo .cf-sl input'); i.value = 75; i.dispatchEvent(new Event('input'));
+          return [i.parentNode.style.getPropertyValue('--pc'), document.querySelector('#cfv_house_heater').textContent]; })()""")
+        check(f"house: sliding the heat moves its bar and its number ({scheme})", moved[0].startswith('75') and moved[1] == '75°', moved)
+        fr.evaluate("CFBUSY = 0; HBUSY = 0")
         pg.wait_for_timeout(300)
         pg.screenshot(path=os.path.join(out, f"page-house-comfort-{scheme}.jpg"), quality=80)
         fr.evaluate("document.querySelector('#cf_demo').remove()")
-        js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "comfort_compact.js")).read()
-        k = fr.evaluate(f"({js.strip().rstrip(';')})({DEMO_DEVS})")
-        check(f"house: three compact comfort layouts to pick from ({scheme})", k == 3, k)
-        pg.wait_for_timeout(300)
-        pg.screenshot(path=os.path.join(out, f"page-house-compact-{scheme}.jpg"), quality=80)
-        fr.evaluate("document.querySelector('#cf_compact').remove()")
     except Exception as e:  # noqa: BLE001
         check(f"house: three comfort rows with wide sliders and options ({scheme})", False, str(e)[:160])
 

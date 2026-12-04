@@ -148,15 +148,20 @@
   .hc-tall { position:relative; height:190px; border-radius:24px; background:color-mix(in srgb, var(--bg) 70%, var(--card)); overflow:hidden; border:1px solid var(--line) }
   .hc-tall .fill { position:absolute; left:0; right:0; bottom:0 } .hc-tall .v { position:absolute; left:0; right:0; top:14px; display:flex; flex-direction:column; align-items:center; pointer-events:none }
   .hc-tall .v b { font:600 24px/1 var(--head) } .hc-tall .v span { font-size:11px; color:var(--mute) }
-  /* comfort as horizontal sliders, each with an on/off switch and its options (0.71) */
-  .cf-rows { display:flex; flex-direction:column; gap:14px } .cf-row + .cf-row { padding-top:14px; border-top:1px solid var(--line) }
-  .cf-top { display:flex; align-items:center; gap:10px } .cf-top .cf-ic { flex:none; width:34px; height:34px; border-radius:12px; display:grid; place-items:center; background:var(--card2) }
-  .cf-top .cf-n { flex:1; min-width:0; display:flex; flex-direction:column } .cf-top .cf-n b { font-size:14px } .cf-top .cf-n span { font-size:12px; color:var(--mute) } .cf-top .cf-n span.warn { color:var(--bad) }
-  .cf-sl { position:relative; height:46px; border-radius:15px; background:color-mix(in srgb, var(--bg) 70%, var(--card)); overflow:hidden; margin-top:10px; border:1px solid var(--line) }
-  .cf-sl .fill { position:absolute; left:0; top:0; bottom:0; border-radius:14px; background:var(--sc) } .cf-sl.off .fill { opacity:.4 }
-  .cf-sl .v { position:absolute; left:14px; top:0; bottom:0; display:flex; align-items:center; font:700 17px var(--head); pointer-events:none; color:var(--ink) }
-  .cf-sl input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer }
-  .cf-row .hc-pills { margin-top:10px } .cf-row .hc-pills button { min-height:32px }
+  /* comfort rows (0.71): a name line with a picker for the options and an on/off switch, then a thin slider */
+  .cf-rows { display:flex; flex-direction:column } .cf-row + .cf-row { margin-top:12px; padding-top:12px; border-top:1px solid var(--line) }
+  .cf-top { display:flex; align-items:center; gap:8px; min-height:30px } .cf-top .cf-ic { flex:none; display:flex }
+  .cf-top .cf-n { flex:1; min-width:0; display:flex; align-items:baseline; gap:8px; white-space:nowrap; overflow:hidden } .cf-top .cf-n b { font-size:15px }
+  .cf-top .cf-n span { font-size:12px; color:var(--mute); overflow:hidden; text-overflow:ellipsis } .cf-top .cf-n span.warn { color:var(--bad) }
+  .cf-pick { flex:none; position:relative; display:inline-flex } .cf-pick::after { content:'▾'; position:absolute; right:10px; top:50%; transform:translateY(-50%); font-size:11px; color:var(--ink); pointer-events:none }
+  .cf-pick select { -webkit-appearance:none; appearance:none; height:28px; padding:0 24px 0 10px; border-radius:99px; border:1px solid var(--line); background:none; color:var(--ink); font:inherit; font-size:12px; cursor:pointer; max-width:130px }
+  .cf-sl { display:flex; align-items:center; gap:10px; margin-top:6px; --pc:50% }
+  .cf-sl input { flex:1; min-width:0; -webkit-appearance:none; appearance:none; height:26px; margin:0; background:transparent; cursor:pointer }
+  .cf-sl input::-webkit-slider-runnable-track { height:6px; border-radius:3px; background:linear-gradient(to right, var(--sc) var(--pc), color-mix(in srgb, var(--bg) 55%, var(--line)) var(--pc)) }
+  .cf-sl input::-moz-range-track { height:6px; border-radius:3px; background:linear-gradient(to right, var(--sc) var(--pc), color-mix(in srgb, var(--bg) 55%, var(--line)) var(--pc)) }
+  .cf-sl input::-webkit-slider-thumb { -webkit-appearance:none; width:22px; height:22px; margin-top:-8px; border-radius:50%; background:#fff; border:2px solid var(--sc); box-shadow:0 1px 4px rgba(0,0,0,.22) }
+  .cf-sl input::-moz-range-thumb { width:18px; height:18px; border-radius:50%; background:#fff; border:2px solid var(--sc); box-shadow:0 1px 4px rgba(0,0,0,.22) }
+  .cf-sl.off input { opacity:.45 } .cf-sl .v { flex:none; width:46px; text-align:right; font:700 15px var(--head); color:var(--ink) }
   .hb-devs + .cf-rows, .hb-scenes + .cf-rows { margin-top:4px }
   .hc-tcap { text-align:center; margin-top:6px } .hc-tcap b { display:block; font-size:13px } .hc-tcap span { font-size:11px; color:var(--mute) } .hc-tcap span.warn { color:var(--bad) }
   .hc-chip { min-height:32px; padding:0 12px; border-radius:99px; font:inherit; font-size:12px; font-weight:600; cursor:pointer; border:1px solid var(--house-line); background:none; color:var(--house-ink) } .hc-chip.on { background:var(--house); color:var(--house-on); border-color:var(--house) }
@@ -625,6 +630,7 @@
   .fl-store { display:flex; align-items:center; gap:16px; margin-top:14px; padding:16px 18px; border-radius:var(--pg-r); background:var(--mem-bg); border:1px solid var(--mem-line) }
   .fl-store > div:first-child { flex:1; display:flex; flex-direction:column } .fl-store span { font-size:13px; font-weight:700; color:var(--acc-ink) }
   .fl-store b { font:800 28px/1.15 var(--head); letter-spacing:-.02em }
+  .fl-store small { font-size:12px; color:var(--mute); margin-top:2px }
   .fl-ring { flex:none; position:relative; width:72px; height:72px; display:grid; place-items:center; text-align:center } .fl-ring svg { position:absolute; inset:0; width:72px; height:72px }
   .fl-ring span { position:relative; font-size:10px; line-height:1.1; color:var(--acc-ink) } .fl-ring span b { display:block; font:800 16px/1.1 var(--head); color:var(--ink) }
   #files [data-folder] { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none }
@@ -4716,36 +4722,44 @@ const CF_NAME = {none: 'Manual', away: 'Away', comfort: 'Comfort', home: 'Home',
 const cfName = m => CF_NAME[m] || (String(m || '')[0] || '').toUpperCase() + String(m || '').slice(1);
 function comfortRows(get, where) {
   const W = jsq(where), out = [];
+  // opts: [[value, label, chosen]]; the picker's value says what to do: p:<preset>, h:<humidity>, n:on|off (night mode)
   const row = (id, d, name, unit, col, ic, sub, warn, step, opts) => {
-    const min = +d.min, max = +d.max, v = d.level == null ? min : +d.level, pc = Math.max(4, Math.min(100, (v - min) / ((max - min) || 1) * 100));
-    const k = where + '_' + id;
-    return `<div class="cf-row"><div class="cf-top"><span class="cf-ic" style="color:${col}">${svg(ic, 20, 2)}</span>`
-      + `<span class="cf-n"><b>${esc(name)}</b><span class="${warn ? 'warn' : ''}">${esc(sub)}</span></span>`
+    const min = +d.min, max = +d.max, v = d.level == null ? min : +d.level, pc = Math.max(0, Math.min(100, (v - min) / ((max - min) || 1) * 100));
+    const k = where + '_' + id, cur = opts.find(o => o[2]);
+    const pick = opts.length ? `<label class="cf-pick"><select aria-label="${esc(name)} mode" ${d.available === false ? 'disabled' : ''} onchange="cfPick(${jsq(id)}, this.value, ${W})">`
+      + (cur ? '' : '<option value="" selected>Set</option>') + opts.map(o => `<option value="${esc(o[0])}" ${o[2] ? 'selected' : ''}>${esc(o[1])}</option>`).join('') + '</select></label>' : '';
+    return `<div class="cf-row"><div class="cf-top"><span class="cf-ic" style="color:${col}">${svg(ic, 18, 2)}</span>`
+      + `<span class="cf-n"><b>${esc(name)}</b><span class="${warn ? 'warn' : ''}">${esc(sub)}</span></span>${pick}`
       + `<button class="sw sm ${d.on ? 'on' : ''}" style="--sw:${col}" ${d.available === false ? 'disabled' : ''} onclick="cfPower(${jsq(id)}, ${W})" aria-label="${esc(name)} on or off" aria-pressed="${!!d.on}"></button></div>`
-      + `<div class="cf-sl ${d.on ? '' : 'off'}" style="--sc:${col}"><div class="fill" id="cff_${k}" style="width:${pc}%"></div><span class="v" id="cfv_${k}">${d.level == null ? '–' : Math.round(v) + unit}</span>`
-      + `<input type="range" min="${min}" max="${max}" step="${step}" value="${v}" aria-label="${esc(name)} ${unit === '°' ? 'target temperature' : unit === '%' && id === 'purifier' ? 'speed' : 'target'}" ${d.available === false ? 'disabled' : ''}`
-      + ` oninput="cfSlide(this, ${jsq(k)}, ${min}, ${max}, ${jsq(unit)})" onchange="cfLevel(${jsq(id)}, this.value, ${W})"></div>`
-      + (opts ? `<div class="hc-pills" role="group" aria-label="${esc(name)} options">${opts}</div>` : '') + '</div>';
+      + `<div class="cf-sl ${d.on ? '' : 'off'}" style="--sc:${col};--pc:${pc}%"><input type="range" min="${min}" max="${max}" step="${step}" value="${v}" aria-label="${esc(name)} ${unit === '°' ? 'target temperature' : id === 'purifier' ? 'speed' : 'target'}" ${d.available === false ? 'disabled' : ''}`
+      + ` oninput="cfSlide(this, ${jsq(k)}, ${min}, ${max}, ${jsq(unit)})" onchange="cfLevel(${jsq(id)}, this.value, ${W})"><b class="v" id="cfv_${k}">${d.level == null ? '–' : Math.round(v) + unit}</b></div></div>`;
   };
-  const pill = (on, label, call) => `<button class="${on ? 'on' : ''}" aria-pressed="${!!on}" onclick="${call}">${esc(label)}</button>`;
+  const air = (H && H.room && H.room.aqi != null) ? H.room.aqi : (HC && HC.room && HC.room.aqi != null ? HC.room.aqi : null);
   const ht = get('heater');
-  if (ht) out.push(row('heater', ht, 'Heat', '°', '#f59e0b', HI.therm, ht.on ? `${ht.action === 'heating' ? 'heating' : 'on'} · room ${nf(ht.current)}°` : `off · room ${nf(ht.current)}°`, false, 1,
-    (ht.presets || []).map(m => pill(ht.on && ht.preset === m, cfName(m), `cfAct(${jsq(ht.entity)}, 'set_preset_mode', {preset_mode: ${jsq(m)}}, ${W})`)).join('')));
+  if (ht) out.push(row('heater', ht, 'Heat', '°', '#f59e0b', HI.therm, `${ht.on && ht.action === 'heating' ? 'heating · ' : ''}room ${nf(ht.current)}°`, false, 1,
+    (ht.presets || []).map(m => ['p:' + m, cfName(m), ht.preset === m])));
   const hu = get('humid');
-  if (hu) out.push(row('humid', hu, 'Humidity', '%', '#14b8a6', HI.humidifier, `${hu.on ? 'on' : 'off'} · room ${nf(hu.current)}%`, (hu.level || 0) > 55, 1,
-    [40, 45, 50].map(n => pill(hu.on && Math.round(hu.level) === n, n + '%', `cfAct(${jsq(hu.entity)}, 'set_humidity', {humidity: ${n}}, ${W}, true)`)).join('')));
+  if (hu) out.push(row('humid', hu, 'Humidity', '%', '#14b8a6', HI.humidifier, `room ${nf(hu.current)}%`, (hu.level || 0) > 55, 1,
+    [40, 45, 50].map(n => ['h:' + n, n + '%', Math.round(hu.level) === n])));
   const fa = get('purifier');
-  if (fa) out.push(row('purifier', fa, 'Fan', '%', '#6b8fe8', HI.fan, `${fa.on ? 'on' : 'off'} · air ${H && H.room && H.room.aqi != null ? (H.room.aqi <= 50 ? 'good' : 'fair') : (HC && HC.room && HC.room.aqi != null ? (HC.room.aqi <= 50 ? 'good' : 'fair') : '–')}`, false, 10,
-    (fa.presets || []).map(m => pill(fa.on && fa.preset === m, cfName(m), `cfAct(${jsq(fa.entity)}, 'set_preset_mode', {preset_mode: ${jsq(m)}}, ${W})`)).join('')
-    + pill(fa.night, 'Night mode', `cfAct('switch.dyson_c2a_us_mdb9996a_night_mode', ${jsq(fa.night ? 'turn_off' : 'turn_on')}, {}, ${W})`)));
+  if (fa) out.push(row('purifier', fa, 'Fan', '%', '#6b8fe8', HI.fan, `air ${air == null ? '–' : air <= 50 ? 'good' : 'fair'}`, false, 10,
+    (fa.presets || []).map(m => ['p:' + m, cfName(m) + (fa.night ? ' · Night' : ''), fa.preset === m])
+      .concat([['n:' + (fa.night ? 'off' : 'on'), fa.night ? 'Night mode off' : 'Night mode', false]])));
   return out.join('');
+}
+function cfPick(id, val, where) {
+  const d = cfDev(id, where); if (!d || !val) return;
+  const [kind, v] = [val.slice(0, 1), val.slice(2)];
+  if (kind === 'p') return cfAct(d.entity, 'set_preset_mode', {preset_mode: v}, where);
+  if (kind === 'h') return cfAct(d.entity, 'set_humidity', {humidity: +v}, where, true);
+  if (kind === 'n') return cfAct('switch.dyson_c2a_us_mdb9996a_night_mode', v === 'on' ? 'turn_on' : 'turn_off', {}, where);
 }
 const cfDev = (id, where) => where === 'hub' ? (HC && HC.devices || []).find(d => d.id === id) : dev(id);
 function cfSlide(el, k, min, max, unit) {
   HBUSY = 1; CFBUSY = Date.now();
-  const v = $('#cfv_' + k), f = $('#cff_' + k);
+  const v = $('#cfv_' + k);
   if (v) v.textContent = Math.round(el.value) + unit;
-  if (f) f.style.width = Math.max(4, (el.value - min) / ((max - min) || 1) * 100) + '%';
+  el.parentNode.style.setProperty('--pc', Math.max(0, Math.min(100, (el.value - min) / ((max - min) || 1) * 100)) + '%');
 }
 let CFBUSY = 0;
 async function cfAct(entity, service, data, where, on) {
@@ -5112,7 +5126,7 @@ async function flLoad() {
   $('#fl_stats').textContent = `${st.files || 0} file${st.files === 1 ? '' : 's'} · ${st.size_text || '0 bytes'}`;
   const store = $('#fl_store');
   store.classList.toggle('hide', !st.free_text);
-  if (st.free_text) store.innerHTML = `<div><span>Free</span><b>${esc(st.free_text)}</b></div>`
+  if (st.free_text) store.innerHTML = `<div><span>Free</span><b>${esc(st.free_text)}</b>${st.total_text ? `<small>${esc(st.used_text)} used of ${esc(st.total_text)}</small>` : ''}</div>`
     + (st.used_pct != null ? flRing(st.used_pct) : `<div class="fl-ring"><span>${esc(st.size_text || '0 bytes')}</span></div>`);
   $('#fl_folders').innerHTML = flSubs('').map(f => `<button class="fl-fold" data-folder="${esc(f.folder)}" onclick="flGo(${jsq(f.folder)})">${FL_FOLDER_SVG(34)}<b>${esc(f.folder)}</b><small>${flCount(f)}</small></button>`).join('')
     || '<span class="mute">No folders yet.</span>';
