@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.71.0
+- **Files, delete a folder by dragging it:** press and hold a folder (or drag it with the mouse) and drop it on the
+  Trash. Everything in it goes to the trash, kept for 30 days, and **Undo** puts the folder back as it was
+  (`POST /api/files/folder/remove`).
+- **Files, download and upload status:** a bar at the top shows the file's name, how much has come across and a
+  **Stop** button while a file downloads or uploads, then "Downloaded" when it's done. On an iPhone a **Save** button
+  opens the share sheet, so the file can go to Files or Photos.
+- **Files, the storage circle:** the bubble shows how much of the whole Home Assistant drive is free, with
+  "used of total" under it, and the circle shows how full it is. It turns red at 90% full.
+- **Mic button:** the round mic button sits as far from the bottom of the screen as from its side.
+- **Plate, layers you can see:** the slice preview draws each line as a solid, shaded bead the width of the nozzle,
+  coloured by its filament, rather than a thin line. Layers below the one you're on are dimmed a little, so the
+  current layer stands out. Very big prints draw the top 40 layers as beads and the rest as lines, so it stays smooth.
+- **Bedroom comfort, compact rows:** heat, humidity and the air purifier each take a name line (with the room's
+  reading, a picker for the options and an on/off switch) and a thin slider under it, left to right. Heat's picker has
+  its presets, humidity's has 40, 45 and 50%, and the purifier's has its presets and Night mode. The same rows, and a
+  **Desk switch** button, are in the Bedroom card on the home screen.
+- **Undo bar:** the bar at the bottom with **Undo** uses the screen's width instead of squeezing into half of it, and on
+  a page of its own it keeps clear of the mic button.
+
 ## 0.70.1
 - **Bambu Lab A1, its AMS lite:** 3D Print has a **Bambu Lab A1** card for the A1's address, serial number and access
   code (on its screen with the network settings; kept on the box, never shown again). Home Mind then reads what's

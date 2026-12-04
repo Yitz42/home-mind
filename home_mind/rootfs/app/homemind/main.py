@@ -4584,6 +4584,15 @@ def build(app_state):
         b = await read_body(q, folder=str)
         return J(drive_ok().mkdir(b.get("folder")))
 
+    @r.post("/api/files/folder/remove")
+    async def files_rmdir(q):
+        """A folder and everything in it to the trash: {folder}. Says which trash names to put back for undo."""
+        b = await read_body(q, folder=str)
+        try:
+            return J(await asyncio.to_thread(drive_ok().remove_folder, b.get("folder")))
+        except KeyError:
+            raise web.HTTPNotFound(text=json.dumps({"error": "no such folder"}), content_type="application/json")
+
     @r.get("/api/files/{fid}")
     async def files_get(q):
         dv = drive_ok()

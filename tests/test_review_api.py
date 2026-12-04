@@ -324,6 +324,7 @@ ROUTES = [
     ("GET", "/api/files/trash", []),
     ("POST", "/api/files/trash", ["trash"]),
     ("POST", "/api/files/folder", ["folder"]),
+    ("POST", "/api/files/folder/remove", ["folder"]),
     ("GET", "/api/files/{fid}", []),
     ("GET", "/api/files/{fid}/raw", ["download"]),
     ("POST", "/api/files/{fid}", ["name", "folder", "note"]),

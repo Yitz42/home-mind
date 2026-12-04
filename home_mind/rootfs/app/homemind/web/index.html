@@ -148,6 +148,21 @@
   .hc-tall { position:relative; height:190px; border-radius:24px; background:color-mix(in srgb, var(--bg) 70%, var(--card)); overflow:hidden; border:1px solid var(--line) }
   .hc-tall .fill { position:absolute; left:0; right:0; bottom:0 } .hc-tall .v { position:absolute; left:0; right:0; top:14px; display:flex; flex-direction:column; align-items:center; pointer-events:none }
   .hc-tall .v b { font:600 24px/1 var(--head) } .hc-tall .v span { font-size:11px; color:var(--mute) }
+  /* comfort rows (0.71): a name line with a picker for the options and an on/off switch, then a thin slider */
+  .cf-rows { display:flex; flex-direction:column } .cf-row + .cf-row { margin-top:12px; padding-top:12px; border-top:1px solid var(--line) }
+  .cf-top { display:flex; align-items:center; gap:8px; min-height:30px } .cf-top .cf-ic { flex:none; display:flex }
+  .cf-top .cf-n { flex:1; min-width:0; display:flex; align-items:baseline; gap:8px; white-space:nowrap; overflow:hidden } .cf-top .cf-n b { font-size:15px }
+  .cf-top .cf-n span { font-size:12px; color:var(--mute); overflow:hidden; text-overflow:ellipsis } .cf-top .cf-n span.warn { color:var(--bad) }
+  .cf-pick { flex:none; position:relative; display:inline-flex } .cf-pick::after { content:'▾'; position:absolute; right:10px; top:50%; transform:translateY(-50%); font-size:11px; color:var(--ink); pointer-events:none }
+  .cf-pick select { -webkit-appearance:none; appearance:none; height:28px; padding:0 24px 0 10px; border-radius:99px; border:1px solid var(--line); background:none; color:var(--ink); font:inherit; font-size:12px; cursor:pointer; width:auto; min-height:0; max-width:130px }
+  .cf-sl { display:flex; align-items:center; gap:10px; margin-top:6px; --pc:50% }
+  .cf-sl input { flex:1; min-width:0; -webkit-appearance:none; appearance:none; height:26px; min-height:0; margin:0; padding:0; border:0; border-radius:0; background:transparent; cursor:pointer }
+  .cf-sl input::-webkit-slider-runnable-track { height:6px; border-radius:3px; background:linear-gradient(to right, var(--sc) var(--pc), color-mix(in srgb, var(--bg) 55%, var(--line)) var(--pc)) }
+  .cf-sl input::-moz-range-track { height:6px; border-radius:3px; background:linear-gradient(to right, var(--sc) var(--pc), color-mix(in srgb, var(--bg) 55%, var(--line)) var(--pc)) }
+  .cf-sl input::-webkit-slider-thumb { -webkit-appearance:none; width:22px; height:22px; margin-top:-8px; border-radius:50%; background:#fff; border:2px solid var(--sc); box-shadow:0 1px 4px rgba(0,0,0,.22) }
+  .cf-sl input::-moz-range-thumb { width:18px; height:18px; border-radius:50%; background:#fff; border:2px solid var(--sc); box-shadow:0 1px 4px rgba(0,0,0,.22) }
+  .cf-sl.off input { opacity:.45 } .cf-sl .v { flex:none; width:46px; text-align:right; font:700 15px var(--head); color:var(--ink) }
+  .hb-devs + .cf-rows, .hb-scenes + .cf-rows { margin-top:4px }
   .hc-tcap { text-align:center; margin-top:6px } .hc-tcap b { display:block; font-size:13px } .hc-tcap span { font-size:11px; color:var(--mute) } .hc-tcap span.warn { color:var(--bad) }
   .hc-chip { min-height:32px; padding:0 12px; border-radius:99px; font:inherit; font-size:12px; font-weight:600; cursor:pointer; border:1px solid var(--house-line); background:none; color:var(--house-ink) } .hc-chip.on { background:var(--house); color:var(--house-on); border-color:var(--house) }
   .hc-hours { display:flex; justify-content:space-between; gap:4px } .hc-hours div { display:flex; flex-direction:column; align-items:center; gap:3px; font-size:12px } .hc-hours span { color:var(--mute); font-size:11px }
@@ -569,7 +584,7 @@
   .hb-win.edge { bottom:0 !important; border-bottom-left-radius:0 !important; border-bottom-right-radius:0 !important; border-bottom:0; padding-bottom:var(--sa-bottom) }
   @media (max-width: 640px) { body.solo .hub { min-height:calc(100dvh - 40px - var(--sa-top) - var(--sa-bottom)) } }
   body.solo-print #house .ck-tabs, body.solo-print #ho_sub { display:none } body.solo-house #hs_p { display:none }
-  .hm-bar { position:fixed; z-index:30; left:50%; bottom:18px; transform:translateX(-50%); max-width:min(560px, calc(100vw - 24px)); display:flex; gap:12px; align-items:center; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:14px; padding:10px 14px; box-shadow:0 8px 28px rgba(0,0,0,.25); font-size:14px }
+  .hm-bar { position:fixed; z-index:30; left:50%; bottom:18px; transform:translateX(-50%); width:max-content; max-width:min(560px, calc(100vw - 24px)); display:flex; gap:12px; align-items:center; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:14px; padding:10px 14px; box-shadow:0 8px 28px rgba(0,0,0,.25); font-size:14px }
   .hm-bar a { font-weight:600; cursor:pointer; color:var(--acc-ink); white-space:nowrap }
   /* Page redesign (0.69): one header row (Home Assistant's sidebar button, the title, the page's own buttons), tabs as
      icons, a mic in the bottom-right corner, cards that match Home, and the Files page with folder cards, a file sheet,
@@ -597,9 +612,12 @@
   .sw-on::after, #ft_sync::after, #ps_on::after { content:''; position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.2); transition:left .15s }
   .sw-on:checked, #ft_sync:checked, #ps_on:checked { background:var(--acc) } .sw-on:checked::after, #ft_sync:checked::after, #ps_on:checked::after { left:21px }
   /* the mic: bottom-right on every page but Home (Home has its own in the ask bar); it opens the ask bar as a sheet */
-  .ask-fab { position:fixed; z-index:30; right:calc(16px + var(--sa-right)); bottom:calc(22px + var(--sa-bottom)); width:62px; height:62px; border-radius:22px; border:0; background:var(--acc); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 10px 24px color-mix(in srgb, var(--acc) 40%, transparent) }
+  /* 0.71: the same gap below it as beside it (16px), so it sits square in the corner */
+  .ask-fab { position:fixed; z-index:30; right:calc(16px + var(--sa-right)); bottom:16px; width:62px; height:62px; border-radius:22px; border:0; background:var(--acc); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 10px 24px color-mix(in srgb, var(--acc) 40%, transparent) }
   @media (max-width: 860px) { body:not(.solo) .ask-fab { bottom:calc(76px + var(--sa-bottom)) } }
   body.fl-dragging .ask-fab, body.wall .ask-fab, body.kiosk .ask-fab { display:none }
+  /* on a page of its own the mic sits in the bottom corner, so the Undo bar keeps to its left rather than under it */
+  body.solo:has(#ask_fab:not(.hide)) .hm-bar { left:calc(16px + var(--sa-left)); right:calc(90px + var(--sa-right)); bottom:16px; transform:none; width:auto; max-width:none }
   body.solo main { padding-bottom:calc(104px + var(--sa-bottom)) }
   .ask-sheet { position:fixed; z-index:42; left:0; right:0; bottom:0; max-width:640px; margin:0 auto; max-height:85vh; overflow:auto; background:var(--bg); border-radius:28px 28px 0 0; padding:12px 14px calc(18px + var(--sa-bottom)); box-shadow:0 -12px 40px rgba(0,0,0,.2) }
   .ask-top { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px } .ask-top b { font:700 17px var(--head) }
@@ -612,7 +630,18 @@
   .fl-store { display:flex; align-items:center; gap:16px; margin-top:14px; padding:16px 18px; border-radius:var(--pg-r); background:var(--mem-bg); border:1px solid var(--mem-line) }
   .fl-store > div:first-child { flex:1; display:flex; flex-direction:column } .fl-store span { font-size:13px; font-weight:700; color:var(--acc-ink) }
   .fl-store b { font:800 28px/1.15 var(--head); letter-spacing:-.02em }
-  .fl-ring { flex:none; width:58px; height:58px; border-radius:50%; border:6px solid var(--mem-line); border-top-color:var(--acc); display:grid; place-items:center; text-align:center } .fl-ring span { font-size:10px; line-height:1.1; color:var(--acc-ink) }
+  .fl-store small { font-size:12px; color:var(--mute); margin-top:2px }
+  .fl-ring { flex:none; position:relative; width:72px; height:72px; display:grid; place-items:center; text-align:center } .fl-ring svg { position:absolute; inset:0; width:72px; height:72px }
+  .fl-ring span { position:relative; font-size:10px; line-height:1.1; color:var(--acc-ink) } .fl-ring span b { display:block; font:800 16px/1.1 var(--head); color:var(--ink) }
+  #files [data-folder] { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none }
+  .fl-xfer { position:fixed; z-index:55; left:12px; right:12px; top:calc(12px + var(--sa-top)); max-width:520px; margin:0 auto; display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:18px; background:var(--card); border:1px solid var(--line); box-shadow:0 14px 36px rgba(0,0,0,.22) }
+  .fl-xfer.hide { display:none } .fl-xfer .fl-xm { flex:1; min-width:0; display:flex; flex-direction:column; gap:6px }
+  .fl-xfer .fl-xt { display:flex; justify-content:space-between; gap:10px; font-size:13px } .fl-xfer .fl-xt b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  .fl-xfer .fl-xt span { flex:none; color:var(--mute); font-variant-numeric:tabular-nums }
+  .fl-xbar { height:6px; border-radius:3px; background:var(--card2); overflow:hidden } .fl-xbar i { display:block; height:100%; width:0; background:var(--acc); border-radius:3px; transition:width .15s }
+  .fl-xbar.wait i { width:30% !important; animation:fl-wait 1.1s ease-in-out infinite alternate } @keyframes fl-wait { from { margin-left:0 } to { margin-left:70% } }
+  .fl-xfer button { flex:none; min-height:36px; padding:0 12px; border-radius:12px; border:0; background:var(--card2); color:var(--ink); font:600 13px Inter,system-ui,sans-serif; cursor:pointer }
+  .fl-xfer button.go { background:var(--acc); color:#fff }
   .fl-h { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:20px 0 10px } .fl-h h2 { margin:0; font-size:17px }
   .fl-h button.soft { min-height:36px; padding:0 12px; border-radius:12px; font-size:13px; font-weight:600; color:var(--acc-ink); background:var(--card) }
   .fl-folders { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:12px }
@@ -1303,7 +1332,7 @@
         <div class="card hc-panel" id="hc_panel"></div>
         <div class="card">
           <div class="hrow" style="align-items:center"><h2 style="margin:0">Comfort</h2><button class="hc-chip" id="hc_brain" onclick="homeBrain()"></button></div>
-          <div class="hc-talls" id="hc_talls"></div>
+          <div class="cf-rows" id="hc_talls"></div>
           <div class="choice" id="ho_choice" style="justify-content:center">
             <button data-f="cold" onclick="vote('cold')"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 2v20M4.9 7l14.2 10M19.1 7L4.9 17M9 4l3 2 3-2M9 20l3-2 3 2"/></svg>I'm cold</button>
             <button data-f="ok" onclick="vote('ok')"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg>Just right</button>
@@ -1602,6 +1631,7 @@
   <section class="fl-sheet hide" id="fl_sheet" role="dialog" aria-modal="true" aria-labelledby="fl_sh_t"></section>
   <div class="fl-tz" id="fl_tz" aria-hidden="true"><span class="fl-tz-i"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></span><b>Trash</b></div>
   <div class="fl-ghost hide" id="fl_ghost" aria-hidden="true"></div>
+  <div class="fl-xfer hide" id="fl_xfer" role="status" aria-live="polite"></div>
 </section>
 </main>
 </div>
@@ -2790,7 +2820,8 @@ function hbTile(k) {
       small: () => `<div class="mid"><span class="big" style="font-size:44px">${R.temp == null ? '–' : Math.round(R.temp) + '°'}</span></div><div class="hb-row3"><span><span class="y">${hbSvg(HBI.drop, 17)}</span><b>${R.humidity == null ? '–' : Math.round(R.humidity) + '%'}</b></span><i></i><span><span class="y">Air</span><b>${R.aqi == null ? '–' : Math.round(R.aqi)}</b></span><i></i><span><span class="y">${hbSvg(HBI.power, 17)}</span><b>${devs.filter(d => d.on).length}</b></span></div>`,
       big: () => `<div class="hb-row3">${[['Temp', R.temp == null ? '–' : Math.round(R.temp) + '°'], ['Humidity', R.humidity == null ? '–' : Math.round(R.humidity) + '%'], ['Air', R.aqi == null ? '–' : Math.round(R.aqi)]].map(([l, v], i) => (i ? '<i></i>' : '') + `<span><span class="y">${l}</span><b>${v}</b></span>`).join('')}</div>
         <div class="hb-scenes">${[['bedtime', 'Bedtime'], ['wake', 'Wake'], ['focus', 'Focus'], ['alloff', 'All off']].map(([s, l]) => `<button onclick="hbScene(${jsq(s)})">${l}</button>`).join('')}</div>
-        <div class="hb-devs">${devs.map(d => `<button class="${d.on ? 'on' : ''}" aria-pressed="${!!d.on}" ${d.available ? '' : 'disabled'} onclick="hbDev(${jsq(d.id)})"><b>${esc(d.name)}</b><span>${!d.available ? 'unavailable' : d.on ? (d.kind === 'climate' ? 'heat to ' + nf(d.level) + '°' : d.kind === 'light' ? nf(d.level) + '%' : 'on') : 'off'}</span></button>`).join('')}</div>
+        <div class="hb-devs">${devs.filter(d => !['heater', 'humid', 'purifier'].includes(d.id)).map(d => `<button class="${d.on ? 'on' : ''}" aria-pressed="${!!d.on}" ${d.available ? '' : 'disabled'} onclick="hbDev(${jsq(d.id)})"><b>${esc(d.name)}</b><span>${!d.available ? 'unavailable' : d.on ? (d.kind === 'light' ? nf(d.level) + '%' : 'on') : 'off'}</span></button>`).join('')}${hbPlugs().map(p => `<button class="${p.state === 'on' ? 'on' : ''}" aria-pressed="${p.state === 'on'}" ${p.state == null || p.state === 'unavailable' ? 'disabled' : ''} onclick="hbPlug(${jsq(p.entity)})"><b>${esc(p.name === 'Desk' ? 'Desk switch' : p.name)}</b><span>${p.state == null || p.state === 'unavailable' ? 'unavailable' : p.state === 'on' ? 'on' : 'off'}</span></button>`).join('')}</div>
+        <div class="cf-rows">${HC ? comfortRows(id => HC.devices.find(d => d.id === id), 'hub') : ''}</div>
         <a onclick="go('house')">All room controls ›</a>`},
     food: {cls: 'th-food', ink: 'var(--food-ink)', title: {morning: 'Breakfast', evening: 'Dinner'}[hbTod()] || 'Food', meta: HUB.logs.meals + (HUB.logs.meals === 1 ? ' meal' : ' meals'),
       small: () => `<div class="mid" style="gap:8px">${hbFoodBars(F) || `<span class="big">${esc(F.protein_g)} g</span><span class="t2">protein today</span>`}${F.soon[0] ? `<span class="t2" style="color:var(--food-ink);font-weight:600">${esc(F.soon[0].name)}: ${F.soon[0].days < 1 ? 'use today' : Math.round(F.soon[0].days) + ' d'}</span>` : ''}</div>`,
@@ -2839,6 +2870,9 @@ function hbOpen(w) {
 function hbClose() { HB.win = null; $('#hb_win').classList.add('hide'); if (HUB) hbTabs(); }
 async function hbTodo(op, entity, uid, item) { const r = await api('api/todo', {op, entity, uid, item}); if (r.error) hbAnswer(r.error); setTimeout(hubLoad, 600); }
 async function hbScene(name) { const r = await api('api/controls/scene', {name}); hbAnswer(r.error || ({bedtime: 'Bedtime', wake: 'Wake', focus: 'Focus', alloff: 'All off'}[name] + ' is running.')); setTimeout(hubLoad, 900); }
+// the plugs shown in the Bedroom card on Home: the desk switch (0.71)
+const hbPlugs = () => (HC && HC.plugs || []).filter(p => p.id === 'desk_plug');
+async function hbPlug(entity) { const r = await api('api/controls/act', {entity, service: 'toggle', data: {}}); if (r.error) hbAnswer(r.error); setTimeout(hubLoad, 700); }
 async function hbDev(id) {
   const d = HC && HC.devices.find(x => x.id === id); if (!d) return;
   const [service, data] = d.kind === 'climate' ? ['set_hvac_mode', {hvac_mode: d.on ? 'off' : 'heat'}] : d.kind === 'cover' ? [d.on ? 'close_cover_tilt' : 'open_cover_tilt', {}] : [d.on ? 'turn_off' : 'turn_on', {}];
@@ -4682,17 +4716,76 @@ function homeColor(v) { const d = dev(HSEL); homeAct(d.entity, 'turn_on', Array.
 function homePreset(id) { const p = { white: 'script.all_lights_white', warm: 'script.bedroom_warm', dim: 'script.bedroom_dim', night: 'script.nightlight_mode', rope: 'script.nightlight_rope', reading: 'script.reading_light' }[id]; homeAct(p, 'turn_on'); }
 async function homeScene(name, btn) { if (btn) btn.classList.add('on'); HBUSY = 1; const r = await api('api/controls/scene', { name }); HBUSY = 0; if (r.error) alert(r.error); homeTip = H && H.suggestion ? H.suggestion.title : null; setTimeout(homeLoad, 900); }
 async function homeBrain() { await homeAct('input_boolean.mind_comfort_enabled', H.comfort ? 'turn_off' : 'turn_on'); }
+// ---- comfort controls (0.71): heat, humidity and the fan as horizontal sliders, each with an on/off switch and its
+// options; the same rows on the House page and in the Bedroom card on Home (where: 'house' or 'hub')
+const CF_NAME = {none: 'Manual', away: 'Away', comfort: 'Comfort', home: 'Home', sleep: 'Sleep', eco: 'Eco', boost: 'Boost', auto: 'Auto', manual: 'Manual'};
+const cfName = m => CF_NAME[m] || (String(m || '')[0] || '').toUpperCase() + String(m || '').slice(1);
+function comfortRows(get, where) {
+  const W = jsq(where), out = [];
+  // opts: [[value, label, chosen]]; the picker's value says what to do: p:<preset>, h:<humidity>, n:on|off (night mode)
+  const row = (id, d, name, unit, col, ic, sub, warn, step, opts) => {
+    const min = +d.min, max = +d.max, v = d.level == null ? min : +d.level, pc = Math.max(0, Math.min(100, (v - min) / ((max - min) || 1) * 100));
+    const k = where + '_' + id, cur = opts.find(o => o[2]);
+    const pick = opts.length ? `<label class="cf-pick"><select aria-label="${esc(name)} mode" ${d.available === false ? 'disabled' : ''} onchange="cfPick(${jsq(id)}, this.value, ${W})">`
+      + (cur ? '' : '<option value="" selected>Set</option>') + opts.map(o => `<option value="${esc(o[0])}" ${o[2] ? 'selected' : ''}>${esc(o[1])}</option>`).join('') + '</select></label>' : '';
+    return `<div class="cf-row"><div class="cf-top"><span class="cf-ic" style="color:${col}">${svg(ic, 18, 2)}</span>`
+      + `<span class="cf-n"><b>${esc(name)}</b><span class="${warn ? 'warn' : ''}">${esc(sub)}</span></span>${pick}`
+      + `<button class="sw sm ${d.on ? 'on' : ''}" style="--sw:${col}" ${d.available === false ? 'disabled' : ''} onclick="cfPower(${jsq(id)}, ${W})" aria-label="${esc(name)} on or off" aria-pressed="${!!d.on}"></button></div>`
+      + `<div class="cf-sl ${d.on ? '' : 'off'}" style="--sc:${col};--pc:${pc}%"><input type="range" min="${min}" max="${max}" step="${step}" value="${v}" aria-label="${esc(name)} ${unit === '°' ? 'target temperature' : id === 'purifier' ? 'speed' : 'target'}" ${d.available === false ? 'disabled' : ''}`
+      + ` oninput="cfSlide(this, ${jsq(k)}, ${min}, ${max}, ${jsq(unit)})" onchange="cfLevel(${jsq(id)}, this.value, ${W})"><b class="v" id="cfv_${k}">${d.level == null ? '–' : Math.round(v) + unit}</b></div></div>`;
+  };
+  const air = (H && H.room && H.room.aqi != null) ? H.room.aqi : (HC && HC.room && HC.room.aqi != null ? HC.room.aqi : null);
+  const ht = get('heater');
+  if (ht) out.push(row('heater', ht, 'Heat', '°', '#f59e0b', HI.therm, `room ${nf(ht.current)}°`, false, 1,
+    (ht.presets || []).map(m => ['p:' + m, cfName(m), ht.preset === m])));
+  const hu = get('humid');
+  if (hu) out.push(row('humid', hu, 'Humidity', '%', '#14b8a6', HI.humidifier, `room ${nf(hu.current)}%`, (hu.level || 0) > 55, 1,
+    [40, 45, 50].map(n => ['h:' + n, n + '%', Math.round(hu.level) === n])));
+  const fa = get('purifier');
+  if (fa) out.push(row('purifier', fa, 'Fan', '%', '#6b8fe8', HI.fan, `air ${air == null ? '–' : air <= 50 ? 'good' : 'fair'}`, false, 10,
+    (fa.presets || []).map(m => ['p:' + m, cfName(m) + (fa.night ? ' · Night' : ''), fa.preset === m])
+      .concat([['n:' + (fa.night ? 'off' : 'on'), fa.night ? 'Night mode off' : 'Night mode', false]])));
+  return out.join('');
+}
+function cfPick(id, val, where) {
+  const d = cfDev(id, where); if (!d || !val) return;
+  const [kind, v] = [val.slice(0, 1), val.slice(2)];
+  if (kind === 'p') return cfAct(d.entity, 'set_preset_mode', {preset_mode: v}, where);
+  if (kind === 'h') return cfAct(d.entity, 'set_humidity', {humidity: +v}, where, true);
+  if (kind === 'n') return cfAct('switch.dyson_c2a_us_mdb9996a_night_mode', v === 'on' ? 'turn_on' : 'turn_off', {}, where);
+}
+const cfDev = (id, where) => where === 'hub' ? (HC && HC.devices || []).find(d => d.id === id) : dev(id);
+function cfSlide(el, k, min, max, unit) {
+  HBUSY = 1; CFBUSY = Date.now();
+  const v = $('#cfv_' + k);
+  if (v) v.textContent = Math.round(el.value) + unit;
+  el.parentNode.style.setProperty('--pc', Math.max(0, Math.min(100, (el.value - min) / ((max - min) || 1) * 100)) + '%');
+}
+let CFBUSY = 0;
+async function cfAct(entity, service, data, where, on) {
+  HBUSY = 1;
+  const r = await api('api/controls/act', {entity, service, data: data || {}});
+  // a humidity target only matters with the humidifier running
+  if (!r.error && on && entity.startsWith('humidifier.')) { const d = cfDev('humid', where); if (d && !d.on) await api('api/controls/act', {entity, service: 'turn_on', data: {}}); }
+  HBUSY = 0; CFBUSY = 0;
+  if (r.error) { if (where === 'hub') hbAnswer(r.error); else alert(r.error); }
+  setTimeout(where === 'hub' ? hubLoad : homeLoad, 700);
+}
+function cfPower(id, where) {
+  const d = cfDev(id, where); if (!d) return;
+  if (d.kind === 'climate') return cfAct(d.entity, 'set_hvac_mode', {hvac_mode: d.on ? 'off' : 'heat'}, where);
+  cfAct(d.entity, d.on ? 'turn_off' : 'turn_on', {}, where);
+}
+function cfLevel(id, v, where) {
+  const d = cfDev(id, where); if (!d) return; v = +v;
+  if (d.kind === 'climate') return cfAct(d.entity, 'set_temperature', {temperature: v}, where);
+  if (d.kind === 'humidifier') return cfAct(d.entity, 'set_humidity', {humidity: v}, where, true);
+  if (d.kind === 'fan') return cfAct(d.entity, v ? 'set_percentage' : 'turn_off', v ? {percentage: v} : {}, where);
+}
 function homeComfort() {
   const b = $('#hc_brain'); b.textContent = H.comfort ? 'Home Mind is running it' : 'Let Home Mind run it'; b.classList.toggle('on', !!H.comfort);
-  const ht = dev('heater') || {}, hu = dev('humid') || {}, fa = dev('purifier') || {};
-  const T = [['heater', 'Heat', ht.level, ht.min || 60, ht.max || 80, '°', ht.on ? (ht.action || 'heat') : 'off', '#fbbf24', HI.therm, `room ${nf(ht.current)}°`, false],
-    ['humid', 'Humidity', hu.level, hu.min || 30, hu.max || 70, '%', hu.on ? 'target' : 'off · target', '#2dd4bf', HI.humidifier, `room ${nf(hu.current)}%`, (hu.level || 0) > 55],
-    ['purifier', 'Fan', fa.level, 0, 100, '%', fa.on ? 'speed' : 'off', '#93b8ff', HI.fan, `air ${H.room.aqi == null ? '–' : H.room.aqi <= 50 ? 'good' : 'fair'}`, false]].filter(t => dev(t[0]));
-  $('#hc_talls').style.gridTemplateColumns = `repeat(${T.length},minmax(0,1fr))`;
-  $('#hc_talls').innerHTML = T.map(([id, name, v, min, max, u, sub, col, ic, note, warn]) => `<div><div class="hc-tall"><div class="fill" id="tf_${id}" style="background:${col};height:${Math.max(18, ((v ?? min) - min) / (max - min) * 100)}%"></div>
-    <div class="v" id="tl_${id}" style="${((v ?? min) - min) / (max - min) > 0.72 ? 'color:#0b0f17' : ''}"><b id="tv_${id}">${v == null ? '–' : Math.round(v) + u}</b><span style="color:inherit;opacity:.75">${sub}</span></div><span style="position:absolute;left:0;right:0;bottom:12px;display:flex;justify-content:center;color:var(--bg);pointer-events:none">${svg(ic, 22, 2)}</span>
-    <input type="range" min="${min}" max="${max}" step="${id === 'purifier' ? 10 : 1}" value="${v ?? min}" aria-label="${name}" oninput="HBUSY=1;$('#tv_${id}').textContent=Math.round(this.value)+${jsq(u)};$('#tf_${id}').style.height=Math.max(18,(this.value-${min})/(${max - min})*100)+'%';$('#tl_${id}').style.color=(this.value-${min})/(${max - min})>0.72?'#0b0f17':''" onchange="homeLevel(this.value,${jsq(id)})"></div>
-    <div class="hc-tcap"><b>${name}</b><span class="${warn ? 'warn' : ''}">${warn ? 'high: 40–50% is typical' : note}</span></div></div>`).join('');
+  const box = $('#hc_talls'); box.className = 'cf-rows'; box.style.gridTemplateColumns = '';
+  if (!(CFBUSY && Date.now() - CFBUSY < 4000)) box.innerHTML = comfortRows(dev, 'house');
 }
 function homeTonight() {
   const w = H.weather;
@@ -5015,6 +5108,14 @@ function flCrumb() {
   $('#fl_crumb').innerHTML = html;
   $('#fl_into_t').textContent = 'Photos, camera or Files';
 }
+// the drive as a ring: how much of the whole drive is used (red past 90%)
+function flRing(pct) {
+  const p = Math.max(0, Math.min(100, +pct || 0)), c = 2 * Math.PI * 30, col = p >= 90 ? 'var(--bad)' : 'var(--acc)';
+  return `<div class="fl-ring" role="img" aria-label="${Math.round(p)}% of the drive used"><svg viewBox="0 0 72 72" aria-hidden="true">`
+    + `<circle cx="36" cy="36" r="30" fill="none" stroke="var(--mem-line)" stroke-width="7"/>`
+    + `<circle class="fl-used" cx="36" cy="36" r="30" fill="none" stroke="${col}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(p / 100 * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 36 36)"/></svg>`
+    + `<span><b>${Math.round(p)}%</b>used</span></div>`;
+}
 async function flLoad() {
   const done = fresh('files');
   const [r, rec] = await Promise.all([api('api/files'), api('api/files?recent=1')]);
@@ -5025,7 +5126,8 @@ async function flLoad() {
   $('#fl_stats').textContent = `${st.files || 0} file${st.files === 1 ? '' : 's'} · ${st.size_text || '0 bytes'}`;
   const store = $('#fl_store');
   store.classList.toggle('hide', !st.free_text);
-  if (st.free_text) store.innerHTML = `<div><span>Free on the Home Assistant drive</span><b>${esc(st.free_text)}</b></div><div class="fl-ring" title="Home Mind's files"><span>${esc(st.size_text || '0 bytes')}</span></div>`;
+  if (st.free_text) store.innerHTML = `<div><span>Free</span><b>${esc(st.free_text)}</b>${st.total_text ? `<small>${esc(st.used_text)} used of ${esc(st.total_text)}</small>` : ''}</div>`
+    + (st.used_pct != null ? flRing(st.used_pct) : `<div class="fl-ring"><span>${esc(st.size_text || '0 bytes')}</span></div>`);
   $('#fl_folders').innerHTML = flSubs('').map(f => `<button class="fl-fold" data-folder="${esc(f.folder)}" onclick="flGo(${jsq(f.folder)})">${FL_FOLDER_SVG(34)}<b>${esc(f.folder)}</b><small>${flCount(f)}</small></button>`).join('')
     || '<span class="mute">No folders yet.</span>';
   const fs = (rec && !rec.error && rec.files) || r.files || [];
@@ -5093,13 +5195,103 @@ async function flUpload(files) {
   const fd = new FormData();
   fd.append('folder', into); fd.append('note', '');
   let total = 0; for (const f of files) { fd.append('file', f, f.name); total += f.size || 0; }
-  $('#fl_out').textContent = `Uploading ${files.length} file${files.length === 1 ? '' : 's'} (${Math.round(total / 1048576 * 10) / 10} MB)…`;
-  const r = await jfetch('api/files', {method: 'POST', body: fd});
-  if (r.error) { $('#fl_out').textContent = r.error; return; }
+  const label = files.length === 1 ? files[0].name : `${files.length} files`;
+  $('#fl_out').textContent = '';
+  const x = flXfer('Uploading', label, total);
+  let r = await flPost('api/files', fd, x);
+  if (r && r.retry) r = await jfetch('api/files', {method: 'POST', body: fd});      // the ingress session ran out
+  if (r.error) { x.end(r.error, true); $('#fl_out').textContent = r.error; return; }
+  x.end(`Added ${files.length === 1 ? label : files.length + ' files'}`);
   const bad = (r || []).filter(x => x.error), ok = (r || []).filter(x => !x.error);
   $('#fl_out').textContent = `Added ${ok.length}` + (ok.some(x => x.already) ? ' (some were already here)' : '') + (bad.length ? `. Couldn't add: ${bad.map(x => x.name + ' (' + x.error + ')').join(', ')}` : '.');
   $('#fl_file').value = '';
   flLoad();
+}
+// ---- uploads and downloads show how far along they are (0.71) ----
+const flMB = n => n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+let FLX = null;
+function flXfer(verb, name, total) {
+  const box = $('#fl_xfer'), x = {verb, name, total: total || 0, ctl: typeof AbortController !== 'undefined' ? new AbortController() : null, t: null};
+  if (FLX && FLX.t) clearTimeout(FLX.t);
+  FLX = x;
+  box.innerHTML = `<div class="fl-xm"><div class="fl-xt"><b>${esc(verb)} ${esc(name)}</b><span id="fl_xn">starting…</span></div><div class="fl-xbar wait" id="fl_xb"><i></i></div></div>`
+    + (x.ctl ? `<button onclick="flXStop()">Stop</button>` : '');
+  box.classList.remove('hide');
+  x.set = (got, tot) => {
+    if (FLX !== x) return;
+    tot = tot || x.total;
+    const bar = $('#fl_xb'), n = $('#fl_xn'); if (!bar || !n) return;
+    if (tot) { bar.classList.remove('wait'); bar.firstChild.style.width = Math.min(100, got / tot * 100).toFixed(1) + '%'; n.textContent = `${Math.min(100, Math.round(got / tot * 100))}% · ${flMB(got)} of ${flMB(tot)}`; }
+    else n.textContent = flMB(got);
+  };
+  x.end = (msg, bad, btn) => {
+    if (FLX !== x) return;
+    box.innerHTML = `<div class="fl-xm"><div class="fl-xt"><b class="${bad ? 'bad' : ''}">${esc(msg)}</b></div></div>${btn || ''}<button onclick="flXClose()">OK</button>`;
+    x.t = setTimeout(flXClose, btn ? 60000 : bad ? 8000 : 4000);
+  };
+  return x;
+}
+function flXClose() { const b = $('#fl_xfer'); if (b) b.classList.add('hide'); if (FLX && FLX.t) clearTimeout(FLX.t); FLX = null; }
+function flXStop() { if (FLX && FLX.ctl) FLX.ctl.abort(); if (FLX && FLX.xhr) FLX.xhr.abort(); }
+// an upload whose progress can be watched (fetch can't say how much it has sent)
+function flPost(url, body, x) {
+  return new Promise(res => {
+    if (typeof XMLHttpRequest === 'undefined') { jfetch(url, {method: 'POST', body}).then(res); return; }
+    const q = new XMLHttpRequest(); x.xhr = q;
+    q.open('POST', url);
+    if (VIEWER_SEL) q.setRequestHeader('X-Home-Mind-Viewer', VIEWER_SEL);
+    if (q.upload) q.upload.onprogress = e => x.set(e.loaded, e.lengthComputable ? e.total : x.total);
+    q.onload = () => {
+      let d = null; try { d = JSON.parse(q.responseText || '{}'); } catch (e) {}
+      if (q.status === 401 && !(d && d.error)) return res({retry: true});
+      if (q.status >= 400 || !d) return res({error: (d && d.error) || `Home Mind said ${q.status}`});
+      res(d);
+    };
+    q.onerror = () => res({error: "couldn't reach Home Mind"});
+    q.onabort = () => res({error: 'Upload stopped'});
+    q.send(body);
+  });
+}
+// Download: read it here with a progress bar, then hand it to the phone or browser. On an iPhone the save sheet needs a
+// tap of its own, so the bar shows Save when the file is ready.
+async function flDownload(ev, id) {
+  const f = FL.files[+id]; if (!f || typeof fetch === 'undefined' || typeof Blob === 'undefined' || !window.URL || !URL.createObjectURL) return true;
+  if (ev && ev.preventDefault) ev.preventDefault();
+  flSheetClose();
+  const x = flXfer('Downloading', f.name, f.size || 0), url = `api/files/${+f.id}/raw?download=1`;
+  try {
+    const r = await fetch(url, Object.assign({headers: VIEWER_SEL ? {'X-Home-Mind-Viewer': VIEWER_SEL} : {}}, x.ctl ? {signal: x.ctl.signal} : {}));
+    if (!r.ok) throw new Error(r.status === 404 ? 'That file is no longer there' : `Home Mind said ${r.status}`);
+    const tot = +r.headers.get('Content-Length') || f.size || 0, parts = [];
+    let got = 0;
+    if (r.body && r.body.getReader) {
+      const rd = r.body.getReader();
+      for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; x.set(got, tot); }
+    } else { const b = await r.blob(); parts.push(b); got = b.size; x.set(got, got); }
+    const blob = new Blob(parts, {type: r.headers.get('Content-Type') || 'application/octet-stream'});
+    FL.dl = {blob, name: f.name};
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    let shareable = false;
+    try { shareable = ios && navigator.canShare && navigator.canShare({files: [new File([blob], f.name, {type: blob.type})]}); } catch (e) {}
+    if (shareable) { x.end(`${f.name} is ready (${flMB(got)})`, false, `<button class="go" onclick="flDlSave()">Save</button>`); return false; }
+    flDlSave();
+    x.end(`Downloaded ${f.name} (${flMB(got)})`);
+  } catch (e) {
+    x.end(e && e.name === 'AbortError' ? 'Download stopped' : `Couldn't download: ${(e && e.message) || 'error'}`, true);
+  }
+  return false;
+}
+async function flDlSave() {
+  const d = FL.dl; if (!d) return;
+  try {
+    const file = typeof File !== 'undefined' ? new File([d.blob], d.name, {type: d.blob.type}) : null;
+    if (file && navigator.canShare && navigator.canShare({files: [file]}) && /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent || '') && navigator.maxTouchPoints > 0) {
+      await navigator.share({files: [file]}); flXClose(); return;
+    }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a'), u = URL.createObjectURL(d.blob);
+  a.href = u; a.download = d.name; a.style.display = 'none'; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
 }
 async function flMkdir() {
   const base = FL.win === 'folder' ? FL.folder : '';
@@ -5131,7 +5323,26 @@ async function flDel(id, name) {
   hmBar(`<span style="flex:1">${esc(name || 'The file')} is in the Trash.</span>${r.trash ? '<a onclick="flUndo()">Undo</a>' : ''}<a onclick="hmBar(\'\')">OK</a>`);
   flLoad();
 }
-async function flUndo() { const t = FL.undo; FL.undo = null; hmBar(''); if (t) await flRestore(t); }
+async function flUndo() {
+  const t = FL.undo; FL.undo = null; hmBar(''); if (!t) return;
+  if (typeof t === 'string') return flRestore(t);
+  for (const n of t.trash || []) await api('api/files/trash', {trash: n});       // a whole folder: every file back
+  if (t.folder) await api('api/files/folder', {folder: t.folder});              // and the folder, even if it was empty
+  flLoad();
+}
+// a folder dragged to the Trash: it and everything in it, kept 30 days, with Undo
+async function flDelFolder(folder) {
+  const r = await api('api/files/folder/remove', {folder});
+  if (r.error) { $('#fl_out').textContent = r.error; return; }
+  FL.undo = {trash: r.trash || [], folder: r.folder};
+  const name = String(r.folder || folder).split('/').pop(), n = r.files || 0;
+  hmBar(`<span style="flex:1">${esc(name)}${n ? ` and its ${n} file${n === 1 ? '' : 's'} are` : ' is'} in the Trash.${r.kept ? ` ${+r.kept} unlisted file${r.kept === 1 ? ' was' : 's were'} left in place.` : ''}</span><a onclick="flUndo()">Undo</a><a onclick="hmBar(\'\')">OK</a>`);
+  if (FL.win === 'folder' && (FL.folder === r.folder || FL.folder.startsWith(r.folder + '/'))) {
+    const up = r.folder.includes('/') ? r.folder.split('/').slice(0, -1).join('/') : '';
+    FL.folder = up; if (!up) flWinClose();
+  }
+  flLoad();
+}
 async function flMove(id, folder) {
   const f = FL.files[+id];
   if (f && (f.folder || '') === folder) return;
@@ -5151,7 +5362,7 @@ function flSheet(id) {
   const box = $('#fl_sheet');
   box.innerHTML = `<div class="fl-grab" aria-hidden="true"></div><div class="fl-sh-top">${flIcon(f)}<div class="fl-main"><b id="fl_sh_t">${esc(f.name)}</b><small>${esc(f.size_text || '')} · ${esc(flWhen(f))}${f.folder ? ' · ' + esc(f.folder) : ''}</small></div></div>`
     + `<a class="go fl-open" href="api/files/${+f.id}/raw" target="_blank" rel="noopener" onclick="flSheetClose()">Open</a>`
-    + `<div class="fl-acts"><a class="fl-act" href="api/files/${+f.id}/raw?download=1" onclick="flSheetClose()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Download</a>`
+    + `<div class="fl-acts"><a class="fl-act" href="api/files/${+f.id}/raw?download=1" onclick="return flDownload(event, ${+f.id})"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Download</a>`
     + `<button class="fl-act" onclick="flSend(${+f.id}, this)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>To phone</button>`
     + `<button class="fl-act" onclick="flEdit(${+f.id})"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>Rename / move</button></div>`;
   box.classList.remove('hide'); $('#fl_sheet_bg').classList.remove('hide');
@@ -5168,17 +5379,26 @@ function flRowKey(e, id) {
 // shows at the bottom and folders light up; letting go over one moves the file there.
 (function () {
   if (!document.addEventListener) return;
-  const D = {id: null, t: null, x: 0, y: 0, on: false, over: null};
+  // D.id: a file being dragged; D.folder: a folder (0.71), which can only go to the Trash
+  const D = {id: null, folder: null, t: null, x: 0, y: 0, on: false, over: null};
   const target = (x, y) => {
     const el = document.elementFromPoint && document.elementFromPoint(x, y);
     if (!el || !el.closest) return null;
     if (el.closest('#fl_tz')) return {trash: true, el: $('#fl_tz')};
+    if (D.folder != null) return null;
     const fo = el.closest('[data-folder]'); return fo ? {folder: fo.dataset.folder, el: fo} : null;
   };
   const start = (x, y) => {
+    const g = $('#fl_ghost');
+    if (D.folder != null) {
+      D.on = true; document.body.classList.add('fl-dragging');
+      g.innerHTML = FL_FOLDER_SVG(30) + `<b>${esc(D.folder.split('/').pop())}</b>`; g.classList.remove('hide');
+      move(x, y); if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) {}
+      return;
+    }
     const f = FL.files[+D.id]; if (!f) return;
     D.on = true; document.body.classList.add('fl-dragging');
-    const g = $('#fl_ghost'); g.innerHTML = flIcon(f) + `<b>${esc(f.name)}</b>`; g.classList.remove('hide');
+    g.innerHTML = flIcon(f) + `<b>${esc(f.name)}</b>`; g.classList.remove('hide');
     move(x, y);
     if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) {}
   };
@@ -5192,35 +5412,39 @@ function flRowKey(e, id) {
     clearTimeout(D.t);
     if (D.on) {
       const t = target(x, y), f = FL.files[+D.id];
-      if (t && t.trash) flDel(D.id, f && f.name); else if (t && t.folder != null) flMove(D.id, t.folder);
+      if (D.folder != null) { if (t && t.trash) flDelFolder(D.folder); }
+      else if (t && t.trash) flDel(D.id, f && f.name); else if (t && t.folder != null) flMove(D.id, t.folder);
       if (D.over) D.over.classList.remove('fl-over');
       $('#fl_ghost').classList.add('hide'); document.body.classList.remove('fl-dragging');
       D.block = Date.now();
     }
-    D.id = null; D.on = false; D.over = null;
+    D.id = null; D.folder = null; D.on = false; D.over = null;
   };
   const rowOf = e => e.target && e.target.closest && !e.target.closest('button, a, input') && e.target.closest('#files .fl-row[data-id]');
-  document.addEventListener('mousedown', e => { const r = rowOf(e); if (!r || e.button) return; D.id = r.dataset.id; D.x = e.clientX; D.y = e.clientY; });
+  const foldOf = e => e.target && e.target.closest && e.target.closest('#files [data-folder]');
+  const grab = e => { const fo = foldOf(e); if (fo) { D.folder = fo.dataset.folder; D.id = null; return true; } const r = rowOf(e); if (!r) return false; D.id = r.dataset.id; D.folder = null; return true; };
+  const held = () => D.id != null || D.folder != null;
+  document.addEventListener('mousedown', e => { if (e.button || !grab(e)) return; D.x = e.clientX; D.y = e.clientY; });
   document.addEventListener('mousemove', e => {
-    if (D.id == null) return;
+    if (!held()) return;
     if (!D.on && Math.hypot(e.clientX - D.x, e.clientY - D.y) > 6) start(e.clientX, e.clientY);
     if (D.on) { e.preventDefault(); move(e.clientX, e.clientY); }
   });
-  document.addEventListener('mouseup', e => { if (D.id != null) end(e.clientX, e.clientY); });
+  document.addEventListener('mouseup', e => { if (held()) end(e.clientX, e.clientY); });
   document.addEventListener('touchstart', e => {
-    const r = rowOf(e); if (!r || e.touches.length !== 1) return;
-    const t = e.touches[0]; D.id = r.dataset.id; D.x = t.clientX; D.y = t.clientY;
-    D.t = setTimeout(() => { if (D.id != null) start(D.x, D.y); }, 380);
+    if (e.touches.length !== 1 || !grab(e)) return;
+    const t = e.touches[0]; D.x = t.clientX; D.y = t.clientY;
+    D.t = setTimeout(() => { if (held()) start(D.x, D.y); }, 380);
   }, {passive: true});
   document.addEventListener('touchmove', e => {
-    if (D.id == null) return;
+    if (!held()) return;
     const t = e.touches[0];
-    if (!D.on) { if (Math.hypot(t.clientX - D.x, t.clientY - D.y) > 8) { clearTimeout(D.t); D.id = null; } return; }
+    if (!D.on) { if (Math.hypot(t.clientX - D.x, t.clientY - D.y) > 8) { clearTimeout(D.t); D.id = null; D.folder = null; } return; }
     e.preventDefault(); D.x = t.clientX; D.y = t.clientY; move(t.clientX, t.clientY);
   }, {passive: false});
-  document.addEventListener('touchend', () => { if (D.id != null) end(D.x, D.y); });
-  document.addEventListener('touchcancel', () => { clearTimeout(D.t); if (D.on) { $('#fl_ghost').classList.add('hide'); document.body.classList.remove('fl-dragging'); } D.id = null; D.on = false; });
-  document.addEventListener('contextmenu', e => { if (D.on || (e.target && e.target.closest && e.target.closest('#files .fl-row[data-id]') && D.id != null)) e.preventDefault(); });
+  document.addEventListener('touchend', () => { if (held()) end(D.x, D.y); });
+  document.addEventListener('touchcancel', () => { clearTimeout(D.t); if (D.on) { $('#fl_ghost').classList.add('hide'); document.body.classList.remove('fl-dragging'); } D.id = null; D.folder = null; D.on = false; });
+  document.addEventListener('contextmenu', e => { if (D.on || (e.target && e.target.closest && e.target.closest('#files .fl-row[data-id], #files [data-folder]') && held())) e.preventDefault(); });
   document.addEventListener('click', e => { if (D.block && Date.now() - D.block < 400) { e.preventDefault(); e.stopPropagation(); } }, true);
   // files from the computer: drop them anywhere on the Files page
   const pg = document.getElementById && document.getElementById('files'); if (!pg || !pg.addEventListener) return;

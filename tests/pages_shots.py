@@ -65,6 +65,85 @@ def serve(ready):
     loop.run_until_complete(run())
 
 
+def innerw(fr):
+    return fr.evaluate("innerWidth")
+
+
+def files_checks(pg, fr, out):
+    """0.71: the drive ring, a folder dragged to the Trash (and Undo), a download with its progress bar."""
+    try:
+        fr.wait_for_function("document.querySelector('#fl_store .fl-ring .fl-used')", timeout=10000)
+        pct = fr.evaluate("document.querySelector('#fl_store .fl-ring').innerText")
+        check("files: the ring shows how much of the drive is used", "%" in pct and "used" in pct, pct)
+    except Exception as e:  # noqa: BLE001
+        check("files: the ring shows how much of the drive is used", False, str(e)[:120])
+    try:
+        fr.wait_for_function("document.querySelector('#fl_folders [data-folder=\"Prints\"]')", timeout=10000)
+        box = fr.evaluate("(() => { const r = document.querySelector('#fl_folders [data-folder=\"Prints\"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        pg.mouse.move(*box)
+        pg.mouse.down()
+        pg.mouse.move(box[0] + 20, box[1] + 20, steps=4)
+        pg.wait_for_timeout(400)     # the Trash zone slides up over .18 s: measure it once it's in place
+        tz = fr.evaluate("(() => { const r = document.querySelector('#fl_tz').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        pg.mouse.move(*tz, steps=8)
+        pg.screenshot(path=os.path.join(out, "page-files-drag-folder.jpg"), quality=80)
+        pg.mouse.up()
+        fr.wait_for_function("!document.querySelector('#fl_folders [data-folder=\"Prints\"]')", timeout=10000)
+        bar = fr.evaluate("document.querySelector('#hm_bar') ? document.querySelector('#hm_bar').innerText : document.body.innerText")
+        check("files: a folder dragged to the Trash goes, with its files", "Prints" in bar and "Trash" in bar, bar[:200])
+        bw = fr.evaluate("document.querySelector('#hm_bar').getBoundingClientRect().width")
+        check("files: the Undo bar uses the screen's width, not half of it", bw > innerw(fr) * 0.6, bw)
+        pg.wait_for_timeout(400)     # let the Trash zone slide away
+        clash = fr.evaluate("""(() => { const a = document.querySelector('#hm_bar').getBoundingClientRect(), f = document.querySelector('#ask_fab');
+          if (!f || f.classList.contains('hide')) return false; const b = f.getBoundingClientRect();
+          return !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top); })()""")
+        check("files: the Undo bar stays clear of the mic button", not clash)
+        pg.screenshot(path=os.path.join(out, "page-files-folder-trashed.jpg"), quality=80)
+        fr.evaluate("flUndo()")
+        fr.wait_for_function("document.querySelector('#fl_folders [data-folder=\"Prints\"]')", timeout=10000)
+        check("files: Undo puts the folder back", True)
+    except Exception as e:  # noqa: BLE001
+        check("files: a folder dragged to the Trash goes, and Undo puts it back", False, str(e)[:160])
+    try:
+        fid = fr.evaluate("Object.keys(FL.files)[0]")
+        fr.evaluate(f"flDownload(null, {fid})")
+        fr.wait_for_function("document.querySelector('#fl_xfer') && /Downloaded|ready/.test(document.querySelector('#fl_xfer').innerText)", timeout=10000)
+        pg.screenshot(path=os.path.join(out, "page-files-downloaded.jpg"), quality=80)
+        check("files: a download shows its progress and when it's done", True)
+        fr.evaluate("flXClose()")
+    except Exception as e:  # noqa: BLE001
+        check("files: a download shows its progress and when it's done", False, str(e)[:160])
+
+
+DEMO_DEVS = """{
+  heater: {id: 'heater', kind: 'climate', entity: 'climate.bedroom_temp', on: true, action: 'heating', current: 66, level: 70, min: 60, max: 80,
+           preset: 'comfort', presets: ['none', 'away', 'comfort', 'home', 'sleep']},
+  humid: {id: 'humid', kind: 'humidifier', entity: 'humidifier.humidifier_bedroom', on: true, current: 38, level: 45, min: 30, max: 70},
+  purifier: {id: 'purifier', kind: 'fan', entity: 'fan.purifier', on: true, level: 40, min: 0, max: 100, preset: 'auto',
+             presets: ['auto', 'manual'], night: false}
+}"""
+
+
+def comfort_shot(pg, fr, out, scheme):
+    """0.71: the bedroom comfort rows (layout C: a name line with a picker and a switch, then a thin slider), with stand-in devices."""
+    try:
+        n = fr.evaluate(f"""(() => {{ const D = {DEMO_DEVS};
+          document.body.insertAdjacentHTML('beforeend', '<div id="cf_demo" style="position:fixed;inset:0;z-index:100;background:var(--bg);padding:16px;overflow:auto"><div class="card" style="padding:16px"><div class="cf-rows">' + comfortRows(id => D[id], 'house') + '</div></div></div>');
+          const rows = [...document.querySelectorAll('#cf_demo .cf-row')];
+          return rows.map(r => {{ const s = r.querySelector('.cf-sl').getBoundingClientRect(); const i = r.querySelector('.cf-sl input'), c = getComputedStyle(i), p = r.querySelector('.cf-pick select').getBoundingClientRect(); return [s.width > s.height * 3, r.querySelectorAll('select option').length, c.borderTopWidth === '0px', p.height < 34]; }}); }})()""")
+        check(f"house: three comfort rows with wide sliders and options ({scheme})",
+              len(n) == 3 and all(w and k >= 2 and flat and low for w, k, flat, low in n), n)
+        moved = fr.evaluate("""(() => { const i = document.querySelector('#cf_demo .cf-sl input'); i.value = 75; i.dispatchEvent(new Event('input'));
+          return [i.parentNode.style.getPropertyValue('--pc'), document.querySelector('#cfv_house_heater').textContent]; })()""")
+        check(f"house: sliding the heat moves its bar and its number ({scheme})", moved[0].startswith('75') and moved[1] == '75°', moved)
+        fr.evaluate("CFBUSY = 0; HBUSY = 0")
+        pg.wait_for_timeout(300)
+        pg.screenshot(path=os.path.join(out, f"page-house-comfort-{scheme}.jpg"), quality=80)
+        fr.evaluate("document.querySelector('#cf_demo').remove()")
+    except Exception as e:  # noqa: BLE001
+        check(f"house: three comfort rows with wide sliders and options ({scheme})", False, str(e)[:160])
+
+
 def main(out):
     os.makedirs(out, exist_ok=True)
     seed()
@@ -104,8 +183,16 @@ def main(out):
                         check("files: the folders and recent files show", True)
                     except Exception as e:  # noqa: BLE001
                         check("files: the folders and recent files show", False, str(e)[:120])
+                    if scheme == "light":
+                        files_checks(pg, fr, out)
+                if fr and scheme == "light" and name in ("files", "food"):
+                    gap = fr.evaluate("""(() => { const b = document.querySelector('#ask_fab'); if (!b || b.classList.contains('hide')) return null;
+                      const r = b.getBoundingClientRect(); return [innerWidth - r.right, innerHeight - r.bottom]; })()""")
+                    check(f"{name}: the mic sits as far from the bottom as from the side", gap and abs(gap[0] - gap[1]) < 1.5, gap)
                 pg.wait_for_timeout(1500)
                 pg.screenshot(path=os.path.join(out, f"page-{name}-{scheme}.jpg"), quality=80)
+                if fr and name == "house":
+                    comfort_shot(pg, fr, out, scheme)
             check(f"no script errors ({scheme})", not errs, "; ".join(errs[:3]))
             ctx.close()
         b.close()
