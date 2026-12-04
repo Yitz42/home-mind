@@ -452,9 +452,9 @@ $('#file').addEventListener('change', async e => {
   for (const f of fs) { toast(`Opening ${f.name}…`, 60000); await loadFile(f.name, await f.arrayBuffer()); }
   $('#toast').classList.add('hide');
 });
-async function loadSaved(name) {
+async function loadSaved(name, url) {
   closeSheet(); toast(`Opening ${name}…`, 60000);
-  const r = await fetch('api/print/slicer/model/' + encodeURIComponent(name));
+  const r = await fetch(url || 'api/print/slicer/model/' + encodeURIComponent(name));
   if (!r.ok) { let j = {}; try { j = await r.json(); } catch (e) {} toast(j.error || `Couldn't open ${name}`); return; }
   await loadFile(name, await r.arrayBuffer()); $('#toast').classList.add('hide');
 }
@@ -687,8 +687,9 @@ function closeSheet() { $('#sheet').classList.add('hide'); $('#shade').classList
 $('#shade').addEventListener('click', closeSheet);
 const icon = (bg, txt, fg) => `<span class="dot" style="background:${esc(bg)};color:${esc(fg || '#fff')}">${esc(txt)}</span>`;
 async function addSheet() {
-  openSheet(`<h3>Add a model</h3><button class="item" id="s_phone">${icon('var(--acc)', '+')}<span>From this phone<small>STL, 3MF or OBJ</small></span></button><div id="s_saved"><div class="item"><span class="mute">Looking in the Models folder…</span></div></div>`);
+  openSheet(`<h3>Add a model</h3><button class="item" id="s_phone">${icon('var(--acc)', '+')}<span>From this phone<small>STL, 3MF or OBJ</small></span></button><div id="s_saved"><div class="item"><span class="mute">Looking in the Models folder…</span></div></div><div id="s_hm"></div>`);
   $('#s_phone').onclick = () => $('#file').click();
+  hmFiles();
   const d = await api('api/print/slicer/files');
   const ms = ((d.files || {}).models || []).filter(f => /\.(stl|3mf|obj)$/i.test(f.name));
   const box = $('#s_saved'); if (!box) return;
@@ -696,6 +697,18 @@ async function addSheet() {
     ? ms.slice(0, 40).map((f, i) => `<button class="item" data-i="${i}">${icon('#8a94a6', '▦')}<span>${esc(f.name)}<small>Models folder · ${(f.bytes / 1048576).toFixed(1)} MB</small></span></button>`).join('')
     : `<div class="item"><span><small>The slicer's Models folder has no STL, 3MF or OBJ files yet.</small></span></div>`;
   box.querySelectorAll('button[data-i]').forEach(b => b.onclick = () => loadSaved(ms[+b.dataset.i].name));
+}
+async function hmFiles() {
+  // Home Mind's Files (the drive): STL, 3MF and OBJ in every folder, newest first. Hidden when Files isn't set up.
+  const d = await api('api/files?ext=stl,3mf,obj');
+  const box = $('#s_hm'); if (!box || d.error) return;
+  const fs = (d.files || []).slice(0, 40);
+  box.innerHTML = `<h4 class="shead">HOME MIND FILES</h4>` + (fs.length
+    ? fs.map((f, i) => `<button class="item" data-h="${i}">${icon('#5b8def', '▤')}<span>${esc(f.name)}<small>${esc(f.folder || 'Files')} · ${esc(f.size_text || '')}</small></span></button>`).join('')
+    : `<div class="item"><span><small>No STL, 3MF or OBJ files in Home Mind's Files yet.</small></span></div>`);
+  box.querySelectorAll('button[data-h]').forEach(b => b.onclick = () => {
+    const f = fs[+b.dataset.h]; loadSaved(f.name, `api/files/${encodeURIComponent(f.id)}/raw?download=1`);
+  });
 }
 function filamentSheet() {
   const who = SEL ? esc(SEL.userData.name) : 'every object';

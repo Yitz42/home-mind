@@ -4526,6 +4526,8 @@ def build(app_state):
                       "query": q.query["q"]})
         if q.query.get("recent"):
             return J({"files": dv.list(recent=True, limit=30)})
+        if q.query.get("ext"):              # ?ext=stl,3mf,obj: those files from every folder (the plate page)
+            return J({"files": dv.by_ext(q.query["ext"].split(","))})
         return J({"files": dv.list(q.query.get("folder")), "folders": dv.folders(), "stats": dv.stats(),
                   "sent": A.mind.store.kv_get("drive_sent")})
 

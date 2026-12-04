@@ -147,6 +147,11 @@ def main(slicer, out):
         if path == "/api/print/slicer/files":
             return js({"files": {"models": [{"name": "bracket.stl", "bytes": 81234}, {"name": "gear set.3mf", "bytes": 431000}],
                                  "prints": []}, "gui": {"on": True, "running": True}})
+        if path == "/api/files" and q.get("ext"):
+            return js({"files": [{"id": 7, "name": "Cable clip.stl", "folder": "Prints/Desk", "size_text": "84 KB"},
+                                 {"id": 8, "name": "Shelf bracket.3mf", "folder": "Prints", "size_text": "1.2 MB"}]})
+        if path == "/api/files/7/raw":
+            return r.fulfill(status=200, content_type="application/octet-stream", body=box(20, 8, 6))
         if path == "/api/print/slice":
             body = r.request.post_data_buffer
             state["posted"] = (dict((k, v[0]) for k, v in q.items()), body)
@@ -223,6 +228,22 @@ def main(slicer, out):
         pg.screenshot(path=os.path.join(out, "plate-2-models.jpg"), quality=80)
         rows = pg.evaluate("document.querySelectorAll('#objs [data-rm]').length")
         check("the plate list shows both models with Remove", rows == 2, rows)
+        # Add a model: the slicer's Models folder, then Home Mind's Files
+        pg.click("#b_add")
+        pg.wait_for_selector("#s_hm button[data-h]", timeout=10000)
+        pg.wait_for_timeout(300)
+        hm = pg.evaluate("[...document.querySelectorAll('#s_hm button[data-h]')].map(b => b.textContent)")
+        check("Add a model lists Home Mind's Files with their folders",
+              len(hm) == 2 and "Cable clip.stl" in hm[0] and "Prints/Desk" in hm[0], hm)
+        pg.screenshot(path=os.path.join(out, "plate-2c-add.jpg"), quality=80)
+        pg.click("#s_hm button[data-h='0']")
+        pg.wait_for_function("PLATE.objects.length === 3", timeout=10000)
+        names = pg.evaluate("PLATE.objects.map(o => o.userData.name)")
+        check("a model from Home Mind's Files opens on the plate", "Cable clip.stl" in names, names)
+        pg.evaluate("PLATE.undo()")
+        pg.wait_for_timeout(200)
+        n = pg.evaluate("PLATE.objects.length")
+        check("undo takes it off again", n == 2, n)
         top0 = pg.evaluate("document.querySelector('#stage').getBoundingClientRect().top")
         pg.evaluate("document.querySelector('#main').scrollTop = 99999")
         pg.wait_for_timeout(300)

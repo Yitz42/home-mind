@@ -365,6 +365,17 @@ class Drive:
                                          "LIMIT ?", (clean_folder(folder), limit))
         return [self._row(r) for r in rows]
 
+    def by_ext(self, exts, limit=200):
+        """Files whose names end in one of exts (e.g. ["stl", "3mf"]), in every folder, newest first."""
+        exts = [e.strip().lower().lstrip(".") for e in exts if e and re.fullmatch(r"\.?[A-Za-z0-9]{1,8}", e.strip())]
+        if not exts:
+            return []
+        cols = "id, rel, name, folder, size, mtime, added, note, words, opened"
+        where = " OR ".join("lower(name) LIKE ?" for _ in exts)
+        rows = self.store.db.execute(f"SELECT {cols} FROM drive_files WHERE {where} ORDER BY mtime DESC LIMIT ?",
+                                     (*[f"%.{e}" for e in exts], int(limit)))
+        return [self._row(r) for r in rows]
+
     def folders(self):
         """Every folder (with files, or made empty on purpose), with how many files are directly in it."""
         counts = {}

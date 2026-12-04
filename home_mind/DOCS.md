@@ -1486,7 +1486,7 @@ note), 502 (a model failed) or 500.
 | GET | `/api/export` | admin | everything as JSON (`secrets=1`, `home=1`) |
 | POST | `/api/import` | admin | merge an export in (`?dry_run=1` only shows what it would add) |
 | POST | `/api/markdown/sync` | write | sync the Markdown folder now |
-| GET | `/api/files` | read | files: `?q=` search (names, folders, notes, words inside), `?folder=`, `?recent=1` |
+| GET | `/api/files` | read | files: `?q=` search (names, folders, notes, words inside), `?folder=`, `?recent=1`, `?ext=stl,3mf,obj` (those files from every folder, newest first; the plate page uses it) |
 | POST | `/api/files` | write | add files: multipart (fields `folder`, `note`, then files; any size) or JSON `{name, folder, note, data (base64) or text}` |
 | GET | `/api/files/{fid}` | read | one file's details and the start of its words |
 | GET | `/api/files/{fid}/raw` | read | the file itself (`?download=1` to save it) |
