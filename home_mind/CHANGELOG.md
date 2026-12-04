@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.65.2
+- **Personal answers say "you":** notes are often saved in your own words ("I had a burrito", "My automation ..."),
+  and the answering model copied them back as "I" and "my". It is now told that "I" and "my" in a note mean the person
+  asking, and to answer with "you" and "your".
+- **"Your notes", not "the memory notes":** a personal answer that talked about "the memory notes" now says "your
+  notes", and "according to the memory notes" goes.
+- **Say what's missing:** when a personal question isn't answered by your notes, the answer names the missing fact and
+  that you can tell it ("I don't know where you work. Tell me the address and I'll remember it.").
+
 ## 0.65.1
 - **Planet records:** for "Which planet is the hottest?" (no area asked, so the Solar System is assumed), a page about
   planets of other stars ("List of hottest exoplanets", KELT-9b) no longer counts as saying the plain record: its

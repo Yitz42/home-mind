@@ -177,6 +177,12 @@ check("wikipedia: talk of what 'the provided memory notes' hold leaves the answe
                         "John Glenn.") == "I couldn't confirm this in Wikipedia. According to general knowledge, that was John Glenn." and
       M.drop_notes_talk("The provided notes don't mention coffee. Brazil produces the most.") == "Brazil produces the most." and
       M.drop_notes_talk("Brazil is the largest producer.") == "Brazil is the largest producer.")
+check("personal answers say 'your notes', not 'the memory notes' (0.65.2)",
+      M.own_notes_talk("I don't know how far it is to work because the memory notes only list when you work.") ==
+      "I don't know how far it is to work because your notes only list when you work." and
+      M.own_notes_talk("According to the memory notes, you work Mondays.") == "You work Mondays." and
+      M.own_notes_talk("You took notes on Monday.") == "You took notes on Monday." and
+      "'you' and 'your'" in M.ANSWER_SYSTEM and "Tell me the address" in M.MISSING_SYSTEM)
 from homemind.knowledge import _cover, _phrases, WHEN_Q
 _Q = "What is the highest mountain in Spain?"
 _T = {"highest", "mountain", "spain"}

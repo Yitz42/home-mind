@@ -37,7 +37,13 @@ ANSWER_SYSTEM = ("You answer questions using the memory notes given to you. Each
                  "every matching thing. HOME NOW lines are live readings from the house: use them for how things are right "
                  "now, and the dated notes for earlier. If the notes do not hold the answer, say "
                  "you don't know. Speak naturally and do not refer to 'the memory notes' or 'the GATHERED section' by name. "
+                 "The notes are the asking person's own, often in their words: 'I', 'me' and 'my' in a note mean the "
+                 "person asking, so speak of them as 'you' and 'your' (a note 'I work Mondays' answers 'You work "
+                 "Mondays'); say 'I' only about yourself, the assistant. "
                  "Answer in one short sentence and include the exact value, name or title asked for.")
+# a personal question the notes don't answer: say what's missing, so the person knows what to tell it (0.65.2)
+MISSING_SYSTEM = (" When you don't know, say in a few words which fact is missing and that they can tell you, for "
+                  "example: \"I don't know where you work. Tell me the address and I'll remember it.\"")
 OPEN_ENDED_Q = re.compile(
     r"\b(?:how (?:do|can|should|would|to)\b|walk me through\b|help me\b|suggest\b|recommend\b|"
     r"ideas? (?:for|about|on|to)\b|what (?:can|could|should) (?:i|we) (?:make|cook|do|try|get|buy|use|say|write)\b|"
@@ -699,6 +705,26 @@ def drop_notes_talk(text):
         # the whole answer was about the notes ("The memory notes do not contain information about ..."): it found
         # nothing, so it says so about the question (0.65.0)
         return NOT_FOUND
+    return (out[0].upper() + out[1:]) if out else text
+
+
+_OWN_NOTES = re.compile(r"\b(?:the |these |my |your )?(?:provided |given )?memory notes\b|\b(?:the|these) (?:provided |given )"
+                        r"notes\b|\bthe notes(?= (?:only |do(?:n't| not)\b|does(?:n't| not)\b|say|mention|list|"
+                        r"contain|show|include|have|state|cover)\b)", re.I)
+_PER_NOTES = re.compile(r"\s*,?\s*\b(?:according to|based on|from) your notes\b,?", re.I)
+
+
+def own_notes_talk(text):
+    """A personal answer names what it read as "your notes", not "the memory notes" (the prompt's word for them):
+    "... because the memory notes only list when you work" -> "... because your notes only list when you work", and
+    a bare "according to the memory notes" goes (0.65.2)."""
+    if not text:
+        return text
+    out = _OWN_NOTES.sub("your notes", text)
+    if out == text:
+        return text
+    out = _PER_NOTES.sub("", out).strip()
+    out = re.sub(r"\s+([.,!?])", r"\1", out)
     return (out[0].upper() + out[1:]) if out else text
 
 
@@ -2015,6 +2041,8 @@ class Mind:
                 sysmsg = sysmsg.replace("If the notes do not hold the answer, say you don't know. ",
                                         "If neither the notes nor the REFERENCE passages or lines hold the answer, "
                                         "say you don't know. ")
+        if use_brain and system is None and not general:
+            sysmsg += MISSING_SYSTEM
         proc_text = "\n".join(f"- {p['title']}: {p['body']}" for p in procs)
         notes_first = bool(use_brain and self.NOTES_FIRST and not voice and system is None and not open_ended)
         if voice:
@@ -2191,6 +2219,8 @@ class Mind:
             from .knowledge import about_user as _about_nt
             if general or not _about_nt(question):
                 text = drop_notes_talk(text)
+        if use_brain and system is None:
+            text = own_notes_talk(text)
         if mg is not None and store is self.store and graph_links and not DONT_KNOW.search(text):
             try:
                 used_ids = [i for i in mg.used_links(text, graph_links) if i not in loop_back_ids]
