@@ -94,6 +94,10 @@ def files_checks(pg, fr, out):
         bw = fr.evaluate("document.querySelector('#hm_bar').getBoundingClientRect().width")
         check("files: the Undo bar uses the screen's width, not half of it", bw > innerw(fr) * 0.6, bw)
         pg.wait_for_timeout(400)     # let the Trash zone slide away
+        clash = fr.evaluate("""(() => { const a = document.querySelector('#hm_bar').getBoundingClientRect(), f = document.querySelector('#ask_fab');
+          if (!f || f.classList.contains('hide')) return false; const b = f.getBoundingClientRect();
+          return !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top); })()""")
+        check("files: the Undo bar stays clear of the mic button", not clash)
         pg.screenshot(path=os.path.join(out, "page-files-folder-trashed.jpg"), quality=80)
         fr.evaluate("flUndo()")
         fr.wait_for_function("document.querySelector('#fl_folders [data-folder=\"Prints\"]')", timeout=10000)

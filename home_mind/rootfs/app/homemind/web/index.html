@@ -611,6 +611,8 @@
   .ask-fab { position:fixed; z-index:30; right:calc(16px + var(--sa-right)); bottom:16px; width:62px; height:62px; border-radius:22px; border:0; background:var(--acc); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 10px 24px color-mix(in srgb, var(--acc) 40%, transparent) }
   @media (max-width: 860px) { body:not(.solo) .ask-fab { bottom:calc(76px + var(--sa-bottom)) } }
   body.fl-dragging .ask-fab, body.wall .ask-fab, body.kiosk .ask-fab { display:none }
+  /* on a page of its own the mic sits in the bottom corner, so the Undo bar keeps to its left rather than under it */
+  body.solo:has(#ask_fab:not(.hide)) .hm-bar { left:calc(16px + var(--sa-left)); right:calc(90px + var(--sa-right)); bottom:16px; transform:none; width:auto; max-width:none }
   body.solo main { padding-bottom:calc(104px + var(--sa-bottom)) }
   .ask-sheet { position:fixed; z-index:42; left:0; right:0; bottom:0; max-width:640px; margin:0 auto; max-height:85vh; overflow:auto; background:var(--bg); border-radius:28px 28px 0 0; padding:12px 14px calc(18px + var(--sa-bottom)); box-shadow:0 -12px 40px rgba(0,0,0,.2) }
   .ask-top { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px } .ask-top b { font:700 17px var(--head) }
