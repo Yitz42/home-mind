@@ -65,6 +65,10 @@ def serve(ready):
     loop.run_until_complete(run())
 
 
+def innerw(fr):
+    return fr.evaluate("innerWidth")
+
+
 def files_checks(pg, fr, out):
     """0.71: the drive ring, a folder dragged to the Trash (and Undo), a download with its progress bar."""
     try:
@@ -87,6 +91,9 @@ def files_checks(pg, fr, out):
         fr.wait_for_function("!document.querySelector('#fl_folders [data-folder=\"Prints\"]')", timeout=10000)
         bar = fr.evaluate("document.querySelector('#hm_bar') ? document.querySelector('#hm_bar').innerText : document.body.innerText")
         check("files: a folder dragged to the Trash goes, with its files", "Prints" in bar and "Trash" in bar, bar[:200])
+        bw = fr.evaluate("document.querySelector('#hm_bar').getBoundingClientRect().width")
+        check("files: the Undo bar uses the screen's width, not half of it", bw > innerw(fr) * 0.6, bw)
+        pg.wait_for_timeout(400)     # let the Trash zone slide away
         pg.screenshot(path=os.path.join(out, "page-files-folder-trashed.jpg"), quality=80)
         fr.evaluate("flUndo()")
         fr.wait_for_function("document.querySelector('#fl_folders [data-folder=\"Prints\"]')", timeout=10000)
