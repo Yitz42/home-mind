@@ -154,9 +154,9 @@
   .cf-top .cf-n { flex:1; min-width:0; display:flex; align-items:baseline; gap:8px; white-space:nowrap; overflow:hidden } .cf-top .cf-n b { font-size:15px }
   .cf-top .cf-n span { font-size:12px; color:var(--mute); overflow:hidden; text-overflow:ellipsis } .cf-top .cf-n span.warn { color:var(--bad) }
   .cf-pick { flex:none; position:relative; display:inline-flex } .cf-pick::after { content:'▾'; position:absolute; right:10px; top:50%; transform:translateY(-50%); font-size:11px; color:var(--ink); pointer-events:none }
-  .cf-pick select { -webkit-appearance:none; appearance:none; height:28px; padding:0 24px 0 10px; border-radius:99px; border:1px solid var(--line); background:none; color:var(--ink); font:inherit; font-size:12px; cursor:pointer; max-width:130px }
+  .cf-pick select { -webkit-appearance:none; appearance:none; height:28px; padding:0 24px 0 10px; border-radius:99px; border:1px solid var(--line); background:none; color:var(--ink); font:inherit; font-size:12px; cursor:pointer; width:auto; min-height:0; max-width:130px }
   .cf-sl { display:flex; align-items:center; gap:10px; margin-top:6px; --pc:50% }
-  .cf-sl input { flex:1; min-width:0; -webkit-appearance:none; appearance:none; height:26px; margin:0; background:transparent; cursor:pointer }
+  .cf-sl input { flex:1; min-width:0; -webkit-appearance:none; appearance:none; height:26px; min-height:0; margin:0; padding:0; border:0; border-radius:0; background:transparent; cursor:pointer }
   .cf-sl input::-webkit-slider-runnable-track { height:6px; border-radius:3px; background:linear-gradient(to right, var(--sc) var(--pc), color-mix(in srgb, var(--bg) 55%, var(--line)) var(--pc)) }
   .cf-sl input::-moz-range-track { height:6px; border-radius:3px; background:linear-gradient(to right, var(--sc) var(--pc), color-mix(in srgb, var(--bg) 55%, var(--line)) var(--pc)) }
   .cf-sl input::-webkit-slider-thumb { -webkit-appearance:none; width:22px; height:22px; margin-top:-8px; border-radius:50%; background:#fff; border:2px solid var(--sc); box-shadow:0 1px 4px rgba(0,0,0,.22) }
@@ -4736,7 +4736,7 @@ function comfortRows(get, where) {
   };
   const air = (H && H.room && H.room.aqi != null) ? H.room.aqi : (HC && HC.room && HC.room.aqi != null ? HC.room.aqi : null);
   const ht = get('heater');
-  if (ht) out.push(row('heater', ht, 'Heat', '°', '#f59e0b', HI.therm, `${ht.on && ht.action === 'heating' ? 'heating · ' : ''}room ${nf(ht.current)}°`, false, 1,
+  if (ht) out.push(row('heater', ht, 'Heat', '°', '#f59e0b', HI.therm, `room ${nf(ht.current)}°`, false, 1,
     (ht.presets || []).map(m => ['p:' + m, cfName(m), ht.preset === m])));
   const hu = get('humid');
   if (hu) out.push(row('humid', hu, 'Humidity', '%', '#14b8a6', HI.humidifier, `room ${nf(hu.current)}%`, (hu.level || 0) > 55, 1,
