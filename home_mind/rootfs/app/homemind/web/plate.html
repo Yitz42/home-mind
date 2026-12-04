@@ -184,7 +184,7 @@
 <div id="shade" class="hide"></div>
 <div id="sheet" class="hide" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheet_body"></div></div>
 <div id="toast" class="hide" role="status"></div>
-<input type="file" id="file" class="hide" accept=".stl,.3mf,.obj" multiple>
+<input type="file" id="file" class="hide" multiple><!-- no accept: iOS greys out .stl/.3mf it has no type for; parseModel checks the name -->
 
 <script>
 // Inside Home Assistant the app panel can stop padding this page for the notch and home bar and send the sizes

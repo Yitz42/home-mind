@@ -203,6 +203,8 @@ def main(slicer, out):
         check("every tab and tool button fits on a phone's screen", fit)
         tabs = pg.evaluate("[...document.querySelectorAll('#tabs button')].map(b => b.textContent.trim())")
         check("the Prepare, Preview and Device tabs are there", tabs == ["Prepare", "Preview", "Device"], tabs)
+        acc = pg.evaluate("document.querySelector('#file').getAttribute('accept')")
+        check("the phone's file picker isn't limited by type (iOS greys out .stl otherwise)", not acc, acc)
         pg.wait_for_timeout(800)
         pg.screenshot(path=os.path.join(out, "plate-1-empty.jpg"), quality=80)
 

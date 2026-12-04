@@ -28,6 +28,8 @@
 - **Colours:** in light mode the page, borders and blue match the Home page.
 - **3D Print, Plate, Home Mind's Files:** **Add a model** also lists the STL, 3MF and OBJ files in Home Mind's Files
   (every folder, newest first, with the folder's name), under the slicer's Models folder. Files has `?ext=` for this.
+- **3D Print, choosing a model on an iPhone:** STL and 3MF files are no longer greyed out in the phone's file picker
+  (iOS has no type for them, so the picker now shows every file, and the page checks the name instead).
 
 ## 0.69.0
 - **3D Print, Plate:** a new layout, laid out like a phone slicer. Tabs at the top: **Prepare**, **Preview** and

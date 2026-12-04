@@ -1343,7 +1343,7 @@
       </div>
       <div class="ck-card">
         <h2>Slice a model</h2>
-        <div class="row"><input type="file" id="pr_file" aria-label="Model file" accept=".stl,.3mf,.obj,.step,.stp,.amf" style="flex:1"></div>
+        <div class="row"><input type="file" id="pr_file" aria-label="Model file" style="flex:1"></div>
         <div class="row"><label class="mute" style="width:70px">Nozzle</label><select id="pr_machine" aria-label="Nozzle" style="flex:1" onchange="prMachine()"></select></div>
         <div class="row"><label class="mute" style="width:70px">Quality</label><select id="pr_process" aria-label="Quality" style="flex:1"></select></div>
         <div id="pr_fils"></div>
@@ -4435,6 +4435,7 @@ function prOpenUi() {
 async function prToUi() {
   const f = $('#pr_file').files[0];
   if (!f) { $('#pr_umsg').textContent = 'Choose a model file under Slice a model first.'; return; }
+  if (!/\.(stl|3mf|obj|step|stp|amf)$/i.test(f.name)) { $('#pr_umsg').textContent = 'Choose an STL, 3MF, OBJ, STEP or AMF file.'; return; }
   $('#pr_umsg').textContent = 'Saving ' + f.name + '…';
   const j = await jfetch('api/print/slicer/model?' + new URLSearchParams({ name: f.name }), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
   if (j.error) { $('#pr_umsg').textContent = j.error; return; }
@@ -4465,6 +4466,7 @@ function prAddFil() {
 async function prSlice() {
   const f = $('#pr_file').files[0];
   if (!f) { $('#pr_smsg').textContent = 'Choose a model file first.'; return; }
+  if (!/\.(stl|3mf|obj|step|stp|amf)$/i.test(f.name)) { $('#pr_smsg').textContent = 'Choose an STL, 3MF, OBJ, STEP or AMF file.'; return; }
   const q = new URLSearchParams({ name: f.name, machine: $('#pr_machine').value, process: $('#pr_process').value,
     filaments: [...document.querySelectorAll('.pr-fil')].map(s => s.value).join('|'), supports: $('#pr_supports').checked ? '1' : '' });
   const inf = $('#pr_infill').value.trim(); if (inf) q.set('infill', inf.replace('%', ''));
