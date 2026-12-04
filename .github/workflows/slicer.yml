@@ -31,6 +31,9 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8100/health && break; sleep 2; done
       - name: Slice a cube and a two-filament model for the Creator 5 Pro
         run: python tests/test_slicer_app.py http://127.0.0.1:8100
-      - name: App log
+      - name: App log and profile folders
         if: always()
-        run: docker logs slicer || true
+        run: |
+          docker logs slicer || true
+          docker exec slicer sh -c 'ls /opt/orca /opt/orca/resources | head -60; find /opt/orca -maxdepth 6 -iname "*flashforge*" | head -20; find /opt/orca -maxdepth 6 -name "Creator 5*" | head' || true
+          docker exec slicer python3 -c 'import sys; sys.path.insert(0, "/"); import slicer; r = slicer.profiles_root(); i = slicer.index(); print(r, len(i)); print([n for n in i if "Creator 5" in n][:20])' || true
