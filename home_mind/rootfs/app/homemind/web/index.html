@@ -4957,36 +4957,57 @@ function hmBar(html) { const b = $('#hm_bar'); b.innerHTML = html; b.classList.t
 // Once per person: Home Mind's pages become the sidebar, with Overview at the bottom, and the other items are hidden
 // (they still open from Settings or their own address). The earlier sidebar is kept, and Undo puts it back.
 function topHass() { try { const ha = window.top.document.querySelector('home-assistant'); return ha && ha.hass; } catch (e) { return null; } }
+// The start page: Home Assistant always lists the page it opens on first, even when it is hidden. If that is some
+// other page (like Home Mind's own app page from before the sidebar pages), it shows up as a second "Home Mind";
+// Home Mind's own Home page becomes the start page instead, and Undo puts the old one back.
+function hostStartPage(hass) {
+  let legacy = null; try { legacy = JSON.parse(window.top.localStorage.getItem('defaultPanel') || 'null'); } catch (e) {}
+  return (hass.userData && hass.userData.default_panel) || (hass.systemData && hass.systemData.default_panel) || legacy || null;
+}
 async function hostSidebarOnce() {
   const hass = topHass();
   if (!hass || !hass.callWS || !hass.panels || !hass.panels['hm-home']) return;   // not until the bridge has added them
   const mine = await hass.callWS({ type: 'frontend/get_user_data', key: 'home_mind' }).catch(() => null);
   if (!mine) return;
   const done = (mine.value && mine.value.sidebar) || 0;
-  if (done >= 3) return;
+  if (done >= 4) return;
   const before = await hass.callWS({ type: 'frontend/get_user_data', key: 'sidebar' }).catch(() => null);
   const panels = hass.panels, cur = (before && before.value) || {};
   const slicer = Object.keys(panels).find(k => /home_mind_slicer$/.test(k));
-  const order = HOST_ORDER.map(k => k === '*slicer' ? slicer : k).filter(k => k && panels[k]);
+  const order = done === 3 && (cur.panelOrder || []).length ? cur.panelOrder
+    : HOST_ORDER.map(k => k === '*slicer' ? slicer : k).filter(k => k && panels[k]);
   const keep = new Set(order);
-  // 0.67.1: done before (sidebar 1) -> keep what was hidden and also hide items added since, like a second Home Mind
-  // item or a new dashboard
+  // set up before (sidebar 1 to 3): keep what was hidden and also hide items added since, like a new dashboard
   const hidden = new Set(done ? (cur.hiddenPanels || []).filter(k => !keep.has(k)) : []);
   Object.values(panels).forEach(x => {
-    if (x && x.title && x.show_in_sidebar !== false && !keep.has(x.url_path)
+    if (x && x.title && !keep.has(x.url_path)
         && !['config', 'profile', 'notifications', 'developer-tools'].includes(x.url_path)) hidden.add(x.url_path);
   });
   await hass.callWS({ type: 'frontend/set_user_data', key: 'sidebar',
                       value: Object.assign({}, cur, { panelOrder: order, hiddenPanels: [...hidden] }) });
-  await hass.callWS({ type: 'frontend/set_user_data', key: 'home_mind',
-                      value: { sidebar: 3, before: done ? (mine.value.before || null) : (before && before.value) || null } });
+  const start = hostStartPage(hass), value = { sidebar: 4,
+    before: done ? (mine.value.before || null) : (before && before.value) || null,
+    start_before: (mine.value && mine.value.start_before) || null };
+  if (start && !keep.has(start)) {
+    const core = await hass.callWS({ type: 'frontend/get_user_data', key: 'core' }).catch(() => null);
+    const c = (core && core.value) || {};
+    value.start_before = { had: 'default_panel' in c, panel: c.default_panel || null };
+    await hass.callWS({ type: 'frontend/set_user_data', key: 'core', value: Object.assign({}, c, { default_panel: 'hm-home' }) });
+  }
+  await hass.callWS({ type: 'frontend/set_user_data', key: 'home_mind', value });
   if (!done) hmBar('<span style="flex:1">Home Mind\'s pages are in the sidebar now, with Overview at the bottom.</span><a onclick="hostSidebarUndo()">Undo</a><a onclick="hmBar(\'\')">OK</a>');
 }
 async function hostSidebarUndo() {
   const hass = topHass(); if (!hass) return;
   const mine = await hass.callWS({ type: 'frontend/get_user_data', key: 'home_mind' }).catch(() => null);
-  const before = mine && mine.value ? mine.value.before : null;
+  const before = mine && mine.value ? mine.value.before : null, sb = mine && mine.value ? mine.value.start_before : null;
   await hass.callWS({ type: 'frontend/set_user_data', key: 'sidebar', value: before || { panelOrder: [], hiddenPanels: [] } });
+  if (sb) {
+    const core = await hass.callWS({ type: 'frontend/get_user_data', key: 'core' }).catch(() => null);
+    const c = Object.assign({}, (core && core.value) || {});
+    if (sb.had) c.default_panel = sb.panel; else delete c.default_panel;
+    await hass.callWS({ type: 'frontend/set_user_data', key: 'core', value: c });
+  }
   hmBar('<span style="flex:1">The sidebar is back the way it was.</span><a onclick="hmBar(\'\')">OK</a>');
 }
 let RESUME = null; try { RESUME = JSON.parse(sessionStorage.getItem('hm_resume') || 'null'); sessionStorage.removeItem('hm_resume'); } catch (e) {}

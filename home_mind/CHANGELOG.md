@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.67.2
+- **Sidebar, the second Home Mind:** Home Assistant always lists the page it opens on first, even when it is hidden,
+  so an older start page (Home Mind's own app page) showed as a second **Home Mind**. Home Mind's Home page becomes
+  the start page instead, and items set not to show in the sidebar are hidden too. **Undo** puts both back.
+
 ## 0.67.1
 - **Edge to edge on a phone:** inside Home Assistant, Home Mind now draws under the phone's home bar and notch itself
   (Home Assistant sends the sizes), so its pages reach the bottom of the screen. On a sidebar page, a tile's window
