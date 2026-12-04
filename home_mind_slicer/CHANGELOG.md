@@ -5,6 +5,8 @@
   option `full_window` to turn it off.
 - A shared folder, `/share/slicer`, with `models/` to open in the window and `prints/` for exported G-code, which
   Home Mind's 3D Print tab can send to the printer.
+- 3MF files slice: 0.1.0 passed OrcaSlicer a stray value after `--allow-newer-file`, so every 3MF stopped with "input
+  files not found".
 
 ## 0.1.0
 - First version: OrcaSlicer 2.5.3 with its own printer profiles (Flashforge Creator 5 Pro and others), sliced on this
