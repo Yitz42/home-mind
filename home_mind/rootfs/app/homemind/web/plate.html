@@ -561,6 +561,10 @@ function plate3mf() {
     '_rels/.rels': strToU8('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'),
     '3D/3dmodel.model': strToU8(model),
     'Metadata/model_settings.config': strToU8(config),
+    // the bed the plate was laid out on: without it OrcaSlicer takes a 200 mm bed and moves everything by the
+    // difference between the two beds' centres (28 mm on the Creator 5's 256 mm bed)
+    'Metadata/project_settings.config': strToU8(JSON.stringify({ printable_area:
+      [`${num(BED[0])}x${num(BED[1])}`, `${num(BED[2])}x${num(BED[1])}`, `${num(BED[2])}x${num(BED[3])}`, `${num(BED[0])}x${num(BED[3])}`] })),
   }, { level: 6 });
 }
 function plateName() {
