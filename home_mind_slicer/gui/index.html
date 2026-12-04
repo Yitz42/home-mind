@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OrcaSlicer</title></head>
+<body style="font-family:sans-serif;background:#1e1e1e;color:#ddd">
+<p>Opening OrcaSlicer…</p>
+<script>
+  // Home Assistant serves this page under /api/hassio_ingress/<token>/, so the VNC socket is under the same path.
+  // A phone (a touch screen with a small side) gets the phone layout; ?layout=desktop or ?layout=phone picks one, and
+  // the choice is kept on this device.
+  var base = location.pathname.replace(/[^/]*$/, '');
+  var want = (/[?&]layout=(phone|desktop)/.exec(location.search) || [])[1];
+  try { if (want) localStorage.setItem('hm_slicer_layout', want); else want = localStorage.getItem('hm_slicer_layout'); } catch (e) {}
+  var touch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+  var phone = want ? want === 'phone' : (touch && Math.min(screen.width, screen.height) < 600);
+  function desktop() {
+    location.replace(base + 'vnc.html?autoconnect=true&resize=scale&reconnect=true&reconnect_delay=2000' +
+                     '&show_dot=true&path=' + encodeURIComponent(base.replace(/^\//, '') + 'websockify'));
+  }
+  if (phone) location.replace(base + 'phone.html');
+  else fetch(base + 'screen?w=1920&h=1080', { method: 'POST' }).then(desktop, desktop);
+</script>
+</body>
+</html>

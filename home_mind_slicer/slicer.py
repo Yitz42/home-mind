@@ -7,6 +7,11 @@
        per tool, layers, the tools it uses, the filament types and colours, warnings, and whether it has a picture.
   GET  /job/<id>/gcode              the sliced G-code
   GET  /job/<id>/thumb.png          the slicer's picture of the plate
+  GET  /files                       the shared slicer folder: models waiting to be opened in the full window, and the
+                                    G-code the full window exported (newest first)
+  POST /files/model?name=           body = a model file; saves it into the folder's models/ for the full window
+  GET  /files/print/<name>          an exported G-code from the folder's prints/
+  GET  /gui                         whether the full OrcaSlicer window is on (option full_window) and running
 
 Only Home Mind calls it, on the internal network (no port is published). One slice runs at a time. Jobs older than
 keep_hours are deleted. Standard library only.
@@ -34,6 +39,8 @@ MODEL_TYPES = (".stl", ".3mf", ".obj", ".step", ".stp", ".amf")
 MAX_UPLOAD = 200 * 1024 * 1024
 LOCK = threading.Lock()
 ID_RE = re.compile(r"^[0-9a-f]{32}$")
+FILES = os.environ.get("FILES_DIR", "/share/slicer")   # shared with the full window (see gui.sh)
+PRINT_TYPES = (".gcode",)
 
 
 def options():
@@ -290,7 +297,7 @@ def slice_model(body, q):
         if re.fullmatch(r"\d{1,3}", infill or "") and 0 <= int(infill) <= 100:
             cmd += [f"--sparse-infill-density={int(infill)}%"]
     if ext == ".3mf":
-        cmd += ["--allow-newer-file", "1"]
+        cmd += ["--allow-newer-file"]   # a bool: a value after it would be read as an input file
     cmd += [model]
     env = dict(os.environ, HOME=os.environ.get("HOME", "/data/home"))
     if libs:
@@ -374,10 +381,102 @@ def tidy():
             pass
 
 
+# --- the shared folder and the full window ----------------------------------------------------------------------------
+
+def _listing(sub, types):
+    d = os.path.join(FILES, sub)
+    out = []
+    for p in glob.glob(os.path.join(d, "*")):
+        n = os.path.basename(p)
+        if os.path.isfile(p) and n.lower().endswith(types) and not n.startswith("."):
+            st = os.stat(p)
+            out.append({"name": n, "bytes": st.st_size, "modified": int(st.st_mtime)})
+    return sorted(out, key=lambda x: -x["modified"])[:100]
+
+
+def files():
+    return {"folder": FILES, "models": _listing("models", MODEL_TYPES), "prints": _listing("prints", PRINT_TYPES)}
+
+
+def save_model(name, body):
+    name = _safe_name(name)
+    if not name.lower().endswith(MODEL_TYPES):
+        raise ValueError(f"the full window opens {', '.join(MODEL_TYPES)} files")
+    d = os.path.join(FILES, "models")
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, name), "wb") as f:
+        f.write(body)
+    return {"saved": name, "folder": d}
+
+
+def print_file(name):
+    """An exported file's path, or None. Only a plain name in prints/ (no folders)."""
+    if not name or name != _safe_name(name) or not name.lower().endswith(PRINT_TYPES):
+        return None
+    p = os.path.join(FILES, "prints", name)
+    return p if os.path.isfile(p) else None
+
+
+def gui():
+    on = bool(options().get("full_window", True))
+    running = False
+    if on:
+        for c in glob.glob("/proc/[0-9]*/cmdline"):
+            try:
+                with open(c, "rb") as f:
+                    args = f.read().split(b"\0")
+            except OSError:
+                continue
+            if os.path.basename(args[0]).lower().startswith(b"orca") and b"--slice" not in args:
+                running = True
+                break
+    return {"on": on, "running": running}
+
+
+GUI_HOME = os.environ.get("GUI_HOME", "/data/gui-home")
+GUI_PRINTER = "Flashforge Creator 5 Pro"
+
+
+def seed_gui(home=None, model=GUI_PRINTER):
+    """The full window's first start: OrcaSlicer's own settings with the Creator 5 Pro (all its nozzles and
+    filaments) already chosen, so it opens on the Prepare page instead of its setup wizard, whose pages are web views
+    that stay blank on this box. Written only when there are no settings yet; the window's own changes are kept."""
+    conf = os.path.join(home or GUI_HOME, ".config", "OrcaSlicer", "OrcaSlicer.conf")
+    if os.path.exists(conf):
+        return None
+    machines = profiles(model).get("machines") or []
+    if not machines:
+        return None
+    first = next((m for m in machines if m.get("nozzle") == 0.4), machines[0])
+    vendor = (index().get(first["name"], {}).get("path") or "").split(os.sep)
+    vendor = vendor[vendor.index("machine") - 1] if "machine" in vendor else model.split(" ")[0]
+    fils = sorted({f["name"] for m in machines for f in m.get("filaments", [])})
+    pla = next((f["name"] for f in first.get("filaments", []) if "PLA Basic" in f["name"]),
+               (first.get("filaments") or [{}])[0].get("name", ""))
+    nozzles = ";".join(sorted({f"{m['nozzle']:g}" for m in machines if m.get("nozzle")}))
+    data = {
+        "app": {"version": orca_version(), "default_page": "1", "stealth_mode": True},
+        "firstguide": {"finish": True, "privacyuse": False},
+        "models": [{"vendor": vendor, "model": model, "nozzle_diameter": nozzles}],
+        "filaments": fils,
+        "presets": {"machine": first["name"], "process": first.get("default_process") or "", "filaments": [pla] if pla else []},
+    }
+    if pla:   # the printer's own choices: its quality and PLA on every head, in four colours to tell them apart
+        heads = max(1, int(first.get("extruders") or 1))
+        chosen = {"machine": first["name"], "process": first.get("default_process") or "", "filament": pla,
+                  "filament_colors": ",".join(["#FFFFFF", "#000000", "#E53935", "#1E88E5"][:heads])}
+        chosen.update({f"filament_{i:02d}": pla for i in range(1, heads)})
+        data["orca_presets"] = [chosen]
+    os.makedirs(os.path.dirname(conf), exist_ok=True)
+    with open(conf, "w") as f:
+        json.dump(data, f, indent=1)
+    return conf
+
+
 # --- HTTP -------------------------------------------------------------------------------------------------------------
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "HomeMindSlicer/0.1"
+    server_version = "HomeMindSlicer/0.2"
 
     def log_message(self, fmt, *args):
         if os.environ.get("SLICER_LOG"):
@@ -413,6 +512,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "orca": orca_version(), "busy": LOCK.locked()})
         if path == "/profiles":
             return self._json(profiles(q.get("model") or "Flashforge Creator 5 Pro"))
+        if path == "/files":
+            return self._json(files())
+        if path == "/gui":
+            return self._json(gui())
+        m = re.fullmatch(r"/files/print/([^/]+)", path)
+        if m:
+            from urllib.parse import unquote
+            p = print_file(unquote(m.group(1)))
+            if not p:
+                return self._json({"error": "no such file in the prints folder"}, 404)
+            return self._file(p, "application/octet-stream")
         m = re.fullmatch(r"/job/([0-9a-f]{32})/(gcode|thumb\.png|info)", path)
         if m:
             jdir = os.path.join(JOBS, m.group(1))
@@ -425,7 +535,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path, q = self._query()
-        if path != "/slice":
+        if path not in ("/slice", "/files/model"):
             return self._json({"error": "not found"}, 404)
         try:
             n = int(self.headers.get("Content-Length") or 0)
@@ -436,6 +546,11 @@ class Handler(BaseHTTPRequestHandler):
         if n > MAX_UPLOAD:
             return self._json({"error": "the model file is larger than 200 MB"}, 413)
         body = self.rfile.read(n)
+        if path == "/files/model":
+            try:
+                return self._json(save_model(q.get("name", ""), body))
+            except ValueError as e:
+                return self._json({"error": str(e)}, 400)
         if not LOCK.acquire(timeout=1):
             return self._json({"error": "another slice is running; try again when it's done"}, 409)
         try:
@@ -451,6 +566,17 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     os.makedirs(JOBS, exist_ok=True)
+    for sub in ("models", "prints"):
+        try:
+            os.makedirs(os.path.join(FILES, sub), exist_ok=True)
+        except OSError:
+            pass
+    if options().get("full_window", True) and os.path.exists("/gui.sh"):
+        try:
+            seed_gui()
+        except Exception as e:   # the window still opens, with OrcaSlicer's own setup wizard
+            print(f"Home Mind Slicer: couldn't preset the full window ({e})", flush=True)
+        subprocess.Popen(["sh", "/gui.sh"])   # the full OrcaSlicer window, opened from the app's page in Home Assistant
     threading.Thread(target=index, daemon=True).start()   # warm the profile index
     print(f"Home Mind Slicer: OrcaSlicer {orca_version()} on port {PORT}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

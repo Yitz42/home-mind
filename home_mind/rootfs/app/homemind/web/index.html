@@ -553,10 +553,16 @@
   .rc-acts button { min-height:28px; padding:3px 9px; font-size:11px }
   .rc-bc { padding:8px 10px; border-radius:10px; background:var(--food-bg); border:1px solid var(--food-line); font-size:12px; margin-top:6px }
   body.simple [data-adv] { display:none !important }
+  /* Home Mind's pages as Home Assistant sidebar items (0.67): Home Assistant's sidebar is the menu, so this one steps aside */
+  body.solo #nav { display:none !important } body.solo main { padding-bottom:24px }
+  body.solo-print #house .ck-tabs, body.solo-print #ho_sub { display:none } body.solo-house #hs_p { display:none }
+  .hm-bar { position:fixed; z-index:30; left:50%; bottom:18px; transform:translateX(-50%); max-width:min(560px, calc(100vw - 24px)); display:flex; gap:12px; align-items:center; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:14px; padding:10px 14px; box-shadow:0 8px 28px rgba(0,0,0,.25); font-size:14px }
+  .hm-bar a { font-weight:600; cursor:pointer; color:var(--acc-ink); white-space:nowrap }
 </style>
 </head>
 <body>
 <button id="wall_exit" class="go wall-exit hide" onclick="toggleWall(false)">✕ Exit Wall</button>
+<div id="hm_bar" class="hm-bar hide" role="status"></div>
 <div class="app">
 <nav id="nav" aria-label="Sections">
   <div class="brand"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:var(--acc-ink)"><path d="M3 11l9-7 9 7M5 10v10h14V10M9 15a3 3 0 0 1 6 0"/></svg>Home Mind</div>
@@ -1222,6 +1228,13 @@
         <div class="row"><button class="soft" onclick="prAddFil()">+ Another filament</button><label style="margin-left:auto"><input type="checkbox" id="pr_supports"> Supports</label><input id="pr_infill" placeholder="Infill %" style="width:80px" inputmode="numeric"></div>
         <div class="row"><button class="go" id="pr_slice" onclick="prSlice()">Slice</button><span class="mute" id="pr_smsg" style="font-size:12px"></span></div>
         <div id="pr_result"></div>
+      </div>
+      <div class="ck-card">
+        <div class="hrow"><h2>Full slicer</h2><span class="mute" id="pr_gui" style="font-size:12px"></span></div>
+        <p class="mute" style="font-size:12px;margin:0 0 8px">OrcaSlicer's own window, for painting colours, giving each part its own filament and every other setting. It's slower than on a computer. Export the G-code to the Prints folder, then send it from here.</p>
+        <div class="row"><button class="go" onclick="prOpenUi()">Open the full slicer</button><button class="soft" onclick="prToUi()">Open the chosen model in it</button></div>
+        <div class="mute" id="pr_umsg" style="font-size:12px"></div>
+        <div id="pr_exports" class="mute" style="font-size:13px;margin-top:6px">–</div>
       </div>
       <div class="ck-card">
         <h2>Files on the printer</h2>
@@ -4239,7 +4252,7 @@ function homeTab(t) {
   else if (HTAB !== 'c') houseTab();
 }
 // --- 3D Print: the Flashforge in LAN mode and the Home Mind Slicer app. Nothing starts a print but Start and its question.
-let PR = {}, PRSL = null, PRJOB = null, PRTIMER = 0;
+let PR = {}, PRSL = null, PRJOB = null, PRTIMER = 0, PREXP = {};
 const prMin = s => s == null ? '–' : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : `${Math.round(s / 60)} min`;
 async function prLoad() {
   clearTimeout(PRTIMER);
@@ -4276,7 +4289,39 @@ async function prSlicer() {
   PRSL = d.profiles || {}; $('#pr_slice').disabled = false; $('#pr_smsg').textContent = d.health && d.health.orca ? 'OrcaSlicer ' + d.health.orca : '';
   const ms = PRSL.machines || [];
   $('#pr_machine').innerHTML = ms.map(m => `<option value="${esc(m.name)}" ${/0\.4/.test(m.name) ? 'selected' : ''}>${esc(m.nozzle ? m.nozzle + ' mm nozzle' : m.name)}</option>`).join('');
-  prMachine();
+  prMachine(); prExports();
+}
+// The full OrcaSlicer window (Home Mind Slicer's own page in Home Assistant) and its shared folder
+async function prExports() {
+  const d = await api('api/print/slicer/files');
+  if (d.error) { $('#pr_gui').textContent = ''; $('#pr_exports').textContent = d.error; return; }
+  const g = d.gui || {};
+  $('#pr_gui').textContent = !g.on ? 'turned off in the slicer app' : g.running ? 'running' : 'starting';
+  const ps = (d.files || {}).prints || [];
+  $('#pr_exports').innerHTML = ps.length ? '<div class="mute" style="font-size:12px">Exported to Prints</div>' + ps.slice(0, 10).map(f => `<div class="hrow"><span>${esc(f.name)} <span class="mute" style="font-size:11px">${new Date(f.modified * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></span><button class="soft sm" onclick="prSendExport(${jsq(f.name)}, this)">Send to printer</button></div>`).join('') : 'Nothing exported to the Prints folder yet.';
+}
+function prOpenUi() {
+  const u = (PR.settings || {}).slicer_ui;
+  if (!u) return;
+  try { window.top.location.href = u; } catch (e) { window.open(u, '_blank'); }
+}
+async function prToUi() {
+  const f = $('#pr_file').files[0];
+  if (!f) { $('#pr_umsg').textContent = 'Choose a model file under Slice a model first.'; return; }
+  $('#pr_umsg').textContent = 'Saving ' + f.name + '…';
+  const j = await jfetch('api/print/slicer/model?' + new URLSearchParams({ name: f.name }), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
+  if (j.error) { $('#pr_umsg').textContent = j.error; return; }
+  $('#pr_umsg').textContent = '';
+  alert(`${j.saved} is in the slicer's Models folder. In OrcaSlicer, use File, Import, and pick the Models bookmark.`);
+  prOpenUi();
+}
+async function prSendExport(name, b) {
+  b.disabled = true; b.textContent = 'Sending…';
+  const d = await api('api/print/slicer/send', { name });
+  if (d.error) { b.disabled = false; b.textContent = 'Send to printer'; $('#pr_umsg').textContent = d.error; return; }
+  PREXP[d.sent] = { tools: d.tools, filament_type: d.filament_type, filament_colour: d.filament_colour };
+  b.outerHTML = `<button class="soft sm" onclick="prStartAsk(${jsq(d.sent)})">Start…</button>`;
+  prFiles();
 }
 const prMach = () => ((PRSL && PRSL.machines) || []).find(m => m.name === $('#pr_machine').value) || {};
 function prMachine() {
@@ -4322,7 +4367,7 @@ async function prSend() {
 }
 // Start: which print head each slicer filament uses, then one question. Only this press starts a print.
 function prStartAsk(name) {
-  const heads = ((PR.printer || {}).heads || []), r = (PRJOB && PRJOB.sent === name && PRJOB.result) || {};
+  const heads = ((PR.printer || {}).heads || []), r = (PRJOB && PRJOB.sent === name && PRJOB.result) || PREXP[name] || {};
   const n = Math.max(1, (r.tools || [0]).length), types = r.filament_type || [], cols = r.filament_colour || [];
   const picks = [];
   for (let i = 0; i < n; i++) {
@@ -4875,9 +4920,63 @@ async function flOpenId(id) {
 (function () { let q = ''; try { q = window.top.location.search; } catch (e) { q = location.search; }
   const m = /[?&]hm_thing=([^&]+)/.exec(q); let name = null; try { name = m && decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) {}
   if (name) setTimeout(() => thingPage(name), 300); })();
+// Home Mind's pages as their own Home Assistant sidebar items (0.67). The bridge integration adds /hm-home … /hm-system,
+// each showing this app; the app shows the page for the sidebar item it is under, and its own menu steps aside.
+const HOST_PAGES = { home: ['today'], fitness: ['fitness'], food: ['pantry'], health: ['health'], house: ['house', 'c'],
+                     print: ['house', 'p'], files: ['files'], system: ['more'] };
+const HOST_ORDER = ['hm-home', 'hm-fitness', 'hm-food', 'hm-health', 'hm-house', 'hm-print', '*slicer', 'hm-files',
+                    'hm-system', 'lovelace'];
+let HOST = null;
+function hostPage() {
+  try { const m = /^\/hm-([a-z]+)(?:\/|$)/.exec(window.top.location.pathname); return m && HOST_PAGES[m[1]] ? m[1] : null; }
+  catch (e) { return null; }
+}
+function followHost() {
+  const p = hostPage();
+  if (!p || p === HOST) return;
+  HOST = p;
+  document.body.classList.add('solo');
+  Object.keys(HOST_PAGES).forEach(k => document.body.classList.toggle('solo-' + k, k === p));
+  const [sec, tab] = HOST_PAGES[p];
+  go(sec);
+  if (tab) homeTab(tab);
+  const h = $('#house h1'); if (h) h.textContent = p === 'print' ? '3D Print' : 'House';
+}
+function hmBar(html) { const b = $('#hm_bar'); b.innerHTML = html; b.classList.toggle('hide', !html); }
+// Once per person: Home Mind's pages become the sidebar, with Overview at the bottom, and the other items are hidden
+// (they still open from Settings or their own address). The earlier sidebar is kept, and Undo puts it back.
+function topHass() { try { const ha = window.top.document.querySelector('home-assistant'); return ha && ha.hass; } catch (e) { return null; } }
+async function hostSidebarOnce() {
+  const hass = topHass();
+  if (!hass || !hass.callWS || !hass.panels || !hass.panels['hm-home']) return;   // not until the bridge has added them
+  const mine = await hass.callWS({ type: 'frontend/get_user_data', key: 'home_mind' }).catch(() => null);
+  if (!mine || (mine.value && mine.value.sidebar)) return;
+  const before = await hass.callWS({ type: 'frontend/get_user_data', key: 'sidebar' }).catch(() => null);
+  const panels = hass.panels;
+  const slicer = Object.keys(panels).find(k => /home_mind_slicer$/.test(k));
+  const order = HOST_ORDER.map(k => k === '*slicer' ? slicer : k).filter(k => k && panels[k]);
+  const keep = new Set(order);
+  const hidden = Object.values(panels).filter(x => x && x.title && x.show_in_sidebar !== false && !keep.has(x.url_path)
+    && !['config', 'profile', 'notifications', 'developer-tools'].includes(x.url_path)).map(x => x.url_path);
+  await hass.callWS({ type: 'frontend/set_user_data', key: 'sidebar', value: { panelOrder: order, hiddenPanels: hidden } });
+  await hass.callWS({ type: 'frontend/set_user_data', key: 'home_mind',
+                      value: { sidebar: 1, before: (before && before.value) || null } });
+  hmBar('<span style="flex:1">Home Mind\'s pages are in the sidebar now, with Overview at the bottom.</span><a onclick="hostSidebarUndo()">Undo</a><a onclick="hmBar(\'\')">OK</a>');
+}
+async function hostSidebarUndo() {
+  const hass = topHass(); if (!hass) return;
+  const mine = await hass.callWS({ type: 'frontend/get_user_data', key: 'home_mind' }).catch(() => null);
+  const before = mine && mine.value ? mine.value.before : null;
+  await hass.callWS({ type: 'frontend/set_user_data', key: 'sidebar', value: before || { panelOrder: [], hiddenPanels: [] } });
+  hmBar('<span style="flex:1">The sidebar is back the way it was.</span><a onclick="hmBar(\'\')">OK</a>');
+}
 let RESUME = null; try { RESUME = JSON.parse(sessionStorage.getItem('hm_resume') || 'null'); sessionStorage.removeItem('hm_resume'); } catch (e) {}
 if (RESUME && RESUME.q && $('#hb_q')) $('#hb_q').value = RESUME.q;
 hbBtn(); loadViewerOpts(); if (RESUME && /^[a-z]+$/.test(RESUME.sec || '') && RESUME.sec !== 'today' && document.getElementById(RESUME.sec)) go(RESUME.sec); else load('today'); setInterval(() => { if (!$('#today').classList.contains('hide') && !document.hidden && !HB.mode && !$('#hb_q').value && !HB.win) hubLoad(); }, 120000);
+if (hostPage()) followHost();
+if (topHass()) hostSidebarOnce().catch(() => {});
+setInterval(followHost, 800);
+try { window.top.addEventListener('location-changed', () => setTimeout(followHost, 50)); } catch (e) {}
 </script>
 </body>
 </html>

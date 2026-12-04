@@ -15,6 +15,7 @@ from homeassistant.helpers.network import NoURLAvailableError, get_url
 
 from .api import call as _call
 from .api import conn as _conn
+from . import panels
 from .const import CONF_WEBHOOK_ID, DOMAIN, NOTIFY_ID
 from .coordinator import HomeMindCoordinator
 
@@ -164,6 +165,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # The Home Mind device. If the app is not up yet, the webhook and services above still work, and the
     # entities appear on the first successful poll.
+    # Home Mind's pages in the sidebar, 3D Print among them
+    try:
+        added = panels.add(hass, await _conn(hass))
+    except OSError:
+        added = []
+    entry.async_on_unload(lambda: panels.remove(hass, added))
+
     coordinator = HomeMindCoordinator(hass, entry)
     await coordinator.async_refresh()
     entry.runtime_data = coordinator

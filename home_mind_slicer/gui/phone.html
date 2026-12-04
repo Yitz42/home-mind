@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>OrcaSlicer</title>
+<style>
+  :root { --bar: 56px; --bg: #1b1d1f; --panel: #26292c; --line: #3a3e42; --ink: #e8eaed; --dim: #9aa0a6; --acc: #00ae42; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+               font: 15px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overscroll-behavior: none; }
+  #screen { position: fixed; left: 0; right: 0; top: 0; bottom: calc(var(--bar) + env(safe-area-inset-bottom)); background: #000; }
+  #screen > div { touch-action: none; }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; height: calc(var(--bar) + env(safe-area-inset-bottom));
+         padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); display: flex; gap: 6px; background: var(--panel);
+         border-top: 1px solid var(--line); }
+  button { font: inherit; color: var(--ink); background: #33373b; border: 1px solid var(--line); border-radius: 10px;
+           min-height: 44px; padding: 0 10px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  button:active { background: #44494e; }
+  button.on { background: var(--acc); border-color: var(--acc); color: #fff; }
+  #bar button { flex: 1 1 0; padding: 0 4px; display: flex; flex-direction: column; align-items: center;
+                justify-content: center; font-size: 11px; color: var(--dim); }
+  #bar button svg { width: 22px; height: 22px; margin-bottom: 1px; color: var(--ink); }
+  #bar button.on, #bar button.on svg { color: #fff; }
+  #sheet { position: fixed; left: 0; right: 0; bottom: calc(var(--bar) + env(safe-area-inset-bottom)); max-height: 62%;
+           overflow-y: auto; background: var(--panel); border-top: 1px solid var(--line); border-radius: 16px 16px 0 0;
+           padding: 4px 12px 12px; transform: translateY(110%); transition: transform .18s ease-out;
+           box-shadow: 0 -8px 24px rgba(0,0,0,.45); }
+  #sheet.open { transform: none; }
+  #sheet h3 { margin: 12px 2px 6px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+  .grid button { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; text-align: left;
+                 padding: 6px 10px; min-height: 52px; }
+  .grid button small { color: var(--dim); font-size: 11px; margin-top: 2px; }
+  .grab { width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 6px auto 2px; }
+  #msg { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); background: rgba(38,41,44,.94);
+         border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; text-align: center; max-width: 86%; }
+  #msg.hide, .hide { display: none; }
+  #help p { margin: 6px 2px; color: var(--ink); font-size: 14px; }
+  #help b { color: #fff; }
+  #kbd { position: fixed; left: -1000px; top: 0; width: 10px; height: 10px; opacity: 0; font-size: 16px; }
+  #mods { position: fixed; right: 8px; top: 8px; display: flex; gap: 6px; }
+  #mods span { background: var(--acc); color: #fff; border-radius: 8px; padding: 4px 8px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="screen"></div>
+<div id="msg">Opening OrcaSlicer…</div>
+<div id="mods"></div>
+<textarea id="kbd" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-hidden="true"></textarea>
+
+<div id="sheet" role="dialog" aria-label="Slicer tools">
+  <div class="grab"></div>
+  <div id="help" class="hide">
+    <h3>Touch</h3>
+    <p><b>Tap</b> to click, <b>double tap</b> to double-click.</p>
+    <p><b>Drag</b> with one finger to rotate the 3D view or move a slider.</p>
+    <p><b>Two-finger tap</b> or the <b>Right-click</b> button for a right-click menu.</p>
+    <p><b>Long press, then drag</b> to pan the 3D view.</p>
+    <p><b>Two-finger drag</b> scrolls a list, or zooms the 3D view.</p>
+    <p><b>Zoom</b> shows the window at full size; drag to look around, and tap Zoom again to fit it back.</p>
+  </div>
+  <div id="tools"></div>
+</div>
+
+<nav id="bar">
+  <button id="b_keys" aria-label="Keyboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>Keyboard</button>
+  <button id="b_right" aria-label="Right-click"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v7M12 10h6" /><path d="M12.5 4.5h4v5h-4z" fill="currentColor" stroke="none"/></svg>Right-click</button>
+  <button id="b_zoom" aria-label="Zoom"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M16 16l5 5M8 11h6M11 8v6"/></svg>Zoom</button>
+  <button id="b_undo" aria-label="Undo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>Undo</button>
+  <button id="b_slice" aria-label="Slice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>Slice</button>
+  <button id="b_tools" aria-label="Tools"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Tools</button>
+</nav>
+
+<script type="module">
+import RFB from './core/rfb.js';
+import keysyms from './core/input/keysymdef.js';
+
+// Home Assistant serves this page under /api/hassio_ingress/<token>/; the socket and /screen are beside it.
+const base = location.pathname.replace(/[^/]*$/, '');
+const $ = s => document.querySelector(s);
+const K = { Escape: 0xff1b, Return: 0xff0d, Tab: 0xff09, BackSpace: 0xff08, Delete: 0xffff, Left: 0xff51, Up: 0xff52,
+            Right: 0xff53, Down: 0xff54, Home: 0xff50, End: 0xff57, PageUp: 0xff55, PageDown: 0xff56,
+            Control: 0xffe3, Shift: 0xffe1, Alt: 0xffe9 };
+const sym = ch => ch.length === 1 ? keysyms.lookup(ch.codePointAt(0)) : K[ch];
+
+// The virtual screen takes the phone's shape at about 1700 pixels on its long side (and at least 920 wide and 640 high,
+// OrcaSlicer's smallest window), so OrcaSlicer lays its window out for the phone; the page then shows it scaled to fit.
+// Zoom shows it at full size instead.
+function wantSize() {
+  const r = $('#screen').getBoundingClientRect();
+  const w = Math.max(1, r.width), h = Math.max(1, r.height);
+  const k = Math.min(4, Math.max(1.5, 1700 / Math.max(w, h), 920 / w, 640 / h));
+  return [Math.round(w * k), Math.round(h * k)];
+}
+let asked = '';
+async function sizeScreen() {
+  const [w, h] = wantSize(), key = w + 'x' + h;
+  if (key === asked) return;
+  asked = key;
+  try { await fetch(base + 'screen?w=' + w + '&h=' + h, { method: 'POST' }); } catch (e) { asked = ''; }
+}
+let sizeT = null;
+addEventListener('resize', () => { clearTimeout(sizeT); sizeT = setTimeout(sizeScreen, 600); });
+
+let rfb = null;
+function connect() {
+  const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + base + 'websockify';
+  rfb = new RFB($('#screen'), url, { shared: true });
+  rfb.scaleViewport = true;
+  rfb.resizeSession = false;
+  rfb.showDotCursor = true;
+  rfb.background = '#000';
+  rfb.qualityLevel = 7;
+  rfb.addEventListener('connect', () => { $('#msg').classList.add('hide'); });
+  rfb.addEventListener('disconnect', e => {
+    $('#msg').textContent = e.detail && e.detail.clean ? 'The slicer window closed. Opening it again…' : 'Reconnecting…';
+    $('#msg').classList.remove('hide');
+    setTimeout(connect, 2000);
+  });
+}
+
+// Keys: modifiers can be held from the Tools sheet (Ctrl, Shift), and apply to the next key or tap.
+const held = new Set();
+function showMods() { $('#mods').innerHTML = [...held].map(m => `<span>${m}</span>`).join(''); }
+function combo(keys) {
+  if (!rfb) return;
+  const mods = [...held].map(m => K[m]);
+  keys = keys.map(sym);
+  [...mods, ...keys].forEach(k => rfb.sendKey(k, null, true));
+  [...keys].reverse().concat([...mods].reverse()).forEach(k => rfb.sendKey(k, null, false));
+  if (held.size) { held.clear(); showMods(); document.querySelectorAll('[data-hold]').forEach(b => b.classList.remove('on')); }
+}
+
+// The phone keyboard types into a hidden box; what changes in it is sent as key presses (this follows autocorrect
+// and word suggestions too). The box keeps a few filler characters, so Backspace on an empty line still reaches us.
+const FILL = ' '.repeat(8);
+const kbd = $('#kbd');
+kbd.value = FILL;
+kbd.addEventListener('input', () => {
+  const prev = kbd.dataset.v || FILL, now = kbd.value;
+  let i = 0;
+  while (i < prev.length && i < now.length && prev[i] === now[i]) i++;
+  for (let n = prev.length - i; n > 0; n--) combo(['BackSpace']);
+  for (const ch of now.slice(i)) combo([ch === '\n' ? 'Return' : ch]);
+  if (now.length < 4 || now.length > 64) { kbd.value = FILL; }
+  kbd.dataset.v = kbd.value;
+});
+$('#b_keys').addEventListener('click', () => {
+  if (document.activeElement === kbd) { kbd.blur(); return; }
+  kbd.value = FILL; kbd.dataset.v = FILL; kbd.focus();
+});
+kbd.addEventListener('focus', () => $('#b_keys').classList.add('on'));
+kbd.addEventListener('blur', () => $('#b_keys').classList.remove('on'));
+
+// Right-click: the next tap on the screen is a right-click (a two-finger tap does the same). That tap is kept from
+// noVNC, so it isn't a left click as well.
+let rightNext = false;
+function setRight(on) { rightNext = on; $('#b_right').classList.toggle('on', on); }
+$('#b_right').addEventListener('click', () => setRight(!rightNext));
+function remote(clientX, clientY) {
+  const c = $('#screen canvas'), r = c.getBoundingClientRect();
+  return [Math.round((clientX - r.left) * c.width / r.width), Math.round((clientY - r.top) * c.height / r.height)];
+}
+['touchstart', 'touchmove', 'mousedown', 'mouseup', 'pointerdown', 'pointerup'].forEach(t =>
+  $('#screen').addEventListener(t, e => { if (rightNext) { e.stopPropagation(); e.preventDefault(); } }, { capture: true, passive: false }));
+$('#screen').addEventListener('touchend', e => {
+  if (!rightNext || !rfb || !$('#screen canvas')) return;
+  e.stopPropagation(); e.preventDefault();
+  const t = e.changedTouches[0], [x, y] = remote(t.clientX, t.clientY);
+  try { rfb._sendMouse(x, y, 0); rfb._sendMouse(x, y, 0x4); rfb._sendMouse(x, y, 0); } catch (err) {}
+  setRight(false);
+}, { capture: true, passive: false });
+
+// Zoom: full size with one-finger panning, or the whole window fitted to the phone.
+let zoomed = false;
+$('#b_zoom').addEventListener('click', () => {
+  zoomed = !zoomed;
+  rfb.scaleViewport = !zoomed; rfb.clipViewport = zoomed; rfb.dragViewport = zoomed;
+  $('#b_zoom').classList.toggle('on', zoomed);
+});
+$('#b_undo').addEventListener('click', () => { held.add('Control'); combo(['z']); });
+$('#b_slice').addEventListener('click', () => { held.add('Control'); combo(['r']); });
+
+// The Tools sheet: OrcaSlicer's own shortcuts, as buttons.
+const TOOLS = [
+  ['File', [['Import', 'Add a model', ['Control', 'i']], ['Open', 'A project', ['Control', 'o']],
+            ['Save', 'The project', ['Control', 's']], ['Slice', 'This plate', ['Control', 'r']],
+            ['Export', 'G-code to Prints', ['Control', 'g']], ['New', 'Empty project', ['Control', 'n']]]],
+  ['View', [['Prepare / Preview', 'Switch tab', ['Tab']], ['Default view', '', ['Control', '0']],
+            ['Top', '', ['Control', '1']], ['Front', '', ['Control', '3']], ['Plate view', '', ['Control', '7']],
+            ['Zoom in', '', ['i']], ['Zoom out', '', ['o']]]],
+  ['Objects', [['Arrange', 'All objects', ['a']], ['Auto-orient', '', ['q']], ['Move', 'Gizmo', ['m']],
+               ['Rotate', 'Gizmo', ['r']], ['Scale', 'Gizmo', ['s']], ['Lay on face', 'Gizmo', ['f']],
+               ['Cut', 'Gizmo', ['c']], ['Clone', 'Selected', ['Control', 'k']], ['Select all', '', ['Control', 'a']],
+               ['Delete', 'Selected', ['Delete']], ['Deselect', '', ['Escape']], ['Redo', '', ['Control', 'y']]]],
+  ['Keys', [['Esc', '', ['Escape']], ['Enter', '', ['Return']], ['Tab', '', ['Tab']], ['Backspace', '', ['BackSpace']],
+            ['←', '', ['Left']], ['→', '', ['Right']], ['↑', '', ['Up']], ['↓', '', ['Down']],
+            ['Ctrl', 'Hold for next key', 'hold:Control'], ['Shift', 'Hold for next key', 'hold:Shift'],
+            ['Copy', '', ['Control', 'c']], ['Paste', '', ['Control', 'v']]]],
+  ['Screen', [['Help', 'Touch gestures', 'help'], ['Full screen', '', 'full'], ['Desktop layout', 'The computer view', 'desktop'],
+              ['Fit again', 'Resize to this phone', 'refit']]],
+];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+$('#tools').innerHTML = TOOLS.map(([group, items], gi) => `<h3>${group}</h3><div class="grid">` +
+  items.map(([label, sub, act], i) => `<button data-g="${gi}" data-i="${i}"${typeof act === 'string' && act.startsWith('hold:') ? ' data-hold="1"' : ''}>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`).join('') +
+  '</div>').join('');
+function openSheet(on) { $('#sheet').classList.toggle('open', on); $('#b_tools').classList.toggle('on', on); }
+$('#b_tools').addEventListener('click', () => openSheet(!$('#sheet').classList.contains('open')));
+$('#screen').addEventListener('touchstart', () => openSheet(false), true);
+$('#tools').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const act = TOOLS[+b.dataset.g][1][+b.dataset.i][2];
+  if (Array.isArray(act)) {
+    const keys = act.filter(k => !['Control', 'Shift', 'Alt'].includes(k));
+    act.filter(k => ['Control', 'Shift', 'Alt'].includes(k)).forEach(m => held.add(m));
+    combo(keys); openSheet(false); return;
+  }
+  if (act.startsWith('hold:')) {
+    const m = act.slice(5);
+    if (held.has(m)) held.delete(m); else held.add(m);
+    b.classList.toggle('on', held.has(m)); showMods(); return;
+  }
+  if (act === 'help') { $('#help').classList.toggle('hide'); $('#sheet').scrollTop = 0; return; }
+  if (act === 'full') { const d = document.documentElement; (document.fullscreenElement ? document.exitFullscreen() : d.requestFullscreen && d.requestFullscreen()).catch(() => {}); openSheet(false); return; }
+  if (act === 'desktop') { location.href = base + 'index.html?layout=desktop'; return; }
+  if (act === 'refit') { asked = ''; sizeScreen(); openSheet(false); }
+});
+
+await sizeScreen();
+connect();
+</script>
+</body>
+</html>

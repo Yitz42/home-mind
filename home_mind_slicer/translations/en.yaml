@@ -5,5 +5,8 @@ configuration:
   max_minutes:
     name: Longest slice (minutes)
     description: A slice that takes longer than this is stopped.
+  full_window:
+    name: Full OrcaSlicer window
+    description: Runs OrcaSlicer's own window, opened from this app's page (or the Slicer sidebar item). It draws without a graphics card, so it's slower than on a computer, and it keeps about a gigabyte of memory while it's on.
 network:
   8100/tcp: Slicing service (Home Mind reaches it on the internal network; leave empty)

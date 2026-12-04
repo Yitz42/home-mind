@@ -4,11 +4,11 @@
   "codeowners": ["@Yitz42"],
   "config_flow": true,
   "dependencies": ["webhook", "http", "conversation"],
-  "after_dependencies": ["cloud"],
+  "after_dependencies": ["cloud", "frontend", "hassio"],
   "documentation": "https://github.com/Yitz42/home-mind",
   "integration_type": "service",
   "iot_class": "local_push",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.3.3"
+  "version": "0.4.0"
 }
