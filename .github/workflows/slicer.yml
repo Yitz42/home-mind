@@ -52,7 +52,7 @@ jobs:
             sleep 50
           done
           ls -la /tmp/shots
-          echo "SHOT-BEGIN"; base64 -w0 /tmp/shots/shot4.png; echo; echo "SHOT-END"
+          for t in 2 4; do echo "SHOT-BEGIN"; base64 -w0 /tmp/shots/shot$t.png; echo; echo "SHOT-END"; done
           docker exec slicer sh -c 'apt-get install -y -qq --no-install-recommends mesa-utils > /dev/null; DISPLAY=:1 glxinfo -B' || true
           docker exec slicer sh -c 'ls -R /data/gui-home/.config | head -50; for f in /data/gui-home/.config/OrcaSlicer/log/*; do echo "== $f"; tail -n 60 "$f"; done' || true
       - uses: actions/upload-artifact@v4

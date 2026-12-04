@@ -26,6 +26,7 @@ while true; do
     # shellcheck disable=SC2086
     HOME="$GUI_HOME" LD_LIBRARY_PATH="$LIBS" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
         WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 NO_AT_BRIDGE=1 \
+        SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
         $RUN "$BIN" > /tmp/orca-gui.log 2>&1
     echo "Home Mind Slicer: the OrcaSlicer window closed (code $?); opening it again"
     tail -n 20 /tmp/orca-gui.log
