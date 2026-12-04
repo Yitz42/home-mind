@@ -10,9 +10,6 @@ jobs:
         run: |
           set +e
           cd /tmp
-          curl -fsSL https://raw.githubusercontent.com/home-assistant/frontend/20261125.4/src/panels/app/ha-panel-app.ts | sed -n '1,260p'
-          curl -fsSL https://raw.githubusercontent.com/home-assistant/frontend/20261125.4/src/panels/config/lovelace/dashboards/ha-config-lovelace-dashboards.ts | sed -n '78,92p'
-          curl -fsSL https://raw.githubusercontent.com/home-assistant/core/2026.12.0/homeassistant/components/frontend/storage.py | sed -n '190,225p'
-          curl -fsSL https://raw.githubusercontent.com/home-assistant/core/2026.12.0/homeassistant/components/frontend/__init__.py | sed -n '176,285p'
-          curl -fsSL https://raw.githubusercontent.com/home-assistant/core/2026.12.0/homeassistant/components/hassio/addon_panel.py | sed -n '100,130p'
-          curl -fsSL https://raw.githubusercontent.com/home-assistant/frontend/20261125.4/src/data/frontend.ts | sed -n '1,30p'
+          curl -fsSL https://raw.githubusercontent.com/home-assistant/frontend/20261125.4/src/panels/app/ha-panel-app.ts | sed -n "260,520p"
+          curl -fsSL https://raw.githubusercontent.com/home-assistant/frontend/20261125.4/src/common/url/route.ts | head -40
+          curl -fsSL https://raw.githubusercontent.com/home-assistant/frontend/20261125.4/src/layouts/partial-panel-resolver.ts | grep -n -E "app|route|prefix" | head -30
