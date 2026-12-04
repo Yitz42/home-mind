@@ -17,6 +17,7 @@
   right. The heater row has its presets and an on/off switch; the humidity row has 40, 45 and 50% buttons; the
   purifier row has its presets and Night mode. The same rows, and a **Desk switch** button, are in the Bedroom card
   on the home screen.
+- **Undo bar:** the bar at the bottom with **Undo** uses the screen's width instead of squeezing into half of it.
 
 ## 0.70.1
 - **Bambu Lab A1, its AMS lite:** 3D Print has a **Bambu Lab A1** card for the A1's address, serial number and access
