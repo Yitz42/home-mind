@@ -1,0 +1,9 @@
+configuration:
+  keep_hours:
+    name: Keep sliced files (hours)
+    description: Sliced jobs older than this are deleted from the app's storage.
+  max_minutes:
+    name: Longest slice (minutes)
+    description: A slice that takes longer than this is stopped.
+network:
+  8100/tcp: Slicing service (Home Mind reaches it on the internal network; leave empty)

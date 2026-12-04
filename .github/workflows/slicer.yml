@@ -1,0 +1,39 @@
+name: slicer
+on:
+  push:
+    paths:
+      - "home_mind_slicer/**"
+      - "tests/test_slicer_app.py"
+      - ".github/workflows/slicer.yml"
+  pull_request:
+    paths:
+      - "home_mind_slicer/**"
+      - "tests/test_slicer_app.py"
+      - ".github/workflows/slicer.yml"
+jobs:
+  slicer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: G-code reading (no image)
+        run: python tests/test_slicer_app.py unit
+      - name: Build the app image (OrcaSlicer from its GitHub release)
+        run: docker build -t home-mind-slicer home_mind_slicer
+      - name: Start it
+        run: |
+          mkdir -p /tmp/slicer-data
+          echo '{"keep_hours": 48, "max_minutes": 20}' > /tmp/slicer-data/options.json
+          docker run -d --name slicer -p 127.0.0.1:8100:8100 -v /tmp/slicer-data:/data home-mind-slicer
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8100/health && break; sleep 2; done
+      - name: Slice a cube and a two-filament model for the Creator 5 Pro
+        run: python tests/test_slicer_app.py http://127.0.0.1:8100
+      - name: App log and profile files
+        if: always()
+        run: |
+          docker logs slicer || true
+          docker exec slicer python3 /slicer.py --count || true
+          docker exec slicer sh -c 'for f in /data/jobs/*/error.log; do [ -f "$f" ] && tail -c 3000 "$f"; done' || true
