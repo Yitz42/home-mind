@@ -1618,6 +1618,7 @@ note), 502 (a model failed) or 500.
 | POST | `/api/checkins` | write | one check-in: `{fog?, energy?, tags?, note?, minutes_ago?}` (as often as it changes) |
 | POST | `/api/day_edit` | write | `{day, key, value}`: fix a day's sleep_h, wakeups, hrv or steps_prev (null clears); kept over the watch |
 | POST | `/api/log` | write | `{kind, n?}`: kind water or coffee, n -1 takes the last one back; today's counts |
+| POST | `/api/ui/sidebar` | write | `{start, path, items, hidden, done, fixed}`: what the page saw of Home Assistant's sidebar, written to the log |
 | POST | `/api/todo` | write | `{op, entity, item?, uid?}`: op add, done or undo on a Home Assistant to-do list, from the Home tiles |
 | GET | `/api/house` | read | habits, usual ranges, notable changes, suggested automations |
 | POST | `/api/house/learn` | write | work the habits out now |
