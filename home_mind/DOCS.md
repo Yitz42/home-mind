@@ -1627,7 +1627,7 @@ note), 502 (a model failed) or 500.
 | POST | `/api/print/find` | admin | search a home network (`subnet` like 192.168.8) for the printer's API |
 | GET | `/api/print/files` | admin | the G-code files on the printer |
 | GET | `/api/print/slicer` | admin | the slicer app's health and the printer's nozzles, qualities and filaments (`model`) |
-| POST | `/api/print/slice` | admin | slice the model file in the body (`name`, `machine`, `process`, `filaments` a\|b, `supports`, `infill`, `orient`); a background job |
+| POST | `/api/print/slice` | admin | slice the model file in the body (`name`, `machine`, `process`, `filaments` one per head, `supports`, `infill`, `orient`); a background job |
 | GET | `/api/print/job/{jid}` | admin | a slice job: state, time, grams, layers |
 | GET | `/api/print/job/{jid}/thumb.png` | admin | the sliced plate's picture |
 | POST | `/api/print/job/{jid}/send` | admin | put a finished slice on the printer without starting it |
