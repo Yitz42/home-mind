@@ -62,6 +62,11 @@ class Req(dict):
             return json.loads("" if self._body is NOBODY else "{not json")
         return json.loads(json.dumps(self._body))
 
+    async def read(self):
+        if self._body is NOBODY:
+            return b""
+        return b"{not json" if self._body is NOTJSON else json.dumps(self._body).encode()
+
     async def multipart(self):
         assert self.content_type.startswith("multipart/"), "multipart/* content type expected"
         raise AssertionError("no multipart in this stand-in")
