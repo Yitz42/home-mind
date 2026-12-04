@@ -1,0 +1,40 @@
+name: probe
+on:
+  push:
+    paths: [".github/workflows/probe.yml"]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    container: debian:trixie-slim
+    steps:
+      - name: Xvfb resize
+        run: |
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends xvfb x11-xserver-utils x11-utils x11vnc openbox websockify novnc xterm python3 > /dev/null
+          Xvfb :1 -screen 0 2560x2560x24 +extension GLX +render -nolisten tcp -noreset &
+          sleep 2
+          export DISPLAY=:1
+          xrandr -q || true
+          xdpyinfo | grep dimensions
+          xrandr --fb 1920x1080 && xdpyinfo | grep dimensions || echo FB1-FAIL
+          xrandr --fb 900x1750 && xdpyinfo | grep dimensions || echo FB2-FAIL
+          xrandr -s 1920x1080 && xdpyinfo | grep dimensions || echo S-FAIL
+          xrandr -q || true
+          openbox & sleep 1
+          xterm -geometry 80x24 & sleep 2
+          x11vnc -display :1 -localhost -rfbport 5900 -forever -shared -nopw -noxdamage -xrandr resize -bg -o /tmp/x11vnc.log
+          sleep 2
+          xrandr --fb 1600x720 && xdpyinfo | grep dimensions || echo FB3-FAIL
+          sleep 2; xwininfo -root -tree | grep -i xterm || true
+          tail -n 30 /tmp/x11vnc.log
+          dpkg -l websockify novnc xvfb x11vnc | tail -n 4
+          python3 - <<'PY'
+          import websockify, inspect, websockify.websocketproxy as w
+          print(websockify.__file__)
+          src = inspect.getsource(w)
+          i = src.find("class ProxyRequestHandler"); print(src[i:i+2500])
+          i = src.find("class WebSocketProxy"); print(src[i:i+2200])
+          i = src.find("def websockify_init"); print(src[i:i+600])
+          import websockify.websockifyserver as s
+          src = inspect.getsource(s)
+          i = src.find("def do_GET"); print(src[i:i+1500])
+          PY
