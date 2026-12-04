@@ -1,12 +1,14 @@
-# OrcaSlicer's own Linux build (Ubuntu 24.04 AppImage, extracted) driven from the command line, with a small
+# OrcaSlicer's own Linux build (its "Ubuntu 24.04" AppImage, extracted) driven from the command line, with a small
 # standard-library service in front. The command-line path never opens a window, so no display is needed.
-FROM ubuntu:24.04
+# Debian 13 rather than Ubuntu 24.04: the AppImage links FFmpeg 7 (libavcodec 61), which Ubuntu 24.04 doesn't ship.
+FROM debian:trixie-slim
 ARG ORCA_VERSION=2.5.3
 ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 HOME=/data/home LANG=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 ca-certificates curl file binutils \
         libgtk-3-0t64 libwebkit2gtk-4.1-0 libgl1 libegl1 libglu1-mesa libosmesa6 libopengl0 \
         libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libsecret-1-0 libnotify4 libsm6 libxkbcommon0 \
+        libavcodec61 libavformat61 libavutil59 libswscale8 libmspack0t64 \
         fonts-dejavu-core locales \
     && rm -rf /var/lib/apt/lists/*
 RUN curl -fsSL -o /tmp/orca.AppImage \
