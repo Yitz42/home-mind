@@ -79,6 +79,7 @@ def files_checks(pg, fr, out):
         pg.mouse.move(*box)
         pg.mouse.down()
         pg.mouse.move(box[0] + 20, box[1] + 20, steps=4)
+        pg.wait_for_timeout(400)     # the Trash zone slides up over .18 s: measure it once it's in place
         tz = fr.evaluate("(() => { const r = document.querySelector('#fl_tz').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
         pg.mouse.move(*tz, steps=8)
         pg.screenshot(path=os.path.join(out, "page-files-drag-folder.jpg"), quality=80)
