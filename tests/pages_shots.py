@@ -104,6 +104,31 @@ def files_checks(pg, fr, out):
         check("files: a download shows its progress and when it's done", False, str(e)[:160])
 
 
+DEMO_DEVS = """{
+  heater: {id: 'heater', kind: 'climate', entity: 'climate.bedroom_temp', on: true, action: 'heating', current: 66, level: 70, min: 60, max: 80,
+           preset: 'comfort', presets: ['none', 'away', 'comfort', 'home', 'sleep']},
+  humid: {id: 'humid', kind: 'humidifier', entity: 'humidifier.humidifier_bedroom', on: true, current: 38, level: 45, min: 30, max: 70},
+  purifier: {id: 'purifier', kind: 'fan', entity: 'fan.purifier', on: true, level: 40, min: 0, max: 100, preset: 'auto',
+             presets: ['auto', 'manual'], night: false}
+}"""
+
+
+def comfort_shot(pg, fr, out, scheme):
+    """0.71: the bedroom comfort rows, horizontal sliders with their options, with stand-in devices."""
+    try:
+        n = fr.evaluate(f"""(() => {{ const D = {DEMO_DEVS};
+          document.body.insertAdjacentHTML('beforeend', '<div id="cf_demo" style="position:fixed;inset:0;z-index:100;background:var(--bg);padding:16px;overflow:auto"><div class="card" style="padding:16px"><div class="cf-rows">' + comfortRows(id => D[id], 'house') + '</div></div></div>');
+          const rows = [...document.querySelectorAll('#cf_demo .cf-row')];
+          return rows.map(r => {{ const s = r.querySelector('.cf-sl').getBoundingClientRect(); return [s.width > s.height * 3, r.querySelectorAll('.hc-pills button').length]; }}); }})()""")
+        check(f"house: three comfort rows with wide sliders and options ({scheme})",
+              len(n) == 3 and all(w and k >= 2 for w, k in n), n)
+        pg.wait_for_timeout(300)
+        pg.screenshot(path=os.path.join(out, f"page-house-comfort-{scheme}.jpg"), quality=80)
+        fr.evaluate("document.querySelector('#cf_demo').remove()")
+    except Exception as e:  # noqa: BLE001
+        check(f"house: three comfort rows with wide sliders and options ({scheme})", False, str(e)[:160])
+
+
 def main(out):
     os.makedirs(out, exist_ok=True)
     seed()
@@ -151,6 +176,8 @@ def main(out):
                     check(f"{name}: the mic sits as far from the bottom as from the side", gap and abs(gap[0] - gap[1]) < 1.5, gap)
                 pg.wait_for_timeout(1500)
                 pg.screenshot(path=os.path.join(out, f"page-{name}-{scheme}.jpg"), quality=80)
+                if fr and name == "house":
+                    comfort_shot(pg, fr, out, scheme)
             check(f"no script errors ({scheme})", not errs, "; ".join(errs[:3]))
             ctx.close()
         b.close()
