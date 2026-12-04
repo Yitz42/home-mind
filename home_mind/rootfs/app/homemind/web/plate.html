@@ -23,11 +23,12 @@
   #tabs { flex:1; display:flex; background:var(--chip); border-radius:12px; padding:3px; min-width:0 }
   #tabs button { flex:1; padding:8px 0; border-radius:9px; font-size:14px; font-weight:600; color:var(--mute); white-space:nowrap }
   #tabs button.on { background:var(--card); color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.12) }
-  #main { flex:1; overflow-y:auto; overscroll-behavior:contain; padding:2px 14px 16px; -webkit-overflow-scrolling:touch }
+  /* only the lists under the view scroll, so the 3D view always stays in sight */
+  #main { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:0 14px 16px; -webkit-overflow-scrolling:touch }
   /* the 3D view, in a card */
-  #stage { position:relative; height:min(46vh, 118vw); border-radius:18px; overflow:hidden; background:var(--stage) }
-  body.tab-preview #stage { height:min(58vh, 140vw) }
-  body.full #stage { position:fixed; inset:0; height:auto; border-radius:0; z-index:20 }
+  #stage { position:relative; flex:0 0 auto; margin:2px 14px 0; height:min(42vh, 112vw); border-radius:18px; overflow:hidden; background:var(--stage) }
+  body.tab-preview #stage { height:min(50vh, 128vw) }
+  body.full #stage { position:fixed; inset:0; height:auto; margin:0; border-radius:0; z-index:20 }
   #view { position:absolute; inset:0 }
   #view canvas { display:block; width:100%; height:100%; touch-action:none }
   .ov { position:absolute; display:flex; gap:6px; z-index:3 }
@@ -129,30 +130,31 @@
     </div>
   </header>
 
+  <section id="stage">
+    <div id="view"></div>
+    <div id="hint">Tap <b>Add</b> to put a model on the plate</div>
+    <div class="ov tl">
+      <button class="ob" id="b_undo" aria-label="Undo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+      <button class="ob" id="b_redo" aria-label="Redo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
+    </div>
+    <div class="ov tr">
+      <button class="ob" id="b_home" aria-label="See the whole plate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 3 7.5l9 4.5 9-4.5L12 3Z"/><path d="m3 12 9 4.5 9-4.5"/></svg></button>
+      <button class="ob" id="b_full" aria-label="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    </div>
+    <div id="modes" class="hide">
+      <button class="mb" id="m_translate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg>Move</button>
+      <button class="mb" id="m_rotate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg>Rotate</button>
+      <button class="mb" id="m_scale"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5M4 4l6 6M20 4l-6 6M4 20l6-6M20 20l-6-6"/></svg>Scale</button>
+    </div>
+    <div id="layers" class="hide">
+      <button id="l_down" aria-label="One layer down">◀</button>
+      <input type="range" id="l_range" min="1" max="1" value="1" aria-label="Layer">
+      <button id="l_up" aria-label="One layer up">▶</button>
+      <div class="n" id="l_n">1</div>
+    </div>
+  </section>
+
   <main id="main">
-    <section id="stage">
-      <div id="view"></div>
-      <div id="hint">Tap <b>Add</b> to put a model on the plate</div>
-      <div class="ov tl">
-        <button class="ob" id="b_undo" aria-label="Undo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
-        <button class="ob" id="b_redo" aria-label="Redo" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
-      </div>
-      <div class="ov tr">
-        <button class="ob" id="b_home" aria-label="See the whole plate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 3 7.5l9 4.5 9-4.5L12 3Z"/><path d="m3 12 9 4.5 9-4.5"/></svg></button>
-        <button class="ob" id="b_full" aria-label="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
-      </div>
-      <div id="modes" class="hide">
-        <button class="mb" id="m_translate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg>Move</button>
-        <button class="mb" id="m_rotate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg>Rotate</button>
-        <button class="mb" id="m_scale"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5M4 4l6 6M20 4l-6 6M4 20l6-6M20 20l-6-6"/></svg>Scale</button>
-      </div>
-      <div id="layers" class="hide">
-        <button id="l_down" aria-label="One layer down">◀</button>
-        <input type="range" id="l_range" min="1" max="1" value="1" aria-label="Layer">
-        <button id="l_up" aria-label="One layer up">▶</button>
-        <div class="n" id="l_n">1</div>
-      </div>
-    </section>
 
     <div id="p_prepare">
       <div id="tools" role="toolbar" aria-label="Plate tools">
@@ -619,6 +621,7 @@ function tab(name) {
   document.body.classList.remove('tab-prepare', 'tab-preview', 'tab-device'); document.body.classList.add('tab-' + name);
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
   ['prepare', 'preview', 'device'].forEach(t => $('#p_' + t).classList.toggle('hide', t !== name));
+  $('#main').scrollTop = 0;
   if (name === 'preview') { if (GC && !PREVIEW) showPreview(true); }
   else if (PREVIEW) showPreview(false);
   if (name === 'device') refreshPrinter();

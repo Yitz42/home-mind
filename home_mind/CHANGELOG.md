@@ -2,7 +2,8 @@
 
 ## 0.69.0
 - **3D Print, Plate:** a new layout, laid out like a phone slicer. Tabs at the top: **Prepare**, **Preview** and
-  **Device**. The 3D view sits in a card with undo, redo, see-the-whole-plate and full screen. Under it, a row of
+  **Device**. The 3D view sits in a card with undo, redo, see-the-whole-plate and full screen, and stays in place
+  while the lists under it scroll. Under it, a row of
   tools (add, copy, arrange, lay flat, colour, delete), then **Presets** (printer, each filament slot, process) and
   **Plate** (each model with its filament, its size in mm and Remove). A finished slice opens Preview (time,
   filament, layers and the layer slider); sending opens Device (the printer, its loaded filaments, and Start).

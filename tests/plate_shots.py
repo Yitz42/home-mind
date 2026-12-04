@@ -223,8 +223,11 @@ def main(slicer, out):
         pg.screenshot(path=os.path.join(out, "plate-2-models.jpg"), quality=80)
         rows = pg.evaluate("document.querySelectorAll('#objs [data-rm]').length")
         check("the plate list shows both models with Remove", rows == 2, rows)
+        top0 = pg.evaluate("document.querySelector('#stage').getBoundingClientRect().top")
         pg.evaluate("document.querySelector('#main').scrollTop = 99999")
         pg.wait_for_timeout(300)
+        r = pg.evaluate("(() => { const b = document.querySelector('#stage').getBoundingClientRect(); return [b.top, b.bottom, innerHeight, document.querySelector('#main').scrollTop]; })()")
+        check("scrolling the lists leaves the 3D view in place", r[3] > 0 and abs(r[0] - top0) < 1 and r[1] <= r[2], (top0, r))
         pg.screenshot(path=os.path.join(out, "plate-2b-presets.jpg"), quality=80)
         pg.evaluate("document.querySelector('#main').scrollTop = 0")
         # undo takes back the arrange, redo puts it back
