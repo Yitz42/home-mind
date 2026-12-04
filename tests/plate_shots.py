@@ -64,6 +64,65 @@ def http(base, path, body=None, timeout=1200):
         return e.code, e.read()
 
 
+def extrusions(g):
+    """(x, y, tool) of every extruding move 3 to 12 mm up."""
+    pts, x, y, zz, tool, absxy = [], 0.0, 0.0, 0.0, 0, True
+    for line in g.decode(errors="replace").splitlines():
+        w = line.split(";")[0].split()
+        if not w:
+            continue
+        if re.fullmatch(r"T\d", w[0]):
+            tool = int(w[0][1])
+        elif w[0] == "G90":
+            absxy = True
+        elif w[0] == "G91":
+            absxy = False
+        elif w[0] in ("G0", "G1", "G2", "G3"):
+            e = None
+            for a in w[1:]:
+                try:
+                    v = float(a[1:])
+                except ValueError:
+                    continue
+                if a[0] == "X":
+                    x = v if absxy else x + v
+                elif a[0] == "Y":
+                    y = v if absxy else y + v
+                elif a[0] == "Z":
+                    zz = v if absxy else zz + v
+                elif a[0] == "E":
+                    e = v
+            if w[0] != "G0" and e and e > 0 and 3 < zz < 12:
+                pts.append((x, y, tool))
+    return pts
+
+
+def diagnose(g, three_mf):
+    """What the slicer did with the plate: the 3MF's own extents, the G-code's per tool, and its bed settings."""
+    import io
+    import zipfile
+    try:
+        model = zipfile.ZipFile(io.BytesIO(three_mf)).read("3D/3dmodel.model").decode()
+        for i, obj in enumerate(re.findall(r"<object .*?</object>", model, re.S)):
+            xs = [float(v) for v in re.findall(r'<vertex x="([-\d.]+)"', obj)]
+            ys = [float(v) for v in re.findall(r' y="([-\d.]+)"', obj)]
+            print(f"  3MF object {i + 1}: x {min(xs):.1f}-{max(xs):.1f}  y {min(ys):.1f}-{max(ys):.1f}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print("  3MF not read:", e)
+    pts = extrusions(g)
+    for t in sorted({p[2] for p in pts}):
+        q = [p for p in pts if p[2] == t]
+        print(f"  G-code T{t} 3-12 mm up: x {min(p[0] for p in q):.1f}-{max(p[0] for p in q):.1f}  "
+              f"y {min(p[1] for p in q):.1f}-{max(p[1] for p in q):.1f}  ({len(q)} moves)", flush=True)
+    text = g.decode(errors="replace")
+    for key in ("printable_area", "bed_shape", "bed_custom", "wipe_tower_x", "wipe_tower_y", "enable_prime_tower",
+                "prime_tower_width", "machine_start_gcode", "printer_model", "best_object_pos", "center"):
+        for m in re.finditer(rf"^; {key}[^\n]*", text, re.M):
+            print("  " + m.group(0)[:300], flush=True)
+    for m in re.finditer(r"^(G92[^\n]*|M206[^\n]*|G10 [^\n]*)", text, re.M):
+        print("  " + m.group(0)[:120], flush=True)
+
+
 def main(slicer, out):
     os.makedirs(out, exist_ok=True)
     state = {"jobs": {}, "posted": None}
@@ -181,37 +240,31 @@ def main(slicer, out):
               and q["machine"] == st["SET"]["machine"] and len(q["filaments"].split("|")) == 2, q)
         # every model is printed where it sits on the plate: extrusions inside each one's outline, a few mm up
         g = state.get("gcode") or b""
-        pts, x, y, zz, tool = [], 0.0, 0.0, 0.0, 0
-        for line in g.decode(errors="replace").splitlines():
-            w = line.split(";")[0].split()
-            if not w:
-                continue
-            if re.fullmatch(r"T\d", w[0]):
-                tool = int(w[0][1])
-            if w[0] in ("G1", "G2", "G3"):
-                e = None
-                for a in w[1:]:
-                    try:
-                        v = float(a[1:])
-                    except ValueError:
-                        continue
-                    if a[0] == "X":
-                        x = v
-                    elif a[0] == "Y":
-                        y = v
-                    elif a[0] == "Z":
-                        zz = v
-                    elif a[0] == "E":
-                        e = v
-                if e and e > 0 and 3 < zz < 12:
-                    pts.append((x, y, tool))
-        if pts:
-            print("extrusions 3-12 mm up: x", min(p[0] for p in pts), "-", max(p[0] for p in pts),
-                  " y", min(p[1] for p in pts), "-", max(p[1] for p in pts), flush=True)
+        open(os.path.join(out, "plate.gcode"), "wb").write(g)
+        open(os.path.join(out, "plate.3mf"), "wb").write(body)
+        diagnose(g, body)
+        pts = extrusions(g)
         for i, (x0, y0, x1, y1) in enumerate(boxes):
             inside = [p for p in pts if x0 - 1 <= p[0] <= x1 + 1 and y0 - 1 <= p[1] <= y1 + 1]
             tools = sorted({p[2] for p in inside})
             check(f"model {i + 1} is printed where it was put, with filament {i + 1}", len(inside) > 50 and tools == [i], (len(inside), tools))
+        # one model alone near a corner: does it stay there?
+        pg.evaluate("(() => { const o = PLATE.objects[1]; PLATE.select(o); o.position.x = 40; o.position.y = 40; o.updateMatrixWorld(true); })()")
+        pg.evaluate("(() => { const o = PLATE.objects[0]; o.position.x = 200; o.position.y = 190; o.updateMatrixWorld(true); PLATE.select(null); PLATE.changed(); })()")
+        boxes2 = pg.evaluate("PLATE.objects.map(o => { const T = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld); return [T.min.x, T.min.y, T.max.x, T.max.y]; })")
+        print("moved apart (mm):", boxes2, flush=True)
+        state["jobs"].pop("p1", None)
+        state["gcode"] = None
+        pg.evaluate("PLATE.slice()")
+        pg.wait_for_function("PLATE.state().GC", timeout=20 * 60000)
+        g2 = state.get("gcode") or b""
+        open(os.path.join(out, "plate-moved.gcode"), "wb").write(g2)
+        diagnose(g2, state["posted"][1])
+        pts2 = extrusions(g2)
+        for i, (x0, y0, x1, y1) in enumerate(boxes2):
+            inside = [p for p in pts2 if x0 - 1 <= p[0] <= x1 + 1 and y0 - 1 <= p[1] <= y1 + 1]
+            check(f"moved apart, model {i + 1} is printed where it was put", len(inside) > 50 and sorted({p[2] for p in inside}) == [i],
+                  (len(inside), sorted({p[2] for p in inside})))
         pg.evaluate("PLATE.layer(Math.round(document.querySelector('#l_range').max * 0.4))")
         pg.wait_for_timeout(500)
         pg.screenshot(path=os.path.join(out, "plate-7-layer-40.jpg"), quality=80)

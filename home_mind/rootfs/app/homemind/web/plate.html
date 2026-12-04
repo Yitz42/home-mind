@@ -704,7 +704,7 @@ function applyMachine() {
   else { PROF = sl.profiles || {}; fixSettings(); applyMachine(); homeView(); }
   await restore();
   ui();
-  window.PLATE = { objects, arrange, select, slice, setMode, layer, loadFile, homeView, state: () => ({ JOB, GC: !!GC, PREVIEW, SET, BED }) };   // for the tests
+  window.PLATE = { objects, arrange, select, slice, changed, setMode, layer, loadFile, homeView, state: () => ({ JOB, GC: !!GC, PREVIEW, SET, BED }) };   // for the tests
 })();
 </script>
 </body>
