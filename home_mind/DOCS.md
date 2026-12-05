@@ -1002,9 +1002,13 @@ folders you make, so the Samba share and the File Explorer app show the same one
 - **Sketches.** **⋯ › New sketch** in Files (or **New sketch here** in a folder) opens a page of white paper to draw on.
   The **Apple Pencil** draws with pressure, and its hover shows where it will touch on iPads that have hover. Once
   you've used the Pencil, a finger moves the page and two fingers pinch to zoom, and your palm is ignored while the
-  Pencil draws. Before that, or with **⋯ › Draw with a finger**, a finger draws. Tools: pen, highlighter and an eraser
-  that takes off whole strokes, three sizes and eight colours. **Undo** is the arrow button, a quick two-finger tap or
-  ⌘Z. **⋯ › Pencil and colours** has **Lift when pressing lighter than** (a slider, off to 60%): a Pencil touch lighter
+  Pencil draws. Before that, or with **⋯ › Draw with a finger**, a finger draws. Tools: pen, highlighter and eraser,
+  and eight colours. The round button after the tools (or tapping the tool you're already on) opens that tool's panel,
+  with a sample line: **Size** for each tool (pen 1–30, highlighter 6–60, eraser 4–100), the highlighter's
+  **Strength**, and what the eraser **Erases**: **Whole strokes** (any line it touches comes off) or **Part of a
+  stroke** (only the ink under it, splitting the line). Sizes and choices are remembered on the device. **Undo** is the arrow button, a quick two-finger tap or
+  ⌘Z. **⋯ › Pencil and colours** has **Smoothing** (0–100%, with a sample line): higher evens out shaky lines, with the
+  ink trailing the Pencil a little more while you draw; it applies to new lines, and each line keeps its own. It also has **Lift when pressing lighter than** (a slider, off to 60%): a Pencil touch lighter
   than that doesn't draw, so resting the Pencil or not quite lifting it leaves no marks, and a line that goes light in
   the middle splits in two. A live meter shows how hard you're pressing against the line, to set it. It's the Pencil
   only, since a finger has no pressure on an iPad. **Invert colours** (also in ⋯) gives dark paper with light ink; each

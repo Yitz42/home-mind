@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.72.1
+- **Sketches, cleaner lines:** a **Smoothing** slider in ⋯ › Pencil and colours, with a sample line. Higher settings
+  even out shaky lines, both as you draw and when the line is finished. Each line keeps the smoothing it was drawn with.
+- **Sketches, sizes for each tool:** the three size dots are now one button (or tap the tool you're on) that opens the
+  tool's panel: a **Size** slider for the pen, highlighter and eraser each, the highlighter's **Strength**, and a sample.
+- **Sketches, two erasers:** **Whole strokes** (as before) or **Part of a stroke**, which rubs out only the ink under it
+  and splits the line in two; undo and redo put it back and take it out again.
+- **Fixed:** a notice could stretch down the whole sketch page in Home Assistant's sidebar pages, and could cover the
+  viewer's buttons there; a second save's "Saved" notice went away early.
+
 ## 0.72.0
 - **Files open in Home Mind:** tapping a file's name opens it in a viewer over the page instead of a browser tab, so
   it works inside the Home Assistant app too. **Photos** swipe to the next one and zoom with a double-tap; **video** and
