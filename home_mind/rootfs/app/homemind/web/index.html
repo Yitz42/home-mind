@@ -815,6 +815,8 @@
   body:has(#fv:not(.hide)) .hm-bar, body.solo:has(#fv:not(.hide)):has(#ask_fab:not(.hide)) .hm-bar { bottom:calc(92px + env(safe-area-inset-bottom)); top:auto }
   body.sk-on .hm-bar, body.solo.sk-on:has(#ask_fab:not(.hide)) .hm-bar { top:calc(70px + env(safe-area-inset-top)); bottom:auto }
   .sk-c.inv { background:#121418 }
+  .sk-selbar { position:absolute; z-index:2; display:flex; gap:2px; padding:4px; border-radius:14px; background:var(--card); border:1px solid var(--line); box-shadow:0 6px 20px rgba(0,0,0,.2); transform:translateX(-50%) }
+  .sk-selbar button { min-height:38px; padding:0 12px; border:0; border-radius:10px; background:none; color:var(--ink); font:inherit; font-size:14px; font-weight:600; cursor:pointer } .sk-selbar button:active { background:var(--card2) }
   .sk-szp { position:absolute; left:50%; bottom:calc(84px + env(safe-area-inset-bottom)); transform:translateX(-50%); z-index:2; width:min(340px, calc(100% - 20px)); padding:14px 16px; border-radius:20px;
     background:var(--card); color:var(--ink); border:1px solid var(--line); box-shadow:0 10px 32px rgba(0,0,0,.22); display:flex; flex-direction:column; gap:8px; font-size:14px }
   .sk-szp input[type=range] { width:100%; accent-color:var(--acc); min-height:32px }
@@ -869,8 +871,10 @@
       <div class="sk-meter" aria-hidden="true"><i id="sk_pbar"></i><span id="sk_pmark" class="hide"></span></div>
       <small id="sk_pv">Draw on the page with the Pencil to see how hard you press.</small>
       <p class="sk-note">A light touch below the line won't draw, so resting the Pencil doesn't leave marks. The Pencil only; a finger has no pressure on an iPad.</p>
-      <label class="sk-row" for="sk_inv"><span>Invert colours<small>Dark paper, light ink; saved that way</small></span><input type="checkbox" id="sk_inv" onchange="skInvert(this.checked)"></label>
+      <label class="sk-row" for="sk_snap"><span>Hold to straighten lines<small>Hold the Pencil still at the end of a line</small></span><input type="checkbox" id="sk_snap" onchange="skSnapSet(this.checked)"></label>
+      <label class="sk-row" for="sk_inv" id="sk_inv_row"><span>Invert colours<small>Dark paper, light ink; saved that way</small></span><input type="checkbox" id="sk_inv" onchange="skInvert(this.checked)"></label>
     </div>
+  <div class="sk-selbar hide" id="sk_selbar" role="toolbar" aria-label="Selection"><button onclick="skSelCopy()">Copy</button><button onclick="skSelCopy(true)">Cut</button><button onclick="skSelDup()">Duplicate</button><button onclick="skSelDelete()">Delete</button><button id="sk_paste" onclick="skPaste()">Paste</button></div>
   <div class="sk-szp hide" id="sk_szp" role="dialog" aria-labelledby="sk_szp_t">
     <div class="sk-set-h"><b id="sk_szp_t">Pen</b><button class="soft" onclick="skSzClose()">Done</button></div>
     <svg class="sk-prev" id="sk_szp_prev" viewBox="0 0 234 68" aria-hidden="true"></svg>
@@ -878,6 +882,9 @@
     <input type="range" id="sk_szr" aria-label="Size" step="1" oninput="skSzSet('sz', this.value)">
     <div id="sk_hl_row" class="hide"><label for="sk_hlr">Strength <b id="sk_hlv"></b></label>
       <input type="range" id="sk_hlr" aria-label="Highlighter strength" min="15" max="80" step="1" oninput="skSzSet('hla', this.value)"></div>
+    <div id="sk_selm_row" class="hide"><span class="sk-lbl">Select with</span>
+      <div class="sk-seg" role="group" aria-label="How to select"><button data-selm="lasso" onclick="skSzSet('selm', 'lasso')">Lasso</button><button data-selm="box" onclick="skSzSet('selm', 'box')">Box</button></div>
+      <p class="sk-note">Lasso: draw around the ink you want. Box: drag a rectangle over a section. Then drag it to move, pull a corner to resize, or tap a colour to recolour it.</p></div>
     <div id="sk_em_row" class="hide"><span class="sk-lbl">Erases</span>
       <div class="sk-seg" role="group" aria-label="What the eraser takes off"><button data-em="stroke" onclick="skSzSet('em', 'stroke')">Whole strokes</button><button data-em="part" onclick="skSzSet('em', 'part')">Part of a stroke</button></div>
       <p class="sk-note">Whole strokes takes off any line it touches. Part of a stroke rubs out only the ink under it and splits the line.</p></div>
@@ -886,6 +893,7 @@
     <button class="sk-tool" data-tool="pen" onclick="skPick('tool', 'pen')" aria-label="Pen" title="Pen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg></button>
     <button class="sk-tool" data-tool="hl" onclick="skPick('tool', 'hl')" aria-label="Highlighter" title="Highlighter"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l-6 6v3h9l3-3"/><path d="M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg></button>
     <button class="sk-tool" data-tool="eraser" onclick="skPick('tool', 'eraser')" aria-label="Eraser" title="Eraser (takes off whole strokes)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20H7L3 16a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l6 6a1 1 0 0 1 0 1.4L12 20"/><path d="M6 11l7 7"/></svg></button>
+    <button class="sk-tool" data-tool="select" onclick="skPick('tool', 'select')" aria-label="Select" title="Select: draw around ink (or drag a box) to move, resize, copy or recolour it"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-dasharray="3 3"><path d="M7 21c-2-1-3-3-3-6 0-6 5-11 10-11 4 0 6 2 6 5 0 5-6 8-11 8"/></svg></button>
     <span class="sk-sep"></span><button class="sk-sz" id="sk_szb" onclick="skSzOpen()" aria-label="Size and settings for this tool" aria-haspopup="dialog" title="Size"><i></i></button><span class="sk-sep"></span><span class="sk-sws"><button class="sk-sw" data-c="#1b1f27" style="--c:#1b1f27" onclick="skPick('c', this.dataset.c)" aria-label="Black" title="Black"></button><button class="sk-sw" data-c="#2f63cc" style="--c:#2f63cc" onclick="skPick('c', this.dataset.c)" aria-label="Blue" title="Blue"></button><button class="sk-sw" data-c="#d62b26" style="--c:#d62b26" onclick="skPick('c', this.dataset.c)" aria-label="Red" title="Red"></button><button class="sk-sw" data-c="#1f9d55" style="--c:#1f9d55" onclick="skPick('c', this.dataset.c)" aria-label="Green" title="Green"></button><button class="sk-sw" data-c="#e8890c" style="--c:#e8890c" onclick="skPick('c', this.dataset.c)" aria-label="Orange" title="Orange"></button><button class="sk-sw" data-c="#8a3ffc" style="--c:#8a3ffc" onclick="skPick('c', this.dataset.c)" aria-label="Purple" title="Purple"></button><button class="sk-sw" data-c="#8a94a6" style="--c:#8a94a6" onclick="skPick('c', this.dataset.c)" aria-label="Grey" title="Grey"></button><button class="sk-sw" data-c="#ffd84d" style="--c:#ffd84d" onclick="skPick('c', this.dataset.c)" aria-label="Yellow" title="Yellow"></button></span>
   </div>
 </section>
@@ -5827,6 +5835,7 @@ async function fvPhoto(f) {
   ph.addEventListener('dblclick', zoom);
   fvSwipe(ph, () => { if (Date.now() - last < 300) zoom(); last = Date.now(); });
   ph.querySelector('img').onerror = () => fvMsg(`This picture's format doesn't show in this browser.<br><a class="go" href="${fvRaw(f)}?download=1">Download</a>`);
+  if (!/\.svg$/i.test(f.name)) $('#fv_bar').innerHTML = `<button class="go" onclick="skOpenDoc(FL.files[${+f.id}] || FV.f)">${SK_PEN_ICON}Draw on it</button><span class="fv-hint">Saved as a PDF copy with your notes</span>`;
   if (/\.svg$/i.test(f.name)) fetch(fvRaw(f)).then(r => r.ok ? r.text() : '').then(t => {
     if (FV.f !== f || !/id="hm-sketch"/.test(t.slice(0, 65536))) return;
     const w = (/<desc id="hm-words">([\s\S]*?)<\/desc>/.exec(t) || [])[1];
@@ -5897,6 +5906,9 @@ async function fvPdf(f) {
     if (drawn.get(n) === w) { el.innerHTML = ''; el.append(c); }
   };
   FV.pdf = {doc, box, draw, drawn, sizes: () => box.querySelectorAll('.fv-pg').forEach(el => { el.style.width = width() + 'px'; })};
+  const kept = await skKept(doc), notes = !!(kept && kept.kind === 'notes');
+  if (kept && kept.kind === 'sketch') { $('#fv_bar').innerHTML = ''; } else
+  $('#fv_bar').innerHTML = `<button class="go" onclick="skOpenDoc(FL.files[${+f.id}] || FV.f)">${SK_PEN_ICON}${notes ? 'Keep writing' : 'Write on it'}</button><span class="fv-hint">${notes ? 'Your notes open on the original pages' : 'Saved as a copy with your notes; the original stays as it was'}</span>`;
   FV.pdf.sizes();
   const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) draw(e.target); }), {root: box, rootMargin: '600px 0px'});
   box.querySelectorAll('.fv-pg').forEach(el => io.observe(el));
@@ -6410,13 +6422,14 @@ const SK = {strokes: [], undo: [], redo: [], tool: 'pen', color: '#1b1f27', size
   id: null, name: '', folder: '', dirty: false, live: null, pts: new Map(), pen: false, hover: null, gesture: null, inv: false, lastP: null};
 const SK_COLORS = ['#1b1f27', '#2f63cc', '#d62b26', '#1f9d55', '#e8890c', '#8a3ffc', '#8a94a6', '#ffd84d'];
 const SK_RANGE = {pen: [1, 30], hl: [6, 60], eraser: [4, 100]};     // the size sliders' ends, in drawing units
-const SK_TOOLS = {sz: {pen: 4, hl: 24, eraser: 16}, hla: 0.38, sm: 0.36, em: 'stroke'};
+const SK_TOOLS = {sz: {pen: 4, hl: 24, eraser: 16}, hla: 0.38, sm: 0.36, em: 'stroke', selm: 'lasso'};
 (function skToolsLoad() {
   try { const t = JSON.parse(localStorage.getItem('hm_sk_tools') || 'null'); if (t && typeof t === 'object') {
     for (const k of ['pen', 'hl', 'eraser']) if (t.sz && +t.sz[k]) SK_TOOLS.sz[k] = Math.max(SK_RANGE[k][0], Math.min(SK_RANGE[k][1], +t.sz[k]));
     if (+t.hla) SK_TOOLS.hla = Math.max(0.15, Math.min(0.8, +t.hla));
     if (t.sm != null && isFinite(+t.sm)) SK_TOOLS.sm = Math.max(0, Math.min(1, +t.sm));
-    if (t.em === 'part' || t.em === 'stroke') SK_TOOLS.em = t.em; } } catch (e) {}
+    if (t.em === 'part' || t.em === 'stroke') SK_TOOLS.em = t.em;
+    if (t.selm === 'box' || t.selm === 'lasso') SK_TOOLS.selm = t.selm; } } catch (e) {}
 })();
 const skToolsKeep = () => { try { localStorage.setItem('hm_sk_tools', JSON.stringify(SK_TOOLS)); } catch (e) {} };
 // a stroke as it's kept: smoothing (sm) and a highlighter's strength (a) only when set
@@ -6438,7 +6451,10 @@ const skRuleCol = () => SK.bg === 'dots' ? (SK.inv ? '#4a515e' : '#b9c0cc') : (S
 const skBlend = () => SK.inv ? 'screen' : 'multiply';
 const skHlA = s => Math.min(0.9, ((s && s.a) || 0.38) * (SK.inv ? 1.6 : 1));   // a highlighter shows less on dark paper, so it's stronger there
 const skLift = () => { try { return Math.max(0, Math.min(0.6, +(localStorage.getItem('hm_sk_lift') || 0))); } catch (e) { return 0; } };
-let skPF = null;
+let skPF = null, skPFP = null;
+const skSnapSet = on => { try { localStorage.setItem('hm_sk_snap', on ? '1' : '0'); } catch (e) {} };
+const skSnapOn = () => { try { return localStorage.getItem('hm_sk_snap') !== '0'; } catch (e) { return true; } };
+const SK_LETTER = {w: 816, h: 1056}, SK_PGAP = 32;      // a Letter page in drawing units (96 per inch), and the gap between pages
 const skFinger = () => { try { const v = localStorage.getItem('hm_sk_finger'); return v === null ? !SK.pen : v === '1'; } catch (e) { return !SK.pen; } };
 const skPathD = pts => {                        // perfect-freehand's outline as an SVG path (quadratic curves through midpoints)
   if (!pts.length) return '';
@@ -6447,25 +6463,34 @@ const skPathD = pts => {                        // perfect-freehand's outline as
   for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; d += `${r(a[0])} ${r(a[1])} ${r((a[0] + b[0]) / 2)} ${r((a[1] + b[1]) / 2)} `; }
   return d + 'Z';
 };
-function skOutline(s, last) {
+function skOpts(s, last) {
   const pen = s.t === 'pen';
   const sm = s.sm == null ? null : s.sm;            // strokes from before the slider keep their look
-  return skPF(s.p, {size: s.s, thinning: pen ? 0.6 : 0, smoothing: sm == null ? 0.5 : 0.3 + 0.65 * sm,
+  return {size: s.s, thinning: pen ? 0.6 : 0, smoothing: sm == null ? 0.5 : 0.3 + 0.65 * sm,
     streamline: sm == null ? (pen ? 0.4 : 0.6) : 0.12 + 0.75 * sm, simulatePressure: pen && !s.pr,
-    last: last !== false, start: {cap: true, taper: 0}, end: {cap: true, taper: 0}});
+    last: last !== false, start: {cap: true, taper: 0}, end: {cap: true, taper: 0}};
 }
+function skOutline(s, last) { return skPF(s.p, skOpts(s, last)); }
+// a pen line's core: a solid line along its middle, narrower than the thinnest the ink gets. Where a sharp turn makes
+// the ink's outline cross itself, the crossing leaves a gap the fill doesn't cover; the core fills it.
+function skCorePts(s, last) { return skPFP(s.p, skOpts(s, last)).map(q => q.point); }
+const skLineD = pts => { const r = n => Math.round(n * 10) / 10; if (!pts.length) return ''; const q = pts.length === 1 ? [pts[0], pts[0]] : pts; return 'M' + q.map(p => r(p[0]) + ' ' + r(p[1])).join('L'); };
+const SK_CORE = 0.36;                            // of the size; the thinnest ink (lightest press) is 0.46
 function skPrep(s) {                            // a stroke's path and box, worked out once
   if (s._d) return s;
   s._d = skPathD(skOutline(s)); s._path = new Path2D(s._d);
+  if (s.t === 'pen') { s._cp = skCorePts(s); s._cd = skLineD(s._cp); s._core = new Path2D(s._cd); }
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [x, y] of s.p) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   const h = s.s / 2 + 1; s._box = [x0 - h, y0 - h, x1 + h, y1 + h];
   return s;
 }
+async function skLoadPF() { if (!skPF) { const m = await import('./vendor/perfect-freehand.js'); skPF = m.getStroke; skPFP = m.getStrokePoints; } }
 async function skOpen(file) {
   hmBar('');
-  if (!skPF) skPF = (await import('./vendor/perfect-freehand.js')).getStroke;
-  Object.assign(SK, {strokes: [], undo: [], redo: [], id: null, name: '', folder: FL.win === 'folder' ? FL.folder : 'Sketches', dirty: false, live: null, view: {x: 0, y: 0, z: 1}});
+  await skLoadPF();
+  Object.assign(SK, {strokes: [], undo: [], redo: [], id: null, name: '', folder: FL.win === 'folder' ? FL.folder : 'Sketches', dirty: false, live: null, view: {x: 0, y: 0, z: 1}, doc: null,
+    page: (() => { try { return localStorage.getItem('hm_sk_page') === 'letter' ? 'letter' : 'endless'; } catch (e) { return 'endless'; } })()});
   try { SK.pen = localStorage.getItem('hm_sk_pen') === '1'; } catch (e) {}
   let draft = null;
   if (file) {
@@ -6473,25 +6498,28 @@ async function skOpen(file) {
     const m = /<metadata id="hm-sketch">([\s\S]*?)<\/metadata>/.exec(text);
     if (!m) { hmBar(`<span style="flex:1">That picture isn't a sketch Home Mind can draw on.</span><a onclick="hmBar('')">OK</a>`); return; }
     const data = JSON.parse(m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
-    Object.assign(SK, {id: +file.id, name: file.name.replace(/\.svg$/i, ''), folder: file.folder || '', bg: data.bg || 'plain', inv: !!data.inv, strokes: (data.strokes || []).map(skPack)});
+    Object.assign(SK, {id: +file.id, name: file.name.replace(/\.svg$/i, ''), folder: file.folder || '', bg: data.bg || 'plain', inv: !!data.inv, page: data.page === 'letter' ? 'letter' : 'endless', strokes: (data.strokes || []).map(skPack)});
   } else {
     try { draft = JSON.parse(localStorage.getItem('hm_sk_draft') || 'null'); } catch (e) {}
-    if (draft && draft.strokes && draft.strokes.length) Object.assign(SK, {name: draft.name || '', folder: draft.folder || SK.folder, bg: draft.bg || 'plain', inv: !!draft.inv, strokes: draft.strokes, dirty: true});
+    if (draft && draft.strokes && draft.strokes.length) Object.assign(SK, {name: draft.name || '', folder: draft.folder || SK.folder, bg: draft.bg || 'plain', inv: !!draft.inv, page: draft.page === 'letter' ? 'letter' : SK.page, strokes: draft.strokes, dirty: true});
     else { draft = null; try { SK.bg = localStorage.getItem('hm_sk_bg') || 'plain'; SK.inv = localStorage.getItem('hm_sk_inv') === '1'; } catch (e) { SK.bg = 'plain'; SK.inv = false; } }
   }
   if (fvOpenNow()) fvClose();
-  Object.assign(SK, {rev: 0, savedAt: null, unread: false});
+  Object.assign(SK, {rev: 0, savedAt: null, unread: false, lastSave: Date.now(), sel: null});
   clearInterval(SK.auto); SK.auto = setInterval(skAutosave, 60000);      // saved to Files every minute while changed
   $('#sk').classList.remove('hide'); document.body.classList.add('sk-on');
   skSetClose(); skTitle(); skBar(); skSize(); skFit(true);
   if (draft) hmBar(`<span style="flex:1">Picked up the sketch you hadn't saved.</span><a onclick="skFresh()">Start fresh</a><a onclick="hmBar('')">OK</a>`);
   if (!SK.pen) setTimeout(() => { if (!SK.strokes.length && !SK.pen) skToast(skFinger() ? 'Draw with your finger or the Pencil · two fingers move and zoom' : 'Draw with the Pencil · one finger moves, two zoom'); }, 300);
 }
+const SK_PEN_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>';
 const fvOpenNow = () => $('#fv') && !$('#fv').classList.contains('hide');
 function skFresh() { hmBar(''); try { localStorage.removeItem('hm_sk_draft'); } catch (e) {} Object.assign(SK, {strokes: [], undo: [], redo: [], name: '', dirty: false}); skTitle(); skBar(); skDraw(); }
 const skDateName = () => new Date().toLocaleDateString(undefined, {month: 'short', day: 'numeric', year: 'numeric'});
 function skTitle() {
   $('#sk_t').textContent = SK.name || skDateName();
+  if (SK.doc) { const at = SK.savedAt ? ' ' + SK.savedAt.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}) : '';
+    $('#sk_sub').textContent = `On ${SK.doc.srcName}` + (skSave.busy ? ' · saving…' : SK.dirty ? (SK.id ? ' · changed since' + at : ' · not saved yet') : SK.id ? ' · saved' + at : ''); return; }
   const at = SK.savedAt ? ' ' + SK.savedAt.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}) : '';
   $('#sk_sub').textContent = (SK.folder || 'Files') + (skSave.busy ? ' · saving…' : SK.dirty ? (SK.id ? ' · changed since' + (at ? at : ' saving') : ' · not saved yet') : SK.id ? ' · saved' + at : '');
 }
@@ -6499,16 +6527,16 @@ function skToast(t) { const el = $('#sk_toast'); el.textContent = t; el.classLis
 function skBar() {
   document.querySelectorAll('#sk_tools [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === SK.tool));
   document.querySelectorAll('#sk_tools [data-c]').forEach(b => { b.classList.toggle('on', b.dataset.c === SK.color); b.style.setProperty('--c', skCol(b.dataset.c, SK.tool === 'hl')); });
-  const dot = $('#sk_szb i'), d = Math.max(4, Math.min(30, SK_TOOLS.sz[SK.tool] * (SK.tool === 'pen' ? 1.4 : 0.55)));
-  dot.style.width = dot.style.height = d + 'px'; dot.style.borderRadius = SK.tool === 'hl' ? '3px' : '50%';
-  dot.style.background = SK.tool === 'eraser' ? 'transparent' : skCol(SK.color, SK.tool === 'hl'); dot.style.opacity = SK.tool === 'hl' ? Math.min(1, SK_TOOLS.hla * 2) : 1;
-  dot.style.boxShadow = SK.tool === 'eraser' ? 'inset 0 0 0 2px var(--mute)' : 'none';
+  const dot = $('#sk_szb i'), sel = SK.tool === 'select', d = sel ? 16 : Math.max(4, Math.min(30, SK_TOOLS.sz[SK.tool] * (SK.tool === 'pen' ? 1.4 : 0.55)));
+  dot.style.width = dot.style.height = d + 'px'; dot.style.borderRadius = SK.tool === 'hl' || (sel && SK_TOOLS.selm === 'box') ? '3px' : '50%';
+  dot.style.background = SK.tool === 'eraser' || sel ? 'transparent' : skCol(SK.color, SK.tool === 'hl'); dot.style.opacity = SK.tool === 'hl' ? Math.min(1, SK_TOOLS.hla * 2) : 1;
+  dot.style.boxShadow = SK.tool === 'eraser' ? 'inset 0 0 0 2px var(--mute)' : 'none'; dot.style.border = sel ? '2px dashed var(--mute)' : '0';
   $('#sk_c').classList.toggle('inv', SK.inv);
   $('#sk_undo').disabled = !SK.undo.length; $('#sk_redo').disabled = !SK.redo.length;
 }
 function skPick(k, v) {
-  if (k === 'tool') { if (SK.tool === v) return skSzOpen(); SK.tool = v; }
-  if (k === 'c') { SK.color = v; if (SK.tool === 'eraser') SK.tool = 'pen'; }
+  if (k === 'tool') { if (SK.tool === v) return skSzOpen(); SK.tool = v; if (v !== 'select') skSelClear(); }
+  if (k === 'c') { SK.color = v; if (SK.sel) { skSelRecolour(v); skBar(); return; } if (SK.tool === 'eraser' || SK.tool === 'select') SK.tool = 'pen'; }
   skBar(); if (!$('#sk_szp').classList.contains('hide')) skSzOpen(true);
 }
 // the size panel for the tool in hand: its size, a highlighter's strength, the eraser's kind; a sample line shows it
@@ -6517,11 +6545,14 @@ function skSzOpen(keep) {
   const P = $('#sk_szp');
   if (!keep && !P.classList.contains('hide')) return skSzClose();
   $('#sk_set').classList.add('hide');
-  const t = SK.tool, [lo, hi] = SK_RANGE[t];
-  $('#sk_szp_t').textContent = {pen: 'Pen', hl: 'Highlighter', eraser: 'Eraser'}[t];
-  $('#sk_szr').min = lo; $('#sk_szr').max = hi; $('#sk_szr').value = SK_TOOLS.sz[t];
+  const t = SK.tool, [lo, hi] = SK_RANGE[t] || [];
+  $('#sk_szp_t').textContent = {pen: 'Pen', hl: 'Highlighter', eraser: 'Eraser', select: 'Select'}[t];
+  if (lo != null) { $('#sk_szr').min = lo; $('#sk_szr').max = hi; $('#sk_szr').value = SK_TOOLS.sz[t]; }
   $('#sk_hl_row').classList.toggle('hide', t !== 'hl'); $('#sk_hlr').value = Math.round(SK_TOOLS.hla * 100);
-  $('#sk_em_row').classList.toggle('hide', t !== 'eraser');
+  $('#sk_em_row').classList.toggle('hide', t !== 'eraser'); $('#sk_selm_row').classList.toggle('hide', t !== 'select');
+  ['sk_szr', 'sk_szv'].forEach(id => $('#' + id).closest('label, input') && ($('#' + id).closest('label, input').hidden = t === 'select'));
+  document.querySelectorAll('#sk_selm_row [data-selm]').forEach(b => b.setAttribute('aria-pressed', b.dataset.selm === SK_TOOLS.selm));
+  $('#sk_szp_prev').classList.toggle('hide', t === 'select');
   document.querySelectorAll('#sk_em_row [data-em]').forEach(b => b.setAttribute('aria-pressed', b.dataset.em === SK_TOOLS.em));
   skSzShow(); P.classList.remove('hide'); $('#sk_toast').classList.remove('on');
 }
@@ -6529,6 +6560,7 @@ function skSzClose() { $('#sk_szp').classList.add('hide'); }
 function skSzSet(k, v) {
   if (k === 'sz') SK_TOOLS.sz[SK.tool] = Math.max(SK_RANGE[SK.tool][0], Math.min(SK_RANGE[SK.tool][1], +v));
   if (k === 'hla') SK_TOOLS.hla = Math.max(0.15, Math.min(0.8, +v / 100));
+  if (k === 'selm') { SK_TOOLS.selm = v; document.querySelectorAll('#sk_selm_row [data-selm]').forEach(b => b.setAttribute('aria-pressed', b.dataset.selm === v)); }
   if (k === 'em') { SK_TOOLS.em = v; document.querySelectorAll('#sk_em_row [data-em]').forEach(b => b.setAttribute('aria-pressed', b.dataset.em === v)); }
   if (k === 'sm') { SK_TOOLS.sm = Math.max(0, Math.min(1, +v / 100)); $('#sk_sm_v').textContent = Math.round(SK_TOOLS.sm * 100) + '%'; skSmPreview(); }
   skToolsKeep(); skBar(); if (k !== 'sm') skSzShow();
@@ -6543,6 +6575,7 @@ function skSample(t, svg) {                       // the sample line drawn as th
 }
 function skSzShow() {
   const t = SK.tool, v = SK_TOOLS.sz[t];
+  if (t === 'select') return;
   $('#sk_szv').textContent = v; $('#sk_hlv').textContent = Math.round(SK_TOOLS.hla * 100) + '%';
   const svg = $('#sk_szp_prev');
   if (t === 'eraser') { svg.style.background = skPaperCol(); svg.innerHTML = `<circle cx="117" cy="34" r="${Math.min(30, v / 2)}" fill="none" stroke="#8a94a6" stroke-width="1.5"/>`; }
@@ -6559,18 +6592,56 @@ function skCtx(c) { const g = c.getContext('2d'), v = SK.view, k = SK.dpr * v.z;
 function skPaint(g, s) {
   skPrep(s);
   if (s.t === 'hl') { g.save(); g.globalAlpha = skHlA(s); g.globalCompositeOperation = skBlend(); g.fillStyle = s.c; g.fill(s._path); g.restore(); }
-  else { g.fillStyle = skCol(s.c); g.fill(s._path); }
+  else { g.fillStyle = skCol(s.c); g.fill(s._path); if (s._core) skCoreDraw(g, s._core, s.s, skCol(s.c)); }
+}
+function skCoreDraw(g, path, size, col) { g.save(); g.lineWidth = size * SK_CORE; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = col; g.stroke(path); g.restore(); }
+function skPages() {                            // [{x, y, w, h}] in drawing units: Letter pages down to one past the last ink
+  if (SK.page === 'doc') return SK.doc.pages;
+  if (SK.page !== 'letter') return null;
+  const b = skBox(), step = SK_LETTER.h + SK_PGAP, n = Math.max(1, (b && b[3] > 0 ? Math.floor(b[3] / step) + 1 : 0) + 1);
+  return Array.from({length: n}, (_, i) => ({x: 0, y: i * step, w: SK_LETTER.w, h: SK_LETTER.h, n: i + 1}));
 }
 function skPaper(g, w, h) {
-  const v = SK.view; g.fillStyle = skPaperCol(); g.fillRect(v.x, v.y, w / v.z, h / v.z);
-  if (SK.bg === 'plain' || SK.view.z * SK_GAP < 9) return;
-  const x0 = Math.floor(v.x / SK_GAP) * SK_GAP, y0 = Math.floor(v.y / SK_GAP) * SK_GAP, x1 = v.x + w / v.z, y1 = v.y + h / v.z;
+  const v = SK.view, pages = skPages();
+  if (!pages) { g.fillStyle = skPaperCol(); g.fillRect(v.x, v.y, w / v.z, h / v.z); skRule(g, v.x, v.y, v.x + w / v.z, v.y + h / v.z); return; }
+  g.fillStyle = SK.inv ? '#050608' : '#d9dee6'; g.fillRect(v.x, v.y, w / v.z, h / v.z);      // the desk around the pages
+  const vx1 = v.x + w / v.z, vy1 = v.y + h / v.z;
+  for (const pg of pages) {
+    if (pg.x + pg.w < v.x || pg.x > vx1 || pg.y + pg.h < v.y || pg.y > vy1) { if (pg.bmp && !pg.img && Math.abs(pg.y - v.y) > 3 * h / v.z) { pg.bmp = null; pg.res = 0; } continue; }
+    g.fillStyle = 'rgba(0,0,0,.16)'; g.fillRect(pg.x + 2 / v.z, pg.y + 3 / v.z, pg.w, pg.h);
+    g.fillStyle = SK.page === 'doc' ? '#fff' : skPaperCol(); g.fillRect(pg.x, pg.y, pg.w, pg.h);
+    if (SK.page === 'doc') { const bm = skPageBmp(pg); if (bm) g.drawImage(bm, pg.x, pg.y, pg.w, pg.h); continue; }
+    g.save(); g.beginPath(); g.rect(pg.x, pg.y, pg.w, pg.h); g.clip();
+    skRule(g, Math.max(v.x, pg.x), Math.max(v.y, pg.y), Math.min(vx1, pg.x + pg.w), Math.min(vy1, pg.y + pg.h)); g.restore();
+  }
+}
+function skRule(g, rx0, ry0, x1, y1) {           // the grid, dots or lines over part of the page
+  const v = SK.view;
+  if (SK.bg === 'plain' || v.z * SK_GAP < 9) return;
+  const x0 = Math.floor(rx0 / SK_GAP) * SK_GAP, y0 = Math.floor(ry0 / SK_GAP) * SK_GAP;
   g.fillStyle = g.strokeStyle = skRuleCol(); g.lineWidth = 1 / v.z;
   g.beginPath();
-  if (SK.bg === 'dots') { const r = 1.3 / v.z; for (let x = x0; x <= x1; x += SK_GAP) for (let y = y0; y <= y1; y += SK_GAP) { g.moveTo(x + r, y); g.arc(x, y, r, 0, 7); } g.fill(); return; }
-  for (let y = y0; y <= y1; y += SK_GAP) { g.moveTo(v.x, y); g.lineTo(x1, y); }
-  if (SK.bg === 'grid') for (let x = x0; x <= x1; x += SK_GAP) { g.moveTo(x, v.y); g.lineTo(x, y1); }
+  if (SK.bg === 'dots') { const r = 1.3 / v.z; for (let x = x0; x <= x1; x += SK_GAP) for (let y = y0; y <= y1; y += SK_GAP) { if (x < rx0 || y < ry0) continue; g.moveTo(x + r, y); g.arc(x, y, r, 0, 7); } g.fill(); return; }
+  for (let y = y0; y <= y1; y += SK_GAP) { g.moveTo(rx0, y); g.lineTo(x1, y); }
+  if (SK.bg === 'grid') for (let x = x0; x <= x1; x += SK_GAP) { g.moveTo(x, ry0); g.lineTo(x, y1); }
   g.stroke();
+}
+function skPageBmp(pg) {
+  if (pg.img) return pg.img;
+  const want = Math.min(4, SK.view.z * SK.dpr, Math.sqrt(14e6 / (pg.w * pg.h)));     // under iOS's canvas size limit
+  if (!(pg.bmp && pg.res / want > 0.7 && pg.res / want < 1.45) && !pg.busy) {
+    clearTimeout(pg.t); pg.t = setTimeout(async () => {
+      pg.busy = true;
+      try {
+        const vp = pg.page.getViewport({scale: 96 / 72 * want}), c = document.createElement('canvas');
+        c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+        await pg.page.render({canvasContext: c.getContext('2d'), viewport: vp}).promise;
+        pg.bmp = c; pg.res = want;
+      } catch (e) {}
+      pg.busy = false; skDraw();
+    }, pg.bmp ? 180 : 0);
+  }
+  return pg.bmp;
 }
 function skDraw() {
   if (skDraw.q) return; skDraw.q = requestAnimationFrame(() => {
@@ -6579,26 +6650,34 @@ function skDraw() {
     skPaper(g, w, h);
     const vx1 = v.x + w / v.z, vy1 = v.y + h / v.z;
     for (const s of SK.strokes) { skPrep(s); const b = s._box; if (b[2] < v.x || b[0] > vx1 || b[3] < v.y || b[1] > vy1) continue; skPaint(g, s); }
-    skLive();
+    skLive(); skSelShow();
   });
 }
 function skLive() {
   const c = $('#sk_live'), g = skCtx(c);
-  if (SK.live && SK.live.t !== 'eraser' && SK.live.p.length) { const s = SK.live; const d = skPathD(skOutline(s, false)); const p = new Path2D(d);
-    if (s.t === 'hl') { g.globalAlpha = skHlA(s); g.globalCompositeOperation = skBlend(); } g.fillStyle = skCol(s.c, s.t === 'hl'); g.fill(p); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
+  if (SK.live && SK.live.t !== 'eraser' && SK.live.p.length) {
+    const s = Object.assign({}, SK.live, {p: SK.live.straight ? SK.live.p : skSmooth(SK.live.p, SK.live.sm)});
+    const p = new Path2D(skPathD(skOutline(s, false)));
+    if (s.t === 'hl') { g.globalAlpha = skHlA(s); g.globalCompositeOperation = skBlend(); } g.fillStyle = skCol(s.c, s.t === 'hl'); g.fill(p); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    if (s.t === 'pen') skCoreDraw(g, new Path2D(skLineD(skCorePts(s, false))), s.s, skCol(s.c));
+  }
   const h = SK.hover || (SK.live && SK.live.t === 'eraser' && SK.live.at);
-  if (h) { const r = SK_TOOLS.sz[SK.tool] / 2; g.beginPath(); g.arc(h[0], h[1], Math.max(r, 3 / SK.view.z), 0, 7);
+  if (h && SK.tool !== 'select') { const r = SK_TOOLS.sz[SK.tool] / 2; g.beginPath(); g.arc(h[0], h[1], Math.max(r, 3 / SK.view.z), 0, 7);
     g.lineWidth = 1.5 / SK.view.z; g.strokeStyle = SK.tool === 'eraser' ? '#8a94a6' : skCol(SK.color, SK.tool === 'hl'); g.stroke(); }
+  skSelPaint(g);
 }
 const skAt = e => { const r = $('#sk_c').getBoundingClientRect(), v = SK.view; return [v.x + (e.clientX - r.left) / v.z, v.y + (e.clientY - r.top) / v.z]; };
 function skStart(e) {
   const at = skAt(e), t = SK.tool, lift = e.pointerType === 'pen' && t !== 'eraser' ? skLift() : 0, pr = e.pointerType === 'pen' && (e.pressure > 0 || lift > 0);
+  if (t === 'select') { SK.live = {t, id: e.pointerId, ptype: e.pointerType, p: []}; SK.liveT = Date.now(); skSelStart(SK.live, at); skLive(); return; }
   SK.live = {t, c: SK.color, s: SK_TOOLS.sz[t], pr, p: [], id: e.pointerId, ptype: e.pointerType, hit: [], at, lift, up: lift > 0,
     sm: t === 'eraser' ? null : SK_TOOLS.sm, a: t === 'hl' ? SK_TOOLS.hla : null};
+  SK.live.sm0 = SK.live.sm; SK.liveT = Date.now();
   skAdd(e);
 }
 function skAdd(e) {
   const L = SK.live; if (!L) return;
+  if (L.t === 'select') { SK.liveT = Date.now(); skSelMove(L, skAt(e)); return; }
   const evs = (e.getCoalescedEvents && e.getCoalescedEvents().length) ? e.getCoalescedEvents() : [e];
   for (const ev of evs) {
     const [x, y] = skAt(ev);
@@ -6610,9 +6689,15 @@ function skAdd(e) {
       else if (pr < L.lift) { L.up = true; skCommit(L); continue; }
       pr = (pr - L.lift) / (1 - L.lift);                                   // the lightest press that draws starts thin
     }
+    if (L.straight) { L.end = [x, y]; skStraightPts(L); continue; }           // a straightened line: its end follows the Pencil
     const last = L.p[L.p.length - 1]; if (last && Math.abs(last[0] - x) < 0.3 / SK.view.z && Math.abs(last[1] - y) < 0.3 / SK.view.z) continue;
     L.p.push([Math.round(x * 10) / 10, Math.round(y * 10) / 10, L.pr ? Math.round(Math.max(0.05, pr) * 100) / 100 : 0.5]);
+    if (skSnapOn()) {                                  // the hold timer restarts whenever the Pencil really moves
+      const q = L.p[L.p.length - 1];
+      if (!L.still || Math.hypot(q[0] - L.still[0], q[1] - L.still[1]) > 3 / SK.view.z) { L.still = [q[0], q[1]]; clearTimeout(L.hold); L.hold = setTimeout(() => skStraighten(L), 550); }
+    }
   }
+  SK.liveT = Date.now();
   skLive();
 }
 function skErase(x, y, L) {                      // whole strokes come off, or (Part of a stroke) just the ink it touches
@@ -6644,8 +6729,31 @@ function skErase(x, y, L) {                      // whole strokes come off, or (
   }
   if (changed) skDraw();
 }
+function skStraighten(L) {                       // held still: a straight-ish line becomes straight
+  if (SK.live !== L || L.straight || L.t === 'eraser' || L.p.length < 3) return;
+  const p = L.p, a = p[0], b = p[p.length - 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (len * SK.view.z < 40) return;                // too short to mean a line
+  let dev = 0, path = 0;
+  for (let i = 1; i < p.length; i++) {
+    path += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+    dev = Math.max(dev, Math.abs((b[0] - a[0]) * (a[1] - p[i][1]) - (a[0] - p[i][0]) * (b[1] - a[1])) / len);
+  }
+  if (dev > Math.max(5 / SK.view.z, len * 0.09) || path > len * 1.25) return;     // a curve or a letter: left alone
+  L.straight = {a: [a[0], a[1]], pr: p.reduce((t, q) => t + q[2], 0) / p.length}; L.end = [b[0], b[1]]; L.sm = 0;
+  skStraightPts(L); skLive();
+  if (navigator.vibrate) try { navigator.vibrate(8); } catch (e) {}
+}
+function skStraightPts(L) {                       // the straight line's points, its angle snapped to 45° steps when close
+  const [ax, ay] = L.straight.a; let [ex, ey] = L.end;
+  const len = Math.hypot(ex - ax, ey - ay), ang = Math.atan2(ey - ay, ex - ax), snap = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4);
+  if (Math.abs(ang - snap) < 6 * Math.PI / 180) { ex = ax + len * Math.cos(snap); ey = ay + len * Math.sin(snap); }
+  const n = Math.max(2, Math.ceil(len / 6)), r = v => Math.round(v * 10) / 10, pr = Math.round(L.straight.pr * 100) / 100;
+  L.p = Array.from({length: n + 1}, (_, i) => [r(ax + (ex - ax) * i / n), r(ay + (ey - ay) * i / n), pr]);
+}
 function skEnd() {
   const L = SK.live; SK.live = null; if (!L) return;
+  clearTimeout(L.hold);
+  if (L.t === 'select') { skSelEnd(L); return; }
   if (L.t === 'eraser') { if (L.hit.length) skDid({ers: L.hit}); skLive(); return; }
   skCommit(L); skLive();
 }
@@ -6658,23 +6766,145 @@ function skSmooth(p, sm) {                       // passes of a ¼-½-¼ average
 }
 function skCommit(L) {                           // the line so far becomes a stroke (at the end, or when the Pencil lifts lightly)
   if (!L.p.length) return;
-  const s = skPack({t: L.t, c: L.c, s: L.s, pr: L.pr, p: skSmooth(L.p, L.sm), sm: L.sm, a: L.a}); L.p = [];
+  const s = skPack({t: L.t, c: L.c, s: L.s, pr: L.pr, p: L.straight ? L.p : skSmooth(L.p, L.sm), sm: L.sm, a: L.a}); L.p = [];
+  clearTimeout(L.hold); L.straight = null; L.still = null; L.sm = L.sm0;
   SK.strokes.push(s); skDid({add: s});
   const g = $('#sk_base').getContext('2d'), v = SK.view, k = SK.dpr * v.z;      // paint just the new stroke on top
   g.setTransform(k, 0, 0, k, -v.x * k, -v.y * k); skPaint(g, s);
 }
 function skDid(a) { SK.undo.push(a); SK.redo = []; if (SK.undo.length > 300) SK.undo.shift(); skChanged(); }
-function skChanged() { SK.rev = (SK.rev || 0) + 1; SK.dirty = true; skBar(); skTitle(); clearTimeout(skChanged.t); skChanged.t = setTimeout(skKeepDraft, 800); }
+function skChanged() { SK.rev = (SK.rev || 0) + 1; SK.dirty = true;
+  if (SK.strokes.length && Date.now() - (SK.lastSave || 0) > 60000) { clearTimeout(skChanged.a); skChanged.a = setTimeout(skAutosave, 1500); }
+  skBar(); skTitle(); clearTimeout(skChanged.t); skChanged.t = setTimeout(skKeepDraft, 800); }
 function skKeepDraft() {                         // a sketch not yet saved lives through the app reloading
-  if (SK.id) return;
-  try { localStorage.setItem('hm_sk_draft', JSON.stringify({name: SK.name, folder: SK.folder, bg: SK.bg, inv: SK.inv, strokes: SK.strokes.map(skPack)})); } catch (e) {}
+  if (SK.id || SK.doc) return;
+  try { localStorage.setItem('hm_sk_draft', JSON.stringify({name: SK.name, folder: SK.folder, bg: SK.bg, inv: SK.inv, page: SK.page, strokes: SK.strokes.map(skPack)})); } catch (e) {}
 }
 function skUndo(back) {
   const from = back ? SK.undo : SK.redo, to = back ? SK.redo : SK.undo, a = from.pop(); if (!a) return;
   if (a.add) { if (back) SK.strokes.splice(SK.strokes.lastIndexOf(a.add), 1); else SK.strokes.push(a.add); }
   if (a.ers) { if (back) [...a.ers].reverse().forEach(o => SK.strokes.splice(o.i, o.news.length, o.old)); else a.ers.forEach(o => SK.strokes.splice(o.i, 1, ...o.news)); }
   if (a.clear) SK.strokes = back ? a.clear.slice() : [];
+  if (a.mod) a.mod.forEach(m => { Object.assign(m.s, back ? m.before : m.after); skUnprep(m.s); });
+  if (a.adds) { if (back) a.adds.forEach(st => { const i = SK.strokes.lastIndexOf(st); if (i >= 0) SK.strokes.splice(i, 1); }); else SK.strokes.push(...a.adds); }
+  if (SK.sel) { SK.sel.strokes = SK.sel.strokes.filter(st => SK.strokes.includes(st)); if (!SK.sel.strokes.length) SK.sel = null; else SK.sel.box = skSelBox(SK.sel.strokes); }
   to.push(a); skChanged(); skDraw();
+}
+// ---- selecting: a lasso (or a box) picks the strokes mostly inside it; drag to move, a corner to resize ----
+const skUnprep = st => { delete st._d; delete st._path; delete st._cp; delete st._cd; delete st._core; delete st._box; };
+function skSelBox(list) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const st of list) { const b = skPrep(st)._box; x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]); }
+  return [x0, y0, x1, y1];
+}
+function skSelClear() { if (!SK.sel) return; SK.sel = null; skLive(); skSelShow(); }
+function skSelCorners() { const b = SK.sel.box; return [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]; }
+function skSelStart(L, at) {
+  if (SK.sel) {
+    const h = 22 / SK.view.z, cs = skSelCorners();
+    const ci = cs.findIndex(c => Math.hypot(c[0] - at[0], c[1] - at[1]) <= h);
+    const keep = () => SK.sel.strokes.map(st => ({s: st, before: {p: st.p.map(q => q.slice()), s: st.s}}));
+    if (ci >= 0) { Object.assign(L, {op: 'scale', from: cs[ci], anchor: cs[(ci + 2) % 4], orig: keep()}); return; }
+    const b = SK.sel.box;
+    if (at[0] >= b[0] - h / 2 && at[0] <= b[2] + h / 2 && at[1] >= b[1] - h / 2 && at[1] <= b[3] + h / 2) { Object.assign(L, {op: 'move', start: at, orig: keep()}); return; }
+    skSelClear();
+  }
+  Object.assign(L, {op: SK_TOOLS.selm === 'box' ? 'box' : 'lasso', p: [at]});
+}
+function skSelMove(L, at) {
+  if (L.op === 'lasso') { const q = L.p[L.p.length - 1]; if (Math.hypot(q[0] - at[0], q[1] - at[1]) > 2 / SK.view.z) L.p.push(at); skLive(); return; }
+  if (L.op === 'box') { L.p = [L.p[0], at]; skLive(); return; }
+  if (L.op === 'move') {
+    const dx = at[0] - L.start[0], dy = at[1] - L.start[1];
+    L.orig.forEach(o => { o.s.p = o.before.p.map(q => [Math.round((q[0] + dx) * 10) / 10, Math.round((q[1] + dy) * 10) / 10, q[2]]); skUnprep(o.s); });
+  } else if (L.op === 'scale') {
+    const [ax, ay] = L.anchor, d0 = Math.hypot(L.from[0] - ax, L.from[1] - ay) || 1;
+    const k = Math.max(0.05, Math.min(20, Math.hypot(at[0] - ax, at[1] - ay) / d0));   // same shape, bigger or smaller
+    L.orig.forEach(o => { o.s.p = o.before.p.map(q => [Math.round((ax + (q[0] - ax) * k) * 10) / 10, Math.round((ay + (q[1] - ay) * k) * 10) / 10, q[2]]);
+      o.s.s = Math.max(0.5, Math.min(300, Math.round(o.before.s * k * 10) / 10)); skUnprep(o.s); });
+  }
+  L.moved = true; SK.sel.box = skSelBox(SK.sel.strokes); skDraw();
+}
+function skInside(poly, x, y) {                    // point in polygon (even-odd)
+  let r = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) r = !r;
+  }
+  return r;
+}
+function skSelEnd(L) {
+  if (L.op === 'move' || L.op === 'scale') {
+    if (L.moved) skDid({mod: L.orig.map(o => ({s: o.s, before: o.before, after: {p: o.s.p, s: o.s.s}}))});
+    skLive(); skSelShow(); return;
+  }
+  let poly = L.p;
+  if (L.op === 'box') { const [a, b] = [L.p[0], L.p[L.p.length - 1]]; poly = [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]; }
+  const got = poly.length < 3 ? [] : SK.strokes.filter(st => {           // mostly inside: 60% of its points
+    const n = st.p.filter(q => skInside(poly, q[0], q[1])).length; return n && n >= st.p.length * 0.6;
+  });
+  SK.sel = got.length ? {strokes: got, box: skSelBox(got)} : null;
+  skLive(); skSelShow();
+  if (!got.length && poly.length > 2) skToast('Nothing inside that — draw around the ink to select it');
+}
+function skSelPaint(g) {
+  const L = SK.live, z = SK.view.z;
+  g.save(); g.lineWidth = 1.5 / z; g.strokeStyle = '#3f62bf'; g.setLineDash([6 / z, 5 / z]);
+  if (L && L.t === 'select' && (L.op === 'lasso' || L.op === 'box') && L.p.length > 1) {
+    g.beginPath();
+    if (L.op === 'box') { const [a, b] = [L.p[0], L.p[L.p.length - 1]]; g.rect(a[0], a[1], b[0] - a[0], b[1] - a[1]); }
+    else { g.moveTo(L.p[0][0], L.p[0][1]); L.p.forEach(q => g.lineTo(q[0], q[1])); g.closePath(); g.fillStyle = 'rgba(63,98,191,.08)'; g.fill(); }
+    g.stroke();
+  }
+  if (SK.sel) {
+    const [x0, y0, x1, y1] = SK.sel.box, pad = 6 / z;
+    g.fillStyle = 'rgba(63,98,191,.06)'; g.fillRect(x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad);
+    g.strokeRect(x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad); g.setLineDash([]);
+    skSelCorners().forEach(([x, y]) => { g.beginPath(); g.arc(x, y, 7 / z, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 2 / z; g.stroke(); });
+  }
+  g.restore();
+}
+function skSelShow() {                            // the Copy / Cut / Duplicate / Delete bar above the selection
+  const bar = $('#sk_selbar'); if (!bar) return;
+  const busy = SK.live && SK.live.t === 'select' && (SK.live.op === 'move' || SK.live.op === 'scale');
+  let clip = null; try { clip = SK.clip || localStorage.getItem('hm_sk_clip'); } catch (e) {}
+  $('#sk_paste').classList.toggle('hide', !clip);
+  if (!SK.sel || busy) { bar.classList.add('hide'); return; }
+  bar.querySelectorAll('button:not(#sk_paste)').forEach(b => b.classList.remove('hide'));
+  const v = SK.view, c = $('#sk_c'), b = SK.sel.box, top = c.offsetTop + (b[1] - v.y) * v.z - 58, below = c.offsetTop + (b[3] - v.y) * v.z + 16;
+  bar.style.left = Math.max(150, Math.min(c.clientWidth - 150, ((b[0] + b[2]) / 2 - v.x) * v.z)) + 'px';
+  bar.style.top = (top > c.offsetTop + 8 ? top : Math.min(below, c.offsetTop + c.clientHeight - 140)) + 'px';
+  bar.classList.remove('hide');
+}
+function skSelCopy(cut) {
+  if (!SK.sel) return;
+  SK.clip = JSON.stringify(SK.sel.strokes.map(skPack));
+  try { localStorage.setItem('hm_sk_clip', SK.clip); } catch (e) {}                 // so it pastes into another sketch too
+  if (cut) skSelDelete(); else { skToast(`Copied ${SK.sel.strokes.length} stroke${SK.sel.strokes.length === 1 ? '' : 's'}`); skSelShow(); }
+}
+function skSelDelete() {
+  if (!SK.sel) return;
+  const ops = [];
+  for (let i = SK.strokes.length - 1; i >= 0; i--) if (SK.sel.strokes.includes(SK.strokes[i])) { ops.push({i, old: SK.strokes[i], news: []}); SK.strokes.splice(i, 1); }
+  SK.sel = null; skDid({ers: ops}); skDraw(); skSelShow();
+}
+function skAddCopies(list, dx, dy) {
+  const made = list.map(st => skPack(Object.assign({}, st, {p: st.p.map(q => [Math.round((q[0] + dx) * 10) / 10, Math.round((q[1] + dy) * 10) / 10, q[2]])})));
+  SK.strokes.push(...made); skDid({adds: made});
+  SK.tool = 'select'; SK.sel = {strokes: made, box: skSelBox(made)}; skBar(); skDraw(); skSelShow();
+}
+function skSelDup() { if (SK.sel) skAddCopies(SK.sel.strokes, 24, 24); }
+function skPaste() {
+  let list = null; try { list = JSON.parse(SK.clip || localStorage.getItem('hm_sk_clip') || 'null'); } catch (e) {}
+  if (!list || !list.length) return skToast('Nothing copied yet');
+  const b = skSelBox(list), v = SK.view, c = $('#sk_c'), cx = v.x + c.clientWidth / 2 / v.z, cy = v.y + c.clientHeight / 2 / v.z;
+  const onScreen = b[0] >= v.x && b[2] <= v.x + c.clientWidth / v.z && b[1] >= v.y && b[3] <= v.y + c.clientHeight / v.z;
+  const dx = onScreen ? 24 : cx - (b[0] + b[2]) / 2, dy = onScreen ? 24 : cy - (b[1] + b[3]) / 2;
+  skAddCopies(list, dx, dy);
+}
+function skSelRecolour(c) {
+  const mod = SK.sel.strokes.map(st => ({s: st, before: {c: st.c}, after: {c}}));
+  SK.sel.strokes.forEach(st => { st.c = c; }); skDid({mod}); skDraw();
 }
 function skZoom(k, cx, cy) {
   const v = SK.view, r = $('#sk_c').getBoundingClientRect(), z = Math.max(0.2, Math.min(8, v.z * k));
@@ -6688,7 +6918,8 @@ function skBox() {
   return [x0, y0, x1, y1];
 }
 function skFit(first) {
-  const b = skBox(), c = $('#sk_c'), w = c.clientWidth, h = c.clientHeight;
+  const b = skBox(), c = $('#sk_c'), w = c.clientWidth, h = c.clientHeight, pages = skPages();
+  if (pages && (first || !b)) { const pg = pages[0], z = Math.max(0.2, Math.min(2, (w - 32) / pg.w)); SK.view = {z, x: pg.x + pg.w / 2 - w / 2 / z, y: pg.y - 16 / z}; skDraw(); return; }
   if (!b) { SK.view = {x: 0, y: 0, z: 1}; skDraw(); return; }
   const pad = 40, z = Math.max(0.2, Math.min(first ? 1 : 4, (w - pad * 2) / (b[2] - b[0] || 1), (h - pad * 2) / (b[3] - b[1] || 1)));
   SK.view = {z, x: (b[0] + b[2]) / 2 - w / 2 / z, y: (b[1] + b[3]) / 2 - h / 2 / z}; skDraw();
@@ -6740,7 +6971,7 @@ function skWheel(e) { e.preventDefault(); if (e.ctrlKey || e.metaKey) skZoom(Mat
 // saving: an SVG of what's drawn (white paper, the ruling if any) with the strokes inside, and a PNG for reading it
 function skSvg() {
   const b = skBox(), m = 24, x = Math.floor(b[0] - m), y = Math.floor(b[1] - m), w = Math.ceil(b[2] - b[0] + m * 2), h = Math.ceil(b[3] - b[1] + m * 2);
-  const data = JSON.stringify({v: 1, bg: SK.bg, inv: SK.inv, strokes: SK.strokes.map(skPack)}).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const data = JSON.stringify(Object.assign({v: 1, bg: SK.bg, inv: SK.inv, strokes: SK.strokes.map(skPack)}, SK.page === 'letter' ? {page: 'letter'} : {})).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   let rule = '';
   if (SK.bg !== 'plain') {
     const rc = skRuleCol(), dot = (cx, cy) => `<circle cx="${cx}" cy="${cy}" r="1.3" fill="${rc}"/>`;
@@ -6759,10 +6990,161 @@ function skPng(max) {
   SK.strokes.forEach(s => skPaint(g, s));
   return c;
 }
+// ---- PDFs: a sketch as a PDF (Letter pages, or the drawing fitted to one Letter page), and notes on a PDF or a
+// picture saved as "<name> (with notes).pdf": the original pages with the ink drawn into them (as vector paths, so it
+// prints sharp), and the strokes kept inside as an attachment so it opens again to keep writing ----
+const SK_ATT = 'home-mind-sketch.json';
+async function skKept(pd) {                        // the strokes kept inside a PDF the sketch page made (pdf.js 6: a Map, contents asked for by name)
+  try {
+    const at = await pd.getAttachments(); if (!at) return null;
+    let bytes = null;
+    if (at instanceof Map) { if (at.has(SK_ATT)) bytes = await pd.getAttachmentContent(SK_ATT); }
+    else if (at[SK_ATT]) bytes = at[SK_ATT].content;
+    return bytes ? JSON.parse(new TextDecoder().decode(bytes)) : null;
+  } catch (e) { return null; }
+}
+const skRgb = (P, c) => { const n = parseInt((c || '#000000').slice(1), 16); return P.rgb((n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); };
+async function skPdfLib() { await fvScript('vendor/pdf-lib.min.js'); return window.PDFLib; }
+function skInk(P, page, map, strokes) {           // strokes onto a pdf-lib page; map turns drawing units into the page's points
+  const o = map(0, 0), e = map(1, 0), k = Math.hypot(e[0] - o[0], e[1] - o[1]);
+  const flip = pts => pts.map(([x, y]) => { const q = map(x, y); return [q[0], -q[1]]; });     // pdf-lib's SVG paths run downwards
+  for (const st of strokes) {
+    skPrep(st);
+    const d = skPathD(flip(skOutline(st)));
+    if (st.t === 'hl') { page.drawSvgPath(d, {x: 0, y: 0, color: skRgb(P, st.c), opacity: Math.min(0.9, st.a || 0.38), blendMode: P.BlendMode.Multiply}); continue; }
+    page.drawSvgPath(d, {x: 0, y: 0, color: skRgb(P, st.c)});
+    if (st._cp) {
+      page.pushOperators(P.pushGraphicsState(), P.setLineJoin(P.LineJoinStyle.Round));
+      page.drawSvgPath(skLineD(flip(st._cp)), {x: 0, y: 0, borderColor: skRgb(P, st.c), borderWidth: st.s * SK_CORE * k, borderLineCap: P.LineCapStyle.Round});
+      page.pushOperators(P.popGraphicsState());
+    }
+  }
+}
+function skRulePdf(P, page, map, pg) {            // a Letter page's ruling, light, for printing
+  if (SK.bg === 'plain') return;
+  const col = P.rgb(0.84, 0.86, 0.9), o = map(0, 0), e = map(1, 0), k = Math.hypot(e[0] - o[0], e[1] - o[1]);
+  for (let y = Math.ceil(pg.y / SK_GAP) * SK_GAP; y <= pg.y + pg.h; y += SK_GAP) {
+    if (SK.bg === 'dots') { for (let x = Math.ceil(pg.x / SK_GAP) * SK_GAP; x <= pg.x + pg.w; x += SK_GAP) { const q = map(x, y); page.drawCircle({x: q[0], y: q[1], size: 1.1 * k, color: P.rgb(0.72, 0.75, 0.8)}); } continue; }
+    const a = map(pg.x, y), b = map(pg.x + pg.w, y); page.drawLine({start: {x: a[0], y: a[1]}, end: {x: b[0], y: b[1]}, thickness: 0.6, color: col});
+  }
+  if (SK.bg === 'grid') for (let x = Math.ceil(pg.x / SK_GAP) * SK_GAP; x <= pg.x + pg.w; x += SK_GAP) { const a = map(x, pg.y), b = map(x, pg.y + pg.h); page.drawLine({start: {x: a[0], y: a[1]}, end: {x: b[0], y: b[1]}, thickness: 0.6, color: col}); }
+}
+const skOn = (st, r) => { const b = skPrep(st)._box; return !(b[2] < r.x || b[0] > r.x + r.w || b[3] < r.y || b[1] > r.y + r.h); };
+async function skPdfBytes() {
+  const P = await skPdfLib(); let doc;
+  const keep = {v: 1, strokes: SK.strokes.map(skPack), bg: SK.bg};
+  if (SK.page === 'doc') {
+    Object.assign(keep, {kind: 'notes', src: SK.doc.src, srcName: SK.doc.srcName});
+    const raw = await (await fetch(`api/files/${+SK.doc.src}/raw`)).arrayBuffer();
+    if (SK.doc.kind === 'pdf') {
+      doc = await P.PDFDocument.load(raw, {ignoreEncryption: true, updateMetadata: false});
+      const pages = doc.getPages();
+      SK.doc.pages.forEach((pg, i) => {                    // pdf.js knows each page's crop and turn: its viewport maps the ink
+        const vp = pg.page.getViewport({scale: 96 / 72});
+        const list = SK.strokes.filter(st => skOn(st, pg));
+        if (pages[i] && list.length) skInk(P, pages[i], (x, y) => vp.convertToPdfPoint(x - pg.x, y - pg.y), list);
+      });
+    } else {
+      doc = await P.PDFDocument.create();
+      const pg = SK.doc.pages[0], pw = pg.w * 0.75, ph = pg.h * 0.75, page = doc.addPage([pw, ph]);
+      let img;
+      if (SK.doc.type === 'png') img = await doc.embedPng(raw);
+      else if (SK.doc.type === 'jpg') img = await doc.embedJpg(raw);
+      else { const c = document.createElement('canvas'); c.width = pg.img.naturalWidth; c.height = pg.img.naturalHeight; c.getContext('2d').drawImage(pg.img, 0, 0);
+        img = await doc.embedJpg(await (await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.92))).arrayBuffer()); }
+      page.drawImage(img, {x: 0, y: 0, width: pw, height: ph});
+      skInk(P, page, (x, y) => [(x - pg.x) * 0.75, ph - (y - pg.y) * 0.75], SK.strokes);
+    }
+  } else {
+    Object.assign(keep, {kind: 'sketch', page: SK.page});
+    doc = await P.PDFDocument.create();
+    const pages = skPages();
+    if (pages) {                                           // Letter pages: each with its ruling and its ink
+      const last = Math.max(0, ...pages.map((pg, i) => SK.strokes.some(st => skOn(st, pg)) ? i : 0));
+      pages.slice(0, last + 1).forEach(pg => {
+        const page = doc.addPage([612, 792]), map = (x, y) => [(x - pg.x) * 0.75, 792 - (y - pg.y) * 0.75];
+        skRulePdf(P, page, map, pg); skInk(P, page, map, SK.strokes.filter(st => skOn(st, pg)));
+      });
+    } else {                                               // endless paper: the drawing fitted to one Letter page
+      const b = skBox(), bw = b[2] - b[0], bh = b[3] - b[1], wide = bw > bh * 1.15, pw = wide ? 792 : 612, ph = wide ? 612 : 792;
+      const k = Math.min((pw - 72) / bw, (ph - 72) / bh, 0.75), ox = (pw - bw * k) / 2, oy = (ph - bh * k) / 2;
+      skInk(P, doc.addPage([pw, ph]), (x, y) => [ox + (x - b[0]) * k, ph - (oy + (y - b[1]) * k)], SK.strokes);
+    }
+  }
+  await doc.attach(new TextEncoder().encode(JSON.stringify(keep)), SK_ATT, {mimeType: 'application/json', description: 'Home Mind sketch: the strokes, to keep writing'});
+  doc.setTitle(SK.name || skDateName()); doc.setProducer('Home Mind sketches');
+  return await doc.save({useObjectStreams: false});        // plain objects: the server can see it's a Home Mind notes PDF
+}
+async function skUploadPdf(bytes, name, replaceId, note) {
+  const fd = new FormData();
+  if (!replaceId) { fd.append('folder', SK.folder || ''); fd.append('note', note || ''); }
+  fd.append('file', new Blob([bytes], {type: 'application/pdf'}), name.replace(/\.pdf$/i, '') + '.pdf');
+  const r = await jfetch(replaceId ? `api/files/${+replaceId}/replace` : 'api/files', {method: 'POST', body: fd});
+  const row = Array.isArray(r) ? r[0] : r;
+  if (!row || row.error || r.error) throw new Error((row && row.error) || r.error || 'it did not save');
+  return row;
+}
+async function skExportPdf(print) {               // a sketch's PDF, saved next to it; Print downloads it to print or share
+  if (!SK.strokes.length) return skToast('Draw something first');
+  if (SK.page === 'doc') { if (SK.dirty || !SK.id) await skSave(false); if (print && SK.id) skDownload(SK.id); return; }
+  skToast('Making the PDF…');
+  try {
+    const row = await skUploadPdf(await skPdfBytes(), SK.name || skDateName(), null, 'PDF of a sketch');
+    if (FL.files) FL.files[+row.id] = row; flLoad();
+    if (print) return skDownload(+row.id);
+    hmBar(`<span style="flex:1">Saved “${esc(row.name)}” in ${esc(row.folder || 'Files')}.</span><a onclick="hmBar('');skDownload(${+row.id})">Print or share</a><a onclick="hmBar('')">OK</a>`);
+  } catch (e) { hmBar(`<span style="flex:1">The PDF wasn't made: ${esc(e.message)}.</span><a onclick="hmBar('')">OK</a>`); }
+}
+function skDownload(id) {                          // the phone's own viewer has Print and Share
+  const a = document.createElement('a'); a.href = `api/files/${+id}/raw?download=1`; a.target = '_blank'; a.rel = 'noopener'; document.body.append(a); a.click(); a.remove();
+}
+// writing on a PDF or a picture: its pages are the paper
+async function skOpenDoc(file) {
+  hmBar(''); await skLoadPF();
+  const pdf = /\.pdf$/i.test(file.name);
+  Object.assign(SK, {strokes: [], undo: [], redo: [], id: null, name: '', folder: file.folder || '', dirty: false, live: null, view: {x: 0, y: 0, z: 1},
+    page: 'doc', bg: 'plain', inv: false, sel: null, doc: {kind: pdf ? 'pdf' : 'image', src: +file.id, srcName: file.name, pages: []}});
+  let bg = file;
+  try {
+    if (pdf) {
+      const pdfjs = await import('./vendor/pdf.min.js'); pdfjs.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+      const load = async f => { const d = await pdfjs.getDocument({url: fvRaw(f), isEvalSupported: false, enableXfa: false}).promise; return d; };
+      let pd = await load(file); const kept = await skKept(pd);
+      if (kept && kept.kind === 'notes') {                  // a notes PDF of Home Mind's: keep writing on the original's pages
+        Object.assign(SK, {id: +file.id, name: file.name.replace(/\.pdf$/i, ''), strokes: (kept.strokes || []).map(skPack)});
+        const orig = kept.src ? await api('api/files/' + (+kept.src)) : null;
+        if (orig && !orig.error && /\.pdf$/i.test(orig.name)) { bg = orig; pd = await load(orig); Object.assign(SK.doc, {src: +orig.id, srcName: orig.name}); }
+        else if (orig && !orig.error) { bg = orig; Object.assign(SK.doc, {kind: 'image', src: +orig.id, srcName: orig.name}); pd = null; }
+        else { SK.strokes = []; Object.assign(SK.doc, {src: +file.id, srcName: file.name}); skToast('The original is gone, so the earlier ink is part of the pages now'); }
+      } else if (kept && kept.kind === 'sketch') {           // a sketch's PDF: open the sketch's strokes on Letter pages instead
+        hmBar(`<span style="flex:1">This is a sketch's PDF; open the sketch to change it.</span><a onclick="hmBar('')">OK</a>`); return;
+      } else SK.name = file.name.replace(/\.pdf$/i, '') + ' (with notes)';
+      if (pd) {
+        let y = 0;
+        for (let i = 1; i <= pd.numPages; i++) { const page = await pd.getPage(i), vp = page.getViewport({scale: 96 / 72});
+          SK.doc.pages.push({x: 0, y, w: vp.width, h: vp.height, n: i, page}); y += vp.height + SK_PGAP; }
+        SK.doc.pdf = pd;
+      }
+    } else SK.name = file.name.replace(/\.[^.]+$/, '') + ' (with notes)';
+    if (SK.doc.kind === 'image') {
+      const img = new Image(); img.src = fvRaw(bg); await img.decode();
+      const w = Math.min(SK_LETTER.w, img.naturalWidth) || SK_LETTER.w, h = w * img.naturalHeight / img.naturalWidth;
+      SK.doc.pages = [{x: 0, y: 0, w, h, n: 1, img}];
+      SK.doc.type = /\.png$/i.test(bg.name) ? 'png' : /\.jpe?g$/i.test(bg.name) ? 'jpg' : 'other';
+    }
+  } catch (e) { hmBar(`<span style="flex:1">That file couldn't be opened to write on: ${esc(e.message || e)}.</span><a onclick="hmBar('')">OK</a>`); return; }
+  if (fvOpenNow()) fvClose();
+  Object.assign(SK, {rev: 0, savedAt: null, unread: false, lastSave: Date.now()});
+  clearInterval(SK.auto); SK.auto = setInterval(skAutosave, 60000);
+  $('#sk').classList.remove('hide'); document.body.classList.add('sk-on');
+  skSetClose(); skTitle(); skBar(); skSize(); skFit(true);
+  if (!SK.id) skToast('Write on it · saved as a copy with your notes, the original stays as it was');
+}
 async function skSave(close, auto) {
   if (skSave.busy) await skSave.busy;                // one save at a time
-  if (!SK.strokes.length) { if (close) return skClose(true); if (!auto) skToast('Draw something first'); return; }
+  if (!SK.strokes.length && !(SK.doc && SK.id)) { if (close) return skClose(true); if (!auto) skToast('Draw something first'); return; }
   if (auto && !SK.dirty) return true;
+  if (SK.doc) return skSaveDoc(close, auto);
   const btn = $('#sk_done'), rev = SK.rev;
   if (!auto) { btn.disabled = true; btn.textContent = 'Saving…'; }
   let done; skSave.busy = new Promise(ok => { done = ok; }); skTitle();
@@ -6774,7 +7156,7 @@ async function skSave(close, auto) {
     if (auto) { skTitle(); $('#sk_sub').textContent += ' · autosave missed, trying again'; return false; }
     hmBar(`<span style="flex:1">${esc((r && r.error) || 'The sketch did not save')}. It's still here.</span><a onclick="hmBar('')">OK</a>`); return false;
   }
-  SK.id = +r.id; SK.name = r.name.replace(/\.svg$/i, ''); SK.folder = r.folder || ''; SK.savedAt = new Date();
+  SK.id = +r.id; SK.name = r.name.replace(/\.svg$/i, ''); SK.folder = r.folder || ''; SK.savedAt = new Date(); SK.lastSave = Date.now();
   SK.dirty = SK.rev !== rev;                         // lines drawn while it saved wait for the next save
   SK.unread = auto ? true : false;
   try { localStorage.removeItem('hm_sk_draft'); } catch (e) {}
@@ -6789,16 +7171,42 @@ async function skSave(close, auto) {
   if (typeof flLoad === 'function') flLoad();
   return true;
 }
-function skAutosave() { if (!$('#sk').classList.contains('hide') && SK.dirty && SK.strokes.length && !SK.live) skSave(false, true); }
+async function skSaveDoc(close, auto) {
+  if (!SK.dirty && SK.id) { if (close) skClose(true); return true; }
+  const btn = $('#sk_done'), rev = SK.rev;
+  if (!auto) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  let done; skSave.busy = new Promise(ok => { done = ok; }); skTitle();
+  let row = null, err = null;
+  try { row = await skUploadPdf(await skPdfBytes(), SK.name, SK.id, 'notes on ' + SK.doc.srcName); } catch (e) { err = e.message; }
+  skSave.busy = null; done();
+  if (!auto) { btn.disabled = false; btn.textContent = 'Done'; }
+  if (err) {
+    if (auto) { skTitle(); $('#sk_sub').textContent += ' · autosave missed, trying again'; return false; }
+    hmBar(`<span style="flex:1">The notes didn't save: ${esc(err)}. They're still here.</span><a onclick="hmBar('')">OK</a>`); return false;
+  }
+  SK.id = +row.id; SK.name = row.name.replace(/\.pdf$/i, ''); SK.folder = row.folder || ''; SK.savedAt = new Date(); SK.lastSave = Date.now(); SK.dirty = SK.rev !== rev;
+  if (FL.files) FL.files[SK.id] = row;
+  skTitle(); flLoad();
+  if (close) {
+    skClose(true);
+    hmBar(`<span style="flex:1">Saved “${esc(row.name)}” in ${esc(row.folder || 'Files')}.</span><a onclick="hmBar('');flOpenId(${+row.id})">Open</a><a onclick="hmBar('');skDownload(${+row.id})">Print or share</a><a onclick="hmBar('')">OK</a>`);
+  }
+  return true;
+}
+function skAutosave() {
+  const drawing = SK.live && Date.now() - (SK.liveT || 0) < 15000;          // a line in progress waits; one stuck for 15 s doesn't
+  if (!$('#sk').classList.contains('hide') && SK.dirty && (SK.strokes.length || SK.doc) && !drawing) skSave(false, true);
+}
 function skClose(force) {
-  if (!force && (SK.dirty || SK.unread) && SK.strokes.length) return skSave(true);
+  if (!force && (SK.dirty || SK.unread) && (SK.strokes.length || (SK.doc && SK.id))) return skSave(true);
   clearInterval(SK.auto); SK.auto = 0;
   $('#sk').classList.add('hide'); document.body.classList.remove('sk-on'); SK.live = null; SK.pts.clear();
 }
 function skRename() {
-  const n = (prompt('Name this sketch:', SK.name || skDateName()) || '').trim(); if (!n) return;
-  SK.name = n.replace(/\.svg$/i, '');
-  if (SK.id) api('api/files/' + SK.id, {name: SK.name + '.svg'}).then(r => { if (r && !r.error) { SK.name = r.name.replace(/\.svg$/i, ''); skTitle(); flLoad(); } });
+  const n = (prompt(SK.doc ? 'Name these notes:' : 'Name this sketch:', SK.name || skDateName()) || '').trim(); if (!n) return;
+  SK.name = n.replace(/\.(svg|pdf)$/i, '');
+  const ext = SK.doc ? '.pdf' : '.svg';
+  if (SK.id) api('api/files/' + SK.id, {name: SK.name + ext}).then(r => { if (r && !r.error) { SK.name = r.name.replace(/\.(svg|pdf)$/i, ''); skTitle(); flLoad(); } });
   else skChanged();
   skTitle();
 }
@@ -6811,7 +7219,7 @@ function skInvert(on) {
 }
 function skSetOpen() {
   const p = $('#sk_set'), v = Math.round(skLift() * 100);
-  $('#sk_lift').value = v; $('#sk_inv').checked = SK.inv; skLiftShow(v); skSzClose();
+  $('#sk_lift').value = v; $('#sk_inv').checked = SK.inv; $('#sk_snap').checked = skSnapOn(); $('#sk_inv_row').classList.toggle('hide', !!SK.doc); skLiftShow(v); skSzClose();
   $('#sk_sm').value = Math.round(SK_TOOLS.sm * 100); $('#sk_sm_v').textContent = Math.round(SK_TOOLS.sm * 100) + '%'; skSmPreview();
   p.classList.remove('hide'); $('#sk_toast').classList.remove('on'); $('#sk_lift').focus();
 }
@@ -6829,11 +7237,23 @@ function skMeter(pr) {                           // the Pencil's pressure, live,
 }
 function skMore(btn) {
   const bgs = {plain: 'Plain paper', grid: 'Grid', dots: 'Dots', lines: 'Lines'};
+  const setPage = k => { SK.page = k; try { localStorage.setItem('hm_sk_page', k); } catch (e) {} SK.dirty = SK.dirty || SK.strokes.length > 0; skTitle(); skFit(!SK.strokes.length); skDraw(); };
+  if (SK.doc) return pgMenu(btn, [
+    ['Pencil…', skSetOpen], ['Paste', skPaste], ['Fit the page', () => skFit(true)], ['Rename', skRename],
+    ['Print or share (PDF)', () => skExportPdf(true)],
+    ['Clear my ink', () => { if (!SK.strokes.length) return; skDid({clear: SK.strokes.slice()}); SK.strokes = []; skDraw(); skToast('Cleared · Undo brings it back'); }],
+    ['Close without saving', () => skClose(true)],
+  ]);
   pgMenu(btn, [
     ['Pencil and colours…', skSetOpen],
+    [(SK.page === 'letter' ? '✓ ' : '') + 'Letter pages (8.5 × 11 in)', () => setPage('letter')],
+    [(SK.page !== 'letter' ? '✓ ' : '') + 'Endless paper', () => setPage('endless')],
+    ['Save as PDF', () => skExportPdf(false)],
+    ['Print or share (PDF)', () => skExportPdf(true)],
     [(SK.inv ? '✓ ' : '') + 'Invert colours', () => skInvert()],
     ...Object.entries(bgs).map(([k, l]) => [(SK.bg === k ? '✓ ' : '') + l, () => { SK.bg = k; try { localStorage.setItem('hm_sk_bg', k); } catch (e) {} SK.dirty = SK.dirty || SK.strokes.length > 0; skTitle(); skDraw(); }]),
     [(skFinger() ? '✓ ' : '') + 'Draw with a finger', () => { try { localStorage.setItem('hm_sk_finger', skFinger() ? '0' : '1'); } catch (e) {} skToast(skFinger() ? 'A finger draws; two fingers move and zoom' : 'A finger moves the page; the Pencil draws'); }],
+    ['Paste', skPaste],
     ['Fit the drawing', () => skFit(false)],
     ['Rename', skRename],
     ['Download as a picture (PNG)', () => { if (!SK.strokes.length) return skToast('Draw something first'); const a = document.createElement('a'); a.href = skPng(3000).toDataURL('image/png'); a.download = (SK.name || 'Sketch') + '.png'; document.body.append(a); a.click(); a.remove(); }],
@@ -6853,6 +7273,11 @@ function skMore(btn) {
   document.addEventListener('keydown', e => {
     if ($('#sk').classList.contains('hide')) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); skUndo(!e.shiftKey); }
+    else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c' && SK.sel) { e.preventDefault(); skSelCopy(); }
+    else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'x' && SK.sel) { e.preventDefault(); skSelCopy(true); }
+    else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v') { e.preventDefault(); skPaste(); }
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && SK.sel) { e.preventDefault(); skSelDelete(); }
+    else if (e.key === 'Escape' && SK.sel) skSelClear();
     else if (e.key === 'Escape' && !$('#sk_szp').classList.contains('hide')) skSzClose();
     else if (e.key === 'Escape' && !$('#sk_set').classList.contains('hide')) skSetClose();
     else if (e.key === 'Escape' && !pgMenu.open) skClose();

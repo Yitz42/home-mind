@@ -335,6 +335,7 @@ ROUTES = [
     ("POST", "/api/files/{fid}/keep", ["entry", "part"]),
     ("POST", "/api/files/{fid}/calendar", ["i"]),
     ("POST", "/api/files/sketch", ["svg", "name", "folder", "id", "png"]),
+    ("POST", "/api/files/{fid}/replace", []),
     ("DELETE", "/api/files/{fid}", []),
     ("GET", "/files/{fid}", []),
     ("GET", "/api/inbox", []),

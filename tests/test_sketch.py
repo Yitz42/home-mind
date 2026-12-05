@@ -88,5 +88,15 @@ check("found by what's written on it", any(r["id"] == row["id"] for r in hits), 
 plain = dv.add("Logo.svg", b'<svg xmlns="http://www.w3.org/2000/svg"><desc id="hm-words">filament</desc></svg>', folder="Art")
 check("an ordinary SVG isn't read as a sketch", not any(r["id"] == plain["id"] for r in dv.search("filament")))
 
+# notes PDFs (Write on it): only a PDF the sketch page made may replace one
+notes = b"%PDF-1.7\n1 0 obj << /Names [ (home-mind-sketch.json) 2 0 R ] >> endobj\n%%EOF"
+check("a notes PDF is recognised", SK.is_notes_pdf(notes))
+check("an ordinary PDF isn't", not SK.is_notes_pdf(b"%PDF-1.7\n%%EOF"))
+check("the name alone in another file isn't", not SK.is_notes_pdf(b"hello home-mind-sketch.json"))
+nrow = dv.add("Lease (with notes).pdf", notes, folder="Docs", note="notes on Lease.pdf")
+again = dv.replace(nrow["id"], notes + b"\n% more ink")
+check("notes replaced in place keep their name and note", again["id"] == nrow["id"] and again["name"] == "Lease (with notes).pdf"
+      and again["note"] == "notes on Lease.pdf" and again["size"] == len(notes) + 11, again)
+
 print("all passed" if not fails else f"{fails} failed")
 sys.exit(1 if fails else 0)

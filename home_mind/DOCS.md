@@ -1022,6 +1022,25 @@ folders you make, so the Samba share and the File Explorer app show the same one
   device if the app reloads, and New sketch picks it up. When you tap Done, Claude reads the handwriting on it through
   Home Assistant's AI Task (the first `ha_ai_task` model; it needs the media folder, like pantry photos), and the
   words go into the picture so **Files search finds a sketch by what's written on it**. The viewer shows what it read.
+- **Sketches, more (0.73).** Lines are smoothed as you write, the same as when you lift, and each pen line has a solid
+  core so sharp turns in thick ink don't leave gaps. **Smart lines:** draw a fairly straight line and hold the Pencil
+  still for half a second at the end: it becomes a straight line, level, upright or at 45° when it's close to one, and
+  its end follows the Pencil until you lift (⋯ › Pencil and colours › Hold to straighten lines turns it off). A curve
+  or a letter isn't straightened. **Select** (the dashed loop in the toolbar; tap it again for Lasso or Box): draw
+  around ink, or drag a box over a section, to select the lines mostly inside. Drag the selection to move it, pull a
+  corner to resize it (the ink's thickness goes with it), tap a colour to recolour it, or use Copy, Cut, Duplicate,
+  Delete and Paste on the bar above it; ⌘C, ⌘X, ⌘V and Delete work with a keyboard, and copies paste into another
+  sketch too. Undo takes back each of these. **Pages:** ⋯ › Letter pages (8.5 × 11 in) shows the paper as pages, with
+  a new page after the last one you've written on, or Endless paper. **⋯ › Save as PDF** saves the sketch as a PDF next
+  to it (Letter pages as they are, with their ruling; endless paper fitted to one Letter page), and **Print or share
+  (PDF)** opens it in the phone's viewer, which has Print and Share. PDFs print from white paper even when the sketch
+  is inverted.
+- **Writing on PDFs and pictures.** A PDF in the viewer has **Write on it**, and a picture has **Draw on it**: the
+  file's pages become the paper, with all the sketch tools. It saves (every minute, and on Done) as a copy named
+  "<name> (with notes).pdf" in the same folder, with your ink drawn into the pages as sharp vector lines; the
+  original isn't changed. The notes PDF opens anywhere and prints as it looks. In the viewer it has **Keep writing**,
+  which opens your ink again, still editable, on the original's pages (the strokes are kept inside the PDF). If the
+  original has been deleted, the notes open as pages with the earlier ink part of them. ⋯ there has Print or share.
 - **Moving and deleting.** Drag a file (press and hold on a phone): a **Trash** zone shows at the bottom and the folders
   light up. Drop it on a folder to move it there, or on Trash to delete it; **Undo** in the bar at the bottom puts it
   back. With a keyboard, Delete on a file does the same. Deleted files stay in the trash (`.trash` in the folder) for
@@ -1582,6 +1601,7 @@ note), 502 (a model failed) or 500.
 | POST | `/api/files/{fid}/keep` | write | save an email attachment (`part`) or a zip's file (`entry`) into the same folder |
 | POST | `/api/files/{fid}/calendar` | write | put an invite's event (`i`) on the Home Assistant calendar |
 | POST | `/api/files/sketch` | write | save a sketch: `{svg, name, folder, id?, png?}` (`id` draws over that sketch; `png` is read for its handwriting) |
+| POST | `/api/files/{fid}/replace` | write | new contents for notes saved from Write on it (multipart `file`); only a notes PDF replaces a notes PDF |
 | DELETE | `/api/files/{fid}` | write | move a file to the trash (30 days) |
 | GET | `/api/files/trash` | read | files in the trash |
 | POST | `/api/files/trash` | write | put a file back: `{trash}` |
