@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.71.3
+- **3D Print, the live camera works through Home Assistant:** 0.71.2's live video showed a broken picture, because
+  Home Assistant's app page drops part of a video stream's header on the way through. The camera now sends its
+  pictures over a WebSocket, which passes through untouched, and shows a fresh picture every half second if that
+  can't connect. Everyone watching shares one connection to the printer, which closes soon after the last viewer
+  leaves or the app goes to the background.
+
 ## 0.71.2
 - **3D Print, Start uses the heads you chose:** filament 1 prints from head 1, filament 2 from head 2, and so on,
   the same as on the plate. Start no longer asks which head each filament uses (its suggestion picked the first head

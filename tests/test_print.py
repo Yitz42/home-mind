@@ -375,6 +375,19 @@ async def main():
     if live:
         async for chunk in live[1]:
             body += chunk
+    q = P.camera_watch()
+    try:
+        frame = await asyncio.wait_for(q.get(), 5)
+    except asyncio.TimeoutError:
+        frame = None
+    P.camera_unwatch(q)
+    check("the shared camera reader hands out whole JPEG frames (0.71.3)", frame == b"\xff\xd8JPEGDATA\xff\xd9", frame)
+    check("a picture while watching comes from the shared reader", await P.camera_frame() == b"\xff\xd8JPEGDATA\xff\xd9")
+    for _ in range(50):
+        if P._cam["task"].done():
+            break
+        await asyncio.sleep(0.2)
+    check("the shared reader stops once nobody watches", P._cam["task"].done())
     check("the live camera relays the MJPEG stream (0.71.2)", bool(live) and live[0].startswith("multipart/x-mixed-replace")
           and b"\xff\xd8JPEGDATA\xff\xd9" in body, live and live[0])
 
@@ -397,7 +410,7 @@ async def main():
 
     check("safe names", safe_name("a/b/../c d!.stl") == "c d_.stl" and safe_name("x", ".gcode") == "x.gcode")
     check("/api/print is admin only", all(needed(m, p) == "admin" for m, p in (("GET", "/api/print"), ("POST", "/api/print/start"),
-                                                                             ("GET", "/api/print/camera.jpg"), ("GET", "/api/print/camera.mjpg"), ("POST", "/api/print/settings"))))
+                                                                             ("GET", "/api/print/camera.jpg"), ("GET", "/api/print/camera.mjpg"), ("GET", "/api/print/camera.ws"), ("POST", "/api/print/settings"))))
     await P.session().close()
     for x in (pr, cr, sr):
         await x.cleanup()

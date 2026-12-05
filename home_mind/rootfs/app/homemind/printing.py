@@ -73,6 +73,7 @@ class Printing:
         self._session = None
         self.jobs = {}            # slice jobs: id -> {state, name, result | error, started}
         self._found = None        # last network search
+        self._cam = {"frame": None, "at": 0.0, "subs": set(), "task": None}   # one shared camera reader (0.71.3)
 
     # --- settings ---------------------------------------------------------------------------------------------
 
@@ -278,7 +279,10 @@ class Printing:
         return {"light": bool(on)}
 
     async def camera_frame(self):
-        """One JPEG from the printer's MJPEG stream, or None."""
+        """One JPEG from the printer's MJPEG stream, or None. While someone is watching live, the shared reader's
+        newest frame (0.71.3)."""
+        if self._cam["frame"] and time.time() - self._cam["at"] < 2:
+            return self._cam["frame"]
         d = self.load()
         if not d.get("ip"):
             return None
@@ -328,6 +332,64 @@ class Printing:
                     r.release()
             return ctype, chunks()
         return None
+
+    def camera_watch(self):
+        """Start watching the printer's camera live: a queue that always holds its newest JPEG (a slow reader skips
+        frames). Call camera_unwatch(queue) when done. (0.71.3)
+
+        Home Assistant's app page strips the boundary from a multipart reply, so a browser can't show the printer's
+        MJPEG stream through it; the page gets these frames over a WebSocket instead. All viewers share one reader
+        of the printer's stream, which stops soon after the last viewer leaves."""
+        q = asyncio.Queue(maxsize=1)
+        cam = self._cam
+        cam["subs"].add(q)
+        if cam["frame"] and time.time() - cam["at"] < 2:
+            q.put_nowait(cam["frame"])
+        if not cam["task"] or cam["task"].done():
+            cam["task"] = asyncio.ensure_future(self._camera_reader())
+        return q
+
+    def camera_unwatch(self, q):
+        self._cam["subs"].discard(q)
+
+    async def _camera_reader(self):
+        cam, idle = self._cam, 0
+        while cam["subs"] or idle < 3:
+            live = await self.camera_stream()
+            if not live:
+                idle = idle + 1 if not cam["subs"] else 0
+                await asyncio.sleep(2)
+                continue
+            buf = b""
+            try:
+                async for chunk in live[1]:
+                    buf += chunk
+                    while True:
+                        a = buf.find(b"\xff\xd8")
+                        b = buf.find(b"\xff\xd9", a + 2) if a >= 0 else -1
+                        if a < 0 or b < 0:
+                            break
+                        frame, buf = buf[a:b + 2], buf[b + 2:]
+                        cam["frame"], cam["at"] = frame, time.time()
+                        for q in list(cam["subs"]):
+                            if q.full():
+                                try:
+                                    q.get_nowait()
+                                except asyncio.QueueEmpty:
+                                    pass
+                            q.put_nowait(frame)
+                    if len(buf) > 3_000_000:
+                        buf = b""
+                    if not cam["subs"]:
+                        idle += 1
+                        if idle >= 3:
+                            break
+                    else:
+                        idle = 0
+            finally:
+                await live[1].aclose()
+            if cam["subs"]:
+                await asyncio.sleep(1)
 
     # --- finding it on the network --------------------------------------------------------------------------------
 
