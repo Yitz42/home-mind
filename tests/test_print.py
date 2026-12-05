@@ -479,7 +479,7 @@ async def main():
 
     check("safe names", safe_name("a/b/../c d!.stl") == "c d_.stl" and safe_name("x", ".gcode") == "x.gcode")
     check("/api/print is admin only", all(needed(m, p) == "admin" for m, p in (("GET", "/api/print"), ("POST", "/api/print/start"),
-                                                                             ("GET", "/api/print/camera.jpg"), ("GET", "/api/print/camera.mjpg"), ("GET", "/api/print/camera.ws"), ("POST", "/api/print/settings"))))
+                                                                             ("GET", "/api/print/camera.jpg"), ("GET", "/api/print/camera.mjpg"), ("GET", "/api/print/camera.ws"), ("POST", "/api/print/settings"), ("POST", "/api/print/files/send"))))
     await P.session().close()
     for x in (pr, cr, sr):
         await x.cleanup()

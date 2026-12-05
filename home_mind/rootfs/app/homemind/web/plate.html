@@ -1216,6 +1216,14 @@ function applyMachine() {
   if (sl.error) { PROF_ERR = sl.error; toast(sl.error, 5000); }
   else { PROF = sl.profiles || {}; fixSettings(); applyMachine(); homeView(); }
   await restore();
+  // Files > a model > Print opens plate?file=<id>: that model goes onto the plate (added to what's there)
+  const want = new URLSearchParams(location.search).get('file');
+  if (want && /^\d+$/.test(want)) {
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    const f = await api('api/files/' + want);
+    if (f && !f.error && /\.(stl|3mf|obj)$/i.test(f.name || '')) await loadSaved(f.name, `api/files/${+want}/raw?download=1`);
+    else toast((f && f.error) || 'The plate takes STL, 3MF and OBJ files');
+  }
   ui();
   window.PLATE = { objects, arrange, select, slice, changed, setMode, layer, loadFile, homeView, tab, undo, redo, segColours, gc: () => GC,
     state: () => ({ JOB, GC: !!GC, PREVIEW, SET, BED, TAB, BEADS: TUBES ? TUBES.geometry.instanceCount : 0, LINES: !!LINES }) };   // for the tests

@@ -588,7 +588,7 @@
   .hb-win.edge { bottom:0 !important; border-bottom-left-radius:0 !important; border-bottom-right-radius:0 !important; border-bottom:0; padding-bottom:var(--sa-bottom) }
   @media (max-width: 640px) { body.solo .hub { min-height:calc(100dvh - 40px - var(--sa-top) - var(--sa-bottom)) } }
   body.solo-print #house .ck-tabs, body.solo-print #ho_sub { display:none } body.solo-house #hs_p { display:none }
-  .hm-bar { position:fixed; z-index:30; left:50%; bottom:18px; transform:translateX(-50%); width:max-content; max-width:min(560px, calc(100vw - 24px)); display:flex; gap:12px; align-items:center; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:14px; padding:10px 14px; box-shadow:0 8px 28px rgba(0,0,0,.25); font-size:14px }
+  .hm-bar { position:fixed; z-index:65; left:50%; bottom:18px; transform:translateX(-50%); width:max-content; max-width:min(560px, calc(100vw - 24px)); display:flex; gap:12px; align-items:center; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:14px; padding:10px 14px; box-shadow:0 8px 28px rgba(0,0,0,.25); font-size:14px }
   .hm-bar a { font-weight:600; cursor:pointer; color:var(--acc-ink); white-space:nowrap }
   /* Page redesign (0.69): one header row (Home Assistant's sidebar button, the title, the page's own buttons), tabs as
      icons, a mic in the bottom-right corner, cards that match Home, and the Files page with folder cards, a file sheet,
@@ -626,7 +626,7 @@
   .ask-sheet { position:fixed; z-index:42; left:0; right:0; bottom:0; max-width:640px; margin:0 auto; max-height:85vh; overflow:auto; background:var(--bg); border-radius:28px 28px 0 0; padding:12px 14px calc(18px + var(--sa-bottom)); box-shadow:0 -12px 40px rgba(0,0,0,.2) }
   .ask-top { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px } .ask-top b { font:700 17px var(--head) }
   @media (min-width: 861px) { .ask-sheet { bottom:24px; border-radius:28px } }
-  .pg-pop { position:fixed; z-index:45; min-width:190px; padding:6px; border-radius:16px; background:var(--card); border:1px solid var(--line); box-shadow:0 14px 36px rgba(0,0,0,.18); display:flex; flex-direction:column }
+  .pg-pop { position:fixed; z-index:70; min-width:190px; padding:6px; border-radius:16px; background:var(--card); border:1px solid var(--line); box-shadow:0 14px 36px rgba(0,0,0,.18); display:flex; flex-direction:column }
   .pg-pop button { min-height:44px; padding:0 14px; border:0; border-radius:10px; background:none; color:var(--ink); font:inherit; font-size:15px; text-align:left; cursor:pointer } .pg-pop button:hover { background:var(--card2) }
   /* Files */
   .fl-search { display:flex; align-items:center; gap:10px; min-height:52px; padding:0 16px; border-radius:var(--pg-r); background:var(--card); border:2px solid var(--mem-line); color:var(--mute) }
@@ -722,6 +722,108 @@
   #start { background:var(--food-bg); border-color:var(--food-line) }
   #stats.grid { grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; margin-bottom:0 }
   @media (min-width: 861px) { #stats.grid { grid-template-columns:repeat(6, minmax(0,1fr)) } }
+  /* File viewers (0.72): one window over everything; dark around photos, video and models, paper for reading */
+  .fv { position:fixed; inset:0; z-index:46; display:flex; flex-direction:column; background:#0e1016; color:#f3f5f8;
+        padding:var(--sa-top) var(--sa-right) var(--sa-bottom) var(--sa-left) }
+  .fv.hide { display:none } body.fv-on { overflow:hidden } body.fv-on .ask-fab { display:none }
+  .fv-top { display:flex; align-items:center; gap:8px; padding:10px 12px }
+  .fv .pg-ib { background:rgba(255,255,255,.1); border-color:transparent; color:#fff; font-weight:700; font-size:15px } .fv .pg-ib:hover { background:rgba(255,255,255,.18) }
+  .fv-top .pg-t b { font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .fv-top .pg-t small { font-size:12px; color:rgba(255,255,255,.72) }
+  .fv-tools { display:flex; gap:6px } .fv-tools:empty { display:none }
+  .fv-body { flex:1; min-height:0; position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center }
+  .fv-msg { text-align:center; padding:24px; line-height:1.6; color:rgba(255,255,255,.85) } .fv-msg .go { margin-top:12px; display:inline-flex; text-decoration:none }
+  .fv-ph { width:100%; height:100%; overflow:auto; display:flex; align-items:center; justify-content:center }
+  .fv-ph img { max-width:100%; max-height:100%; object-fit:contain; -webkit-user-select:none; user-select:none }
+  .fv-ph.zoom { display:block } .fv-ph.zoom img { max-width:none; max-height:none; width:240% }
+  .fv-media { width:100%; max-height:100%; background:#000 }
+  .fv-song { display:flex; flex-direction:column; align-items:center; gap:10px; width:min(440px, 90%); text-align:center }
+  .fv-song b { font:700 20px var(--head); margin-top:8px } .fv-song small { color:rgba(255,255,255,.7) } .fv-song audio { width:100%; margin-top:14px }
+  .fv-disc { width:180px; height:180px; border-radius:36px; background:var(--acc); color:#fff; display:grid; place-items:center }
+  .fv-pdf { position:absolute; inset:0; overflow:auto; background:#3d4048; padding:10px 8px 24px; overscroll-behavior:contain }
+  .fv-pg { margin:0 auto 10px; background:#fff; max-width:none; box-shadow:0 2px 10px rgba(0,0,0,.35) } .fv-pg canvas { display:block; width:100%; height:100% }
+  .fv-book { position:absolute; inset:0; background:var(--card) }
+  .fv[data-k="ebook"] .fv-body, .fv[data-k="text"] .fv-body { background:var(--card) }
+  .fv-text { position:absolute; inset:0; overflow:auto; margin:0; padding:16px; background:var(--card); color:var(--ink); font:13px/1.55 ui-monospace, Menlo, Consolas, monospace; white-space:pre-wrap; word-break:break-word }
+  .fv-3d { position:absolute; inset:0 } .fv-3d canvas { display:block; touch-action:none }
+  .fv-gc { display:flex; flex-direction:column; align-items:stretch; gap:12px; width:min(440px, 92%); max-height:100%; overflow:auto; padding:20px; border-radius:24px; background:var(--card); color:var(--ink) }
+  .fv-gc-pic { align-self:center; max-width:220px; width:60%; border-radius:16px; background:var(--card2) }
+  .fv-gc b { font:700 17px var(--head); word-break:break-word }
+  .fv-gc dl { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; margin:0; font-size:14px } .fv-gc dt { color:var(--mute) } .fv-gc dd { margin:0; font-weight:600 }
+  .fv-gc .go { justify-content:center; min-height:52px; border-radius:16px; font-size:16px }
+  .fv-nav { position:absolute; top:50%; z-index:2; width:46px; height:46px; margin-top:-23px; border:0; border-radius:50%; background:rgba(0,0,0,.5); color:#fff; display:grid; place-items:center; cursor:pointer }
+  .fv-nav.hide { display:none } .fv-prev { left:calc(10px + var(--sa-left)) } .fv-next { right:calc(10px + var(--sa-right)) }
+  .fv[data-k="ebook"] .fv-nav, .fv[data-k="pdf"] .fv-nav { background:rgba(0,0,0,.28) }
+  @media (max-width: 860px) { .fv[data-k="ebook"] .fv-nav, .fv[data-k="pdf"] .fv-nav { display:none } }
+  .fv-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px 12px; padding:12px 14px } .fv-bar:empty { display:none }
+  .fv-bar a.go, .fv-msg a.go { display:inline-flex; align-items:center; background:var(--acc); color:#fff; font-weight:700 }
+  .fv-bar .go { min-height:50px; padding:0 24px; border-radius:16px; font-size:16px; text-decoration:none; gap:8px }
+  .fv-hint { font-size:13px; color:rgba(255,255,255,.72) }
+  /* more viewers (0.72): paper for documents, sheets, mail, zips, invites and contacts */
+  .fv[data-k="word"] .fv-body, .fv[data-k="sheet"] .fv-body, .fv[data-k="slides"] .fv-body, .fv[data-k="markdown"] .fv-body, .fv[data-k="email"] .fv-body,
+  .fv[data-k="zip"] .fv-body, .fv[data-k="calendar"] .fv-body, .fv[data-k="contact"] .fv-body { background:var(--bg) }
+  .fv-doc { position:absolute; inset:0; overflow:auto; padding:18px 18px 40px; color:var(--ink); font-size:16px; line-height:1.6 }
+  .fv-doc > * { max-width:760px; margin-left:auto; margin-right:auto }
+  .fv-doc h2 { font:800 24px/1.25 var(--head); margin:18px auto 8px } .fv-doc h3 { font:700 19px var(--head); margin:16px auto 6px } .fv-doc h4, .fv-doc h5, .fv-doc h6 { font:700 16px var(--head); margin:14px auto 4px }
+  .fv-doc p { margin:0 auto 12px } .fv-doc ul, .fv-doc ol { padding-left:22px } .fv-doc a { color:var(--acc-ink) }
+  .fv-doc code { background:var(--card2); padding:1px 5px; border-radius:6px; font-size:14px } .fv-doc pre { background:var(--card2); padding:12px; border-radius:12px; overflow:auto }
+  .fv-doc blockquote { border-left:4px solid var(--line); margin:0 auto 12px; padding:2px 14px; color:var(--mute) }
+  .fv-tw { overflow:auto; margin-bottom:14px } .fv-tw table { border-collapse:collapse; font-size:14px; background:var(--card) }
+  .fv-tw td, .fv-tw th { border:1px solid var(--line); padding:6px 10px; text-align:left; vertical-align:top }
+  .fv-sheet { position:absolute; inset:0; display:flex; flex-direction:column } .fv-sheet .fv-tw { flex:1; margin:0 }
+  .fv-tabs { display:flex; gap:6px; padding:8px 10px; overflow-x:auto; background:var(--card); border-bottom:1px solid var(--line) }
+  .fv-tabs button { flex:none; min-height:36px; padding:0 14px; border-radius:18px; border:1px solid var(--line); background:var(--card); color:var(--ink); font:inherit; font-size:14px; cursor:pointer } .fv-tabs button.on { background:var(--acc); border-color:var(--acc); color:#fff }
+  .fv-grid { font-variant-numeric:tabular-nums; color:var(--ink) } .fv-grid th { position:sticky; top:0; background:var(--card2); color:var(--mute); font-weight:600; font-size:12px; text-align:center }
+  .fv-grid tbody th { position:sticky; left:0; top:auto } .fv-grid td { white-space:nowrap; max-width:320px; overflow:hidden; text-overflow:ellipsis } .fv-grid td.n { text-align:right }
+  .fv-slide { background:var(--card); border:1px solid var(--line); border-radius:20px; padding:16px 20px; margin-bottom:12px } .fv-slide small { color:var(--mute) } .fv-slide h2 { margin-top:4px }
+  .fv-notes { color:var(--mute); font-size:14px } .fv-notes b { color:var(--ink); margin-right:6px }
+  .fv-mail { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; font-size:14px } .fv-mail dt { color:var(--mute) } .fv-mail dd { margin:0; word-break:break-word }
+  .fv-mailbody { white-space:pre-wrap; word-break:break-word; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px 16px; margin-top:12px }
+  .fv-list { display:flex; flex-direction:column; gap:0; background:var(--card); border:1px solid var(--line); border-radius:18px; padding:2px 14px; margin:12px auto }
+  .fv-li { display:flex; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid var(--line) } .fv-li:last-child { border-bottom:0 }
+  .fv-li .fl-main { flex:1; min-width:0 } .fv-li .fl-main b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .fv-li .fl-main small { color:var(--mute); font-size:13px }
+  .fv-li .soft { flex:none; min-height:36px; padding:0 12px; border-radius:12px; font-size:13px; font-weight:600; text-decoration:none; display:inline-flex; align-items:center; color:var(--acc-ink) }
+  .fv-ev, .fv-card { background:var(--card); border:1px solid var(--line); border-radius:20px; padding:16px 18px; margin-bottom:12px }
+  .fv-ev h2, .fv-card h2 { margin:0 0 4px } .fv-when { font-weight:600 } .fv-ev .go { margin-top:8px; min-height:46px; border-radius:14px }
+  .fv-card { display:flex; gap:14px; align-items:flex-start } .fv-card p { margin:2px 0 }
+  .fv-av { flex:none; width:56px; height:56px; border-radius:50%; background:var(--mem-bg); color:var(--acc-ink); display:grid; place-items:center; font-weight:800; object-fit:cover }
+  .fv-dxf { position:absolute; inset:0; background:#fff; touch-action:none; cursor:grab } .fv-dxf svg { width:100%; height:100% }
+  .fv-dxf svg * { vector-effect:non-scaling-stroke; stroke-width:1.2px } .fv-dxf svg text { stroke:none }
+  .fv-map { position:absolute; inset:0 }
+  /* sketches (0.72): white paper, the tools in a floating bar at the bottom */
+  .sk { position:fixed; inset:0; z-index:60; display:flex; flex-direction:column; background:var(--bg) }
+  body.sk-on { overflow:hidden }
+  .sk-top { display:flex; align-items:center; gap:6px; padding:calc(8px + env(safe-area-inset-top)) 10px 8px; background:var(--card); border-bottom:1px solid var(--line) }
+  .sk-done { min-height:40px; padding:0 16px; border-radius:20px; border:0; background:var(--acc); color:#fff; font:inherit; font-weight:700; cursor:pointer }
+  .sk-done:disabled { opacity:.6 }
+  .sk-name { flex:1; min-width:0; display:flex; flex-direction:column; align-items:flex-start; background:none; border:0; color:var(--ink); font:inherit; cursor:pointer; padding:2px 6px; text-align:left }
+  .sk-name b { font-size:16px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .sk-name small { color:var(--mute); font-size:12px }
+  .sk .pg-ib:disabled { opacity:.35 }
+  .sk-c { position:relative; flex:1; overflow:hidden; background:#fff; touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none }
+  .sk-c canvas { position:absolute; inset:0; width:100%; height:100% } #sk_live { pointer-events:none }
+  .sk-toast { position:absolute; left:50%; top:14px; transform:translateX(-50%); max-width:calc(100% - 32px); padding:8px 14px; border-radius:16px; background:rgba(22,26,34,.86); color:#fff; font-size:14px; opacity:0; transition:opacity .25s; pointer-events:none; text-align:center }
+  .sk-toast.on { opacity:1 }
+  .sk-tools { position:absolute; left:50%; bottom:calc(14px + env(safe-area-inset-bottom)); transform:translateX(-50%); max-width:calc(100% - 20px); display:flex; align-items:center; gap:4px; padding:6px 8px;
+    background:var(--card); border:1px solid var(--line); border-radius:24px; box-shadow:0 6px 24px rgba(0,0,0,.18); overflow-x:auto; scrollbar-width:none }
+  .sk-tools::-webkit-scrollbar { display:none }
+  .sk-tool, .sk-sz, .sk-sw { flex:none; width:44px; height:44px; border-radius:50%; border:0; background:none; color:var(--mute); display:grid; place-items:center; cursor:pointer }
+  .sk-tool.on { background:var(--mem-bg, var(--card2)); color:var(--acc-ink) }
+  .sk-sz i { display:block; border-radius:50% } .sk-sz.on { background:var(--card2); box-shadow:inset 0 0 0 2px var(--line) }
+  .sk-sws { display:flex; gap:2px }
+  .sk-sw { width:36px; height:44px } .sk-sw::before { content:''; width:24px; height:24px; border-radius:50%; background:var(--c); box-shadow:inset 0 0 0 1px rgba(0,0,0,.15) }
+  .sk-sw.on::before { box-shadow:0 0 0 3px var(--card), 0 0 0 5px var(--c) }
+  .fl-win-sk { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; min-height:44px; margin-top:8px; border-radius:14px }
+  body:has(#fv:not(.hide)) .hm-bar { bottom:calc(92px + env(safe-area-inset-bottom)) } body.sk-on .hm-bar { top:calc(70px + env(safe-area-inset-top)); bottom:auto }
+  .sk-c.inv { background:#121418 }
+  .sk-set { position:absolute; top:calc(68px + env(safe-area-inset-top)); right:10px; z-index:2; width:min(330px, calc(100% - 20px)); padding:14px 16px; border-radius:20px; background:var(--card); color:var(--ink); border:1px solid var(--line); box-shadow:0 10px 32px rgba(0,0,0,.22); display:flex; flex-direction:column; gap:8px; font-size:14px }
+  .sk-set-h { display:flex; align-items:center; justify-content:space-between; font-size:16px } .sk-set-h .soft { min-height:36px; padding:0 14px; border-radius:12px }
+  .sk-set input[type=range] { width:100%; accent-color:var(--acc); min-height:32px }
+  .sk-meter { position:relative; height:10px; border-radius:5px; background:var(--card2); overflow:visible }
+  .sk-meter i { position:absolute; left:0; top:0; bottom:0; width:0; border-radius:5px; background:var(--acc); transition:width .05s } .sk-meter i.low { background:var(--mute) }
+  .sk-meter span { position:absolute; top:-4px; bottom:-4px; width:2px; margin-left:-1px; background:var(--bad) }
+  .sk-set small { color:var(--mute) } .sk-note { margin:0; color:var(--mute); font-size:13px; line-height:1.4 }
+  .sk-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:8px; border-top:1px solid var(--line) } .sk-row span { display:flex; flex-direction:column } .sk-row input { width:22px; height:22px; accent-color:var(--acc) }
+  .sk-sep { flex:none; width:1px; height:26px; background:var(--line); margin:0 4px }
+  @media (max-width:620px) { .sk-tools { flex-wrap:wrap; justify-content:center; border-radius:22px; width:max-content; overflow:visible } .sk-sws { width:100%; justify-content:center } .sk-tools .sk-sep:has(+ .sk-sws) { display:none } .sk-tool, .sk-sz { width:42px; height:42px } .sk-sw { height:38px } }
 </style>
 </head>
 <body>
@@ -730,6 +832,38 @@
 <button id="ask_fab" class="ask-fab hide" onclick="askOpen()" aria-label="Ask Home Mind" title="Ask"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
 <div id="ask_bg" class="fl-scrim hide" onclick="askClose()"></div>
 <div id="ask_sheet" class="ask-sheet hide" role="dialog" aria-modal="true" aria-labelledby="ask_t"><div class="ask-top"><b id="ask_t">Ask Home Mind</b><button class="pg-ib" onclick="askClose()" aria-label="Close" title="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="ask_slot"></div></div>
+<section id="fv" class="fv hide" role="dialog" aria-modal="true" aria-labelledby="fv_t">
+  <div class="fv-top"><button class="pg-ib" id="fv_close" onclick="fvClose()" aria-label="Close" title="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="pg-t"><b id="fv_t"></b><small id="fv_sub"></small></div><span class="fv-tools" id="fv_tools"></span><button class="pg-ib" id="fv_more" onclick="fvMore(this)" aria-label="More" aria-haspopup="menu" title="More"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button></div>
+  <div class="fv-body" id="fv_body"></div>
+  <button class="fv-nav fv-prev hide" id="fv_prev" onclick="fvStep(-1)" aria-label="Previous" title="Previous"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+  <button class="fv-nav fv-next hide" id="fv_next" onclick="fvStep(1)" aria-label="Next" title="Next"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+  <div class="fv-bar" id="fv_bar"></div>
+</section>
+<section id="sk" class="sk hide" role="dialog" aria-modal="true" aria-labelledby="sk_t">
+  <div class="sk-top">
+    <button class="sk-done" id="sk_done" onclick="skClose()">Done</button>
+    <button class="sk-name" onclick="skRename()" title="Rename"><b id="sk_t">New sketch</b><small id="sk_sub"></small></button>
+    <button class="pg-ib" id="sk_undo" onclick="skUndo(true)" aria-label="Undo" title="Undo (or tap with two fingers)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+    <button class="pg-ib" id="sk_redo" onclick="skUndo(false)" aria-label="Redo" title="Redo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
+    <button class="pg-ib" id="sk_more" onclick="skMore(this)" aria-label="More" aria-haspopup="menu" title="More"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+  </div>
+  <div class="sk-c" id="sk_c"><canvas id="sk_base"></canvas><canvas id="sk_live"></canvas><div class="sk-toast" id="sk_toast" aria-live="polite"></div></div>
+    <div class="sk-set hide" id="sk_set" role="dialog" aria-label="Pencil and colours">
+      <div class="sk-set-h"><b>Pencil and colours</b><button class="soft" onclick="skSetClose()">Done</button></div>
+      <label for="sk_lift">Lift when pressing lighter than <b id="sk_lift_v">Off</b></label>
+      <input type="range" id="sk_lift" aria-label="Lift when pressing lighter than" min="0" max="60" step="1" value="0" oninput="skLiftSet(this.value)">
+      <div class="sk-meter" aria-hidden="true"><i id="sk_pbar"></i><span id="sk_pmark" class="hide"></span></div>
+      <small id="sk_pv">Draw on the page with the Pencil to see how hard you press.</small>
+      <p class="sk-note">A light touch below the line won't draw, so resting the Pencil doesn't leave marks. The Pencil only; a finger has no pressure on an iPad.</p>
+      <label class="sk-row" for="sk_inv"><span>Invert colours<small>Dark paper, light ink; saved that way</small></span><input type="checkbox" id="sk_inv" onchange="skInvert(this.checked)"></label>
+    </div>
+  <div class="sk-tools" id="sk_tools" role="toolbar" aria-label="Drawing tools">
+    <button class="sk-tool" data-tool="pen" onclick="skPick('tool', 'pen')" aria-label="Pen" title="Pen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg></button>
+    <button class="sk-tool" data-tool="hl" onclick="skPick('tool', 'hl')" aria-label="Highlighter" title="Highlighter"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l-6 6v3h9l3-3"/><path d="M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg></button>
+    <button class="sk-tool" data-tool="eraser" onclick="skPick('tool', 'eraser')" aria-label="Eraser" title="Eraser (takes off whole strokes)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20H7L3 16a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l6 6a1 1 0 0 1 0 1.4L12 20"/><path d="M6 11l7 7"/></svg></button>
+    <span class="sk-sep"></span><button class="sk-sz" data-sz="0" onclick="skPick('sz', 0)" aria-label="Thin" title="Thin"><i style="width:5px;height:5px"></i></button><button class="sk-sz" data-sz="1" onclick="skPick('sz', 1)" aria-label="Medium" title="Medium"><i style="width:9px;height:9px"></i></button><button class="sk-sz" data-sz="2" onclick="skPick('sz', 2)" aria-label="Thick" title="Thick"><i style="width:14px;height:14px"></i></button><span class="sk-sep"></span><span class="sk-sws"><button class="sk-sw" data-c="#1b1f27" style="--c:#1b1f27" onclick="skPick('c', this.dataset.c)" aria-label="Black" title="Black"></button><button class="sk-sw" data-c="#2f63cc" style="--c:#2f63cc" onclick="skPick('c', this.dataset.c)" aria-label="Blue" title="Blue"></button><button class="sk-sw" data-c="#d62b26" style="--c:#d62b26" onclick="skPick('c', this.dataset.c)" aria-label="Red" title="Red"></button><button class="sk-sw" data-c="#1f9d55" style="--c:#1f9d55" onclick="skPick('c', this.dataset.c)" aria-label="Green" title="Green"></button><button class="sk-sw" data-c="#e8890c" style="--c:#e8890c" onclick="skPick('c', this.dataset.c)" aria-label="Orange" title="Orange"></button><button class="sk-sw" data-c="#8a3ffc" style="--c:#8a3ffc" onclick="skPick('c', this.dataset.c)" aria-label="Purple" title="Purple"></button><button class="sk-sw" data-c="#8a94a6" style="--c:#8a94a6" onclick="skPick('c', this.dataset.c)" aria-label="Grey" title="Grey"></button><button class="sk-sw" data-c="#ffd84d" style="--c:#ffd84d" onclick="skPick('c', this.dataset.c)" aria-label="Yellow" title="Yellow"></button></span>
+  </div>
+</section>
 <div class="app">
 <nav id="nav" aria-label="Sections">
   <div class="brand"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:var(--acc-ink)"><path d="M3 11l9-7 9 7M5 10v10h14V10M9 15a3 3 0 0 1 6 0"/></svg>Home Mind</div>
@@ -1629,7 +1763,7 @@
       <button class="pg-ib" onclick="flWinClose()" aria-label="Close" title="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
     <div class="fl-win-b" id="fl_win_b"></div>
-    <button class="fl-drop fl-win-add" id="fl_win_add" onclick="flPick()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><span>Add files to this folder</span></button>
+    <button class="fl-drop fl-win-add" id="fl_win_add" onclick="flPick()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><span>Add files to this folder</span></button><button class="soft fl-win-sk" id="fl_win_sk" onclick="skOpen()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg><span>New sketch here</span></button>
   </section>
   <div class="fl-scrim hide" id="fl_sheet_bg" onclick="flSheetClose()"></div>
   <section class="fl-sheet hide" id="fl_sheet" role="dialog" aria-modal="true" aria-labelledby="fl_sh_t"></section>
@@ -5255,6 +5389,7 @@ async function flWin(kind) {
   const box = $('#fl_win_b'), done = fresh('flwin');
   $('#fl_win').classList.remove('hide'); $('#fl_scrim').classList.remove('hide');
   $('#fl_win_add').classList.toggle('hide', FL.win !== 'folder');
+  $('#fl_win_sk').classList.toggle('hide', FL.win !== 'folder');
   $('#fl_win_i').classList.toggle('hide', FL.win !== 'folder');
   $('#fl_win_t').textContent = FL.win === 'trash' ? 'Trash' : FL.win === 'search' ? `“${FL.q}”` : FL.folder.split('/').pop();
   flCrumb();
@@ -5472,7 +5607,8 @@ function flSheet(id) {
   const f = FL.files[+id]; if (!f) return;
   const box = $('#fl_sheet');
   box.innerHTML = `<div class="fl-grab" aria-hidden="true"></div><div class="fl-sh-top">${flIcon(f)}<div class="fl-main"><b id="fl_sh_t">${esc(f.name)}</b><small>${esc(f.size_text || '')} · ${esc(flWhen(f))}${f.folder ? ' · ' + esc(f.folder) : ''}</small></div></div>`
-    + `<a class="go fl-open" href="api/files/${+f.id}/raw" target="_blank" rel="noopener" onclick="flSheetClose()">Open</a>`
+    + (fvKind(f.name) ? `<button class="go fl-open" onclick="flSheetClose(); fvOpen(${+f.id})">${FV_VERB[fvKind(f.name)]}</button>`
+      : `<a class="go fl-open" href="api/files/${+f.id}/raw" target="_blank" rel="noopener" onclick="flSheetClose()">Open</a>`)
     + `<div class="fl-acts"><a class="fl-act" href="api/files/${+f.id}/raw?download=1" onclick="return flDownload(event, ${+f.id})"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Download</a>`
     + `<button class="fl-act" onclick="flSend(${+f.id}, this)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>To phone</button>`
     + `<button class="fl-act" onclick="flEdit(${+f.id})"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>Rename / move</button></div>`;
@@ -5484,7 +5620,7 @@ function flSheetClose() { $('#fl_sheet').classList.add('hide'); $('#fl_sheet_bg'
 function flRowKey(e, id) {
   if (e.target !== e.currentTarget) return;
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); const f = FL.files[+id]; flDel(id, f && f.name); }
-  if (e.key === 'Enter') flSheet(id);
+  if (e.key === 'Enter') { const f = FL.files[+id]; if (f && fvKind(f.name)) fvOpen(id); else flSheet(id); }
 }
 // Dragging a file: a mouse drags after a small move, a finger after a short press. While it moves, the Trash zone
 // shows at the bottom and folders light up; letting go over one moves the file there.
@@ -5564,7 +5700,7 @@ function flRowKey(e, id) {
   pg.addEventListener('dragleave', e => { if (e.target === pg || e.target === d) d.classList.remove('on'); });
   pg.addEventListener('drop', e => { if (!e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); d.classList.remove('on'); flUpload(e.dataTransfer.files); });
 })();
-const FL_MENU = [['Trash', 'flTrash()'], ['New folder', 'flMkdir()'], ['Add files', 'flPick()']];
+const FL_MENU = [['New sketch', () => skOpen()], ['Add files', () => flPick()], ['New folder', () => flMkdir()], ['Trash', () => flTrash()]];
 async function flOpenFolder(id) {
   const r = await api('api/files/' + (+id)); FL.folder = (r && r.folder) || ''; FL.open = +id; go('files');
 }
@@ -5572,7 +5708,1034 @@ async function flOpenId(id) {
   const r = await api('api/files/' + (+id));
   if (r.error) { go('files'); return; }
   FL.folder = r.folder || ''; FL.open = r.id; FL.pick = {id: r.id, name: r.name, at: Date.now() / 1000, picked: true}; go('files');
+  FL.files[+r.id] = r; if (fvKind(r.name)) fvOpen(r.id);
 }
+// ---- File viewers (0.72): a file opens here instead of in a new browser tab. Photos (swipe or arrows to the next
+// one, double-tap to zoom), video and music (music plays on to the next song in the folder, with the phone's
+// lock-screen controls), PDFs (PDF.js, every page, zoom, back to the page you were on), ebooks (EPUB with epub.js,
+// pages, contents, text size, your place kept), text files, 3D models (a preview you can turn, and Print opens the
+// plate to slice and send) and G-code (its picture, time and filament from the slicer's notes, and Send to printer,
+// which puts it on the printer without starting it). The libraries load only when a file needs them. ----
+const FV_KINDS = [['photo', /\.(jpe?g|png|gif|webp|bmp|svg|heic|heif|avif)$/i], ['video', /\.(mp4|m4v|mov|webm|ogv|mkv)$/i],
+  ['audio', /\.(mp3|m4a|m4b|aac|wav|flac|ogg|oga|opus)$/i], ['pdf', /\.pdf$/i], ['ebook', /\.epub$/i],
+  ['model', /\.(stl|3mf|obj)$/i], ['gcode', /\.(gcode|gco)$/i], ['word', /\.docx$/i], ['sheet', /\.xlsx$/i], ['slides', /\.pptx$/i],
+  ['markdown', /\.(md|markdown)$/i], ['email', /\.eml$/i], ['zip', /\.zip$/i], ['calendar', /\.ics$/i], ['contact', /\.vcf$/i],
+  ['comic', /\.cbz$/i], ['cad', /\.(step|stp)$/i], ['drawing', /\.dxf$/i], ['map', /\.(gpx|kml|kmz)$/i],
+  ['text', /\.(txt|csv|tsv|json|log|ya?ml|ini|conf)$/i]];
+const fvKind = n => (FV_KINDS.find(k => k[1].test(n || '')) || [''])[0];
+const FV_VERB = {photo: 'View', video: 'Play', audio: 'Play', pdf: 'Read', ebook: 'Read', text: 'Read', model: 'View in 3D', gcode: 'Send to printer…',
+  word: 'Read', sheet: 'View', slides: 'View', markdown: 'Read', email: 'Read', zip: 'Look inside', calendar: 'View', contact: 'View',
+  comic: 'Read', cad: 'View in 3D', drawing: 'View', map: 'Show on a map'};
+const FV = {f: null, list: [], i: 0, kind: '', tidy: [], zoom: 1, font: 100};
+const fvRaw = f => `api/files/${+f.id}/raw`;
+const fvPos = (f, v) => { const k = 'hm_fv_' + (+f.id); try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; };
+const FV_LOADED = {};
+function fvScript(src) {
+  if (!FV_LOADED[src]) FV_LOADED[src] = new Promise((ok, bad) => {
+    const s = document.createElement('script'); s.src = src; s.onload = ok;
+    s.onerror = () => { FV_LOADED[src] = null; bad(new Error('the viewer could not load (' + src + ')')); };
+    document.head.append(s);
+  });
+  return FV_LOADED[src];
+}
+async function fvOpen(id) {
+  let f = FL.files[+id];
+  if (!f) { const r = await api('api/files/' + (+id)); if (!r || r.error) return; f = FL.files[+r.id] = r; }
+  const kind = fvKind(f.name);
+  if (!kind) { try { window.open(fvRaw(f), '_blank'); } catch (e) {} return; }
+  // next and previous: the files of the same kind in the list it was opened from (the window, else Recent files)
+  const box = $('#fl_win') && !$('#fl_win').classList.contains('hide') ? '#fl_win_b' : '#fl_list';
+  const ids = [...document.querySelectorAll(box + ' .fl-row[data-id]')].map(r => +r.dataset.id)
+    .filter(i => FL.files[i] && fvKind(FL.files[i].name) === kind);
+  FV.list = ids.includes(+f.id) ? ids : [+f.id];
+  FV.i = FV.list.indexOf(+f.id);
+  $('#fv').classList.remove('hide'); document.body.classList.add('fv-on');
+  fvShow();
+  const c = $('#fv_close'); if (c && c.focus) c.focus();
+}
+function fvTidy() { FV.tidy.splice(0).forEach(fn => { try { fn(); } catch (e) {} }); }
+function fvClose() {
+  fvTidy();
+  $('#fv').classList.add('hide'); document.body.classList.remove('fv-on');
+  $('#fv_body').innerHTML = ''; $('#fv_bar').innerHTML = ''; $('#fv_tools').innerHTML = '';
+}
+function fvStep(d) {
+  if (FV.kind === 'pdf') return fvPdfStep(d);
+  if (FV.kind === 'ebook') return FV.rend && (d < 0 ? FV.rend.prev() : FV.rend.next());
+  if (FV.kind === 'comic') return fvComicPage(d);
+  if (FV.list.length < 2) return;
+  FV.i = (FV.i + d + FV.list.length) % FV.list.length; fvShow();
+}
+function fvMsg(html) { $('#fv_body').innerHTML = `<div class="fv-msg">${html}</div>`; }
+function fvShow() {
+  fvTidy();
+  const f = FL.files[FV.list[FV.i]]; FV.f = f;
+  const kind = FV.kind = fvKind(f.name);
+  $('#fv').dataset.k = kind;
+  $('#fv_t').textContent = f.name;
+  $('#fv_sub').textContent = [f.size_text, FV.list.length > 1 ? `${FV.i + 1} of ${FV.list.length}` : ''].filter(Boolean).join(' · ');
+  const many = FV.list.length > 1 && ['photo', 'video', 'audio'].includes(kind), pages = ['pdf', 'ebook', 'comic'].includes(kind);
+  $('#fv_prev').classList.toggle('hide', !(many || pages));
+  $('#fv_next').classList.toggle('hide', !(many || pages));
+  $('#fv_tools').innerHTML = ''; $('#fv_bar').innerHTML = '';
+  ({photo: fvPhoto, video: fvVideo, audio: fvAudio, pdf: fvPdf, ebook: fvBook, text: fvText, model: fvModel, gcode: fvGcode,
+    word: fvOffice, sheet: fvOffice, slides: fvOffice, markdown: fvMd, email: fvEmail, zip: fvZip, calendar: fvIcs, contact: fvVcf,
+    comic: fvComic, cad: fvStepModel, drawing: fvDxf, map: fvMap}[kind])(f)
+    .catch(e => fvMsg(`Couldn't open it here: ${esc(e.message || String(e))}<br><a class="go" href="${fvRaw(f)}?download=1">Download</a>`));
+}
+// swipes on the viewer: left and right step (photos, PDF pages, ebook pages)
+function fvSwipe(el, onTap) {
+  let x0 = null, y0 = 0, t0 = 0;
+  const s = e => { if (e.touches && e.touches.length > 1) { x0 = null; return; } const t = e.touches ? e.touches[0] : e; x0 = t.clientX; y0 = t.clientY; t0 = Date.now(); };
+  const end = e => {
+    if (x0 == null) return; const t = e.changedTouches ? e.changedTouches[0] : e;
+    const dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) fvStep(dx < 0 ? 1 : -1);
+    else if (onTap && Math.abs(dx) < 10 && Math.abs(dy) < 10 && Date.now() - t0 < 300) onTap(t);
+  };
+  el.addEventListener('touchstart', s, {passive: true}); el.addEventListener('touchend', end);
+}
+async function fvPhoto(f) {
+  $('#fv_body').innerHTML = `<div class="fv-ph" id="fv_ph"><img src="${fvRaw(f)}" alt="${esc(f.name)}"></div>`;
+  const ph = $('#fv_ph'); let last = 0;
+  const zoom = () => ph.classList.toggle('zoom');
+  ph.addEventListener('dblclick', zoom);
+  fvSwipe(ph, () => { if (Date.now() - last < 300) zoom(); last = Date.now(); });
+  ph.querySelector('img').onerror = () => fvMsg(`This picture's format doesn't show in this browser.<br><a class="go" href="${fvRaw(f)}?download=1">Download</a>`);
+  if (/\.svg$/i.test(f.name)) fetch(fvRaw(f)).then(r => r.ok ? r.text() : '').then(t => {
+    if (FV.f !== f || !/id="hm-sketch"/.test(t.slice(0, 65536))) return;
+    const w = (/<desc id="hm-words">([\s\S]*?)<\/desc>/.exec(t) || [])[1];
+    const said = w ? new DOMParser().parseFromString(w, 'text/html').body.textContent.trim().replace(/\s+/g, ' ') : '';
+    $('#fv_bar').innerHTML = `<button class="go" onclick="skOpen(FL.files[${+f.id}] || FV.f)">${'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>'}Draw on it</button>`
+      + (said ? `<span class="fv-hint">Reads: “${esc(said.length > 90 ? said.slice(0, 88) + '…' : said)}”</span>` : '');
+  });
+}
+async function fvVideo(f) {
+  $('#fv_body').innerHTML = `<video class="fv-media" id="fv_v" src="${fvRaw(f)}" controls playsinline autoplay preload="metadata"></video>`;
+  const v = $('#fv_v');
+  v.onerror = () => fvMsg(`This video's format doesn't play in this browser (MP4 and MOV play everywhere).<br><a class="go" href="${fvRaw(f)}?download=1">Download</a>`);
+  FV.tidy.push(() => { v.pause(); v.removeAttribute('src'); v.load(); });
+}
+async function fvAudio(f) {
+  $('#fv_body').innerHTML = `<div class="fv-song"><div class="fv-disc"><svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>`
+    + `<b>${esc(f.name.replace(/\.[^.]+$/, ''))}</b><small>${esc(f.folder || 'Files')}</small><audio id="fv_a" src="${fvRaw(f)}" controls autoplay preload="metadata"></audio></div>`;
+  const a = $('#fv_a'), book = /\.m4b$/i.test(f.name);
+  a.onloadedmetadata = () => {
+    if (!(book || a.duration > 1200)) return;            // an audiobook, or anything over 20 minutes
+    FV.long = true;
+    const at = +fvPos(f) || 0; if (at > 5 && at < a.duration - 10) a.currentTime = at;
+    a.playbackRate = +(localStorage.getItem('hm_fv_rate') || 1) || 1;
+    $('#fv_tools').innerHTML = `<button class="pg-ib" onclick="fvSkip(-30)" aria-label="Back 30 seconds" title="Back 30 seconds">−30</button><button class="pg-ib" onclick="fvSkip(30)" aria-label="Forward 30 seconds" title="Forward 30 seconds">+30</button><button class="pg-ib" id="fv_rate" onclick="fvRate()" aria-label="Speed" title="Speed">${a.playbackRate}×</button>`;
+    if (at > 5) $('#fv_sub').textContent = `Picking up at ${Math.floor(at / 60)}:${String(Math.floor(at % 60)).padStart(2, '0')}`;
+  };
+  let saved = 0;
+  a.ontimeupdate = () => { if (FV.long && Math.abs(a.currentTime - saved) > 5) { saved = a.currentTime; fvPos(f, Math.floor(saved)); } };
+  FV.tidy.push(() => { FV.long = false; });
+  if ('mediaSession' in navigator) try { navigator.mediaSession.setActionHandler('seekbackward', () => fvSkip(-30)); navigator.mediaSession.setActionHandler('seekforward', () => fvSkip(30)); } catch (e) {}
+  a.onended = () => { if (FV.long) { fvPos(f, 0); return; } if (FV.list.length > 1 && FV.i < FV.list.length - 1) fvStep(1); };
+  a.onerror = () => fvMsg(`This song's format doesn't play in this browser.<br><a class="go" href="${fvRaw(f)}?download=1">Download</a>`);
+  if ('mediaSession' in navigator && window.MediaMetadata) try {
+    navigator.mediaSession.metadata = new MediaMetadata({title: f.name.replace(/\.[^.]+$/, ''), album: f.folder || 'Home Mind'});
+    navigator.mediaSession.setActionHandler('previoustrack', FV.list.length > 1 ? () => fvStep(-1) : null);
+    navigator.mediaSession.setActionHandler('nexttrack', FV.list.length > 1 ? () => fvStep(1) : null);
+  } catch (e) {}
+  FV.tidy.push(() => { a.pause(); a.removeAttribute('src'); a.load(); });
+}
+async function fvText(f) {
+  const r = await fetch(fvRaw(f)); if (!r.ok) throw new Error('the file did not load');
+  let t = await r.text(); const cut = t.length > 2000000; if (cut) t = t.slice(0, 2000000);
+  $('#fv_body').innerHTML = `<pre class="fv-text">${esc(t)}${cut ? '\n\n… (the rest is in the download)' : ''}</pre>`;
+}
+// PDF: every page in a column, drawn as it scrolls into view, at the screen's sharpness; − and + zoom
+async function fvPdf(f) {
+  fvMsg('Opening…');
+  const pdfjs = await import('./vendor/pdf.min.js');
+  pdfjs.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+  const task = pdfjs.getDocument({url: fvRaw(f), isEvalSupported: false, enableXfa: false});
+  FV.tidy.push(() => task.destroy());
+  const doc = await task.promise;
+  if (FV.f !== f) return;
+  const p1 = await doc.getPage(1), vp1 = p1.getViewport({scale: 1});
+  $('#fv_body').innerHTML = `<div class="fv-pdf" id="fv_pdf">${Array.from({length: doc.numPages}, (_, i) => `<div class="fv-pg" data-n="${i + 1}" style="aspect-ratio:${vp1.width} / ${vp1.height}"></div>`).join('')}</div>`;
+  $('#fv_tools').innerHTML = `<button class="pg-ib" onclick="fvPdfZoom(-1)" aria-label="Smaller" title="Smaller">−</button><button class="pg-ib" onclick="fvPdfZoom(1)" aria-label="Bigger" title="Bigger">+</button>`;
+  const box = $('#fv_pdf'); FV.zoom = 1;
+  const drawn = new Map();
+  const width = () => Math.min(box.clientWidth - 16, 900) * FV.zoom;
+  const draw = async el => {
+    const n = +el.dataset.n, w = Math.round(width());
+    if (drawn.get(n) === w) return; drawn.set(n, w);
+    const page = await doc.getPage(n), vp0 = page.getViewport({scale: 1});
+    const dpr = Math.min(window.devicePixelRatio || 1, 3), vp = page.getViewport({scale: (w / vp0.width) * dpr});
+    const c = document.createElement('canvas'); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+    el.style.aspectRatio = `${vp0.width} / ${vp0.height}`;
+    await page.render({canvasContext: c.getContext('2d'), viewport: vp}).promise;
+    if (drawn.get(n) === w) { el.innerHTML = ''; el.append(c); }
+  };
+  FV.pdf = {doc, box, draw, drawn, sizes: () => box.querySelectorAll('.fv-pg').forEach(el => { el.style.width = width() + 'px'; })};
+  FV.pdf.sizes();
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) draw(e.target); }), {root: box, rootMargin: '600px 0px'});
+  box.querySelectorAll('.fv-pg').forEach(el => io.observe(el));
+  const where = () => {
+    const mid = box.scrollTop + box.clientHeight / 3;
+    const pg = [...box.querySelectorAll('.fv-pg')].find(el => el.offsetTop + el.offsetHeight > mid);
+    const n = pg ? +pg.dataset.n : 1; FV.page = n;
+    $('#fv_sub').textContent = `Page ${n} of ${doc.numPages}`; fvPos(f, n);
+  };
+  let tick = 0; box.addEventListener('scroll', () => { cancelAnimationFrame(tick); tick = requestAnimationFrame(where); });
+  FV.tidy.push(() => { io.disconnect(); FV.pdf = null; });
+  const back = +fvPos(f) || 1;
+  if (back > 1) { const el = box.querySelector(`.fv-pg[data-n="${back}"]`); if (el) box.scrollTop = el.offsetTop - 8; }
+  where();
+}
+function fvPdfStep(d) {
+  const P = FV.pdf; if (!P) return;
+  const el = P.box.querySelector(`.fv-pg[data-n="${Math.max(1, Math.min(P.doc.numPages, (FV.page || 1) + d))}"]`);
+  if (el) P.box.scrollTo({top: el.offsetTop - 8, behavior: 'smooth'});
+}
+function fvPdfZoom(d) {
+  const P = FV.pdf; if (!P) return;
+  const keep = FV.page || 1;
+  FV.zoom = Math.max(0.5, Math.min(3, FV.zoom * (d > 0 ? 1.25 : 0.8)));
+  P.sizes(); P.drawn.clear();
+  P.box.querySelectorAll('.fv-pg').forEach(el => { const r = el.getBoundingClientRect(); if (r.bottom > -600 && r.top < innerHeight + 600) P.draw(el); });
+  const el = P.box.querySelector(`.fv-pg[data-n="${keep}"]`); if (el) P.box.scrollTop = el.offsetTop - 8;
+}
+// EPUB: pages you turn (tap the left or right side, swipe, or the arrows), the contents, text size, your place kept
+async function fvBook(f) {
+  fvMsg('Opening…');
+  await fvScript('vendor/jszip.min.js'); await fvScript('vendor/epub.min.js');
+  const r = await fetch(fvRaw(f)); if (!r.ok) throw new Error('the book did not load');
+  const buf = await r.arrayBuffer();
+  if (FV.f !== f) return;
+  $('#fv_body').innerHTML = '<div class="fv-book" id="fv_book"></div>';
+  const book = ePub(buf), el = $('#fv_book');
+  const rend = FV.rend = book.renderTo(el, {width: '100%', height: '100%', flow: 'paginated', spread: 'none', allowScriptedContent: false});
+  const css = getComputedStyle(document.body), ink = css.getPropertyValue('--ink').trim() || '#16181b', paper = css.getPropertyValue('--card').trim() || '#fff';
+  rend.themes.default({body: {color: ink + ' !important', background: paper + ' !important', 'font-family': 'Georgia, "Iowan Old Style", serif !important', 'line-height': '1.6 !important', padding: '0 8px !important'}, a: {color: 'inherit !important'}});
+  FV.font = +(localStorage.getItem('hm_fv_font') || 100) || 100; rend.themes.fontSize(FV.font + '%');
+  rend.on('relocated', loc => {
+    fvPos(f, loc.start.cfi);
+    const pct = book.locations.length() ? Math.round(book.locations.percentageFromCfi(loc.start.cfi) * 100) + '%' : '';
+    const ch = (book.navigation && book.navigation.get && loc.start.href && book.navigation.get(loc.start.href)) || null;
+    $('#fv_sub').textContent = [ch && ch.label && ch.label.trim(), pct].filter(Boolean).join(' · ') || f.size_text || '';
+  });
+  rend.on('keyup', e => { if (e.key === 'ArrowLeft') rend.prev(); if (e.key === 'ArrowRight') rend.next(); });
+  let tx = null;
+  rend.on('touchstart', e => { tx = e.changedTouches[0].screenX; });
+  rend.on('touchend', e => { if (tx == null) return; const dx = e.changedTouches[0].screenX - tx; tx = null; if (Math.abs(dx) > 50) dx < 0 ? rend.next() : rend.prev(); });
+  rend.on('click', e => { const w = el.clientWidth, x = e.clientX % w; if (x < w * 0.3) rend.prev(); else if (x > w * 0.7) rend.next(); });
+  $('#fv_tools').innerHTML = `<button class="pg-ib" onclick="fvFont(-1)" aria-label="Smaller text" title="Smaller text">A−</button><button class="pg-ib" onclick="fvFont(1)" aria-label="Bigger text" title="Bigger text">A+</button><button class="pg-ib" id="fv_toc" onclick="fvToc(this)" aria-label="Contents" title="Contents"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button>`;
+  FV.book = book;
+  FV.tidy.push(() => { try { book.destroy(); } catch (e) {} FV.book = FV.rend = null; });
+  await rend.display(fvPos(f) || undefined);
+  book.ready.then(() => book.locations.generate(1600)).then(() => { if (FV.rend === rend && rend.currentLocation()) rend.emit('relocated', rend.currentLocation()); }).catch(() => {});
+}
+function fvFont(d) {
+  if (!FV.rend) return;
+  FV.font = Math.max(70, Math.min(200, FV.font + d * 10));
+  try { localStorage.setItem('hm_fv_font', FV.font); } catch (e) {}
+  FV.rend.themes.fontSize(FV.font + '%');
+}
+function fvToc(btn) {
+  const toc = (FV.book && FV.book.navigation && FV.book.navigation.toc) || [];
+  const flat = []; const walk = (xs, d) => xs.forEach(x => { flat.push([('  '.repeat(d)) + (x.label || '').trim(), () => FV.rend.display(x.href)]); walk(x.subitems || [], d + 1); });
+  walk(toc, 0);
+  pgMenu(btn, flat.length ? flat.slice(0, 120) : [['No contents in this book', () => {}]]);
+}
+// 3D models: a preview to turn and zoom; Print opens the plate (3D Print) with the model on it, to slice and send
+async function fvModel(f) {
+  fvMsg('Opening…');
+  const T = await import('./vendor/three.bundle.js');
+  const r = await fetch(fvRaw(f)); if (!r.ok) throw new Error('the model did not load');
+  const buf = await r.arrayBuffer();
+  if (FV.f !== f) return;
+  const ext = flExt(f.name).toLowerCase();
+  let obj;
+  if (ext === 'stl') { const g = new T.STLLoader().parse(buf); g.deleteAttribute('normal'); g.computeVertexNormals(); obj = new T.Mesh(g); }   // some STLs carry zero normals
+  else if (ext === 'obj') obj = new T.OBJLoader().parse(new TextDecoder().decode(buf));
+  else obj = new T.ThreeMFLoader().parse(buf);
+  await fv3d(f, T, obj, ext !== 'obj');
+  $('#fv_bar').innerHTML = `<a class="go" href="plate?file=${+f.id}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z"/></svg>Print</a><span class="fv-hint">Opens the plate to slice it and send it to the printer</span>`;
+}
+function fvSkip(d) { const a = $('#fv_a'); if (a) a.currentTime = Math.max(0, Math.min(a.duration || 1e9, a.currentTime + d)); }
+function fvRate() {
+  const a = $('#fv_a'); if (!a) return;
+  const rates = [1, 1.25, 1.5, 1.75, 2, 0.75], next = rates[(rates.indexOf(a.playbackRate) + 1) % rates.length];
+  a.playbackRate = next; $('#fv_rate').textContent = next + '×';
+  try { localStorage.setItem('hm_fv_rate', next); } catch (e) {}
+}
+// G-code: what the slicer wrote at the top (its picture, time, filament), and Send to printer
+async function fvGcode(f) {
+  const r = await fetch(fvRaw(f), {headers: {Range: 'bytes=0-1500000'}}); if (!r.ok) throw new Error('the file did not load');
+  const t = await r.text();
+  const pick = re => { const m = re.exec(t); return m ? m[1].trim() : ''; };
+  const time = pick(/;\s*(?:estimated printing time(?: \(normal mode\))?|total estimated time|estimated_print_time)\s*[=:]\s*([^\n]+)/i);
+  const fil = pick(/;\s*(?:total filament used \[g\]|filament used \[g\]|total filament weight \[g\])\s*[=:]\s*([^\n]+)/i);
+  const layers = pick(/;\s*(?:total layer number|total layers count|layer_count)\s*[=:]\s*([^\n]+)/i);
+  const mat = pick(/;\s*filament_type\s*=\s*([^\n]+)/i);
+  let pic = '';
+  const th = [...t.matchAll(/; thumbnail(?:_png)? begin (\d+)x(\d+) \d+\n([\s\S]*?); thumbnail(?:_png)? end/g)].sort((a, b) => b[1] * b[2] - a[1] * a[2])[0];
+  if (th) pic = `<img class="fv-gc-pic" alt="" src="data:image/png;base64,${th[3].replace(/[;\s]/g, '')}">`;
+  const rows = [['Print time', time], ['Filament', fil && fil + ' g'], ['Material', mat], ['Layers', layers]].filter(x => x[1]);
+  $('#fv_body').innerHTML = `<div class="fv-gc">${pic}<b>${esc(f.name)}</b>`
+    + (rows.length ? `<dl>${rows.map(x => `<dt>${esc(x[0])}</dt><dd>${esc(x[1])}</dd>`).join('')}</dl>` : '<small class="mute">The slicer left no notes on time or filament in this file.</small>')
+    + `<button class="go" id="fv_send" onclick="fvSendPrinter(${+f.id})">Send to printer</button><small class="mute" id="fv_send_out">It waits on the printer: start it from House › 3D Print, which checks the filament first.</small></div>`;
+}
+async function fvSendPrinter(id) {
+  const b = $('#fv_send'), out = $('#fv_send_out');
+  b.disabled = true; b.textContent = 'Sending…';
+  const r = await api('api/print/files/send', {id: +id});
+  b.disabled = false;
+  if (r.error) { b.textContent = 'Send to printer'; out.textContent = r.error.charAt(0).toUpperCase() + r.error.slice(1) + '.'; return; }
+  b.textContent = 'Sent ✓'; out.textContent = `It's on the printer as ${r.sent}. Start it from House › 3D Print.`;
+}
+function fvMore(btn) {
+  const f = FV.f; if (!f) return;
+  pgMenu(btn, [['Download', () => { location.href = fvRaw(f) + '?download=1'; }],
+    ['Open in a browser tab', () => { try { window.open(fvRaw(f), '_blank'); } catch (e) {} }],
+    ['Send to my phone', async () => { const r = await api(`api/files/${+f.id}/send`, {}); hmBar(`<span style="flex:1">${esc(r.error || (r.sent ? 'Sent to your phone.' : r.answer || 'Not sent.'))}</span><a onclick="hmBar('')">OK</a>`); }],
+    ['Rename / move', () => { fvClose(); flEdit(f.id); }]]);
+}
+// ---- More viewers (0.72): Word, Excel and PowerPoint (read on the server into text and tables), Markdown, saved
+// emails with their attachments, zips, calendar invites (Add to my calendar), contact cards, audiobooks (your place
+// kept, 30-second skips, speed), comics (CBZ), STEP models (OpenCascade in the browser; Print makes an STL copy for
+// the plate), DXF drawings, and GPX/KML routes on a map. ----
+const fvDate = iso => {
+  if (!iso) return '';
+  if (/^\d{4}-\d\d-\d\d$/.test(iso)) return new Date(iso + 'T12:00').toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'});
+  const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString(undefined, {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+};
+const fvSize = n => n < 1024 ? n + ' bytes' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+async function fvView(f) {
+  const r = await api(`api/files/${+f.id}/view`);
+  if (!r || r.error) throw new Error((r && r.error) || 'it did not load');
+  return r;
+}
+function fvPaper(html) { $('#fv_body').innerHTML = `<div class="fv-doc">${html}</div>`; }
+async function fvOffice(f) {
+  fvMsg('Opening…');
+  const r = await fvView(f);
+  if (FV.f !== f) return;
+  if (r.kind === 'word') {
+    let html = '', list = false;
+    for (const b of r.blocks || []) {
+      if (b.t !== 'li' && list) { html += '</ul>'; list = false; }
+      if (b.t === 'h') html += `<h${b.level + 1}>${esc(b.text)}</h${b.level + 1}>`;
+      else if (b.t === 'li') { if (!list) { html += '<ul>'; list = true; } html += `<li>${esc(b.text)}</li>`; }
+      else if (b.t === 'table') html += `<div class="fv-tw"><table>${b.rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+      else html += `<p>${esc(b.text)}</p>`;
+    }
+    if (list) html += '</ul>';
+    fvPaper(html || '<p class="mute">This document has no text.</p>');
+  } else if (r.kind === 'sheet') {
+    const sheets = r.sheets || [];
+    FV.sheets = sheets;
+    $('#fv_body').innerHTML = `<div class="fv-sheet">${sheets.length > 1 ? `<div class="fv-tabs" role="tablist">${sheets.map((s, i) => `<button role="tab" onclick="fvSheet(${i})" id="fv_st_${i}">${esc(s.name)}</button>`).join('')}</div>` : ''}<div class="fv-tw" id="fv_sheet"></div></div>`;
+    fvSheet(0);
+  } else {
+    fvPaper((r.slides || []).map(s => `<section class="fv-slide"><small>Slide ${+s.n}</small><h2>${esc(s.title || 'Untitled')}</h2>`
+      + (s.lines.length ? `<ul>${s.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : '')
+      + (s.notes ? `<p class="fv-notes"><b>Notes</b> ${esc(s.notes)}</p>` : '') + '</section>').join('') || '<p class="mute">No slides.</p>');
+    $('#fv_sub').textContent = `${(r.slides || []).length} slides · ${f.size_text || ''}`;
+  }
+}
+function fvSheet(i) {
+  const s = FV.sheets[i]; if (!s) return;
+  document.querySelectorAll('.fv-tabs button').forEach((b, j) => b.classList.toggle('on', j === i));
+  const w = Math.max(1, ...s.rows.map(r => r.length));
+  const col = n => { let t = ''; n += 1; while (n) { const m = (n - 1) % 26; t = String.fromCharCode(65 + m) + t; n = Math.floor((n - 1) / 26); } return t; };
+  $('#fv_sheet').innerHTML = `<table class="fv-grid"><thead><tr><th></th>${Array.from({length: w}, (_, c) => `<th>${col(c)}</th>`).join('')}</tr></thead><tbody>`
+    + s.rows.map((r, n) => `<tr><th>${n + 1}</th>${Array.from({length: w}, (_, c) => { const v = r[c] == null ? '' : String(r[c]); return `<td${/^-?[\d.,]+%?$/.test(v) ? ' class="n"' : ''}>${esc(v)}</td>`; }).join('')}</tr>`).join('')
+    + `</tbody></table>${s.more ? '<p class="mute" style="padding:8px">Only the first 2,000 rows show here; download it for the rest.</p>' : ''}`;
+  $('#fv_sub').textContent = `${s.name} · ${s.rows.length} rows`;
+}
+// Markdown: a small, safe renderer (everything is escaped first; links only http, https and mailto)
+function fvMarkdown(src) {
+  const inline = t => esc(t)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
+    .replace(/\[([^\]]+)\]\(((?:https?:|mailto:)[^)\s]+)\)/g, (m, a, u) => `<a href="${u.replace(/"/g, '%22')}" target="_blank" rel="noopener">${a}</a>`);
+  const lines = src.replace(/\r/g, '').split('\n'); let out = '', i = 0;
+  while (i < lines.length) {
+    const l = lines[i];
+    if (/^```/.test(l)) { const buf = []; i++; while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]); i++; out += `<pre><code>${esc(buf.join('\n'))}</code></pre>`; continue; }
+    const h = /^(#{1,6})\s+(.*)/.exec(l); if (h) { const n = Math.min(h[1].length + 1, 6); out += `<h${n}>${inline(h[2])}</h${n}>`; i++; continue; }
+    if (/^\s*[-*+]\s+/.test(l) || /^\s*\d+[.)]\s+/.test(l)) {
+      const ol = /^\s*\d/.test(l); out += ol ? '<ol>' : '<ul>';
+      while (i < lines.length && (/^\s*[-*+]\s+/.test(lines[i]) || /^\s*\d+[.)]\s+/.test(lines[i]))) {
+        const t = lines[i].replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ''); const box = /^\[([ xX])\]\s+/.exec(t);
+        out += `<li>${box ? (box[1] === ' ' ? '☐ ' : '☑ ') : ''}${inline(box ? t.slice(box[0].length) : t)}</li>`; i++;
+      }
+      out += ol ? '</ol>' : '</ul>'; continue;
+    }
+    if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+      const cells = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+      out += `<div class="fv-tw"><table><tr>${cells(l).map(c => `<th>${inline(c)}</th>`).join('')}</tr>`; i += 2;
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) out += `<tr>${cells(lines[i++]).map(c => `<td>${inline(c)}</td>`).join('')}</tr>`;
+      out += '</table></div>'; continue;
+    }
+    if (/^>\s?/.test(l)) { const buf = []; while (i < lines.length && /^>\s?/.test(lines[i])) buf.push(lines[i++].replace(/^>\s?/, '')); out += `<blockquote>${inline(buf.join(' '))}</blockquote>`; continue; }
+    if (/^\s*(-{3,}|\*{3,})\s*$/.test(l)) { out += '<hr>'; i++; continue; }
+    if (!l.trim()) { i++; continue; }
+    const buf = []; while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```|>|\s*[-*+]\s|\s*\d+[.)]\s)/.test(lines[i])) buf.push(lines[i++]);
+    if (!buf.length) buf.push(lines[i++]);
+    out += `<p>${inline(buf.join(' '))}</p>`;
+  }
+  return out;
+}
+async function fvMd(f) {
+  const r = await fetch(fvRaw(f)); if (!r.ok) throw new Error('the file did not load');
+  fvPaper(fvMarkdown((await r.text()).slice(0, 1000000)));
+}
+async function fvEmail(f) {
+  fvMsg('Opening…');
+  const r = await fvView(f); if (FV.f !== f) return;
+  const h = r.head || {};
+  fvPaper(`<h2>${esc(h.subject || '(no subject)')}</h2><dl class="fv-mail">${[['From', h.from], ['To', h.to], ['Cc', h.cc], ['Date', h.date]].filter(x => x[1]).map(x => `<dt>${x[0]}</dt><dd>${esc(x[1])}</dd>`).join('')}</dl>`
+    + ((r.attachments || []).length ? `<div class="fv-list">${r.attachments.map(a => `<div class="fv-li"><span class="fl-ic">${esc(flExt(a.name))}</span><span class="fl-main"><b>${esc(a.name)}</b><small>${fvSize(a.size)}</small></span>`
+      + `<a class="soft" href="api/files/${+f.id}/part/${+a.i}" target="_blank" rel="noopener">Open</a><button class="soft" onclick="fvKeep(${+f.id}, null, ${+a.i}, this)">Save to Files</button></div>`).join('')}</div>` : '')
+    + `<div class="fv-mailbody">${esc(r.text || '')}</div>${r.was_html ? '<p class="mute">Shown as plain text (pictures and formatting left out).</p>' : ''}`);
+  const sent = Date.parse(h.date || '');
+  $('#fv_sub').textContent = [isNaN(sent) ? '' : fvDate(new Date(sent).toISOString()), (r.attachments || []).length ? `${r.attachments.length} attachment${r.attachments.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+}
+async function fvZip(f) {
+  fvMsg('Opening…');
+  const r = await fvView(f); if (FV.f !== f) return;
+  const es = (r.entries || []).filter(e => !e.dir);
+  FV.zip = es;
+  fvPaper(`<div class="fv-list">${es.map((e, i) => { const parts = e.name.split('/'); const nm = parts.pop();
+    return `<div class="fv-li"><span class="fl-ic">${esc(flExt(nm))}</span><span class="fl-main"><b>${esc(nm)}</b><small>${parts.length ? esc(parts.join(' › ')) + ' · ' : ''}${fvSize(e.size)}${e.locked ? ' · locked' : ''}</small></span>`
+      + (e.locked ? '' : `<a class="soft" href="api/files/${+f.id}/entry?name=${encodeURIComponent(e.name)}" target="_blank" rel="noopener">Open</a><button class="soft" onclick="fvKeep(${+f.id}, ${i}, null, this)">Save to Files</button>`) + '</div>'; }).join('')
+    || '<p class="mute">The zip is empty.</p>'}</div>${r.more ? '<p class="mute">Only the first 3,000 files are listed.</p>' : ''}`);
+  $('#fv_sub').textContent = `${es.length} file${es.length === 1 ? '' : 's'} · ${fvSize(r.total || 0)} unpacked`;
+}
+async function fvKeep(id, entry, part, btn) {
+  btn.disabled = true; btn.textContent = 'Saving…';
+  const r = await api(`api/files/${+id}/keep`, entry != null ? {entry: FV.zip[entry].name} : {part: +part});
+  btn.disabled = false;
+  if (r.error) { btn.textContent = 'Save to Files'; hmBar(`<span style="flex:1">${esc(r.error)}</span><a onclick="hmBar('')">OK</a>`); return; }
+  btn.textContent = r.already ? 'Already in Files' : 'Saved ✓';
+  FL.files[+r.id] = r; flLoad();
+}
+const FV_FREQ = {DAILY: 'Every day', WEEKLY: 'Every week', MONTHLY: 'Every month', YEARLY: 'Every year'};
+const FV_UNIT = {DAILY: 'days', WEEKLY: 'weeks', MONTHLY: 'months', YEARLY: 'years'};
+async function fvIcs(f) {
+  fvMsg('Opening…');
+  const r = await fvView(f); if (FV.f !== f) return;
+  const evs = r.events || [];
+  fvPaper(evs.map((e, i) => { const fr = /FREQ=(\w+)/.exec(e.repeats || ''), iv = /INTERVAL=(\d+)/.exec(e.repeats || '');
+    return `<section class="fv-ev"><h2>${esc(e.title || 'Event')}</h2><p class="fv-when">${esc(fvDate(e.start))}${e.end && !e.all_day ? ' – ' + esc(new Date(e.end).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'})) : ''}${e.all_day ? ' · all day' : ''}</p>`
+      + (e.where ? `<p>${esc(e.where)}</p>` : '') + (fr ? `<p class="mute">${iv && +iv[1] > 1 ? `Every ${+iv[1]} ${esc(FV_UNIT[fr[1]] || 'times')}` : esc(FV_FREQ[fr[1]] || 'Repeats')}</p>` : '')
+      + (e.organizer ? `<p class="mute">From ${esc(e.organizer)}</p>` : '') + (e.notes ? `<p class="fv-mailbody">${esc(e.notes)}</p>` : '')
+      + `<button class="go" onclick="fvAddCal(${+f.id}, ${i}, this)">Add to my calendar</button></section>`; }).join('') || '<p class="mute">No events in this invite.</p>');
+  $('#fv_sub').textContent = `${evs.length} event${evs.length === 1 ? '' : 's'}`;
+}
+async function fvAddCal(id, i, btn) {
+  btn.disabled = true; btn.textContent = 'Adding…';
+  const r = await api(`api/files/${+id}/calendar`, {i: +i});
+  btn.disabled = false;
+  btn.textContent = r.error ? 'Add to my calendar' : `Added to ${r.calendar} ✓`;
+  if (r.error) hmBar(`<span style="flex:1">${esc(r.error.charAt(0).toUpperCase() + r.error.slice(1))}.</span><a onclick="hmBar('')">OK</a>`);
+}
+async function fvVcf(f) {
+  fvMsg('Opening…');
+  const r = await fvView(f); if (FV.f !== f) return;
+  const cs = r.contacts || [];
+  const ini = n => (n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
+  fvPaper(cs.map(c => `<section class="fv-card">${c.photo && /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(c.photo) ? `<img class="fv-av" alt="" src="${c.photo}">` : `<span class="fv-av">${esc(ini(c.name))}</span>`}`
+    + `<div class="fl-main"><h2>${esc(c.name || 'No name')}</h2>${c.title || c.org ? `<p class="mute">${esc([c.title, c.org].filter(Boolean).join(' · '))}</p>` : ''}`
+    + c.phones.map(p => `<p><a href="tel:${esc(p.value.replace(/[^\d+]/g, ''))}">${esc(p.value)}</a> <small class="mute">${esc(p.label)}</small></p>`).join('')
+    + c.emails.map(p => `<p><a href="mailto:${encodeURIComponent(p.value)}">${esc(p.value)}</a> <small class="mute">${esc(p.label)}</small></p>`).join('')
+    + c.addresses.map(p => `<p>${esc(p.value)} <small class="mute">${esc(p.label)}</small></p>`).join('')
+    + (c.birthday ? `<p class="mute">Birthday ${esc(c.birthday)}</p>` : '') + (c.note ? `<p class="fv-mailbody">${esc(c.note)}</p>` : '') + '</div></section>').join('') || '<p class="mute">No contacts in this file.</p>');
+  $('#fv_sub').textContent = `${cs.length} contact${cs.length === 1 ? '' : 's'}`;
+}
+// Comics (CBZ): the pictures in the zip, in name order, one page at a time
+async function fvComic(f) {
+  fvMsg('Opening…');
+  await fvScript('vendor/jszip.min.js');
+  const r = await fetch(fvRaw(f)); if (!r.ok) throw new Error('the comic did not load');
+  const zip = await JSZip.loadAsync(await r.arrayBuffer());
+  if (FV.f !== f) return;
+  const coll = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
+  const pages = Object.values(zip.files).filter(e => !e.dir && /\.(jpe?g|png|gif|webp|avif)$/i.test(e.name) && !/(^|\/)(__MACOSX|\.)/.test(e.name)).sort((a, b) => coll.compare(a.name, b.name));
+  if (!pages.length) throw new Error('there are no pictures in this comic');
+  const urls = [];
+  FV.comic = {pages, urls, i: Math.min(+fvPos(f) || 0, pages.length - 1)};
+  FV.tidy.push(() => { urls.forEach(u => u && URL.revokeObjectURL(u)); FV.comic = null; });
+  $('#fv_body').innerHTML = `<div class="fv-ph" id="fv_ph"><img id="fv_cimg" alt=""></div>`;
+  fvSwipe($('#fv_ph'), t => { const w = $('#fv_ph').clientWidth; if (t.clientX < w * 0.3) fvStep(-1); else if (t.clientX > w * 0.7) fvStep(1); });
+  $('#fv_ph').addEventListener('click', e => { if (e.pointerType === 'touch') return; const w = $('#fv_ph').clientWidth; if (e.offsetX < w * 0.3) fvStep(-1); else if (e.offsetX > w * 0.7) fvStep(1); });
+  $('#fv_prev').classList.remove('hide'); $('#fv_next').classList.remove('hide');
+  await fvComicPage(0);
+}
+async function fvComicPage(d) {
+  const C = FV.comic; if (!C) return;
+  C.i = Math.max(0, Math.min(C.pages.length - 1, C.i + d));
+  for (const j of [C.i, C.i + 1]) if (j < C.pages.length && !C.urls[j]) C.urls[j] = URL.createObjectURL(await C.pages[j].async('blob'));   // and the next one, ready
+  if (FV.comic !== C) return;
+  $('#fv_cimg').src = C.urls[C.i]; $('#fv_ph').scrollTo(0, 0);
+  $('#fv_sub').textContent = `Page ${C.i + 1} of ${C.pages.length}`; fvPos(FV.f, C.i);
+}
+// a 3D scene for STL, 3MF, OBJ and STEP: turn with a finger, pinch to zoom
+async function fv3d(f, T, obj, zUp) {
+  const mat = new T.MeshStandardMaterial({color: 0x5b8def, roughness: 0.55, metalness: 0.05, vertexColors: false});
+  obj.traverse(o => { if (o.isMesh) { if (!o.material || !o.userData.keepColour) o.material = mat; if (o.geometry && !o.geometry.attributes.normal) o.geometry.computeVertexNormals(); } });
+  if (zUp) obj.rotation.x = -Math.PI / 2;      // printers and CAD have Z up; three.js has Y up
+  $('#fv_body').innerHTML = '<div class="fv-3d" id="fv_3d"></div>';
+  const box = $('#fv_3d'), w = box.clientWidth, h = box.clientHeight;
+  const scene = new T.Scene(), cam = new T.PerspectiveCamera(40, w / h, 0.1, 1e7);
+  const ren = new T.WebGLRenderer({antialias: true, alpha: true});
+  ren.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); ren.setSize(w, h); box.append(ren.domElement);
+  scene.add(new T.HemisphereLight(0xffffff, 0x445566, 2.2));
+  const sun = new T.DirectionalLight(0xffffff, 1.6); sun.position.set(1, 2, 1.5); scene.add(sun);
+  scene.add(obj);
+  const bb = new T.Box3().setFromObject(obj), size = bb.getSize(new T.Vector3()), mid = bb.getCenter(new T.Vector3());
+  obj.position.sub(mid); obj.position.y += size.y / 2;
+  const span = Math.max(size.x, size.y, size.z) || 1;
+  scene.add(new T.GridHelper(span * 2, 10, 0x8a94a6, 0x3a4150));
+  const fov = cam.fov * Math.PI / 360, dist = span / (2 * Math.tan(fov) * Math.min(1, w / h)) * 1.6;   // fits a tall phone too
+  cam.position.copy(new T.Vector3(0.75, 0.55, 1).normalize().multiplyScalar(dist)).add(new T.Vector3(0, size.y / 2, 0));
+  const ctl = new T.OrbitControls(cam, ren.domElement); ctl.target.set(0, size.y / 2, 0); ctl.enableDamping = true; ctl.update();
+  let raf = 0; const loop = () => { raf = requestAnimationFrame(loop); ctl.update(); ren.render(scene, cam); }; loop();
+  const fit = () => { const W = box.clientWidth, H = box.clientHeight; if (!W || !H) return; cam.aspect = W / H; cam.updateProjectionMatrix(); ren.setSize(W, H); };
+  addEventListener('resize', fit);
+  $('#fv_sub').textContent = `${Math.round(size.x)} × ${Math.round(size.z)} × ${Math.round(size.y)} mm · ${f.size_text || ''}`;
+  FV.tidy.push(() => { cancelAnimationFrame(raf); removeEventListener('resize', fit); ctl.dispose(); ren.dispose(); mat.dispose(); obj.traverse(o => o.geometry && o.geometry.dispose()); });
+  return obj;
+}
+// STEP: OpenCascade (occt-import-js, WebAssembly) turns the solids into triangles here in the browser
+async function fvStepModel(f) {
+  fvMsg('Opening the CAD reader…');
+  const [T] = await Promise.all([import('./vendor/three.bundle.js'), fvScript('vendor/occt-import-js.js')]);
+  FV.occt = FV.occt || occtimportjs({locateFile: n => 'vendor/' + n});
+  const [occt, r] = await Promise.all([FV.occt, fetch(fvRaw(f))]);
+  if (!r.ok) throw new Error('the model did not load');
+  fvMsg('Reading the solids…');
+  await new Promise(ok => setTimeout(ok, 30));
+  const res = occt.ReadStepFile(new Uint8Array(await r.arrayBuffer()), null);
+  if (FV.f !== f) return;
+  if (!res || !res.success || !res.meshes || !res.meshes.length) throw new Error('OpenCascade could not read this STEP file');
+  const group = new T.Group();
+  for (const m of res.meshes) {
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(m.attributes.position.array, 3));
+    if (m.attributes.normal) g.setAttribute('normal', new T.Float32BufferAttribute(m.attributes.normal.array, 3));
+    if (m.index) g.setIndex(Array.from(m.index.array));
+    const mesh = new T.Mesh(g);
+    if (m.color) { mesh.material = new T.MeshStandardMaterial({color: new T.Color(m.color[0], m.color[1], m.color[2]), roughness: 0.55}); mesh.userData.keepColour = true; }
+    group.add(mesh);
+  }
+  await fv3d(f, T, group, true);
+  FV.stepGroup = group;
+  $('#fv_bar').innerHTML = `<button class="go" id="fv_stl" onclick="fvStepPrint(${+f.id})"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z"/></svg>Print</button><span class="fv-hint">Saves an STL copy next to it and opens the plate</span>`;
+}
+// a binary STL of what's on screen (in the file's own millimetres, Z up), saved next to the STEP file
+async function fvStepPrint(id) {
+  const f = FL.files[+id], g = FV.stepGroup; if (!f || !g) return;
+  const b = $('#fv_stl'); b.disabled = true; b.lastChild.textContent = 'Saving…';
+  const tris = [];
+  g.children.forEach(m => { const pos = m.geometry.attributes.position.array, idx = m.geometry.index ? m.geometry.index.array : null;
+    const n = idx ? idx.length : pos.length / 3; for (let i = 0; i < n; i++) tris.push(idx ? idx[i] : i, m); });
+  const count = tris.length / 6, buf = new ArrayBuffer(84 + count * 50), dv = new DataView(buf);
+  dv.setUint32(80, count, true);
+  let o = 84;
+  for (let t = 0; t < tris.length; t += 6) {
+    o += 12;                                                // normal 0,0,0: slicers work it out
+    for (let k = 0; k < 3; k++) { const vi = tris[t + k * 2], pos = tris[t + k * 2 + 1].geometry.attributes.position.array;
+      dv.setFloat32(o, pos[vi * 3], true); dv.setFloat32(o + 4, pos[vi * 3 + 1], true); dv.setFloat32(o + 8, pos[vi * 3 + 2], true); o += 12; }
+    o += 2;
+  }
+  const fd = new FormData(); fd.append('folder', f.folder || ''); fd.append('note', 'STL copy of ' + f.name);
+  fd.append('file', new Blob([buf], {type: 'model/stl'}), f.name.replace(/\.(step|stp)$/i, '') + '.stl');
+  const r = await jfetch('api/files', {method: 'POST', body: fd});
+  const row = Array.isArray(r) ? r[0] : r;
+  if (!row || row.error || r.error) { b.disabled = false; b.lastChild.textContent = 'Print'; hmBar(`<span style="flex:1">${esc((row && row.error) || r.error || 'Could not save the STL')}</span><a onclick="hmBar('')">OK</a>`); return; }
+  location.href = 'plate?file=' + (+row.id);
+}
+// DXF: the drawing as lines on paper; drag to move, pinch or scroll to zoom
+async function fvDxf(f) {
+  fvMsg('Opening…');
+  await fvScript('vendor/dxf-parser.js');
+  const r = await fetch(fvRaw(f)); if (!r.ok) throw new Error('the drawing did not load');
+  const P = window.DxfParser, C = (P && (P.default || P.DxfParser)) || P;
+  const dxf = new C().parseSync(await r.text());
+  if (FV.f !== f) return;
+  const ACI = {1: '#d62b26', 2: '#c49000', 3: '#1f9d55', 4: '#0f8b8d', 5: '#2f55b4', 6: '#a3358f', 8: '#808080', 9: '#a0a0a0'};
+  const col = e => { const lay = dxf.tables && dxf.tables.layer && dxf.tables.layer.layers && dxf.tables.layer.layers[e.layer];
+    const n = e.colorIndex != null && e.colorIndex !== 256 ? e.colorIndex : lay && lay.colorIndex; return ACI[n] || '#16181b'; };
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const grow = (x, y) => { if (!isFinite(x) || !isFinite(y)) return; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
+  const out = [];
+  const draw = (e, tf, depth) => {
+    const pt = p => { const s = tf.s, c = Math.cos(tf.r), sn = Math.sin(tf.r); const x = (p.x - (tf.bx || 0)) * s.x, y = (p.y - (tf.by || 0)) * s.y; return {x: tf.x + x * c - y * sn, y: tf.y + x * sn + y * c}; };
+    const st = `stroke="${col(e)}"`;
+    if (e.type === 'LINE' && e.vertices) { const [a, b] = e.vertices.map(pt); grow(a.x, a.y); grow(b.x, b.y); out.push(`<line x1="${a.x}" y1="${-a.y}" x2="${b.x}" y2="${-b.y}" ${st}/>`); }
+    else if ((e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') && e.vertices) { const ps = e.vertices.map(pt); ps.forEach(p => grow(p.x, p.y)); out.push(`<polyline points="${ps.map(p => p.x + ',' + -p.y).join(' ')}${e.shape || e.closed ? ' ' + ps[0].x + ',' + -ps[0].y : ''}" fill="none" ${st}/>`); }
+    else if (e.type === 'CIRCLE' && e.center) { const c = pt(e.center), rr = e.radius * Math.abs(tf.s.x); grow(c.x - rr, c.y - rr); grow(c.x + rr, c.y + rr); out.push(`<circle cx="${c.x}" cy="${-c.y}" r="${rr}" fill="none" ${st}/>`); }
+    else if (e.type === 'ARC' && e.center) { const c = pt(e.center), rr = e.radius * Math.abs(tf.s.x); let a = e.startAngle + tf.r, b = e.endAngle + tf.r; if (b < a) b += Math.PI * 2;
+      const p = t => ({x: c.x + rr * Math.cos(t), y: c.y + rr * Math.sin(t)}), s0 = p(a), s1 = p(b); grow(s0.x, s0.y); grow(s1.x, s1.y); grow(c.x, c.y);
+      out.push(`<path d="M${s0.x} ${-s0.y} A${rr} ${rr} 0 ${b - a > Math.PI ? 1 : 0} 0 ${s1.x} ${-s1.y}" fill="none" ${st}/>`); }
+    else if (e.type === 'ELLIPSE' && e.center && e.majorAxisEndPoint) { const c = pt(e.center), mx = e.majorAxisEndPoint.x, my = e.majorAxisEndPoint.y, a = Math.hypot(mx, my), ang = Math.atan2(my, mx) + tf.r, b = a * e.axisRatio;
+      const n = 64, s = e.startAngle || 0, en = e.endAngle && e.endAngle !== s ? e.endAngle : s + Math.PI * 2, ps = [];
+      for (let i = 0; i <= n; i++) { const t = s + (en - s) * i / n, x = a * Math.cos(t) * Math.abs(tf.s.x), y = b * Math.sin(t) * Math.abs(tf.s.y); const q = {x: c.x + x * Math.cos(ang) - y * Math.sin(ang), y: c.y + x * Math.sin(ang) + y * Math.cos(ang)}; grow(q.x, q.y); ps.push(q.x + ',' + -q.y); }
+      out.push(`<polyline points="${ps.join(' ')}" fill="none" ${st}/>`); }
+    else if (e.type === 'SPLINE' && (e.fitPoints || e.controlPoints)) { const ps = (e.fitPoints || e.controlPoints).map(pt); ps.forEach(p => grow(p.x, p.y)); out.push(`<polyline points="${ps.map(p => p.x + ',' + -p.y).join(' ')}" fill="none" ${st}/>`); }
+    else if ((e.type === 'TEXT' || e.type === 'MTEXT') && (e.startPoint || e.position) && e.text) { const p = pt(e.startPoint || e.position), hgt = (e.textHeight || e.height || 2.5) * Math.abs(tf.s.y); grow(p.x, p.y);
+      out.push(`<text x="${p.x}" y="${-p.y}" font-size="${hgt}" fill="${col(e)}" stroke="none">${esc(String(e.text).replace(/\\P/g, ' ').replace(/\\[A-Za-z][^;]*;|[{}]/g, ''))}</text>`); }
+    else if (e.type === 'INSERT' && depth < 6 && dxf.blocks && dxf.blocks[e.name]) { const bl = dxf.blocks[e.name], p = pt(e.position || {x: 0, y: 0});
+      const sub = {x: p.x, y: p.y, s: {x: (e.xScale || 1) * tf.s.x, y: (e.yScale || 1) * tf.s.y}, r: tf.r + (e.rotation || 0) * Math.PI / 180,
+                   bx: bl.position ? bl.position.x : 0, by: bl.position ? bl.position.y : 0};
+      (bl.entities || []).forEach(be => draw(be, sub, depth + 1)); }
+  };
+  (dxf.entities || []).slice(0, 200000).forEach(e => draw(e, {x: 0, y: 0, s: {x: 1, y: 1}, r: 0}, 0));
+  if (!out.length || !isFinite(x0)) throw new Error('there are no lines in this drawing that can be shown');
+  const W = x1 - x0 || 1, H = y1 - y0 || 1, pad = Math.max(W, H) * 0.04;
+  FV.vb = [x0 - pad, -y1 - pad, W + pad * 2, H + pad * 2];
+  $('#fv_body').innerHTML = `<div class="fv-dxf" id="fv_dxf"><svg id="fv_svg" xmlns="http://www.w3.org/2000/svg" viewBox="${FV.vb.join(' ')}" preserveAspectRatio="xMidYMid meet"><g stroke-linecap="round">${out.join('')}</g></svg></div>`;
+  const units = {1: 'in', 4: 'mm', 5: 'cm', 6: 'm'}[dxf.header && dxf.header.$INSUNITS] || 'units';
+  $('#fv_sub').textContent = `${+W.toFixed(2)} × ${+H.toFixed(2)} ${units} · ${out.length} items`;
+  fvPanZoom($('#fv_dxf'), $('#fv_svg'));
+}
+function fvPanZoom(box, svg) {
+  const pts = new Map(); let base = null;
+  const set = () => svg.setAttribute('viewBox', FV.vb.join(' '));
+  const zoomAt = (k, cx, cy) => { const r = svg.getBoundingClientRect(), s = Math.max(FV.vb[2] / r.width, FV.vb[3] / r.height);
+    const ox = r.width / 2 - (FV.vb[2] / s) / 2, oy = r.height / 2 - (FV.vb[3] / s) / 2;
+    const wx = FV.vb[0] + (cx - r.left - ox) * s, wy = FV.vb[1] + (cy - r.top - oy) * s;
+    FV.vb = [wx - (wx - FV.vb[0]) / k, wy - (wy - FV.vb[1]) / k, FV.vb[2] / k, FV.vb[3] / k]; set(); };
+  box.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); }, {passive: false});
+  box.addEventListener('pointerdown', e => { box.setPointerCapture(e.pointerId); pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); base = null; });
+  box.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    const prev = pts.get(e.pointerId); pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    const r = svg.getBoundingClientRect(), s = Math.max(FV.vb[2] / r.width, FV.vb[3] / r.height);
+    if (pts.size === 1) { FV.vb[0] -= (e.clientX - prev.x) * s; FV.vb[1] -= (e.clientY - prev.y) * s; set(); }
+    else if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (base) zoomAt(d / base, (a.x + b.x) / 2, (a.y + b.y) / 2); base = d; }
+  });
+  const up = e => { pts.delete(e.pointerId); base = null; };
+  box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
+}
+// GPX and KML (KMZ too): the route on an OpenStreetMap map, with its length, climb and time
+async function fvMap(f) {
+  fvMsg('Opening…');
+  if (!document.querySelector('link[data-fv="leaflet"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'vendor/leaflet.css'; l.dataset.fv = 'leaflet'; document.head.append(l); }
+  const low = f.name.toLowerCase();
+  await fvScript('vendor/leaflet.js');
+  if (low.endsWith('.kmz')) await fvScript('vendor/jszip.min.js');
+  const r = await fetch(fvRaw(f)); if (!r.ok) throw new Error('the route did not load');
+  let text;
+  if (low.endsWith('.kmz')) { const z = await JSZip.loadAsync(await r.arrayBuffer()); const k = Object.values(z.files).find(e => /\.kml$/i.test(e.name)); if (!k) throw new Error('there is no KML inside this KMZ'); text = await k.async('string'); }
+  else text = await r.text();
+  if (FV.f !== f) return;
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  const lines = [], marks = [];
+  const tag = (el, n) => el.getElementsByTagNameNS('*', n);
+  if (low.endsWith('.gpx')) {
+    for (const seg of [...tag(doc, 'trkseg'), ...tag(doc, 'rte')]) {
+      const pts = [...tag(seg, seg.localName === 'rte' ? 'rtept' : 'trkpt')].map(p => ({lat: +p.getAttribute('lat'), lon: +p.getAttribute('lon'),
+        ele: tag(p, 'ele')[0] ? +tag(p, 'ele')[0].textContent : null, t: tag(p, 'time')[0] ? Date.parse(tag(p, 'time')[0].textContent) : null}));
+      if (pts.length) lines.push(pts);
+    }
+    for (const w of tag(doc, 'wpt')) marks.push({lat: +w.getAttribute('lat'), lon: +w.getAttribute('lon'), name: tag(w, 'name')[0] ? tag(w, 'name')[0].textContent : ''});
+  } else {
+    for (const pm of tag(doc, 'Placemark')) {
+      const nm = tag(pm, 'name')[0] ? tag(pm, 'name')[0].textContent : '';
+      for (const c of tag(pm, 'coordinates')) {
+        const pts = c.textContent.trim().split(/\s+/).map(s => s.split(',').map(Number)).filter(a => a.length >= 2 && isFinite(a[0]) && isFinite(a[1])).map(a => ({lat: a[1], lon: a[0], ele: a.length > 2 ? a[2] : null, t: null}));
+        if (c.parentNode && c.parentNode.localName === 'Point' && pts[0]) marks.push(Object.assign(pts[0], {name: nm})); else if (pts.length > 1) lines.push(pts);
+      }
+      const gx = [...tag(pm, 'coord')].map(c => c.textContent.trim().split(/\s+/).map(Number)), when = [...tag(pm, 'when')].map(w => Date.parse(w.textContent));
+      if (gx.length > 1) lines.push(gx.map((a, i) => ({lat: a[1], lon: a[0], ele: a[2] != null ? a[2] : null, t: when[i] || null})));
+    }
+  }
+  if (!lines.length && !marks.length) throw new Error('there is no route or place in this file');
+  $('#fv_body').innerHTML = '<div class="fv-map" id="fv_map"></div>';
+  const map = L.map('fv_map', {zoomControl: true, attributionControl: true});
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap contributors'}).addTo(map);
+  const acc = getComputedStyle(document.body).getPropertyValue('--acc').trim() || '#3f62bf';
+  const all = [];
+  lines.forEach(ps => { const ll = ps.map(p => [p.lat, p.lon]); all.push(...ll); L.polyline(ll, {color: acc, weight: 5, opacity: 0.9}).addTo(map); });
+  if (lines[0]) { const a = lines[0][0], b = lines[lines.length - 1].slice(-1)[0];
+    L.circleMarker([a.lat, a.lon], {radius: 8, color: '#fff', weight: 3, fillColor: '#1f9d55', fillOpacity: 1}).addTo(map).bindTooltip('Start');
+    L.circleMarker([b.lat, b.lon], {radius: 8, color: '#fff', weight: 3, fillColor: '#d62b26', fillOpacity: 1}).addTo(map).bindTooltip('End'); }
+  marks.forEach(m => { all.push([m.lat, m.lon]); const c = L.circleMarker([m.lat, m.lon], {radius: 7, color: '#fff', weight: 2, fillColor: acc, fillOpacity: 1}).addTo(map); if (m.name) c.bindTooltip(m.name); });
+  if (all.length === 1) map.setView(all[0], 15); else map.fitBounds(all, {padding: [24, 24]});
+  FV.tidy.push(() => map.remove());
+  const R = 6371000, hav = (a, b) => { const r = x => x * Math.PI / 180, dl = r(b.lat - a.lat), dn = r(b.lon - a.lon);
+    const h = Math.sin(dl / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+  let dist = 0, climb = 0, t0 = null, t1 = null;
+  lines.forEach(ps => ps.forEach((p, i) => { if (i) { dist += hav(ps[i - 1], p); const de = p.ele != null && ps[i - 1].ele != null ? p.ele - ps[i - 1].ele : 0; if (de > 0) climb += de; }
+    if (p.t) { t0 = t0 == null ? p.t : Math.min(t0, p.t); t1 = t1 == null ? p.t : Math.max(t1, p.t); } }));
+  const mins = t0 != null && t1 > t0 ? Math.round((t1 - t0) / 60000) : 0;
+  $('#fv_sub').textContent = [dist ? `${(dist / 1609.344).toFixed(2)} mi (${(dist / 1000).toFixed(2)} km)` : '', climb ? `↑ ${Math.round(climb * 3.281)} ft` : '',
+    mins ? (mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`) : '', marks.length ? `${marks.length} place${marks.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+  setTimeout(() => map.invalidateSize(), 50);
+}
+// ---- Sketches (0.72): draw with the Apple Pencil (pressure), pan and pinch with a finger, saved to Files as an SVG
+// picture with its strokes inside, so it opens again to keep drawing. The handwriting is read after saving (sketch.py).
+const SK = {strokes: [], undo: [], redo: [], tool: 'pen', color: '#1b1f27', size: 1, bg: 'plain', view: {x: 0, y: 0, z: 1},
+  id: null, name: '', folder: '', dirty: false, live: null, pts: new Map(), pen: false, hover: null, gesture: null, inv: false, lastP: null};
+const SK_COLORS = ['#1b1f27', '#2f63cc', '#d62b26', '#1f9d55', '#e8890c', '#8a3ffc', '#8a94a6', '#ffd84d'];
+const SK_SIZES = {pen: [2, 4, 8], hl: [14, 24, 40], eraser: [8, 16, 32]};
+const SK_GAP = 32;                              // the grid, dot and line spacing (in drawing units)
+const skInv = c => {
+  const m = /^#([0-9a-f]{6})$/i.exec(c || ''); if (!m) return c;
+  const n = parseInt(m[1], 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  const sat = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+  const hue = !d ? 0 : mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  const L = 1 - l, C = (1 - Math.abs(2 * L - 1)) * sat, X = C * (1 - Math.abs(hue % 2 - 1)), o = L - C / 2;
+  const [R, G, B] = hue < 1 ? [C, X, 0] : hue < 2 ? [X, C, 0] : hue < 3 ? [0, C, X] : hue < 4 ? [0, X, C] : hue < 5 ? [X, 0, C] : [C, 0, X];
+  return '#' + [R, G, B].map(v => Math.round(Math.max(0, Math.min(1, v + o)) * 255).toString(16).padStart(2, '0')).join('');
+};
+const skCol = (c, hl) => SK.inv && !hl ? skInv(c) : c;          // highlighters keep their colour and glow on dark paper
+const skPaperCol = () => SK.inv ? '#121418' : '#fff';
+const skRuleCol = () => SK.bg === 'dots' ? (SK.inv ? '#4a515e' : '#b9c0cc') : (SK.inv ? '#2a2f38' : '#dde2ea');
+const skBlend = () => SK.inv ? 'screen' : 'multiply';
+const skHlA = () => SK.inv ? 0.6 : 0.38;           // a highlighter shows less on dark paper, so it's stronger there
+const skLift = () => { try { return Math.max(0, Math.min(0.6, +(localStorage.getItem('hm_sk_lift') || 0))); } catch (e) { return 0; } };
+let skPF = null;
+const skFinger = () => { try { const v = localStorage.getItem('hm_sk_finger'); return v === null ? !SK.pen : v === '1'; } catch (e) { return !SK.pen; } };
+const skPathD = pts => {                        // perfect-freehand's outline as an SVG path (quadratic curves through midpoints)
+  if (!pts.length) return '';
+  const r = n => Math.round(n * 10) / 10;
+  let d = `M${r(pts[0][0])} ${r(pts[0][1])}Q`;
+  for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; d += `${r(a[0])} ${r(a[1])} ${r((a[0] + b[0]) / 2)} ${r((a[1] + b[1]) / 2)} `; }
+  return d + 'Z';
+};
+function skOutline(s, last) {
+  const pen = s.t === 'pen';
+  return skPF(s.p, {size: s.s, thinning: pen ? 0.6 : 0, smoothing: 0.5, streamline: pen ? 0.4 : 0.6, simulatePressure: pen && !s.pr,
+    last: last !== false, start: {cap: true, taper: 0}, end: {cap: true, taper: 0}});
+}
+function skPrep(s) {                            // a stroke's path and box, worked out once
+  if (s._d) return s;
+  s._d = skPathD(skOutline(s)); s._path = new Path2D(s._d);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of s.p) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  const h = s.s / 2 + 1; s._box = [x0 - h, y0 - h, x1 + h, y1 + h];
+  return s;
+}
+async function skOpen(file) {
+  if (!skPF) skPF = (await import('./vendor/perfect-freehand.js')).getStroke;
+  Object.assign(SK, {strokes: [], undo: [], redo: [], id: null, name: '', folder: FL.win === 'folder' ? FL.folder : 'Sketches', dirty: false, live: null, view: {x: 0, y: 0, z: 1}});
+  try { SK.pen = localStorage.getItem('hm_sk_pen') === '1'; } catch (e) {}
+  let draft = null;
+  if (file) {
+    const r = await fetch(fvRaw(file)); const text = r.ok ? await r.text() : '';
+    const m = /<metadata id="hm-sketch">([\s\S]*?)<\/metadata>/.exec(text);
+    if (!m) { hmBar(`<span style="flex:1">That picture isn't a sketch Home Mind can draw on.</span><a onclick="hmBar('')">OK</a>`); return; }
+    const data = JSON.parse(m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
+    Object.assign(SK, {id: +file.id, name: file.name.replace(/\.svg$/i, ''), folder: file.folder || '', bg: data.bg || 'plain', inv: !!data.inv, strokes: (data.strokes || []).map(s => ({t: s.t, c: s.c, s: s.s, pr: s.pr, p: s.p}))});
+  } else {
+    try { draft = JSON.parse(localStorage.getItem('hm_sk_draft') || 'null'); } catch (e) {}
+    if (draft && draft.strokes && draft.strokes.length) Object.assign(SK, {name: draft.name || '', folder: draft.folder || SK.folder, bg: draft.bg || 'plain', inv: !!draft.inv, strokes: draft.strokes, dirty: true});
+    else { draft = null; try { SK.bg = localStorage.getItem('hm_sk_bg') || 'plain'; SK.inv = localStorage.getItem('hm_sk_inv') === '1'; } catch (e) { SK.bg = 'plain'; SK.inv = false; } }
+  }
+  if (fvOpenNow()) fvClose();
+  $('#sk').classList.remove('hide'); document.body.classList.add('sk-on');
+  skSetClose(); skTitle(); skBar(); skSize(); skFit(true);
+  if (draft) hmBar(`<span style="flex:1">Picked up the sketch you hadn't saved.</span><a onclick="skFresh()">Start fresh</a><a onclick="hmBar('')">OK</a>`);
+  if (!SK.pen) setTimeout(() => { if (!SK.strokes.length && !SK.pen) skToast(skFinger() ? 'Draw with your finger or the Pencil · two fingers move and zoom' : 'Draw with the Pencil · one finger moves, two zoom'); }, 300);
+}
+const fvOpenNow = () => $('#fv') && !$('#fv').classList.contains('hide');
+function skFresh() { hmBar(''); try { localStorage.removeItem('hm_sk_draft'); } catch (e) {} Object.assign(SK, {strokes: [], undo: [], redo: [], name: '', dirty: false}); skTitle(); skBar(); skDraw(); }
+function skTitle() { $('#sk_t').textContent = SK.name || 'New sketch'; $('#sk_sub').textContent = (SK.folder || 'Files') + (SK.dirty ? ' · not saved' : SK.id ? ' · saved' : ''); }
+function skToast(t) { const el = $('#sk_toast'); el.textContent = t; el.classList.add('on'); clearTimeout(skToast.t); skToast.t = setTimeout(() => el.classList.remove('on'), 2600); }
+function skBar() {
+  document.querySelectorAll('#sk_tools [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === SK.tool));
+  document.querySelectorAll('#sk_tools [data-c]').forEach(b => { b.classList.toggle('on', b.dataset.c === SK.color); b.style.setProperty('--c', skCol(b.dataset.c, SK.tool === 'hl')); });
+  document.querySelectorAll('#sk_tools [data-sz]').forEach(b => { b.classList.toggle('on', +b.dataset.sz === SK.size); b.querySelector('i').style.background = SK.tool === 'eraser' ? 'var(--ink)' : skCol(SK.color, SK.tool === 'hl'); });
+  $('#sk_c').classList.toggle('inv', SK.inv);
+  $('#sk_undo').disabled = !SK.undo.length; $('#sk_redo').disabled = !SK.redo.length;
+}
+function skPick(k, v) { if (k === 'tool') SK.tool = v; if (k === 'c') { SK.color = v; if (SK.tool === 'eraser') SK.tool = 'pen'; } if (k === 'sz') SK.size = +v; skBar(); }
+// the canvases: the paper and what's drawn (base), and the stroke being drawn with the Pencil's hover ring (live)
+function skSize() {
+  const box = $('#sk_c'), dpr = Math.min(devicePixelRatio || 1, 3);
+  for (const c of [$('#sk_base'), $('#sk_live')]) { c.width = Math.round(box.clientWidth * dpr); c.height = Math.round(box.clientHeight * dpr); }
+  SK.dpr = dpr; skDraw();
+}
+function skCtx(c) { const g = c.getContext('2d'), v = SK.view, k = SK.dpr * v.z; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.setTransform(k, 0, 0, k, -v.x * k, -v.y * k); return g; }
+function skPaint(g, s) {
+  skPrep(s);
+  if (s.t === 'hl') { g.save(); g.globalAlpha = skHlA(); g.globalCompositeOperation = skBlend(); g.fillStyle = s.c; g.fill(s._path); g.restore(); }
+  else { g.fillStyle = skCol(s.c); g.fill(s._path); }
+}
+function skPaper(g, w, h) {
+  const v = SK.view; g.fillStyle = skPaperCol(); g.fillRect(v.x, v.y, w / v.z, h / v.z);
+  if (SK.bg === 'plain' || SK.view.z * SK_GAP < 9) return;
+  const x0 = Math.floor(v.x / SK_GAP) * SK_GAP, y0 = Math.floor(v.y / SK_GAP) * SK_GAP, x1 = v.x + w / v.z, y1 = v.y + h / v.z;
+  g.fillStyle = g.strokeStyle = skRuleCol(); g.lineWidth = 1 / v.z;
+  g.beginPath();
+  if (SK.bg === 'dots') { const r = 1.3 / v.z; for (let x = x0; x <= x1; x += SK_GAP) for (let y = y0; y <= y1; y += SK_GAP) { g.moveTo(x + r, y); g.arc(x, y, r, 0, 7); } g.fill(); return; }
+  for (let y = y0; y <= y1; y += SK_GAP) { g.moveTo(v.x, y); g.lineTo(x1, y); }
+  if (SK.bg === 'grid') for (let x = x0; x <= x1; x += SK_GAP) { g.moveTo(x, v.y); g.lineTo(x, y1); }
+  g.stroke();
+}
+function skDraw() {
+  if (skDraw.q) return; skDraw.q = requestAnimationFrame(() => {
+    skDraw.q = 0; const c = $('#sk_base'); if (!c.width) return;
+    const g = skCtx(c), v = SK.view, w = c.width / SK.dpr, h = c.height / SK.dpr;
+    skPaper(g, w, h);
+    const vx1 = v.x + w / v.z, vy1 = v.y + h / v.z;
+    for (const s of SK.strokes) { skPrep(s); const b = s._box; if (b[2] < v.x || b[0] > vx1 || b[3] < v.y || b[1] > vy1) continue; skPaint(g, s); }
+    skLive();
+  });
+}
+function skLive() {
+  const c = $('#sk_live'), g = skCtx(c);
+  if (SK.live && SK.live.t !== 'eraser' && SK.live.p.length) { const s = SK.live; const d = skPathD(skOutline(s, false)); const p = new Path2D(d);
+    if (s.t === 'hl') { g.globalAlpha = skHlA(); g.globalCompositeOperation = skBlend(); } g.fillStyle = skCol(s.c, s.t === 'hl'); g.fill(p); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
+  const h = SK.hover || (SK.live && SK.live.t === 'eraser' && SK.live.at);
+  if (h) { const r = (SK.tool === 'eraser' ? SK_SIZES.eraser[SK.size] : SK_SIZES[SK.tool][SK.size]) / 2; g.beginPath(); g.arc(h[0], h[1], Math.max(r, 3 / SK.view.z), 0, 7);
+    g.lineWidth = 1.5 / SK.view.z; g.strokeStyle = SK.tool === 'eraser' ? '#8a94a6' : skCol(SK.color, SK.tool === 'hl'); g.stroke(); }
+}
+const skAt = e => { const r = $('#sk_c').getBoundingClientRect(), v = SK.view; return [v.x + (e.clientX - r.left) / v.z, v.y + (e.clientY - r.top) / v.z]; };
+function skStart(e) {
+  const at = skAt(e), t = SK.tool, lift = e.pointerType === 'pen' && t !== 'eraser' ? skLift() : 0, pr = e.pointerType === 'pen' && (e.pressure > 0 || lift > 0);
+  SK.live = {t, c: SK.color, s: SK_SIZES[t][SK.size], pr, p: [], id: e.pointerId, ptype: e.pointerType, hit: [], at, lift, up: lift > 0};
+  skAdd(e);
+}
+function skAdd(e) {
+  const L = SK.live; if (!L) return;
+  const evs = (e.getCoalescedEvents && e.getCoalescedEvents().length) ? e.getCoalescedEvents() : [e];
+  for (const ev of evs) {
+    const [x, y] = skAt(ev);
+    if (L.t === 'eraser') { L.at = [x, y]; skErase(x, y, L); continue; }
+    let pr = ev.pressure;
+    if (L.ptype === 'pen') skMeter(pr);
+    if (L.lift) {
+      if (L.up) { if (pr < L.lift + 0.03) continue; L.up = false; }          // a little over the line, so it doesn't flicker
+      else if (pr < L.lift) { L.up = true; skCommit(L); continue; }
+      pr = (pr - L.lift) / (1 - L.lift);                                   // the lightest press that draws starts thin
+    }
+    const last = L.p[L.p.length - 1]; if (last && Math.abs(last[0] - x) < 0.3 / SK.view.z && Math.abs(last[1] - y) < 0.3 / SK.view.z) continue;
+    L.p.push([Math.round(x * 10) / 10, Math.round(y * 10) / 10, L.pr ? Math.round(Math.max(0.05, pr) * 100) / 100 : 0.5]);
+  }
+  skLive();
+}
+function skErase(x, y, L) {                      // whole strokes the eraser touches come off
+  const r = SK_SIZES.eraser[SK.size] / 2;
+  let gone = false;
+  for (let i = SK.strokes.length - 1; i >= 0; i--) {
+    const s = skPrep(SK.strokes[i]), b = s._box;
+    if (x < b[0] - r || x > b[2] + r || y < b[1] - r || y > b[3] + r) continue;
+    const near = s.s / 2 + r, p = s.p;
+    let hit = p.length === 1 && Math.hypot(p[0][0] - x, p[0][1] - y) <= near;
+    for (let j = 1; j < p.length && !hit; j++) { const [ax, ay] = p[j - 1], [bx, by] = p[j], dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+      const k = l ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l)) : 0; hit = Math.hypot(ax + k * dx - x, ay + k * dy - y) <= near; }
+    if (hit) { L.hit.push([i, s]); SK.strokes.splice(i, 1); gone = true; }
+  }
+  if (gone) skDraw();
+}
+function skEnd() {
+  const L = SK.live; SK.live = null; if (!L) return;
+  if (L.t === 'eraser') { if (L.hit.length) skDid({del: L.hit}); skLive(); return; }
+  skCommit(L); skLive();
+}
+function skCommit(L) {                           // the line so far becomes a stroke (at the end, or when the Pencil lifts lightly)
+  if (!L.p.length) return;
+  const s = {t: L.t, c: L.c, s: L.s, pr: L.pr, p: L.p}; L.p = [];
+  SK.strokes.push(s); skDid({add: s});
+  const g = $('#sk_base').getContext('2d'), v = SK.view, k = SK.dpr * v.z;      // paint just the new stroke on top
+  g.setTransform(k, 0, 0, k, -v.x * k, -v.y * k); skPaint(g, s);
+}
+function skDid(a) { SK.undo.push(a); SK.redo = []; if (SK.undo.length > 300) SK.undo.shift(); skChanged(); }
+function skChanged() { SK.dirty = true; skBar(); skTitle(); clearTimeout(skChanged.t); skChanged.t = setTimeout(skKeepDraft, 800); }
+function skKeepDraft() {                         // a sketch not yet saved lives through the app reloading
+  if (SK.id) return;
+  try { localStorage.setItem('hm_sk_draft', JSON.stringify({name: SK.name, folder: SK.folder, bg: SK.bg, inv: SK.inv, strokes: SK.strokes.map(s => ({t: s.t, c: s.c, s: s.s, pr: s.pr, p: s.p}))})); } catch (e) {}
+}
+function skUndo(back) {
+  const from = back ? SK.undo : SK.redo, to = back ? SK.redo : SK.undo, a = from.pop(); if (!a) return;
+  if (a.add) { if (back) SK.strokes.splice(SK.strokes.lastIndexOf(a.add), 1); else SK.strokes.push(a.add); }
+  if (a.del) { if (back) [...a.del].reverse().forEach(([i, s]) => SK.strokes.splice(i, 0, s)); else a.del.forEach(([i]) => SK.strokes.splice(i, 1)); }
+  if (a.clear) SK.strokes = back ? a.clear.slice() : [];
+  to.push(a); skChanged(); skDraw();
+}
+function skZoom(k, cx, cy) {
+  const v = SK.view, r = $('#sk_c').getBoundingClientRect(), z = Math.max(0.2, Math.min(8, v.z * k));
+  const wx = v.x + (cx - r.left) / v.z, wy = v.y + (cy - r.top) / v.z;
+  v.z = z; v.x = wx - (cx - r.left) / z; v.y = wy - (cy - r.top) / z; skDraw();
+}
+function skBox() {
+  if (!SK.strokes.length) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const s of SK.strokes) { const b = skPrep(s)._box; x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]); }
+  return [x0, y0, x1, y1];
+}
+function skFit(first) {
+  const b = skBox(), c = $('#sk_c'), w = c.clientWidth, h = c.clientHeight;
+  if (!b) { SK.view = {x: 0, y: 0, z: 1}; skDraw(); return; }
+  const pad = 40, z = Math.max(0.2, Math.min(first ? 1 : 4, (w - pad * 2) / (b[2] - b[0] || 1), (h - pad * 2) / (b[3] - b[1] || 1)));
+  SK.view = {z, x: (b[0] + b[2]) / 2 - w / 2 / z, y: (b[1] + b[3]) / 2 - h / 2 / z}; skDraw();
+}
+// pointers: the Pencil always draws; a finger draws only until a Pencil has been used here (or when switched on);
+// otherwise one finger moves the page, two fingers move and pinch, and a quick two-finger tap undoes
+function skDown(e) {
+  const c = $('#sk_c'); try { c.setPointerCapture(e.pointerId); } catch (e2) {} e.preventDefault();
+  if (e.pointerType === 'pen') {
+    if (!SK.pen) { SK.pen = true; try { localStorage.setItem('hm_sk_pen', '1'); } catch (e2) {} }
+    SK.hover = null; SK.pts.clear(); SK.gesture = null;
+    if (!SK.live) skStart(e); return;
+  }
+  if (e.pointerType === 'mouse') { if (e.button === 0) skStart(e); else SK.pts.set(e.pointerId, {x: e.clientX, y: e.clientY}); return; }
+  if (SK.live && SK.live.ptype === 'pen') return;                 // the palm, while the Pencil draws
+  SK.pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (SK.pts.size === 1) {
+    SK.gesture = {t0: Date.now(), moved: 0, two: false};
+    if (skFinger()) skStart(e);
+  } else if (SK.pts.size === 2) {
+    if (SK.live && SK.gesture && Date.now() - SK.gesture.t0 < 250) SK.live = null;    // it was a pinch, not a line
+    else if (SK.live) skEnd();
+    const [a, b] = [...SK.pts.values()];
+    SK.gesture = Object.assign(SK.gesture || {}, {two: true, t2: Date.now(), d: Math.hypot(a.x - b.x, a.y - b.y), mid: {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2}, moved: 0});
+    skLive();
+  }
+}
+function skMove(e) {
+  if (e.pointerType === 'pen' && !e.buttons && !SK.live) { SK.hover = skAt(e); skLive(); return; }      // the Pencil hovering
+  if (SK.live && SK.live.id === e.pointerId) { skAdd(e); return; }
+  const p = SK.pts.get(e.pointerId); if (!p) return;
+  const prev = {x: p.x, y: p.y}; p.x = e.clientX; p.y = e.clientY;
+  const G = SK.gesture || {}; G.moved = (G.moved || 0) + Math.hypot(p.x - prev.x, p.y - prev.y);
+  if (SK.pts.size === 2) {
+    const [a, b] = [...SK.pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y), mid = {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2};
+    SK.view.x -= (mid.x - G.mid.x) / SK.view.z; SK.view.y -= (mid.y - G.mid.y) / SK.view.z;
+    if (G.d) skZoom(d / G.d, mid.x, mid.y); G.d = d; G.mid = mid; skDraw();
+  } else if (SK.pts.size === 1) { SK.view.x -= (p.x - prev.x) / SK.view.z; SK.view.y -= (p.y - prev.y) / SK.view.z; skDraw(); }
+}
+function skUp(e) {
+  if (SK.live && SK.live.id === e.pointerId) { skEnd(); return; }
+  if (e.pointerType === 'pen') { SK.hover = null; skLive(); return; }
+  const G = SK.gesture;
+  SK.pts.delete(e.pointerId);
+  if (!SK.pts.size) { if (G && G.two && Date.now() - G.t2 < 320 && G.moved < 24) skUndo(true); SK.gesture = null; }
+}
+function skLeave(e) { if (e.pointerType === 'pen' && !SK.live) { SK.hover = null; skLive(); } }
+function skWheel(e) { e.preventDefault(); if (e.ctrlKey || e.metaKey) skZoom(Math.exp(-e.deltaY / 200), e.clientX, e.clientY); else { SK.view.x += e.deltaX / SK.view.z; SK.view.y += e.deltaY / SK.view.z; skDraw(); } }
+// saving: an SVG of what's drawn (white paper, the ruling if any) with the strokes inside, and a PNG for reading it
+function skSvg() {
+  const b = skBox(), m = 24, x = Math.floor(b[0] - m), y = Math.floor(b[1] - m), w = Math.ceil(b[2] - b[0] + m * 2), h = Math.ceil(b[3] - b[1] + m * 2);
+  const data = JSON.stringify({v: 1, bg: SK.bg, inv: SK.inv, strokes: SK.strokes.map(s => ({t: s.t, c: s.c, s: s.s, pr: s.pr, p: s.p}))}).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  let rule = '';
+  if (SK.bg !== 'plain') {
+    const rc = skRuleCol(), dot = (cx, cy) => `<circle cx="${cx}" cy="${cy}" r="1.3" fill="${rc}"/>`;
+    const shape = SK.bg === 'dots' ? dot(0, 0) + dot(SK_GAP, 0) + dot(0, SK_GAP) + dot(SK_GAP, SK_GAP)
+      : `<path d="M0 0H${SK_GAP}${SK.bg === 'grid' ? `M0 0V${SK_GAP}` : ''}" stroke="${rc}" stroke-width="1" fill="none"/>`;
+    rule = `<defs><pattern id="r" width="${SK_GAP}" height="${SK_GAP}" patternUnits="userSpaceOnUse" x="0" y="0">${shape}</pattern></defs><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#r)"/>`;
+  }
+  const paths = SK.strokes.map(s => { skPrep(s); return s.t === 'hl' ? `<path d="${s._d}" fill="${s.c}" fill-opacity="${skHlA()}" style="mix-blend-mode:${skBlend()}"/>` : `<path d="${s._d}" fill="${skCol(s.c)}"/>`; }).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${w} ${h}" width="${w}" height="${h}"><metadata id="hm-sketch">${data}</metadata><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${skPaperCol()}"/>${rule}<g>${paths}</g></svg>`;
+}
+function skPng(max) {
+  const b = skBox(), m = 24, w = b[2] - b[0] + m * 2, h = b[3] - b[1] + m * 2, k = Math.min(max / Math.max(w, h), 3);
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  const g = c.getContext('2d'); g.fillStyle = skPaperCol(); g.fillRect(0, 0, c.width, c.height);
+  g.setTransform(k, 0, 0, k, (m - b[0]) * k, (m - b[1]) * k);
+  SK.strokes.forEach(s => skPaint(g, s));
+  return c;
+}
+async function skSave(close) {
+  if (!SK.strokes.length) { if (close) return skClose(true); skToast('Draw something first'); return; }
+  const btn = $('#sk_done'); btn.disabled = true; btn.textContent = 'Saving…';
+  const r = await api('api/files/sketch', {svg: skSvg(), name: SK.name, folder: SK.folder, id: SK.id || undefined, png: skPng(1600).toDataURL('image/png')});
+  btn.disabled = false; btn.textContent = 'Done';
+  if (!r || r.error) { hmBar(`<span style="flex:1">${esc((r && r.error) || 'The sketch did not save')}. It's still here.</span><a onclick="hmBar('')">OK</a>`); return false; }
+  SK.id = +r.id; SK.name = r.name.replace(/\.svg$/i, ''); SK.folder = r.folder || ''; SK.dirty = false;
+  try { localStorage.removeItem('hm_sk_draft'); } catch (e) {}
+  if (FL.files) FL.files[SK.id] = r;
+  skTitle();
+  if (close) {
+    skClose(true);
+    const msg = `<span style="flex:1">Saved “${esc(r.name)}” in ${esc(r.folder || 'Files')}${r.reading ? '; the writing on it is being read for search' : ''}.</span><a onclick="hmBar('');flOpenId(${+r.id})">Open</a><a onclick="hmBar('')">OK</a>`;
+    hmBar(msg); setTimeout(() => { if ($('#hm_bar').innerHTML === msg) hmBar(''); }, 8000);
+  }
+  else skToast('Saved');
+  if (typeof flLoad === 'function') flLoad();
+  return true;
+}
+function skClose(force) {
+  if (!force && SK.dirty && SK.strokes.length) return skSave(true);
+  $('#sk').classList.add('hide'); document.body.classList.remove('sk-on'); SK.live = null; SK.pts.clear();
+}
+function skRename() {
+  const n = (prompt('Name this sketch:', SK.name || '') || '').trim(); if (!n) return;
+  SK.name = n.replace(/\.svg$/i, '');
+  if (SK.id) api('api/files/' + SK.id, {name: SK.name + '.svg'}).then(r => { if (r && !r.error) { SK.name = r.name.replace(/\.svg$/i, ''); skTitle(); flLoad(); } });
+  else skChanged();
+  skTitle();
+}
+function skInvert(on) {
+  SK.inv = on === undefined ? !SK.inv : !!on;
+  try { localStorage.setItem('hm_sk_inv', SK.inv ? '1' : '0'); } catch (e) {}
+  if ($('#sk_inv')) $('#sk_inv').checked = SK.inv;
+  if (SK.strokes.length) { SK.dirty = true; skTitle(); skKeepDraft(); }
+  skBar(); skDraw();
+}
+function skSetOpen() {
+  const p = $('#sk_set'), v = Math.round(skLift() * 100);
+  $('#sk_lift').value = v; $('#sk_inv').checked = SK.inv; skLiftShow(v);
+  p.classList.remove('hide'); $('#sk_toast').classList.remove('on'); $('#sk_lift').focus();
+}
+function skSetClose() { const p = $('#sk_set'); if (p) p.classList.add('hide'); }
+function skLiftSet(v) { v = Math.max(0, Math.min(60, +v || 0)); try { localStorage.setItem('hm_sk_lift', v / 100); } catch (e) {} skLiftShow(v); }
+function skLiftShow(v) {
+  $('#sk_lift_v').textContent = +v ? v + '%' : 'Off';
+  $('#sk_pmark').style.left = v + '%'; $('#sk_pmark').classList.toggle('hide', !+v);
+}
+function skMeter(pr) {                           // the Pencil's pressure, live, while the settings are open
+  SK.lastP = pr; const p = $('#sk_set'); if (!p || p.classList.contains('hide')) return;
+  const v = Math.round(pr * 100), lift = skLift();
+  $('#sk_pbar').style.width = v + '%'; $('#sk_pbar').classList.toggle('low', lift > 0 && pr < lift);
+  $('#sk_pv').textContent = `Pressing ${v}%` + (lift > 0 ? (pr < lift ? ' · counts as lifted' : ' · draws') : '');
+}
+function skMore(btn) {
+  const bgs = {plain: 'Plain paper', grid: 'Grid', dots: 'Dots', lines: 'Lines'};
+  pgMenu(btn, [
+    ['Pencil and colours…', skSetOpen],
+    [(SK.inv ? '✓ ' : '') + 'Invert colours', () => skInvert()],
+    ...Object.entries(bgs).map(([k, l]) => [(SK.bg === k ? '✓ ' : '') + l, () => { SK.bg = k; try { localStorage.setItem('hm_sk_bg', k); } catch (e) {} SK.dirty = SK.dirty || SK.strokes.length > 0; skTitle(); skDraw(); }]),
+    [(skFinger() ? '✓ ' : '') + 'Draw with a finger', () => { try { localStorage.setItem('hm_sk_finger', skFinger() ? '0' : '1'); } catch (e) {} skToast(skFinger() ? 'A finger draws; two fingers move and zoom' : 'A finger moves the page; the Pencil draws'); }],
+    ['Fit the drawing', () => skFit(false)],
+    ['Rename', skRename],
+    ['Download as a picture (PNG)', () => { if (!SK.strokes.length) return skToast('Draw something first'); const a = document.createElement('a'); a.href = skPng(3000).toDataURL('image/png'); a.download = (SK.name || 'Sketch') + '.png'; document.body.append(a); a.click(); a.remove(); }],
+    ['Clear the page', () => { if (!SK.strokes.length) return; skDid({clear: SK.strokes.slice()}); SK.strokes = []; skDraw(); skToast('Cleared · Undo brings it back'); }],
+    ['Close without saving', () => { if (!SK.id) { try { localStorage.removeItem('hm_sk_draft'); } catch (e) {} } skClose(true); }],
+  ]);
+}
+(function skWire() {
+  const c = typeof document !== 'undefined' && document.getElementById && document.getElementById('sk_c');
+  if (!c || !c.addEventListener || typeof addEventListener !== 'function') return;
+  c.addEventListener('pointerdown', skDown); c.addEventListener('pointermove', skMove);
+  c.addEventListener('pointerup', skUp); c.addEventListener('pointercancel', skUp); c.addEventListener('pointerleave', skLeave);
+  c.addEventListener('wheel', skWheel, {passive: false});
+  c.addEventListener('touchstart', e => { if (e.target.tagName === 'CANVAS') e.preventDefault(); }, {passive: false});   // no iOS magnifier or text selection
+  addEventListener('resize', () => { if (!$('#sk').classList.contains('hide')) skSize(); });
+  document.addEventListener('keydown', e => {
+    if ($('#sk').classList.contains('hide')) return;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); skUndo(!e.shiftKey); }
+    else if (e.key === 'Escape' && !$('#sk_set').classList.contains('hide')) skSetClose();
+    else if (e.key === 'Escape' && !pgMenu.open) skClose();
+  });
+})();
+document.addEventListener && document.addEventListener('keydown', e => {
+  if (!$('#fv') || $('#fv').classList.contains('hide')) return;
+  if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if (e.key === 'Escape') { e.stopImmediatePropagation(); fvClose(); }
+  else if (e.key === 'ArrowLeft') fvStep(-1);
+  else if (e.key === 'ArrowRight') fvStep(1);
+}, true);
+// a tap on a file's name opens it here (⋯ still has every action)
+document.addEventListener && document.addEventListener('click', e => {
+  const m = e.target && e.target.closest && e.target.closest('#files .fl-row[data-id] .fl-main');
+  if (!m) return;
+  const id = +m.closest('.fl-row').dataset.id, f = FL.files[id];
+  if (f && fvKind(f.name)) fvOpen(id); else flSheet(id);
+});
 (function () { let q = ''; try { q = location.search; } catch (e) {}
   const m = /[?&]file=(\d+)/.exec(q || ''); if (m) setTimeout(() => flOpenId(m[1]), 300); })();
 (function () { let q = ''; try { q = window.top.location.search; } catch (e) { q = location.search; }

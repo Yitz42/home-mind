@@ -960,8 +960,61 @@ folders you make, so the Samba share and the File Explorer app show the same one
   send it to your phone?") sends a notification that opens the file in the Home Mind panel. The phone is the person's
   `notify` in `people`, else the first phone app in Home Assistant. House words aren't taken for files: "open the
   garage" still goes to the house.
-- **Opening.** Open shows a PDF, picture, video or text file in the browser; Download saves any file. Rename / move
+- **Opening.** Tap a file's name and it opens in Home Mind's own viewer, over the page (inside Home Assistant too):
+  - **Photos** (JPEG, PNG, GIF, WebP and more; HEIC on iPhones and Macs): swipe or use the arrows for the next photo in
+    the list, double-tap to zoom.
+  - **Video** (MP4, MOV, WebM) and **music** (MP3, M4A, AAC, WAV, FLAC, OGG): music plays on to the next song in the
+    list, and the phone's lock screen has play, next and back.
+  - **PDFs**: every page, − and + to zoom, the arrows or a swipe for the next page; it opens again at the page you
+    were on.
+  - **Ebooks** (EPUB): pages you turn by tapping the left or right side or swiping, the contents, A− and A+ for the
+    text size; it opens again where you stopped.
+  - **Audiobooks** (M4B, and any recording over 20 minutes): it opens again where you stopped, with −30 and +30 second
+    skips (on the lock screen too) and a speed button (1× to 2×).
+  - **Word, Excel and PowerPoint** (DOCX, XLSX, PPTX): read on the server into a plain view — a document's headings,
+    paragraphs, lists and tables; a spreadsheet's sheets as tabs with lettered columns (the first 2,000 rows of each);
+    a presentation's slides as cards with their titles, points and speaker notes. Fonts, pictures and charts are left out.
+  - **Markdown** formatted (headings, lists, checkboxes, tables, code, quotes, links); **text files** (TXT, CSV, JSON,
+    logs) as plain text.
+  - **Saved emails** (EML): who it's from and to, the date, the message as text, and its attachments, each with
+    **Open** and **Save to Files** (saved next to the email, noted "from" it).
+  - **Zips**: the files inside with their folders and sizes; **Open** one, or **Save to Files** to take it out into the
+    same folder. Password-locked files are marked and left alone.
+  - **Calendar invites** (ICS): each event with its time in your time zone, place, repeat and notes, and **Add to my
+    calendar**, which puts it on your Home Assistant calendar (the one Home Mind writes to) and syncs.
+  - **Contact cards** (VCF): name, work, phones you can tap to call, emails, addresses and birthday.
+  - **Comics** (CBZ): the pictures in page order (page 2 before page 10); tap the sides, swipe or use the arrows, and it
+    opens again at your page.
+  - **GPX and KML routes** (KMZ too): the route on an OpenStreetMap map with start and end, places marked, and its
+    length in miles and km, the climb in feet and the time taken when the file has times. The map's tiles come from
+    OpenStreetMap, so the map needs the internet; the route itself is read on your device.
+  - **3D models** (STL, 3MF, OBJ): a preview you turn with a finger, with the size in mm. **Print** opens the plate
+    (House › 3D Print) with the model on it, to slice and send.
+  - **CAD** (STEP, STP): the parts in their colours as a 3D preview, made in the browser by OpenCascade (a large
+    assembly takes a few seconds). **Print** saves an STL copy next to it and opens the plate with it.
+  - **DXF drawings**: the lines, circles, arcs, text and blocks on white paper in their layer colours, with the size in
+    the drawing's units; drag to move, pinch or scroll to zoom.
+  - **G-code**: the slicer's picture, print time, filament and layers, and **Send to printer**, which puts it on the
+    Flashforge waiting; Start in House › 3D Print starts it after checking the filament.
+  Other files open in a browser tab, and **⋯** in the viewer has Download, Send to my phone and Rename / move. A file
+  sent to your phone ("send my lease to my phone") opens straight in the viewer. Download saves any file; Rename / move
   changes the name, folder or note.
+- **Sketches.** **⋯ › New sketch** in Files (or **New sketch here** in a folder) opens a page of white paper to draw on.
+  The **Apple Pencil** draws with pressure, and its hover shows where it will touch on iPads that have hover. Once
+  you've used the Pencil, a finger moves the page and two fingers pinch to zoom, and your palm is ignored while the
+  Pencil draws. Before that, or with **⋯ › Draw with a finger**, a finger draws. Tools: pen, highlighter and an eraser
+  that takes off whole strokes, three sizes and eight colours. **Undo** is the arrow button, a quick two-finger tap or
+  ⌘Z. **⋯ › Pencil and colours** has **Lift when pressing lighter than** (a slider, off to 60%): a Pencil touch lighter
+  than that doesn't draw, so resting the Pencil or not quite lifting it leaves no marks, and a line that goes light in
+  the middle splits in two. A live meter shows how hard you're pressing against the line, to set it. It's the Pencil
+  only, since a finger has no pressure on an iPad. **Invert colours** (also in ⋯) gives dark paper with light ink; each
+  colour keeps its hue, and the sketch is saved the way it looks. Both settings are remembered on the device. ⋯ also
+  has plain, grid, dot or lined paper, Fit the drawing, Rename, Download as a picture (PNG), Clear the page
+  and Close without saving. **Done** saves it to Files as an SVG picture (in Sketches, or the folder you started it
+  from), which opens like any picture and has **Draw on it** to keep going. A sketch you haven't saved is kept on the
+  device if the app reloads, and New sketch picks it up. After each save, Claude reads the handwriting on it through
+  Home Assistant's AI Task (the first `ha_ai_task` model; it needs the media folder, like pantry photos), and the
+  words go into the picture so **Files search finds a sketch by what's written on it**. The viewer shows what it read.
 - **Moving and deleting.** Drag a file (press and hold on a phone): a **Trash** zone shows at the bottom and the folders
   light up. Drop it on a folder to move it there, or on Trash to delete it; **Undo** in the bar at the bottom puts it
   back. With a keyboard, Delete on a file does the same. Deleted files stay in the trash (`.trash` in the folder) for
@@ -1516,6 +1569,12 @@ note), 502 (a model failed) or 500.
 | GET | `/api/files/{fid}/raw` | read | the file itself (`?download=1` to save it) |
 | POST | `/api/files/{fid}` | write | rename, move or note a file: `{name, folder, note}` |
 | POST | `/api/files/{fid}/send` | write | send a file to a phone: a notification that opens it |
+| GET | `/api/files/{fid}/view` | read | a Word, Excel, PowerPoint, email, zip, calendar or contact file read for the viewer |
+| GET | `/api/files/{fid}/part/{n}` | read | an email's attachment `n` |
+| GET | `/api/files/{fid}/entry` | read | one file out of a zip (`?name=` its path inside) |
+| POST | `/api/files/{fid}/keep` | write | save an email attachment (`part`) or a zip's file (`entry`) into the same folder |
+| POST | `/api/files/{fid}/calendar` | write | put an invite's event (`i`) on the Home Assistant calendar |
+| POST | `/api/files/sketch` | write | save a sketch: `{svg, name, folder, id?, png?}` (`id` draws over that sketch; `png` is read for its handwriting) |
 | DELETE | `/api/files/{fid}` | write | move a file to the trash (30 days) |
 | GET | `/api/files/trash` | read | files in the trash |
 | POST | `/api/files/trash` | write | put a file back: `{trash}` |
@@ -1693,6 +1752,7 @@ note), 502 (a model failed) or 500.
 | GET | `/api/print/slicer/model/{name}` | admin | a model from the slicer's Models folder, for the plate page |
 | POST | `/api/print/slicer/model` | admin | save the model file in the body (`name`) to the slicer's Models folder, for the full window |
 | POST | `/api/print/slicer/send` | admin | put a G-code file from the slicer's Prints folder (`name`) on the printer without starting it |
+| POST | `/api/print/files/send` | admin | put a G-code file from Files (`id`) on the printer without starting it |
 | POST | `/api/print/slice` | admin | slice the model file in the body (`name`, `machine`, `process`, `filaments` one per head, `supports`, `infill`, `orient`, `set` as `key:value,…` for the plate page's extra settings); a background job |
 | GET | `/api/print/job/{jid}` | admin | a slice job: state, time, grams, layers |
 | GET | `/api/print/job/{jid}/thumb.png` | admin | the sliced plate's picture |
