@@ -4624,6 +4624,9 @@ def build(app_state):
             "Content-Type": guess_type(name),
             "Content-Disposition": f"{how}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}",
             "X-Content-Type-Options": "nosniff",
+            # files can change in place (notes written on a PDF, a sketch drawn on again): always ask whether there's
+            # a newer one (a cheap "not modified" when not), instead of showing a copy the browser kept
+            "Cache-Control": "private, no-cache",
             "Content-Security-Policy": "sandbox"})     # an uploaded HTML or SVG file can't run script here
 
     # --- what Files' viewer shows for Office files, emails, zips, calendar invites and contacts (0.72) ----------
@@ -4646,6 +4649,7 @@ def build(app_state):
         ascii_name = name.encode("ascii", "replace").decode().replace('"', "'").replace("?", "_")
         return web.Response(body=blob, headers={
             "Content-Type": guess_type(name), "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox",
+            "Cache-Control": "private, no-cache",
             "Content-Disposition": f"inline; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"})
 
     @r.get("/api/files/{fid}/view")
