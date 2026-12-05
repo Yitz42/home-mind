@@ -20,8 +20,16 @@
   Office files, emails, zips, invites and contacts are read on the server with Python's own libraries
   (`homemind/fileview.py`, size-capped); new routes `GET /api/files/{fid}/view`, `/part/{n}`, `/entry`, and
   `POST /api/files/{fid}/keep` and `/calendar`.
+- **Sketches with the Apple Pencil:** Files › ⋯ › **New sketch** (or **New sketch here** in a folder). Pressure ink, a
+  highlighter and a stroke eraser, three sizes and eight colours, and plain, grid, dot or lined paper. The Pencil draws
+  while a finger pans and pinches, with palm rejection, hover on iPads that have it, and two-finger tap to undo. Done
+  saves an SVG to Files with the strokes inside, so **Draw on it** in the viewer opens it again. An unsaved sketch
+  survives the app reloading. The handwriting is read by Claude (AI Task) after each save and written into the picture,
+  so Files search finds sketches by what's written on them (`homemind/sketch.py`, `POST /api/files/sketch`; saves
+  refuse anything in the SVG that isn't drawing).
+- **Fixed:** the Files ⋯ menu items did nothing when tapped, and menus and notices opened behind the file viewer.
 - **The viewers' libraries ship with the app** (PDF.js 6.5, epub.js 0.3.93 with JSZip 3.10, occt-import-js 0.0.23 —
-  OpenCascade in WebAssembly, LGPL, 7.6 MB —, dxf-parser 1.1.2 and Leaflet 1.9.4, in `web/vendor`, rebuilt by
+  OpenCascade in WebAssembly, LGPL, 7.6 MB —, dxf-parser 1.1.2, Leaflet 1.9.4 and perfect-freehand 1.2.2, in `web/vendor`, rebuilt by
   `tools/build_viewers.sh`) and load only when a file that needs one opens. The map's tiles come from OpenStreetMap.
 
 ## 0.71.5

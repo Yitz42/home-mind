@@ -144,6 +144,18 @@ class Drive:
         os.replace(tmp, p)
         return self.index(rel, note=note, data=data, sha=sha)
 
+    def replace(self, fid, data):
+        """New contents for a file that's already kept (a sketch drawn on again): same name, folder and note."""
+        if not data:
+            raise ValueError("empty file")
+        rel = self.get(fid)["rel"]
+        p = self._abs(rel)
+        tmp = p + ".part"
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, p)
+        return self.index(rel, data=data)
+
     def add_file(self, name, tmp_path, folder="", note=""):
         """A file already written to a temporary path (a big upload streamed to disk) moved in and indexed."""
         if not self.ready:
@@ -196,6 +208,10 @@ class Drive:
     def _words(self, name, data):
         """[(page, heading, text)] of a file whose words can be read, else []."""
         from .docs import EXTS, pages_of
+        if name.lower().endswith(".svg"):                  # a sketch: the handwriting read off it (sketch.py)
+            from .sketch import is_sketch, words_of
+            w = words_of(data) if is_sketch(data) else ""
+            return [(1, "", w)] if w else []
         if not name.lower().endswith(EXTS):
             return []
         try:
@@ -232,7 +248,7 @@ class Drive:
             self.store.db.execute("INSERT INTO drive_fts(rowid, name, folder, note, body) VALUES(?,?,?,?,?)",
                                   (fid, self._name_words(name), folder.replace("/", " "), keep_note or "", body))
             self.store.db.commit()
-        if secs and self.docs is not None and (not old or old[3] != sha):
+        if secs and self.docs is not None and (not old or old[3] != sha) and not name.lower().endswith(".svg"):
             try:
                 if old:
                     self._docs_drop(p)

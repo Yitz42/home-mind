@@ -4703,6 +4703,61 @@ def build(app_state):
             return dv.add(name, blob, folder=row.get("folder") or "", note=f"from {row['name']}")
         return J(await asyncio.to_thread(run))
 
+    @r.post("/api/files/sketch")
+    async def files_sketch(q):
+        """Save a sketch from Files › New sketch: {svg, name, folder, id? (draw on an existing one again), png? (a picture
+        of it, base64, for reading the handwriting)}. Saved at once; the words on it are read after (sketch.py)."""
+        import base64
+        from . import sketch as SK
+        b = await read_body(q, svg=str, name=str, folder=str, id=float, png=str)
+        svg = SK.check(b.get("svg"))
+        dv = drive_ok()
+        old = SK.words_of(svg)
+
+        def save():
+            if b.get("id"):
+                fid = int(b["id"])
+                row = dv.get(fid)
+                if not row["name"].lower().endswith(".svg") or not SK.is_sketch(open(dv.path_of(fid), "rb").read(65536)):
+                    raise ValueError("that file isn't a sketch")
+                return dv.replace(fid, svg.encode())
+            name = re.sub(r"\.svg$", "", (b.get("name") or "").strip(), flags=re.I) or f"Sketch {datetime.now():%b %-d %-I.%M %p}"
+            return dv.add(name + ".svg", svg.encode(), folder=b.get("folder") or "", note="sketch")
+        try:
+            row = await asyncio.to_thread(save)
+        except KeyError:
+            raise web.HTTPNotFound(text=json.dumps({"error": "no such file"}), content_type="application/json")
+        png = None
+        if b.get("png"):
+            try:
+                png = base64.b64decode(b["png"].split(",", 1)[-1], validate=False)
+            except ValueError:
+                png = None
+        reading = bool(png and len(png) <= SK.MAX_PNG and getattr(A, "ha", None) and getattr(A.ha, "available", False))
+        if reading:
+            ent = next((m.get("entity_id") for m in (A.opts.get("models") or []) if isinstance(m, dict)
+                        and m.get("type") == "ha_ai_task" and m.get("entity_id")), None) or "ai_task.claude_ai_task"
+            fid, saved = int(row["id"]), svg
+
+            async def read():
+                try:
+                    words = await SK.read_writing(A.ha, png, ent)
+                except Exception as e:  # noqa: BLE001 - no AI Task, or no media folder: the sketch is saved anyway
+                    log.info("sketch %s: the writing wasn't read (%s)", fid, e)
+                    return
+                if words == old:
+                    return
+
+                def put():
+                    with open(dv.path_of(fid), "rb") as fh:
+                        cur = fh.read().decode("utf-8", "replace")
+                    if cur != saved:                        # drawn on again meanwhile: that save reads it
+                        return
+                    dv.replace(fid, SK.with_words(cur, words).encode())
+                await asyncio.to_thread(put)
+            A._spawn(f"sketch:{fid}", read)
+        return J(dict(row, reading=reading))
+
     @r.post("/api/files/{fid}/calendar")
     async def files_ics_add(q):
         """Add event number {i} of a calendar invite (.ics) to the household calendar in Home Assistant."""

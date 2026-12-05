@@ -1,13 +1,13 @@
 #!/bin/sh
 # Refreshes the file viewers' libraries in home_mind/rootfs/app/homemind/web/vendor: PDF.js (PDFs, legacy build so
 # older phones and the wall screen's Chromium work), epub.js with JSZip (ebooks, and comics), occt-import-js (STEP
-# models; LGPL-2.1, shipped unmodified with its licence), dxf-parser (DXF drawings) and Leaflet (GPX and KML routes on a
-# map). Needs npm. Usage: tools/build_viewers.sh
+# models; LGPL-2.1, shipped unmodified with its licence), dxf-parser (DXF drawings), Leaflet (GPX and KML routes on a
+# map) and perfect-freehand (pressure ink for sketches). Needs npm. Usage: tools/build_viewers.sh
 set -e
-P=6.5.438; E=0.3.93; Z=3.10.2; O=0.0.23; D=1.1.2; L=1.9.4
+P=6.5.438; E=0.3.93; Z=3.10.2; O=0.0.23; D=1.1.2; L=1.9.4; F=1.2.2
 T=$(mktemp -d)
 cd "$T"
-npm pack "pdfjs-dist@$P" "epubjs@$E" "jszip@$Z" "occt-import-js@$O" "dxf-parser@$D" "leaflet@$L" --silent >/dev/null
+npm pack "pdfjs-dist@$P" "epubjs@$E" "jszip@$Z" "occt-import-js@$O" "dxf-parser@$D" "leaflet@$L" "perfect-freehand@$F" --silent >/dev/null
 for f in *.tgz; do mkdir -p "x/${f%.tgz}"; tar -xzf "$f" -C "x/${f%.tgz}" --strip-components=1; done
 cd - >/dev/null
 OUT="$(dirname "$0")/../home_mind/rootfs/app/homemind/web/vendor"
@@ -25,4 +25,6 @@ cp "$T/x/dxf-parser-$D/dist/dxf-parser.js" "$OUT/dxf-parser.js"
 cp "$T/x/dxf-parser-$D/LICENSE" "$OUT/dxf-parser.LICENSE.txt" 2>/dev/null || cp "$T/x/dxf-parser-$D/LICENSE.txt" "$OUT/dxf-parser.LICENSE.txt"
 cp "$T/x/leaflet-$L/dist/leaflet.js" "$T/x/leaflet-$L/dist/leaflet.css" "$OUT/"
 cp "$T/x/leaflet-$L/LICENSE" "$OUT/leaflet.LICENSE.txt"
-echo "PDF.js $P, epub.js $E, JSZip $Z, occt-import-js $O, dxf-parser $D, Leaflet $L -> $OUT"
+cp "$T/x/perfect-freehand-$F/dist/esm/index.mjs" "$OUT/perfect-freehand.js"
+cp "$T/x/perfect-freehand-$F/LICENSE" "$OUT/perfect-freehand.LICENSE.txt"
+echo "PDF.js $P, epub.js $E, JSZip $Z, occt-import-js $O, dxf-parser $D, Leaflet $L, perfect-freehand $F -> $OUT"

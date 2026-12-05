@@ -999,6 +999,17 @@ folders you make, so the Samba share and the File Explorer app show the same one
   Other files open in a browser tab, and **⋯** in the viewer has Download, Send to my phone and Rename / move. A file
   sent to your phone ("send my lease to my phone") opens straight in the viewer. Download saves any file; Rename / move
   changes the name, folder or note.
+- **Sketches.** **⋯ › New sketch** in Files (or **New sketch here** in a folder) opens a page of white paper to draw on.
+  The **Apple Pencil** draws with pressure, and its hover shows where it will touch on iPads that have hover. Once
+  you've used the Pencil, a finger moves the page and two fingers pinch to zoom, and your palm is ignored while the
+  Pencil draws. Before that, or with **⋯ › Draw with a finger**, a finger draws. Tools: pen, highlighter and an eraser
+  that takes off whole strokes, three sizes and eight colours. **Undo** is the arrow button, a quick two-finger tap or
+  ⌘Z. **⋯** has plain, grid, dot or lined paper, Fit the drawing, Rename, Download as a picture (PNG), Clear the page
+  and Close without saving. **Done** saves it to Files as an SVG picture (in Sketches, or the folder you started it
+  from), which opens like any picture and has **Draw on it** to keep going. A sketch you haven't saved is kept on the
+  device if the app reloads, and New sketch picks it up. After each save, Claude reads the handwriting on it through
+  Home Assistant's AI Task (the first `ha_ai_task` model; it needs the media folder, like pantry photos), and the
+  words go into the picture so **Files search finds a sketch by what's written on it**. The viewer shows what it read.
 - **Moving and deleting.** Drag a file (press and hold on a phone): a **Trash** zone shows at the bottom and the folders
   light up. Drop it on a folder to move it there, or on Trash to delete it; **Undo** in the bar at the bottom puts it
   back. With a keyboard, Delete on a file does the same. Deleted files stay in the trash (`.trash` in the folder) for
@@ -1558,6 +1569,7 @@ note), 502 (a model failed) or 500.
 | GET | `/api/files/{fid}/entry` | read | one file out of a zip (`?name=` its path inside) |
 | POST | `/api/files/{fid}/keep` | write | save an email attachment (`part`) or a zip's file (`entry`) into the same folder |
 | POST | `/api/files/{fid}/calendar` | write | put an invite's event (`i`) on the Home Assistant calendar |
+| POST | `/api/files/sketch` | write | save a sketch: `{svg, name, folder, id?, png?}` (`id` draws over that sketch; `png` is read for its handwriting) |
 | DELETE | `/api/files/{fid}` | write | move a file to the trash (30 days) |
 | GET | `/api/files/trash` | read | files in the trash |
 | POST | `/api/files/trash` | write | put a file back: `{trash}` |
