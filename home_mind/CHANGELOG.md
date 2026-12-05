@@ -7,6 +7,11 @@
   tool's panel: a **Size** slider for the pen, highlighter and eraser each, the highlighter's **Strength**, and a sample.
 - **Sketches, two erasers:** **Whole strokes** (as before) or **Part of a stroke**, which rubs out only the ink under it
   and splits the line in two; undo and redo put it back and take it out again.
+- **Sketches, autosave:** a sketch is saved to Files every minute while it has changes, and when the app goes to the
+  background. Its name is the day ("Dec 5, 2026", with " (2)" for a second one) until you rename it, and the line under
+  the name says when it last saved. The handwriting is read when you tap Done, not on every autosave.
+- **3D previews save battery:** STL, 3MF, OBJ and STEP previews draw only while they move (turning, zooming, the short
+  glide after, a resize) instead of 60 times a second the whole time they're open.
 - **Fixed:** a notice could stretch down the whole sketch page in Home Assistant's sidebar pages, and could cover the
   viewer's buttons there; a second save's "Saved" notice went away early.
 

@@ -6221,9 +6221,15 @@ async function fv3d(f, T, obj, zUp) {
   scene.add(new T.GridHelper(span * 2, 10, 0x8a94a6, 0x3a4150));
   const fov = cam.fov * Math.PI / 360, dist = span / (2 * Math.tan(fov) * Math.min(1, w / h)) * 1.6;   // fits a tall phone too
   cam.position.copy(new T.Vector3(0.75, 0.55, 1).normalize().multiplyScalar(dist)).add(new T.Vector3(0, size.y / 2, 0));
-  const ctl = new T.OrbitControls(cam, ren.domElement); ctl.target.set(0, size.y / 2, 0); ctl.enableDamping = true; ctl.update();
-  let raf = 0; const loop = () => { raf = requestAnimationFrame(loop); ctl.update(); ren.render(scene, cam); }; loop();
-  const fit = () => { const W = box.clientWidth, H = box.clientHeight; if (!W || !H) return; cam.aspect = W / H; cam.updateProjectionMatrix(); ren.setSize(W, H); };
+  const ctl = new T.OrbitControls(cam, ren.domElement); ctl.target.set(0, size.y / 2, 0); ctl.enableDamping = true; ctl.dampingFactor = 0.15; ctl.update();
+  // drawn only when something moves: a finger turning or zooming, the glide after it (damping), or the window resizing.
+  // Nothing is drawn while the model just sits there, so an open preview doesn't run the battery down.
+  let raf = 0;
+  const frame = () => { raf = 0; ctl.update(); ren.render(scene, cam); FV.frames = (FV.frames || 0) + 1; };
+  const again = () => { if (!raf) raf = requestAnimationFrame(frame); };
+  ctl.addEventListener('change', again);           // update() fires change while the glide lasts, so it runs itself out
+  frame();
+  const fit = () => { const W = box.clientWidth, H = box.clientHeight; if (!W || !H) return; cam.aspect = W / H; cam.updateProjectionMatrix(); ren.setSize(W, H); again(); };
   addEventListener('resize', fit);
   $('#fv_sub').textContent = `${Math.round(size.x)} × ${Math.round(size.z)} × ${Math.round(size.y)} mm · ${f.size_text || ''}`;
   FV.tidy.push(() => { cancelAnimationFrame(raf); removeEventListener('resize', fit); ctl.dispose(); ren.dispose(); mat.dispose(); obj.traverse(o => o.geometry && o.geometry.dispose()); });
@@ -6474,6 +6480,8 @@ async function skOpen(file) {
     else { draft = null; try { SK.bg = localStorage.getItem('hm_sk_bg') || 'plain'; SK.inv = localStorage.getItem('hm_sk_inv') === '1'; } catch (e) { SK.bg = 'plain'; SK.inv = false; } }
   }
   if (fvOpenNow()) fvClose();
+  Object.assign(SK, {rev: 0, savedAt: null, unread: false});
+  clearInterval(SK.auto); SK.auto = setInterval(skAutosave, 60000);      // saved to Files every minute while changed
   $('#sk').classList.remove('hide'); document.body.classList.add('sk-on');
   skSetClose(); skTitle(); skBar(); skSize(); skFit(true);
   if (draft) hmBar(`<span style="flex:1">Picked up the sketch you hadn't saved.</span><a onclick="skFresh()">Start fresh</a><a onclick="hmBar('')">OK</a>`);
@@ -6481,7 +6489,12 @@ async function skOpen(file) {
 }
 const fvOpenNow = () => $('#fv') && !$('#fv').classList.contains('hide');
 function skFresh() { hmBar(''); try { localStorage.removeItem('hm_sk_draft'); } catch (e) {} Object.assign(SK, {strokes: [], undo: [], redo: [], name: '', dirty: false}); skTitle(); skBar(); skDraw(); }
-function skTitle() { $('#sk_t').textContent = SK.name || 'New sketch'; $('#sk_sub').textContent = (SK.folder || 'Files') + (SK.dirty ? ' · not saved' : SK.id ? ' · saved' : ''); }
+const skDateName = () => new Date().toLocaleDateString(undefined, {month: 'short', day: 'numeric', year: 'numeric'});
+function skTitle() {
+  $('#sk_t').textContent = SK.name || skDateName();
+  const at = SK.savedAt ? ' ' + SK.savedAt.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}) : '';
+  $('#sk_sub').textContent = (SK.folder || 'Files') + (skSave.busy ? ' · saving…' : SK.dirty ? (SK.id ? ' · changed since' + (at ? at : ' saving') : ' · not saved yet') : SK.id ? ' · saved' + at : '');
+}
 function skToast(t) { const el = $('#sk_toast'); el.textContent = t; el.classList.add('on'); clearTimeout(skToast.t); skToast.t = setTimeout(() => el.classList.remove('on'), 2600); }
 function skBar() {
   document.querySelectorAll('#sk_tools [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === SK.tool));
@@ -6651,7 +6664,7 @@ function skCommit(L) {                           // the line so far becomes a st
   g.setTransform(k, 0, 0, k, -v.x * k, -v.y * k); skPaint(g, s);
 }
 function skDid(a) { SK.undo.push(a); SK.redo = []; if (SK.undo.length > 300) SK.undo.shift(); skChanged(); }
-function skChanged() { SK.dirty = true; skBar(); skTitle(); clearTimeout(skChanged.t); skChanged.t = setTimeout(skKeepDraft, 800); }
+function skChanged() { SK.rev = (SK.rev || 0) + 1; SK.dirty = true; skBar(); skTitle(); clearTimeout(skChanged.t); skChanged.t = setTimeout(skKeepDraft, 800); }
 function skKeepDraft() {                         // a sketch not yet saved lives through the app reloading
   if (SK.id) return;
   try { localStorage.setItem('hm_sk_draft', JSON.stringify({name: SK.name, folder: SK.folder, bg: SK.bg, inv: SK.inv, strokes: SK.strokes.map(skPack)})); } catch (e) {}
@@ -6746,13 +6759,24 @@ function skPng(max) {
   SK.strokes.forEach(s => skPaint(g, s));
   return c;
 }
-async function skSave(close) {
-  if (!SK.strokes.length) { if (close) return skClose(true); skToast('Draw something first'); return; }
-  const btn = $('#sk_done'); btn.disabled = true; btn.textContent = 'Saving…';
-  const r = await api('api/files/sketch', {svg: skSvg(), name: SK.name, folder: SK.folder, id: SK.id || undefined, png: skPng(1600).toDataURL('image/png')});
-  btn.disabled = false; btn.textContent = 'Done';
-  if (!r || r.error) { hmBar(`<span style="flex:1">${esc((r && r.error) || 'The sketch did not save')}. It's still here.</span><a onclick="hmBar('')">OK</a>`); return false; }
-  SK.id = +r.id; SK.name = r.name.replace(/\.svg$/i, ''); SK.folder = r.folder || ''; SK.dirty = false;
+async function skSave(close, auto) {
+  if (skSave.busy) await skSave.busy;                // one save at a time
+  if (!SK.strokes.length) { if (close) return skClose(true); if (!auto) skToast('Draw something first'); return; }
+  if (auto && !SK.dirty) return true;
+  const btn = $('#sk_done'), rev = SK.rev;
+  if (!auto) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  let done; skSave.busy = new Promise(ok => { done = ok; }); skTitle();
+  const r = await api('api/files/sketch', {svg: skSvg(), name: SK.name || skDateName(), folder: SK.folder, id: SK.id || undefined,
+    png: auto ? undefined : skPng(1600).toDataURL('image/png')});
+  skSave.busy = null; done();
+  if (!auto) { btn.disabled = false; btn.textContent = 'Done'; }
+  if (!r || r.error) {
+    if (auto) { skTitle(); $('#sk_sub').textContent += ' · autosave missed, trying again'; return false; }
+    hmBar(`<span style="flex:1">${esc((r && r.error) || 'The sketch did not save')}. It's still here.</span><a onclick="hmBar('')">OK</a>`); return false;
+  }
+  SK.id = +r.id; SK.name = r.name.replace(/\.svg$/i, ''); SK.folder = r.folder || ''; SK.savedAt = new Date();
+  SK.dirty = SK.rev !== rev;                         // lines drawn while it saved wait for the next save
+  SK.unread = auto ? true : false;
   try { localStorage.removeItem('hm_sk_draft'); } catch (e) {}
   if (FL.files) FL.files[SK.id] = r;
   skTitle();
@@ -6762,16 +6786,17 @@ async function skSave(close) {
     const n = skSave.n = (skSave.n || 0) + 1;
     hmBar(msg); setTimeout(() => { if (skSave.n === n && $('#hm_bar').innerHTML === msg) hmBar(''); }, 8000);
   }
-  else skToast('Saved');
   if (typeof flLoad === 'function') flLoad();
   return true;
 }
+function skAutosave() { if (!$('#sk').classList.contains('hide') && SK.dirty && SK.strokes.length && !SK.live) skSave(false, true); }
 function skClose(force) {
-  if (!force && SK.dirty && SK.strokes.length) return skSave(true);
+  if (!force && (SK.dirty || SK.unread) && SK.strokes.length) return skSave(true);
+  clearInterval(SK.auto); SK.auto = 0;
   $('#sk').classList.add('hide'); document.body.classList.remove('sk-on'); SK.live = null; SK.pts.clear();
 }
 function skRename() {
-  const n = (prompt('Name this sketch:', SK.name || '') || '').trim(); if (!n) return;
+  const n = (prompt('Name this sketch:', SK.name || skDateName()) || '').trim(); if (!n) return;
   SK.name = n.replace(/\.svg$/i, '');
   if (SK.id) api('api/files/' + SK.id, {name: SK.name + '.svg'}).then(r => { if (r && !r.error) { SK.name = r.name.replace(/\.svg$/i, ''); skTitle(); flLoad(); } });
   else skChanged();
@@ -6824,6 +6849,7 @@ function skMore(btn) {
   c.addEventListener('wheel', skWheel, {passive: false});
   c.addEventListener('touchstart', e => { if (e.target.tagName === 'CANVAS') e.preventDefault(); }, {passive: false});   // no iOS magnifier or text selection
   addEventListener('resize', () => { if (!$('#sk').classList.contains('hide')) skSize(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') skAutosave(); });
   document.addEventListener('keydown', e => {
     if ($('#sk').classList.contains('hide')) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); skUndo(!e.shiftKey); }
