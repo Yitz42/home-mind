@@ -1671,7 +1671,7 @@ note), 502 (a model failed) or 500.
 | POST | `/api/ticktick/connect` | admin | finish connecting with the pasted address or code (`pasted`) |
 | POST | `/api/ticktick/sync` | admin | copy TickTick tasks now |
 | POST | `/api/ticktick/disconnect` | admin | forget the TickTick connection and the copied tasks |
-| GET | `/api/print` | admin | the Flashforge's settings (Check Code masked) and its state, temperatures, heads and job |
+| GET | `/api/print` | admin | the Flashforge's settings (Check Code masked) and its state, temperatures, heads and job; `starting` while it gets, unpacks or prepares a file after Start, and `error_code` |
 | POST | `/api/print/settings` | admin | save the printer's `ip`, `serial`, `check_code` (empty keeps the saved one) and `name` |
 | POST | `/api/print/forget` | admin | forget the printer's address, serial and Check Code |
 | GET | `/api/print/a1` | admin | the Bambu Lab A1's AMS lite slots and state, read-only (`?fresh=1` skips the cache) |
@@ -1689,7 +1689,7 @@ note), 502 (a model failed) or 500.
 | GET | `/api/print/job/{jid}/thumb.png` | admin | the sliced plate's picture |
 | GET | `/api/print/job/{jid}/gcode` | admin | a finished slice's G-code, for the plate page's layer view |
 | POST | `/api/print/job/{jid}/send` | admin | put a finished slice on the printer without starting it |
-| POST | `/api/print/start` | admin | start a file on the printer (`name`, `mappings` of filament to head, `level`, `confirm: true`); the 3D Print tab sends filament N to head N |
+| POST | `/api/print/start` | admin | start a file on the printer (`name`, `mappings` of filament to head, `level`, `confirm: true`); the 3D Print tab sends filament N to head N, then follows the printer's state to the first layer (the log records each change for ten minutes) |
 | POST | `/api/print/job_control` | admin | `action` pause, continue or cancel |
 | POST | `/api/print/light` | admin | the printer's light (`on`) |
 | GET | `/api/print/camera.jpg` | admin | one picture from the printer's camera |

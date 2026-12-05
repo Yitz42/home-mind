@@ -955,16 +955,45 @@ const WORKER = `onmessage = e => {
       let line = text.slice(i, j); const k = line.indexOf(';'); if (k >= 0) line = line.slice(0, k);
       const w = line.trim().split(/\\s+/), cmd = w[0];
       if (cmd === 'G1' || cmd === 'G0' || cmd === 'G2' || cmd === 'G3') {
-        let nx = x, ny = y, nz = z, de = null;
+        let nx = x, ny = y, nz = z, de = null, ci = 0, cj = 0, cr = null;
         for (let q = 1; q < w.length; q++) {
           const a = w[q].charCodeAt(0), v = parseFloat(w[q].slice(1));
           if (!isFinite(v)) continue;
           if (a === 88) nx = absXY ? v : x + v; else if (a === 89) ny = absXY ? v : y + v; else if (a === 90) nz = absXY ? v : z + v;
           else if (a === 69) { de = rel ? v : v - ev; ev = rel ? ev : v; }
+          else if (a === 73) ci = v; else if (a === 74) cj = v; else if (a === 82) cr = v;
         }
-        if (de !== null && de > 0 && cmd !== 'G0' && (nx !== x || ny !== y) && segs < MAX) {
+        const arc = cmd === 'G2' || cmd === 'G3';
+        if (de !== null && de > 0 && cmd !== 'G0' && (arc || nx !== x || ny !== y) && segs < MAX) {
           if (layerZ < 0) layerZ = nz;
-          const o = segs * 6; pos[o] = x; pos[o + 1] = y; pos[o + 2] = nz; pos[o + 3] = nx; pos[o + 4] = ny; pos[o + 5] = nz; tl[segs] = tool; segs++;
+          // G2 / G3 (arc fitting): drawn as short chords along the arc, not one straight line from end to end, so
+          // round walls such as a Benchy's chimney stay round (0.71.4)
+          let cx = null, cy = null;
+          if (arc && cr !== null && !ci && !cj) {
+            const dx = nx - x, dy = ny - y, d = Math.hypot(dx, dy);
+            if (d > 0 && Math.abs(cr) >= d / 2) {
+              const h = Math.sqrt(Math.max(0, cr * cr - d * d / 4)) * ((cmd === 'G2') === (cr > 0) ? -1 : 1);
+              cx = x + dx / 2 - h * dy / d; cy = y + dy / 2 + h * dx / d;
+            }
+          } else if (arc && (ci || cj)) { cx = x + ci; cy = y + cj; }
+          let pts = [[nx, ny]];
+          if (cx !== null) {
+            const r = Math.hypot(x - cx, y - cy), a0 = Math.atan2(y - cy, x - cx), a1 = Math.atan2(ny - cy, nx - cx);
+            let sw = a1 - a0;
+            if (cmd === 'G2') { if (sw >= 0) sw -= 2 * Math.PI; } else if (sw <= 0) sw += 2 * Math.PI;
+            if ((nx !== x || ny !== y) && Math.abs(Math.abs(sw) - 2 * Math.PI) < 1e-6) sw = 0;
+            const k = Math.max(1, Math.min(96, Math.ceil(Math.abs(sw) / (Math.PI / 24))));
+            pts = [];
+            for (let t = 1; t < k; t++) pts.push([cx + r * Math.cos(a0 + sw * t / k), cy + r * Math.sin(a0 + sw * t / k)]);
+            pts.push([nx, ny]);
+          }
+          let px = x, py = y;
+          for (const [qx, qy] of pts) {
+            if (segs >= MAX) break;
+            if (qx === px && qy === py) continue;
+            const o = segs * 6; pos[o] = px; pos[o + 1] = py; pos[o + 2] = nz; pos[o + 3] = qx; pos[o + 4] = qy; pos[o + 5] = nz; tl[segs] = tool; segs++;
+            px = qx; py = qy;
+          }
           layerZ = nz;
         }
         x = nx; y = ny; z = nz;

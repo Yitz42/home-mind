@@ -58,7 +58,8 @@ async def detail(req):
                       "nozzleTargetTemps": [210, 0, 0, 0], "platTemp": 60, "chamberTemp": 31, "name": "Creator 5 Pro",
                       "matlStationInfo": {"slotInfos": [{"slotId": 1, "hasFilament": True, "materialName": "PLA",
                                                          "materialColor": "#FF0000"}, {"slotId": 2, "hasFilament": False}]},
-                      "lightStatus": "open", "cameraStreamUrl": "http://x:8080/?action=stream"})
+                      "lightStatus": "open", "cameraStreamUrl": "http://x:8080/?action=stream",
+                      "errorCode": STATE.get("errorCode", ""), "printLayer": STATE.get("layer", 0)})
 
 
 async def gcode_list(req):
@@ -232,6 +233,16 @@ async def main():
     st = await P.status()
     check("printing shows the file and time left", st["printing"] and st["file"] == "cube.gcode" and st["left_s"] == 1800)
     STATE["status"] = "ready"
+    STATE["status"] = "downloading"
+    st = await P.status()
+    check("getting the file counts as starting (Cancel works), in words", st["starting"] and st["printing"]
+          and st["status_text"] == "Getting the file", st)
+    STATE["status"], STATE["errorCode"] = "error", "E0089"
+    st = await P.status()
+    check("the printer's error code is passed on", st["error_code"] == "E0089" and not st["starting"], st)
+    STATE["status"], STATE["errorCode"] = "ready", ""
+    st = await P.status()
+    check("no error code when there is none", st["error_code"] == "", st)
 
     P.save(check_code="wrong123")
     st = await P.status()
@@ -352,6 +363,29 @@ async def main():
     check("start sends the file and head mapping", p["fileName"] == "cube.gcode" and p["materialMappings"][0]["slotId"] == 1
           and p["levelingBeforePrint"] is True and r["started"] == "cube.gcode")
     check("bad colours become white", p["materialMappings"][0]["slotMaterialColor"] == "#FFFFFF")
+    check("start leaves a watcher on the printer's state", P._start_watch is not None and not P._start_watch.done())
+    P._start_watch.cancel()
+    # the watcher logs each change after Start and stops at the first layer; it only reads
+    seen_log = []
+    h = logging.Handler(); h.emit = lambda rec: seen_log.append(rec.getMessage())
+    logging.getLogger("homemind.printing").addHandler(h)
+    logging.getLogger("homemind.printing").setLevel(logging.INFO)
+    logging.disable(logging.NOTSET)
+    n_prints = len(SEEN["prints"])
+    STATE["status"] = "downloading"
+
+    async def go_on():
+        await asyncio.sleep(0.05)
+        STATE["status"] = "printing"
+        STATE["layer"] = 1
+    asyncio.get_event_loop().create_task(go_on())
+    await asyncio.wait_for(P._watch_start("cube.gcode", every=0.01, limit=5), 5)
+    logging.getLogger("homemind.printing").removeHandler(h)
+    logging.disable(logging.CRITICAL)
+    STATE["status"], STATE["layer"] = "ready", 0
+    check("the watcher logs getting the file, then printing, and stops", any("state downloading" in m for m in seen_log)
+          and any("state printing" in m for m in seen_log), seen_log)
+    check("the watcher sends nothing to the printer", len(SEEN["prints"]) == n_prints)
     try:
         await P.start("missing.gcode", [])
         check("a missing file says so", False)

@@ -30,7 +30,11 @@ log = logging.getLogger("homemind.printing")
 PORT = 8898
 CAMERA_PORT = 8080
 STATUS_WORDS = {"ready": "Ready", "busy": "Busy", "printing": "Printing", "paused": "Paused", "pausing": "Pausing",
-                "completed": "Finished", "cancel": "Cancelled", "error": "Error", "heating": "Heating"}
+                "completed": "Finished", "cancel": "Cancelled", "error": "Error", "heating": "Heating",
+                "downloading": "Getting the file", "sending": "Getting the file", "unzipping": "Unpacking the file",
+                "cloud_slicing": "Preparing the file", "loading": "Loading filament", "canceling": "Cancelling"}
+# What the printer passes through between Start and the first layer (0.71.4): it can stop in one of these.
+STARTING = ("downloading", "sending", "unzipping", "cloud_slicing", "loading")
 MODEL_TYPES = (".stl", ".3mf", ".obj", ".step", ".stp", ".amf")
 SLICE_JOBS_KEEP = 20
 
@@ -74,6 +78,7 @@ class Printing:
         self.jobs = {}            # slice jobs: id -> {state, name, result | error, started}
         self._found = None        # last network search
         self._cam = {"frame": None, "at": 0.0, "subs": set(), "task": None}   # one shared camera reader (0.71.3)
+        self._start_watch = None   # logs what the printer does after Start (0.71.4)
 
     # --- settings ---------------------------------------------------------------------------------------------
 
@@ -213,7 +218,8 @@ class Printing:
         chamber = _num(d.get("chamberTemp"))
         return {"configured": True, "online": True, "settings": self.settings(),
                 "status": st, "status_text": STATUS_WORDS.get(st, st.title() or "Unknown"),
-                "printing": st in ("printing", "paused", "pausing", "heating", "busy"),
+                "printing": st in ("printing", "paused", "pausing", "heating", "busy") + STARTING,
+                "starting": st in STARTING, "error_code": str(d.get("errorCode") or "").strip(),
                 "file": d.get("printFileName") or "", "progress": prog,
                 "left_s": _int(d.get("estimatedTime")), "elapsed_s": _int(d.get("printDuration")),
                 "layer": _int(d.get("printLayer")), "layers": _int(d.get("targetPrintLayer")),
@@ -264,9 +270,42 @@ class Printing:
             maps.append({"toolId": tool, "slotId": slot, "materialName": str(m.get("materialName") or "PLA")[:20],
                          "toolMaterialColor": col(m.get("toolMaterialColor")),
                          "slotMaterialColor": col(m.get("slotMaterialColor") or m.get("toolMaterialColor"))})
+        log.info("print start: %s, levelling %s, heads %s", name, "on" if level else "off",
+                 ", ".join(f"{m['toolId'] + 1}->{m['slotId']}" for m in maps) or "printer's own")
         await self._post("/printGcode", {"fileName": name, "levelingBeforePrint": bool(level), "flowCalibration": False,
                                          "timeLapseVideo": False, "materialMappings": maps}, timeout=15)
+        if self._start_watch and not self._start_watch.done():
+            self._start_watch.cancel()
+        self._start_watch = asyncio.create_task(self._watch_start(name))
         return {"started": name, "mappings": maps}
+
+    async def _watch_start(self, name, every=3.0, limit=600):
+        """For ten minutes after Start, write each change of the printer's state to the log (state, progress, error
+        code), so a print that stops before its first layer leaves a trail. Ends at the first layer or when the
+        printer is back to Ready. Reads only; it never sends a command. (0.71.4)"""
+        last, seen_busy, t0 = None, False, time.time()
+        try:
+            while time.time() - t0 < limit:
+                try:
+                    d = await self.detail()
+                except PrintError as e:
+                    d = {"status": "offline", "errorCode": str(e)[:80]}
+                st = str(d.get("status") or "").lower()
+                now = (st, d.get("printProgress"), d.get("errorCode") or "", d.get("printFileName") or "")
+                if now != last:
+                    log.info("print start %s: %ds state %s, progress %s, error %s, file %s", name, time.time() - t0,
+                             st or "?", now[1], now[2] or "none", now[3] or "none")
+                    last = now
+                if st != "ready":
+                    seen_busy = True
+                if st == "printing" and _int(d.get("printLayer")):
+                    return
+                if st in ("ready", "error", "completed", "cancel") and (seen_busy or time.time() - t0 > 90):
+                    return
+                await asyncio.sleep(every)
+            log.info("print start %s: still %s after %d minutes", name, last[0] if last else "?", limit // 60)
+        except asyncio.CancelledError:
+            pass
 
     async def job(self, action):
         if action not in ("pause", "continue", "cancel"):
