@@ -5550,6 +5550,30 @@ def build(app_state):
             raise web.HTTPNotFound()
         return web.Response(body=jpg, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
+    @r.get("/api/print/camera.mjpg")
+    async def print_camera_live(q):
+        """The printer's camera, live: its MJPEG stream relayed as it comes, for up to 15 minutes at a time."""
+        try:
+            live = await A.printing.camera_stream()
+        except PrintError as e:
+            return J({"error": str(e)}, status=502)
+        if not live:
+            raise web.HTTPNotFound()
+        ctype, chunks = live
+        resp = web.StreamResponse(headers={"Content-Type": ctype, "Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+        await resp.prepare(q)
+        until = time.time() + 900
+        try:
+            async for chunk in chunks:
+                await resp.write(chunk)
+                if time.time() > until:
+                    break
+        except (ConnectionResetError, asyncio.CancelledError):
+            pass
+        finally:
+            await chunks.aclose()
+        return resp
+
     @r.post("/api/body/backfill")
     async def body_backfill(_):
         n = await A.body.backfill()

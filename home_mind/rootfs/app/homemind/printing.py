@@ -10,7 +10,8 @@ Printing goes in three steps, each a press in the Print tab:
   2. Send: the G-code is uploaded to the printer without starting (printNow false), so it waits there.
   3. Start: starts a file that is on the printer, with each slicer filament mapped to a print head. Nothing here
      starts a print on its own: no automation, voice command or model can reach /api/print (admin, and not a tool).
-Pause, resume, cancel and the light work while it prints. The camera picture comes from the printer's MJPEG stream.
+Pause, resume, cancel and the light work while it prints. The camera picture comes from the printer's MJPEG stream,
+relayed live (camera.mjpg) or as one frame (camera.jpg).
 """
 import asyncio
 import base64
@@ -297,6 +298,35 @@ class Printing:
                             break
             except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
                 continue
+        return None
+
+    async def camera_stream(self):
+        """The printer's live MJPEG stream: (content type, async chunk iterator), or None when it doesn't answer.
+
+        The caller relays the chunks as they come, so the picture moves (0.71.2). The response stays open until the
+        caller stops reading; close() on the iterator ends it."""
+        d = self.load()
+        if not d.get("ip"):
+            return None
+        for url in (f"http://{d['ip']}:{CAMERA_PORT}/?action=stream", f"http://{d['ip']}:{CAMERA_PORT}/stream"):
+            try:
+                r = await self.session().get(url, timeout=aiohttp.ClientTimeout(total=None, sock_connect=5, sock_read=15))
+            except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
+                continue
+            ctype = r.headers.get("Content-Type", "")
+            if r.status != 200 or not ctype.lower().startswith("multipart/"):
+                r.release()
+                continue
+
+            async def chunks(r=r):
+                try:
+                    async for chunk in r.content.iter_any():
+                        yield chunk
+                except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
+                    return
+                finally:
+                    r.release()
+            return ctype, chunks()
         return None
 
     # --- finding it on the network --------------------------------------------------------------------------------

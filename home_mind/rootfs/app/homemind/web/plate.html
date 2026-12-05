@@ -622,7 +622,7 @@ function renderDevice() {
     </div>
     <h4>THIS PLATE</h4><div class="list"><div class="row"><span class="tx"><b>${esc(r ? (JOB.sent || plateName().replace(/\.3mf$/, '.gcode')) : 'Not sliced yet')}</b>
       <small>${r ? `${esc(minutes(r.time_s))} · ${esc(r.total_g ?? '–')} g · ${JOB.sent ? 'on the printer' : 'not sent yet'}` : 'Slice it on Prepare first'}</small></span></div></div>
-    <div class="note">Start opens the 3D Print tab, which asks which head each filament uses before anything prints.</div>
+    <div class="note">Start opens the 3D Print tab. Filament 1 prints from head 1, filament 2 from head 2, and so on, and nothing prints until you confirm.</div>
     <div class="btnrow"><button class="btn" id="d_print">Open 3D Print</button><button class="btn" id="d_ref">Refresh</button></div>`;
   $('#d_print').onclick = () => { location.href = './'; };
   $('#d_ref').onclick = refreshPrinter;
@@ -926,7 +926,7 @@ async function send() {
   const d = await api('api/print/job/' + JOB.id + '/send', {});
   SENDING = false;
   if (d.error) { ui(); toast(d.error, 5000); return; }
-  JOB.sent = d.sent; tab('device'); toast(`${d.sent} is on the printer. Start asks which head each filament uses.`, 4000);
+  JOB.sent = d.sent; tab('device'); toast(`${d.sent} is on the printer. Each filament prints from the head with its number.`, 4000);
 }
 function download() {
   const a = document.createElement('a');
