@@ -70,6 +70,13 @@
   .row .lab { font-size:12px; color:var(--mute); text-transform:uppercase; letter-spacing:.05em }
   .edit { color:var(--acc); font-size:13px; font-weight:700; letter-spacing:.04em; flex:0 0 auto }
   .row.sel { background:color-mix(in srgb, var(--acc) 9%, transparent) }
+  /* print profiles: Fine, Standard, Fast (0.71.5) */
+  .seg { display:flex; gap:4px; margin:6px 0 4px; background:var(--chip); border-radius:11px; padding:3px }
+  .seg button { flex:1; padding:8px 0; border-radius:9px; font-size:14px; font-weight:600; color:var(--mute) }
+  .seg button.on { background:var(--card); color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.12) }
+  .row.prof { display:block; padding:10px 14px 12px }
+  .row.prof .lab { display:block }
+  .prof small { display:block; color:var(--mute); font-size:13px; white-space:normal; line-height:1.35 }
   .rm { color:var(--bad); font-size:13px; font-weight:600; padding:6px 2px; flex:0 0 auto }
   .dot { width:26px; height:26px; border-radius:50%; border:1px solid rgba(0,0,0,.2); flex:0 0 auto; display:grid; place-items:center; font-size:12px; font-weight:700 }
   .empty { padding:18px 14px; color:var(--mute); font-size:14px; text-align:center }
@@ -535,6 +542,67 @@ const BRIMS = { auto_brim: 'Auto', outer_only: 'Outside', brim_ears: 'Ears', no_
 const SEAMS = { aligned: 'Aligned', nearest: 'Nearest', back: 'Back', random: 'Random' };
 const presetValues = () => ((mach().process_values || {})[SET.process]) || {};
 const eff = k => { const v = (SET.extra || {})[k]; return v !== undefined && v !== '' ? String(v) : (presetValues()[k] ?? ''); };
+// Print profiles (0.71.5): one tap sets the quality preset and a few settings on top of it, for the printer picked.
+//   Fine      the printer's own preset with the thinnest sensible layers (about 0.3 of the nozzle: 0.12 mm on a 0.4)
+//   Standard  the printer's own default preset, unchanged
+//   Fast      the thickest preset up to 0.7 of the nozzle, with its layers raised to that (0.28 mm on a 0.4),
+//             10% infill and at most 4 top layers. Speeds stay the preset's own: the Creator's are already near its
+//             flow limit, so thicker layers and less plastic are what save the time.
+// Picking one replaces any changes made in the Process sheet; supports stay as they are.
+const PROFILES = [
+  { key: 'fine', name: 'Fine', hint: 'Thinner layers: smoother sides, takes longer.' },
+  { key: 'standard', name: 'Standard', hint: "The printer's own default settings." },
+  { key: 'fast', name: 'Fast', hint: 'Thicker layers and 10% infill: quicker, with visible layer lines. Fine for drafts and test fits.' },
+];
+const valsOf = p => ((mach().process_values || {})[p]) || {};
+const layerOf = p => parseFloat(valsOf(p).layer_height) || parseFloat((String(p).match(/^([\d.]+)\s*mm/) || [])[1]) || 0;
+const slowName = p => /high quality|strength/i.test(p) ? 1 : 0;   // Bambu's slower variants of the same layer height
+function profileState(key) {
+  const m = mach(), procs = (m.processes || []).filter(layerOf), dflt = m.default_process || procs[0] || '';
+  const noz = parseFloat(m.nozzle) || 0.4, dl = layerOf(dflt);
+  if (key === 'fine') {
+    const want = noz * 0.3;
+    const p = procs.filter(x => layerOf(x) < dl - 1e-6)
+      .sort((a, b) => Math.abs(layerOf(a) - want) - Math.abs(layerOf(b) - want) || slowName(a) - slowName(b) || layerOf(b) - layerOf(a))[0];
+    return p ? { process: p, extra: {}, infill: '' } : null;
+  }
+  if (key === 'fast') {
+    const cap = Math.round(noz * 0.7 * 100) / 100;
+    const p = procs.filter(x => layerOf(x) >= dl - 1e-6 && layerOf(x) <= cap + 1e-6)
+      .sort((a, b) => layerOf(b) - layerOf(a) || slowName(a) - slowName(b))[0] || dflt;
+    if (!p) return null;
+    const extra = {};
+    if (layerOf(p) < cap - 0.005) extra.layer_height = String(cap);
+    if (parseInt(valsOf(p).top_shell_layers, 10) > 4) extra.top_shell_layers = '4';
+    return { process: p, extra, infill: '10' };
+  }
+  return dflt ? { process: dflt, extra: {}, infill: '' } : null;
+}
+const sameExtra = (a, b) => { const f = o => JSON.stringify(Object.entries(o || {}).filter(([k, v]) => v !== '' && v != null).map(([k, v]) => [k, String(v)]).sort()); return f(a) === f(b); };
+function profileOf() {
+  for (const key of ['standard', 'fine', 'fast']) {
+    const s = profileState(key);
+    if (s && s.process === SET.process && (s.infill || '') === (SET.infill || '') && sameExtra(s.extra, SET.extra)) return key;
+  }
+  return '';
+}
+function applyProfile(key) {
+  const s = profileState(key); if (!s) return false;
+  SET.process = s.process; SET.extra = Object.assign({}, s.extra); SET.infill = s.infill;
+  saveSettings(); return true;
+}
+function profileHTML() {
+  const cur = profileOf(), std = profileState('standard');
+  const shown = PROFILES.filter(p => { const s = profileState(p.key); return s && (p.key === 'standard' || !std || s.process !== std.process || !sameExtra(s.extra, {}) || s.infill); });
+  const p = PROFILES.find(x => x.key === cur);
+  return `<div class="seg" role="group" aria-label="Print profile">${shown.map(x => `<button data-prof="${x.key}" class="${x.key === cur ? 'on' : ''}" aria-pressed="${x.key === cur}">${x.name}</button>`).join('')}</div>`
+    + `<small>${esc(p ? p.hint : 'Custom: your own changes in Process below. Pick a profile to start over from it.')}</small>`;
+}
+function wireProfiles(box, after) {
+  box.querySelectorAll('[data-prof]').forEach(b => b.onclick = () => {
+    if (applyProfile(b.dataset.prof)) { objects.forEach(paint); resetSlice(); after(); }
+  });
+}
 const ICON = {
   printer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16M9 13h6l-3 3-3-3Z"/></svg>',
   process: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6h9M18 6h1M5 12h3M12 12h7M5 18h11M20 18h-1"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>',
@@ -554,6 +622,7 @@ function renderPresets() {
   const box = $('#presets');
   if (!PROF) { box.innerHTML = `<div class="empty">${esc(PROF_ERR || 'Loading the printer\'s profiles…')}</div>`; return; }
   const m = mach(), b = BED, changedN = Object.values(SET.extra || {}).filter(v => v !== '' && v != null).length + (SET.infill ? 1 : 0);
+  const prof = PROFILES.find(x => x.key === profileOf());
   box.innerHTML = `<button class="row" id="pr_printer"><span class="ic">${ICON.printer}</span><span class="tx"><span class="lab">Printer</span><b>${esc(machName(m))}</b>
       <small>${m.nozzle ? esc(m.nozzle) + ' mm nozzle · ' : ''}${Math.round(b[2] - b[0])} × ${Math.round(b[3] - b[1])} × ${Math.round(HEIGHT)} mm</small></span><span class="edit">EDIT</span></button>`
     + Array.from({ length: slots() }, (_, i) => {
@@ -561,10 +630,12 @@ function renderPresets() {
       return `<button class="row" data-slot="${i}">${dotFor(i)}<span class="tx"><span class="lab">Filament ${i + 1}${used ? ' · on the plate' : ''}</span><b>${esc(short(SET.fils[i]) || 'Filament')}</b>
         <small>${h && h.material ? 'Loaded: ' + esc(h.name || h.material) : h && h.loaded === false ? 'Empty' : 'What the printer has loaded shows once it\'s connected'}</small></span><span class="edit">EDIT</span></button>`;
     }).join('')
-    + `<button class="row" id="b_set"><span class="ic">${ICON.process}</span><span class="tx"><span class="lab">Process${changedN ? ` · ${changedN} changed` : ''}</span><b>${esc(short(SET.process) || 'Quality')}</b>
+    + `<div class="row prof"><span class="lab">Profile</span>${profileHTML()}</div>`
+    + `<button class="row" id="b_set"><span class="ic">${ICON.process}</span><span class="tx"><span class="lab">Process${prof ? (prof.key === 'standard' ? '' : ` · ${prof.name} profile`) : changedN ? ` · ${changedN} changed` : ''}</span><b>${esc(short(SET.process) || 'Quality')}</b>
       <small>${esc(processSummary())}</small></span><span class="edit">EDIT</span></button>`;
   $('#pr_printer').onclick = printerSheet;
   $('#b_set').onclick = settingsSheet;
+  wireProfiles(box, ui);
   box.querySelectorAll('[data-slot]').forEach(x => x.onclick = () => slotSheet(+x.dataset.slot));
 }
 function renderObjects() {
@@ -624,7 +695,7 @@ function renderDevice() {
       <small>${r ? `${esc(minutes(r.time_s))} · ${esc(r.total_g ?? '–')} g · ${JOB.sent ? 'on the printer' : 'not sent yet'}` : 'Slice it on Prepare first'}</small></span></div></div>
     <div class="note">Start opens the 3D Print tab. Filament 1 prints from head 1, filament 2 from head 2, and so on, and nothing prints until you confirm.</div>
     <div class="btnrow"><button class="btn" id="d_print">Open 3D Print</button><button class="btn" id="d_ref">Refresh</button></div>`;
-  $('#d_print').onclick = () => { location.href = './'; };
+  $('#d_print').onclick = () => { fromPlate(); location.href = './'; };
   $('#d_ref').onclick = refreshPrinter;
 }
 // The A1's AMS lite (0.70.1): each slot's filament is set to the matching Bambu profile (or Generic for the
@@ -768,7 +839,8 @@ function printerSheet() {
     + ms.map((x, i) => `<button class="item ${x.name === SET.machine ? 'on' : ''}" data-m="${i}">${icon(x.send === false ? '#2e7d32' : 'var(--acc)', esc(x.nozzle || '?'))}<span>${esc(machName(x))}${x.nozzle ? ' · ' + esc(x.nozzle) + ' mm nozzle' : ''}
       <small>${(x.processes || []).length} qualities · ${(x.filaments || []).length} filaments</small></span></button>`).join(''));
   $('#sheet_body').querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
-    SET.machine = ms[+b.dataset.m].name; fixSettings(); if (!sends()) matchA1(); applyMachine(); closeSheet(); resetSlice(); ui();
+    const prof = profileOf();     // a profile carries over to the other printer, as that printer's own version of it
+    SET.machine = ms[+b.dataset.m].name; fixSettings(); if (prof) applyProfile(prof); if (!sends()) matchA1(); applyMachine(); closeSheet(); resetSlice(); ui();
   });
 }
 function slotSheet(i) {
@@ -787,8 +859,9 @@ function settingsSheet() {
   const pick = (key, label, names, hint) => `<div class="f"><label for="x_${key}">${label}${hint ? `<small>${hint}</small>` : ''}</label><select id="x_${key}">`
     + opt('', X[key] || '', `Preset (${names[pv[key]] || pv[key] || '–'})`) + Object.entries(names).map(([v, l]) => opt(v, X[key] || '', l)).join('') + '</select></div>';
   const num = (key, label, step, unit) => `<div class="f"><label for="x_${key}">${label}</label><input type="number" id="x_${key}" inputmode="decimal" step="${step}" placeholder="${esc(pv[key] ?? '')}${unit || ''}" value="${esc(X[key] ?? '')}"></div>`;
-  const layers = {}; ['0.08', '0.12', '0.16', '0.2', '0.24', '0.28'].forEach(v => { layers[v] = (+v).toFixed(2) + ' mm'; });
+  const layers = {}; ['0.08', '0.12', '0.16', '0.2', '0.24', '0.28'].concat(X.layer_height ? [String(X.layer_height)] : []).sort((a, b) => a - b).forEach(v => { layers[v] = (+v).toFixed(2) + ' mm'; });
   openSheet(`<h3>Process</h3><p class="sub">Starts from the quality preset. Anything left on Preset uses the preset's own value.</p>
+    <h5>Profile</h5><div class="prof" id="s_prof">${profileHTML()}</div>
     <h5>Quality</h5>
     <div class="f"><label for="s_p">Preset</label><select id="s_p">${(m.processes || []).map(p => opt(p, SET.process, short(p))).join('')}</select></div>
     ${pick('layer_height', 'Layer height', layers, 'Thinner is smoother and slower')}
@@ -805,6 +878,7 @@ function settingsSheet() {
     ${pick('enable_prime_tower', 'Prime tower', { 1: 'On', 0: 'Off' }, 'Cleans the nozzle between colours')}
     <div class="btnrow"><button class="btn" id="s_reset">Back to preset</button><button class="btn go" id="s_ok">Done</button></div>`);
   $('#s_p').onchange = () => { SET.process = $('#s_p').value; saveSettings(); settingsSheet(); };
+  wireProfiles($('#s_prof'), () => { settingsSheet(); ui(); });
   $('#s_reset').onclick = () => { SET.extra = {}; SET.infill = ''; SET.supports = false; saveSettings(); settingsSheet(); };
   $('#s_ok').onclick = () => {
     SET.process = $('#s_p').value;
@@ -937,8 +1011,10 @@ function download() {
 function startOnPrinter() {
   const r = JOB.result || {};
   sessionStorage.setItem('hm_print_start', JSON.stringify({ name: JOB.sent, tools: r.tools, filament_type: r.filament_type, filament_colour: r.filament_colour }));
-  location.href = './';
+  fromPlate(); location.href = './';
 }
+// 3D Print shows a back button to the plate when it was opened from here (0.71.5)
+function fromPlate() { try { sessionStorage.setItem('hm_from', 'plate'); } catch (e) {} }
 
 // --- the layer view: the sliced G-code, drawn layer by layer ----------------------------------------------------
 const WORKER = `onmessage = e => {

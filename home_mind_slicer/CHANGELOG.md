@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0
+- **A picture of the print on the printer's screen:** OrcaSlicer's command line only draws the plate's picture with a
+  screen to draw on, so slices had none and the Creator 5 showed a plain file icon. Each slice now runs on a small
+  virtual screen of its own, and the picture is written into the G-code's header at the size the printer's profile
+  asks for (140 × 110 on the Creator 5), in the usual `; thumbnail begin` form. `/job/<id>/thumb.png` now gives the
+  full-size picture.
+- `/picture?name=<file>.gcode` gives the picture of the newest slice whose G-code has that name, so Home Mind's
+  printer card can show the print that is running, also after a restart.
+- The slice's 3MF copy (`--export-3mf`) is written again: it was given a full path, which OrcaSlicer puts under the
+  output folder a second time, so it was never saved.
+
 ## 0.4.1
 - `/slice` takes `colours=RRGGBB,…`, one per filament, and gives them to OrcaSlicer. Without them OrcaSlicer turns
   the prime tower off whenever every filament is the same preset, even when each head holds a different colour. Two

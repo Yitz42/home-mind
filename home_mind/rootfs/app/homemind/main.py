@@ -5518,6 +5518,13 @@ def build(app_state):
             raise web.HTTPNotFound()
         return web.Response(body=png, content_type="image/png")
 
+    @r.get("/api/print/picture")
+    async def print_picture(q):
+        png = await A.printing.picture(q.query.get("name"))
+        if not png:
+            raise web.HTTPNotFound()
+        return web.Response(body=png, content_type="image/png", headers={"Cache-Control": "private, max-age=600"})
+
     @r.post("/api/print/job/{jid}/send")
     async def print_send(q):
         b = await read_body(q, optional=True, name=str)

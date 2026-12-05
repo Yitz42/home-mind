@@ -178,6 +178,52 @@ def unit():
     assert screen.fit(412.9, 915) == (640, 914)
     assert screen.fit("824", "1700") == (824, 1700)
     assert screen.fit(99999, 1) == (2560, 480)
+    # the plate's picture into the G-code (0.5.0): PNG read and write, fitted to the printer's size, in the header
+    w, h = 64, 48
+    px = bytearray(w * h * 4)
+    for y in range(10, 38):
+        for x in range(20, 44):
+            px[(y * w + x) * 4:(y * w + x) * 4 + 4] = bytes((224, 110, 70, 255))
+    big = slicer.png_write(w, h, bytes(px))
+    assert slicer.png_read(big) == (w, h, bytes(px))
+    import zlib as _z
+    rgb = bytes((10, 20, 30)) * 3
+    filtered = b"".join(bytes([f]) + bytes(9) if f else bytes([0]) + rgb for f in (0, 2, 2))   # Up filter rows of zero = copy
+    chunk = lambda t, b_: __import__("struct").pack(">I", len(b_)) + t + b_ + __import__("struct").pack(">I", _z.crc32(t + b_) & 0xFFFFFFFF)
+    rgbpng = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", __import__("struct").pack(">IIBBBBB", 3, 3, 8, 2, 0, 0, 0))
+              + chunk(b"IDAT", _z.compress(filtered)) + chunk(b"IEND", b""))
+    rw, rh, rpx = slicer.png_read(rgbpng)
+    assert (rw, rh) == (3, 3) and rpx[:4] == bytes((10, 20, 30, 255)) and rpx[-4:] == bytes((10, 20, 30, 255)), rpx
+    fit = slicer.fit_picture(w, h, bytes(px), 140, 110)
+    assert len(fit) == 140 * 110 * 4
+    cols = [x for x in range(140) if fit[(55 * 140 + x) * 4 + 3]]
+    rows = [y for y in range(110) if fit[(y * 140 + 70) * 4 + 3]]
+    assert rows[0] <= 3 and rows[-1] >= 106 and 20 < cols[0] < 30 and 110 < cols[-1] < 120, (rows[0], rows[-1], cols[0], cols[-1])
+    assert fit[(55 * 140 + 70) * 4:(55 * 140 + 70) * 4 + 3] == bytes((224, 110, 70)) and fit[3] == 0
+    with tempfile.NamedTemporaryFile("w", suffix=".gcode", delete=False) as f:
+        f.write("; estimated printing time (normal mode) = 1m\n; HEADER_BLOCK_START\n; total layer number: 5\n"
+                "; HEADER_BLOCK_END\n\nG28\nG1 X1 E1\n")
+    assert slicer.add_thumbnails(f.name, big, [(140, 110), (32, 32)])
+    g2 = open(f.name).read()
+    assert g2.index("; HEADER_BLOCK_END") < g2.index("; thumbnail begin 140x110 ") < g2.index("G28"), g2[:400]
+    assert "; thumbnail begin 32x32 " in g2 and g2.endswith("G28\nG1 X1 E1\n")
+    assert not slicer.add_thumbnails(f.name, big, [(140, 110)])     # never twice
+    info, pic = slicer.read_gcode(f.name)
+    assert info["layers"] == 5 and slicer.png_read(pic)[:2] == (140, 110)
+    jobs = tempfile.mkdtemp()
+    old_jobs, slicer.JOBS = slicer.JOBS, jobs
+    for jid, gname, thumb, age in (("a" * 32, "3dbenchy.gcode", True, 100), ("b" * 32, "3dbenchy.gcode", True, 10),
+                                   ("c" * 32, "3dbenchy.gcode", False, 1), ("d" * 32, "cube.gcode", True, 5)):
+        d = os.path.join(jobs, jid)
+        os.makedirs(d)
+        with open(os.path.join(d, "job.json"), "w") as jf:
+            json.dump({"id": jid, "gcode_name": gname}, jf)
+        if thumb:
+            open(os.path.join(d, "thumb.png"), "wb").write(slicer.png_write(1, 1, bytes(4)))
+        os.utime(os.path.join(d, "job.json"), (time.time() - age, time.time() - age))
+    assert slicer.picture_for("3dbenchy.gcode") == os.path.join(jobs, "b" * 32, "thumb.png")   # newest one with a picture
+    assert slicer.picture_for("3DBenchy.GCODE") and slicer.picture_for("nothing.gcode") is None and slicer.picture_for("") is None
+    slicer.JOBS = old_jobs
     print("unit: G-code reading ok")
 
 
@@ -227,9 +273,18 @@ def live(base):
     assert st == 200 and len(g) > 10000, len(g)
     head = g[:4000].decode(errors="replace")
     print("G-code head:\n" + "\n".join(x for x in head.splitlines()[:40] if not x.startswith("; thumbnail") and len(x) < 160))
-    if job["thumb"]:
-        st, p = call(base, f"/job/{job['id']}/thumb.png")
-        assert st == 200 and p.startswith(b"\x89PNG"), p[:20]
+    # the plate's picture: drawn on the slicer's own virtual screen, and written into the G-code for the printer's
+    # screen at the Creator profile's 140x110 (0.5.0)
+    assert job["thumb"], job
+    st, p = call(base, f"/job/{job['id']}/thumb.png")
+    assert st == 200 and p.startswith(b"\x89PNG"), p[:20]
+    st, p2 = call(base, "/picture?name=" + urllib.parse.quote(job["gcode_name"]))
+    assert st == 200 and p2 == p, (st, p2[:40])     # the printer card finds it by the file's name
+    assert call(base, "/picture?name=nothing.gcode")[0] == 404
+    import re as _re
+    m = _re.search(r"^; thumbnail begin 140x110 (\d+)$", g.decode(errors="replace"), _re.M)
+    assert m and g.decode(errors="replace").index("; HEADER_BLOCK_END") < m.start(), "no 140x110 picture in the G-code's header"
+    print("G-code picture: 140x110,", m.group(1), "characters of base64")
     # two filaments: a project with one object only uses tool 0, so this checks the settings load for four tools
     q2 = dict(q, filaments="|".join([pla, pla]), supports="1")
     st, b = call(base, "/slice?" + urllib.parse.urlencode(q2), stl)

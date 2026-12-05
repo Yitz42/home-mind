@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.71.5
+- **Plate, print profiles:** a Profile row above Process picks **Fine**, **Standard** or **Fast** in one tap, for the
+  printer and nozzle chosen. Standard is the printer's own default and stays the default. Fast takes the thickest
+  preset up to 0.7 of the nozzle (on the Creator's 0.4 nozzle, the 0.24 mm preset at 0.28 mm layers), with 10% infill
+  and at most 4 top layers; the speeds stay the preset's own, since the Creator's are already near what the hot end
+  can melt. Fine takes the preset nearest 0.3 of the nozzle (0.12 mm on a 0.4). Any change under Process afterwards
+  shows as Custom.
+- **3D Print, a picture of the print on the Creator's screen:** with Home Mind Slicer 0.5.0, files sliced in Home Mind
+  carry a picture of the plate, so the printer shows the print instead of a plain file icon.
+- **3D Print, the print's picture on the printer card:** while a file prints, its picture shows beside its name and
+  progress. It comes from the slice the file was sent from (remembered across restarts), else from Home Mind Slicer's
+  newest slice of that name (0.5.0), else from the picture inside the file, which the printer hands over. A file with
+  none shows no picture, and each file is looked up once.
+- **3D Print, a way back to the plate:** opened from the plate's Print step (Start… or Open 3D Print), 3D Print has a
+  back arrow beside its name that returns to the plate, models and all.
+- **3D Print, Slice a model picked the A1's nozzle:** the card listed the Bambu Lab A1's nozzles too, under the same
+  "0.4 mm nozzle" name, and the A1's was the one chosen, so its quality list showed A1 presets. The card sends to the
+  Flashforge, so it now lists only the Flashforge's nozzles; the A1 slices on the plate.
+
 ## 0.71.4
 - **3D Print, Start follows the print until it begins:** after Start, the page goes back to the printer card and shows
   what the printer is doing with the file (getting the file and its percent, unpacking, heating), until the first

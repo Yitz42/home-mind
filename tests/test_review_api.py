@@ -385,6 +385,7 @@ ROUTES = [
     ("POST", "/api/print/slice", ["name", "machine", "process", "filaments", "supports", "infill", "orient"]),
     ("GET", "/api/print/job/{jid}", []),
     ("GET", "/api/print/job/{jid}/thumb.png", []),
+    ("GET", "/api/print/picture", ["name"]),
     ("POST", "/api/print/job/{jid}/send", ["name"]),
     ("POST", "/api/print/start", ["name", "mappings", "level", "confirm"]),
     ("POST", "/api/print/job_control", ["action"]),

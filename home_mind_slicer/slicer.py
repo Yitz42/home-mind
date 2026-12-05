@@ -6,7 +6,8 @@
        body = the model file (STL, 3MF, OBJ, STEP). Slices plate 1 and answers with the job: print time, filament
        per tool, layers, the tools it uses, the filament types and colours, warnings, and whether it has a picture.
   GET  /job/<id>/gcode              the sliced G-code
-  GET  /job/<id>/thumb.png          the slicer's picture of the plate
+  GET  /job/<id>/thumb.png          the slicer's picture of the plate (also written into the G-code's header, at the
+                                    size the printer's profile asks for, so the printer's screen shows it)
   GET  /files                       the shared slicer folder: models waiting to be opened in the full window, and the
                                     G-code the full window exported (newest first)
   POST /files/model?name=           body = a model file; saves it into the folder's models/ for the full window
@@ -23,12 +24,14 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import threading
 import time
 import uuid
 import zipfile
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -336,6 +339,194 @@ def read_gcode(path):
     return info, png
 
 
+# --- the plate's picture ----------------------------------------------------------------------------------------------
+# OrcaSlicer draws the plate's pictures with OpenGL, and its command line only does so with a screen to draw on. So
+# each slice runs on a private virtual screen (Xvfb, apart from the full window's), and the picture it puts in the
+# exported 3MF is scaled to the size the printer's profile asks for ("thumbnails": "140x110/PNG" on the Creator 5) and
+# written into the G-code's header in the usual "; thumbnail begin WxH len" form, which the printer's screen reads.
+
+CLI_DISPLAY = os.environ.get("CLI_DISPLAY", ":9")
+_XVFB = None
+_XVFB_LOCK = threading.Lock()
+
+
+def cli_display():
+    """The virtual screen the command line draws its pictures on, started on first use; None without Xvfb."""
+    global _XVFB
+    with _XVFB_LOCK:
+        if _XVFB is not None and _XVFB.poll() is None:
+            return CLI_DISPLAY
+        if not shutil.which("Xvfb"):
+            return None
+        sock = "/tmp/.X11-unix/X" + CLI_DISPLAY.lstrip(":")
+        try:
+            _XVFB = subprocess.Popen(["Xvfb", CLI_DISPLAY, "-screen", "0", "1024x768x24", "+extension", "GLX", "+render",
+                                      "-nolisten", "tcp", "-noreset"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            return None
+        for _ in range(50):
+            if os.path.exists(sock) or _XVFB.poll() is not None:
+                break
+            time.sleep(0.1)
+        return CLI_DISPLAY if _XVFB.poll() is None else None
+
+
+def png_read(data):
+    """An 8-bit RGB or RGBA PNG (not interlaced) -> (width, height, RGBA bytes)."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("not a PNG")
+    pos, idat, head = 8, [], None
+    while pos + 8 <= len(data):
+        n, typ = struct.unpack(">I", data[pos:pos + 4])[0], data[pos + 4:pos + 8]
+        body = data[pos + 8:pos + 8 + n]
+        pos += 12 + n
+        if typ == b"IHDR":
+            head = struct.unpack(">IIBBBBB", body)
+        elif typ == b"IDAT":
+            idat.append(body)
+        elif typ == b"IEND":
+            break
+    if not head:
+        raise ValueError("no PNG header")
+    w, h, depth, ctype, _, _, inter = head
+    if depth != 8 or ctype not in (2, 6) or inter:
+        raise ValueError("a kind of PNG this doesn't read")
+    bpp = 4 if ctype == 6 else 3
+    raw, stride = zlib.decompress(b"".join(idat)), w * bpp
+    prev, out, i = bytearray(stride), bytearray(), 0
+    for _ in range(h):
+        f, line = raw[i], bytearray(raw[i + 1:i + 1 + stride])
+        i += 1 + stride
+        if f == 1:
+            for x in range(bpp, stride):
+                line[x] = (line[x] + line[x - bpp]) & 255
+        elif f == 2:
+            for x in range(stride):
+                line[x] = (line[x] + prev[x]) & 255
+        elif f == 3:
+            for x in range(stride):
+                line[x] = (line[x] + ((line[x - bpp] if x >= bpp else 0) + prev[x]) // 2) & 255
+        elif f == 4:
+            for x in range(stride):
+                a = line[x - bpp] if x >= bpp else 0
+                b, c = prev[x], (prev[x - bpp] if x >= bpp else 0)
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                line[x] = (line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        if bpp == 3:
+            rgba = bytearray(w * 4)
+            rgba[0::4], rgba[1::4], rgba[2::4], rgba[3::4] = line[0::3], line[1::3], line[2::3], b"\xff" * w
+            out += rgba
+        else:
+            out += line
+        prev = line
+    return w, h, bytes(out)
+
+
+def png_write(w, h, rgba):
+    rows = b"".join(b"\0" + rgba[y * w * 4:(y + 1) * w * 4] for y in range(h))
+    chunk = lambda t, b: struct.pack(">I", len(b)) + t + b + struct.pack(">I", zlib.crc32(t + b) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
+
+def fit_picture(w, h, rgba, tw, th, pad=2):
+    """The picture's drawn part (alpha > 0), scaled to fit tw x th (centred, see-through around it), averaging."""
+    xs, ys = [], []
+    for y in range(h):
+        row = rgba[y * w * 4 + 3:(y + 1) * w * 4:4]
+        if any(row):
+            ys.append(y)
+            xs.append(next(i for i, a in enumerate(row) if a))
+            xs.append(w - 1 - next(i for i, a in enumerate(reversed(row)) if a))
+    if not ys:
+        x0, y0, x1, y1 = 0, 0, w - 1, h - 1
+    else:
+        x0, y0, x1, y1 = min(xs), ys[0], max(xs), ys[-1]
+    bw, bh = x1 - x0 + 1, y1 - y0 + 1
+    s = min((tw - 2 * pad) / bw, (th - 2 * pad) / bh)
+    ow, oh = max(1, round(bw * s)), max(1, round(bh * s))
+    ox, oy = (tw - ow) // 2, (th - oh) // 2
+    out = bytearray(tw * th * 4)
+    for j in range(oh):
+        sy0 = y0 + int(j * bh / oh)
+        sy1 = max(sy0 + 1, y0 + int((j + 1) * bh / oh))
+        for i in range(ow):
+            sx0 = x0 + int(i * bw / ow)
+            sx1 = max(sx0 + 1, x0 + int((i + 1) * bw / ow))
+            r = g = b = a = n = 0
+            for yy in range(sy0, sy1):
+                base = yy * w * 4
+                for xx in range(sx0, sx1):
+                    k = base + xx * 4
+                    al = rgba[k + 3]
+                    r += rgba[k] * al
+                    g += rgba[k + 1] * al
+                    b += rgba[k + 2] * al
+                    a += al
+                    n += 1
+            o = ((oy + j) * tw + ox + i) * 4
+            if a:
+                out[o:o + 4] = bytes((r // a, g // a, b // a, a // n))
+    return bytes(out)
+
+
+def thumbnail_sizes(machine):
+    """The PNG sizes the printer's profile asks for in the G-code ("140x110/PNG", or a list of them)."""
+    v = value(machine, "thumbnails")
+    text = ",".join(v) if isinstance(v, list) else str(v or "")
+    fmt = str(first(value(machine, "thumbnails_format")) or "PNG").upper()
+    out = []
+    for m in re.finditer(r"(\d+)\s*x\s*(\d+)(?:\s*/\s*(\w+))?", text):
+        if (m.group(3) or fmt).upper() == "PNG" and 0 < int(m.group(1)) <= 512 and 0 < int(m.group(2)) <= 512:
+            out.append((int(m.group(1)), int(m.group(2))))
+    return out[:3]
+
+
+def plate_picture(three_mf):
+    """The plate's picture from the slicer's exported 3MF (PNG bytes), or None."""
+    try:
+        with zipfile.ZipFile(three_mf) as z:
+            names = z.namelist()
+            for want in ("Metadata/plate_1.png", "Metadata/plate_no_light_1.png"):
+                if want in names:
+                    return z.read(want)
+    except (OSError, zipfile.BadZipFile):
+        pass
+    return None
+
+
+def add_thumbnails(gcode, png, sizes):
+    """Write the picture into the G-code's header at each size, unless the slicer already put one there."""
+    with open(gcode, "r", encoding="utf-8", errors="replace") as f:
+        head = f.read(65536)
+    if re.search(r"^;\s*thumbnail(?:_PNG)? begin", head, re.M):
+        return False
+    w, h, rgba = png_read(png)
+    block = ["\n; THUMBNAIL_BLOCK_START\n"]
+    for tw, th in sizes:
+        b64 = base64.b64encode(png_write(tw, th, fit_picture(w, h, rgba, tw, th))).decode()
+        block.append(f";\n; thumbnail begin {tw}x{th} {len(b64)}\n")
+        block += [f"; {b64[i:i + 78]}\n" for i in range(0, len(b64), 78)]
+        block.append("; thumbnail end\n;\n")
+    block.append("; THUMBNAIL_BLOCK_END\n\n")
+    tmp = gcode + ".tmp"
+    done = False
+    with open(gcode, "r", encoding="utf-8", errors="replace", newline="") as src, open(tmp, "w", encoding="utf-8", newline="") as dst:
+        for line in src:
+            dst.write(line)
+            if not done and line.strip() == "; HEADER_BLOCK_END":
+                dst.write("".join(block))
+                done = True
+    if not done:   # no header block: put it first
+        with open(tmp, "r", encoding="utf-8", newline="") as src, open(gcode + ".tmp2", "w", encoding="utf-8", newline="") as dst:
+            dst.write("".join(block).lstrip("\n"))
+            shutil.copyfileobj(src, dst)
+        os.replace(gcode + ".tmp2", tmp)
+    os.replace(tmp, gcode)
+    return True
+
+
 # --- slicing --------------------------------------------------------------------------------------------------------
 
 def _safe_name(name):
@@ -373,7 +564,8 @@ def slice_model(body, q):
     with open(model, "wb") as f:
         f.write(body)
     binary, libs = orca_cmd()
-    cmd = [binary, "--slice", "1", "--outputdir", out, "--export-3mf", os.path.join(out, "sliced.3mf")]
+    # --export-3mf takes a name inside --outputdir (a full path ends up under the folder again and isn't written)
+    cmd = [binary, "--slice", "1", "--outputdir", out, "--export-3mf", "sliced.3mf"]
     if not project:
         cmd += ["--load-settings", f"{idx[machine]['path']};{idx[process]['path']}",
                 "--load-filaments", ";".join(idx[fl]["path"] for fl in fils)]
@@ -396,6 +588,11 @@ def slice_model(body, q):
     if libs:
         env["LD_LIBRARY_PATH"] = libs + (":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else "")
     os.makedirs(env["HOME"], exist_ok=True)
+    disp = cli_display()      # a screen to draw the plate's picture on; without one the slice has no picture
+    if disp:
+        env["DISPLAY"] = disp
+    else:
+        env.pop("DISPLAY", None)
     limit = int(options().get("max_minutes", 20)) * 60
     started = time.time()
     try:
@@ -417,7 +614,14 @@ def slice_model(body, q):
         raise RuntimeError(err)
     final = os.path.join(jdir, "plate.gcode")
     shutil.move(gcode, final)
+    picture = plate_picture(os.path.join(out, "sliced.3mf"))
+    if picture and not project:
+        try:
+            add_thumbnails(final, picture, thumbnail_sizes(machine))
+        except (ValueError, OSError, zlib.error) as e:
+            print(f"Home Mind Slicer: no picture in the G-code ({e})", flush=True)
     info, png = read_gcode(final)
+    png = picture or png      # the slicer's full-size picture for Home Mind; the G-code's small one otherwise
     if png:
         with open(os.path.join(jdir, "thumb.png"), "wb") as f:
             f.write(png)
@@ -461,6 +665,28 @@ def _last_error(log):
         if re.search(r"error|fail|invalid|can not|cannot|not found", x, re.I):
             return x[:300]
     return lines[-1][:300] if lines else ""
+
+
+def picture_for(name):
+    """The picture of the newest slice whose G-code has this name (a file on the printer), for Home Mind's card."""
+    stem = os.path.splitext(os.path.basename(str(name)))[0].strip().lower()
+    if not stem:
+        return None
+    best = None
+    for jf in glob.glob(os.path.join(JOBS, "*", "job.json")):
+        thumb = os.path.join(os.path.dirname(jf), "thumb.png")
+        if not os.path.exists(thumb):
+            continue
+        try:
+            with open(jf) as f:
+                meta = json.load(f)
+            when = os.path.getmtime(jf)
+        except (OSError, ValueError):
+            continue
+        g = os.path.splitext(str(meta.get("gcode_name") or ""))[0].strip().lower() if isinstance(meta, dict) else ""
+        if g == stem and (best is None or when > best[0]):
+            best = (when, thumb)
+    return best and best[1]
 
 
 def tidy():
@@ -631,6 +857,11 @@ class Handler(BaseHTTPRequestHandler):
             if not p:
                 return self._json({"error": "no such file in the prints folder"}, 404)
             return self._file(p, "application/octet-stream")
+        if path == "/picture":
+            p = picture_for(q.get("name") or "")
+            if not p:
+                return self._json({"error": "no picture for that file"}, 404)
+            return self._file(p, "image/png")
         m = re.fullmatch(r"/job/([0-9a-f]{32})/(gcode|thumb\.png|info)", path)
         if m:
             jdir = os.path.join(JOBS, m.group(1))
