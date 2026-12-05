@@ -29,6 +29,12 @@ Home Mind's 3D Print tab has a **Plate** page laid out for a phone (Home Mind 0.
 out models on the printer's bed and sends them here to slice exactly where they sit. Models it opens from the Models
 folder come from `/share/slicer/models`.
 
+## The picture on the printer's screen
+
+Each slice draws a picture of the plate on a small virtual screen of its own (apart from the full window) and writes
+it into the G-code's header at the size the printer's profile asks for (140 × 110 on the Creator 5), so the printer
+shows the print instead of a plain file icon (this app 0.5 or later). The same picture shows in Home Mind.
+
 ## Options
 
 | Option | Default | What it does |

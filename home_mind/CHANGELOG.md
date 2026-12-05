@@ -7,6 +7,8 @@
   and at most 4 top layers; the speeds stay the preset's own, since the Creator's are already near what the hot end
   can melt. Fine takes the preset nearest 0.3 of the nozzle (0.12 mm on a 0.4). Any change under Process afterwards
   shows as Custom.
+- **3D Print, a picture of the print on the Creator's screen:** with Home Mind Slicer 0.5.0, files sliced in Home Mind
+  carry a picture of the plate, so the printer shows the print instead of a plain file icon.
 
 ## 0.71.4
 - **3D Print, Start follows the print until it begins:** after Start, the page goes back to the printer card and shows
