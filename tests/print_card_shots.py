@@ -5,6 +5,7 @@ and the Slice a model card lists the Flashforge's nozzles, not the A1's. The pic
     python tests/print_card_shots.py http://127.0.0.1:8100 /tmp/shots
 """
 import os
+import re
 import sys
 import urllib.request
 
@@ -44,6 +45,8 @@ def main(slicer, out):
         if path == "api/print/picture":
             asked.append(route.request.url)
             return route.fulfill(body=png, content_type="image/png", headers={"Cache-Control": "private, max-age=600"})
+        if path == "api/models":
+            return route.fulfill(json=[])
         if path == "api/print/files":
             return route.fulfill(json=["cube.gcode"])
         if path == "api/print/slicer":
@@ -60,7 +63,9 @@ def main(slicer, out):
         for from_plate in (True, False):
             pg = b.new_page(viewport={"width": 400, "height": 860}, device_scale_factor=2)
             errs = []
-            pg.on("pageerror", lambda e: errs.append(str(e)))
+            # the rest of the app gets empty answers here, so only errors from 3D Print's own code count
+            pg.on("pageerror", lambda e: errs.append(f"{e}: {(e.stack or '')[:300]}")
+                  if re.search(r"\b(pr[A-Z]\w*|homeTab|fromPlate)\b", e.stack or "") else None)
             pg.route(ORIGIN + "**", handle)
             if from_plate:
                 pg.add_init_script("if (!sessionStorage.getItem('seen')) { sessionStorage.setItem('hm_from', 'plate'); sessionStorage.setItem('seen', '1') }")
@@ -89,7 +94,7 @@ def main(slicer, out):
                 check("back goes to the plate", pg.url.endswith("/plate"), pg.url)
             else:
                 check("no back button when 3D Print wasn't opened from the plate", not pg.is_visible("#ho_back"))
-            check("no page errors", not errs, errs[:3])
+            check("no page errors in 3D Print", not errs, errs[:3])
             pg.close()
         b.close()
     print("\nall passed" if not FAILS else f"\n{len(FAILS)} FAILED")
