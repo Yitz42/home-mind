@@ -390,6 +390,7 @@ ROUTES = [
     ("POST", "/api/print/job_control", ["action"]),
     ("POST", "/api/print/light", ["on"]),
     ("GET", "/api/print/camera.jpg", []),
+    ("GET", "/api/print/camera.mjpg", []),
     ("POST", "/api/body/backfill", []),
     ("GET", "/api/comfort", ["room"]),
     ("POST", "/api/comfort/vote", ["room", "feeling", "source"]),

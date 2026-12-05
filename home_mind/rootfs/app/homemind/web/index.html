@@ -4565,26 +4565,54 @@ async function prSend() {
   if (d.error) { $('#pr_send').disabled = false; $('#pr_send').textContent = 'Send to printer'; $('#pr_smsg').textContent = d.error; return; }
   PRJOB.sent = d.sent; prPoll(); prFiles();
 }
-// Start: which print head each slicer filament uses, then one question. Only this press starts a print.
+// Start: filament N prints from head N, as the plate and the 3D Print tab chose it, so no head question;
+// one confirm names each head and warns when it is empty or holds another material. Only this press starts a print. (0.71.2)
+function prStartPlan(name, heads, r) {
+  const tools = Array.isArray(r.tools) && r.tools.length ? r.tools : null;
+  if (!tools) return { picks: null, lines: [], warn: [] };   // a file Home Mind didn't slice: the printer runs filament N on head N itself
+  const types = r.filament_type || [], cols = r.filament_colour || [], picks = [], lines = [], warn = [];
+  for (const tool of tools) {
+    const slot = tool + 1, h = heads[tool] || {}, want = String(types[tool] || '').toUpperCase(), have = String(h.material || '').toUpperCase();
+    if (slot < 1 || slot > 4) { warn.push(`Filament ${slot} has no print head (the printer has 4).`); continue; }
+    picks.push({ toolId: tool, slotId: slot, materialName: types[tool] || h.material || 'PLA', toolMaterialColor: cols[tool] || h.colour || '#FFFFFF', slotMaterialColor: h.colour || cols[tool] || '#FFFFFF' });
+    lines.push(`Filament ${slot} on head ${slot}${h.material ? ' (' + h.material + ')' : ''}`);
+    if (heads.length && !h.loaded && !h.material) warn.push(`Head ${slot} looks empty.`);
+    else if (want && have && !have.startsWith(want) && !want.startsWith(have)) warn.push(`Head ${slot} has ${h.material} but filament ${slot} was sliced for ${types[tool]}.`);
+  }
+  return { picks, lines, warn };
+}
 function prStartAsk(name) {
   const heads = ((PR.printer || {}).heads || []), r = (PRJOB && PRJOB.sent === name && PRJOB.result) || PREXP[name] || {};
-  const n = Math.max(1, (r.tools || [0]).length), types = r.filament_type || [], cols = r.filament_colour || [];
-  const picks = [];
-  for (let i = 0; i < n; i++) {
-    const tool = (r.tools || [0])[i] ?? i, def = heads.findIndex(h => h.loaded && (!types[tool] || (h.material || '').toUpperCase().startsWith(String(types[tool]).toUpperCase())));
-    const ans = prompt(`Filament ${tool + 1}${types[tool] ? ' (' + types[tool] + ')' : ''}: which print head (1 to 4)?`, String((def >= 0 ? def : i) + 1));
-    if (ans === null) return;
-    const slot = parseInt(ans, 10); if (!(slot >= 1 && slot <= 4)) { alert('Print heads are 1 to 4.'); return; }
-    const h = heads[slot - 1] || {};
-    picks.push({ toolId: tool, slotId: slot, materialName: types[tool] || h.material || 'PLA', toolMaterialColor: cols[tool] || h.colour || '#FFFFFF', slotMaterialColor: h.colour || cols[tool] || '#FFFFFF' });
-  }
+  const plan = prStartPlan(name, heads, r);
   const level = confirm('Level the bed before printing? (OK = yes, Cancel = no)');
-  if (!confirm(`Start printing ${name} on the ${(PR.printer || {}).name || 'printer'}? ${picks.map(p => `Filament ${p.toolId + 1} on head ${p.slotId}`).join(', ')}.`)) return;
-  api('api/print/start', { name, mappings: picks, level, confirm: true }).then(d => { if (d.error) alert(d.error); prLoad(); });
+  const which = plan.lines.length ? ' ' + plan.lines.join(', ') + '.' : ' Each filament prints from the head with its number.';
+  if (!confirm(`Start printing ${name} on the ${(PR.printer || {}).name || 'printer'}?${which}${plan.warn.length ? '\n\n' + plan.warn.join('\n') : ''}`)) return;
+  const body = { name, level, confirm: true }; if (plan.picks && plan.picks.length) body.mappings = plan.picks;
+  api('api/print/start', body).then(d => { if (d.error) alert(d.error); prLoad(); });
 }
 async function prJob(action) { const d = await api('api/print/job_control', { action }); if (d.error) alert(d.error); prLoad(); }
 async function prLight(on) { await api('api/print/light', { on }); prLoad(); }
-function prCam() { const i = $('#pr_cam'); i.classList.toggle('hide'); if (!i.classList.contains('hide')) i.src = 'api/print/camera.jpg?t=' + Date.now(); }
+// The printer camera: live MJPEG through Home Mind; if the stream won't open, a fresh still every half second while shown. (0.71.2)
+let PRCAMT = null;
+function prCam() {
+  const i = $('#pr_cam'); i.classList.toggle('hide'); clearTimeout(PRCAMT);
+  if (i.classList.contains('hide')) { i.onerror = null; i.onload = null; i.removeAttribute('src'); return; }
+  prCamLive();
+}
+function prCamLive() {   // Home Mind ends a stream after 15 minutes, so it reopens one every 14
+  const i = $('#pr_cam'); clearTimeout(PRCAMT);
+  if (i.classList.contains('hide')) return;
+  i.onload = null; i.onerror = () => { i.onerror = null; prCamPoll(); };
+  i.src = 'api/print/camera.mjpg?t=' + Date.now();
+  PRCAMT = setTimeout(prCamLive, 14 * 60 * 1000);
+}
+function prCamPoll() {
+  const i = $('#pr_cam'); clearTimeout(PRCAMT);
+  if (i.classList.contains('hide')) return;
+  if (document.hidden) { PRCAMT = setTimeout(prCamPoll, 1500); return; }
+  i.onload = i.onerror = () => { PRCAMT = setTimeout(prCamPoll, 500); };
+  i.src = 'api/print/camera.jpg?t=' + Date.now();
+}
 async function prFind() {
   const net = $('#pr_ip').value.trim().match(/^(\d+\.\d+\.\d+)/);
   $('#pr_found').textContent = 'Searching your network (up to a minute)…';

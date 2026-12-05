@@ -1689,10 +1689,11 @@ note), 502 (a model failed) or 500.
 | GET | `/api/print/job/{jid}/thumb.png` | admin | the sliced plate's picture |
 | GET | `/api/print/job/{jid}/gcode` | admin | a finished slice's G-code, for the plate page's layer view |
 | POST | `/api/print/job/{jid}/send` | admin | put a finished slice on the printer without starting it |
-| POST | `/api/print/start` | admin | start a file on the printer (`name`, `mappings` of filament to head, `level`, `confirm: true`) |
+| POST | `/api/print/start` | admin | start a file on the printer (`name`, `mappings` of filament to head, `level`, `confirm: true`); the 3D Print tab sends filament N to head N |
 | POST | `/api/print/job_control` | admin | `action` pause, continue or cancel |
 | POST | `/api/print/light` | admin | the printer's light (`on`) |
 | GET | `/api/print/camera.jpg` | admin | one picture from the printer's camera |
+| GET | `/api/print/camera.mjpg` | admin | the printer's camera as live video (MJPEG, ends after 15 minutes) |
 | GET | `/api/fitness` | read | fitness dashboard: goals, auto-baseline, adaptive daily plan, progressive routine, progress, today's tally, workouts, lift/cardio/weight series, volume, bests, stalls, suggestions, review |
 | GET | `/api/fitness/review` | read | the week in review and suggested changes |
 | GET | `/api/fitness/workouts` | read | `days?`, `exercise?`: logged workouts with bests and stalled lifts |

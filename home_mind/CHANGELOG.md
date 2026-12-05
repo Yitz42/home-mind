@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.71.2
+- **3D Print, Start uses the heads you chose:** filament 1 prints from head 1, filament 2 from head 2, and so on,
+  the same as on the plate. Start no longer asks which head each filament uses (its suggestion picked the first head
+  with matching material, which could be the wrong one). One confirm names each head, and warns if a head looks
+  empty or holds a different material than the slice expects.
+- **3D Print, live camera:** the printer camera now plays as live video instead of a single picture. If the stream
+  won't open, it falls back to a fresh picture every half second while it's shown.
+
 ## 0.71.1
 - **Plate, the prime tower is back:** a plate with two or more filaments gets its prime tower again. The slicer
   turned it off when every head was set to the same filament (PLA Basic in each), so the nozzles weren't primed

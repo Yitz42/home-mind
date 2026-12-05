@@ -370,6 +370,13 @@ async def main():
           and SEEN["controls"][-1] == {"cmd": "lightControl_cmd", "args": {"status": "close"}})
     jpg = await P.camera_frame()
     check("one camera frame from the MJPEG stream", jpg == b"\xff\xd8JPEGDATA\xff\xd9")
+    live = await P.camera_stream()
+    body = b""
+    if live:
+        async for chunk in live[1]:
+            body += chunk
+    check("the live camera relays the MJPEG stream (0.71.2)", bool(live) and live[0].startswith("multipart/x-mixed-replace")
+          and b"\xff\xd8JPEGDATA\xff\xd9" in body, live and live[0])
 
     # ---- finding it ----
     found = await P.find("127.0.0")
@@ -390,7 +397,7 @@ async def main():
 
     check("safe names", safe_name("a/b/../c d!.stl") == "c d_.stl" and safe_name("x", ".gcode") == "x.gcode")
     check("/api/print is admin only", all(needed(m, p) == "admin" for m, p in (("GET", "/api/print"), ("POST", "/api/print/start"),
-                                                                             ("GET", "/api/print/camera.jpg"), ("POST", "/api/print/settings"))))
+                                                                             ("GET", "/api/print/camera.jpg"), ("GET", "/api/print/camera.mjpg"), ("POST", "/api/print/settings"))))
     await P.session().close()
     for x in (pr, cr, sr):
         await x.cleanup()
