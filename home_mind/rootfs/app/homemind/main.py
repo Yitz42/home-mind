@@ -5500,7 +5500,7 @@ def build(app_state):
     @r.post("/api/print/slice")
     async def print_slice(q):
         data = await q.read()
-        params = {k: q.query.get(k) for k in ("machine", "process", "filaments", "supports", "infill", "orient", "set")}
+        params = {k: q.query.get(k) for k in ("machine", "process", "filaments", "supports", "infill", "orient", "set", "colours")}
         job = A.printing.slice_start(q.query.get("name") or "model.stl", data, params)
         return J(public_job(job))
 

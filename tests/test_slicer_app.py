@@ -134,6 +134,17 @@ def unit():
             raise AssertionError(f"took {bad!r}")
         except ValueError:
             pass
+    # each filament's colour, so OrcaSlicer keeps the prime tower: two heads with one colour are told apart
+    assert slicer.parse_colours("E53935,#000000", 2) == ["#E53935", "#000000"]
+    assert slicer.parse_colours("ffffff,FFFFFF,ffffff", 3) == ["#FFFFFF", "#FFFFFE", "#FFFFFD"]
+    assert slicer.parse_colours("000000,000000", 2) == ["#000000", "#000001"]
+    assert slicer.parse_colours("", 2) == [] and slicer.parse_colours("111111,222222,333333", 2) == ["#111111", "#222222"]
+    for bad in ("red", "#12345", "123456;--x"):
+        try:
+            slicer.parse_colours(bad, 2)
+            raise AssertionError(f"took {bad!r}")
+        except ValueError:
+            pass
     assert not slicer.print_file("part.3mf") and not slicer.print_file("")
     assert slicer.model_file("part.3mf") and not slicer.model_file("../part.3mf") and not slicer.model_file("gone.stl")
     real_index = slicer.index

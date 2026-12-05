@@ -97,6 +97,18 @@ def extrusions(g):
     return pts
 
 
+def tower(g, boxes, margin=3):
+    """The prime tower: OrcaSlicer's own feature marks in the G-code, and the extruding moves 3-12 mm up outside every model."""
+    text = g.decode(errors="replace")
+    marked = len(re.findall(r"^;\s*(?:TYPE|FEATURE):\s*(?:Prime|Wipe) tower", text, re.M | re.I))
+    on = re.search(r"^; enable_prime_tower = (\d)", text, re.M)
+    pts = [p for p in extrusions(g) if not any(x0 - margin <= p[0] <= x1 + margin and y0 - margin <= p[1] <= y1 + margin
+                                              for x0, y0, x1, y1 in boxes)]
+    box = (min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)) if pts else None
+    print(f"  prime tower: setting {on.group(1) if on else '?'}, {marked} marked sections, {len(pts)} moves outside the models, at {box}", flush=True)
+    return marked, pts, box
+
+
 def diagnose(g, three_mf):
     """What the slicer did with the plate: the 3MF's own extents, the G-code's per tool, and its bed settings."""
     import io
@@ -307,6 +319,11 @@ def main(slicer, out):
         open(os.path.join(out, "plate.gcode"), "wb").write(g)
         open(os.path.join(out, "plate.3mf"), "wb").write(body)
         diagnose(g, body)
+        check("each filament's colour goes with the slice", q.get("colours") == "f4f4f4,e53935", q.get("colours"))
+        marked, tpts, tbox = tower(g, boxes)
+        check("a two-filament plate gets a prime tower", re.search(r"^; enable_prime_tower = 1$", g0, re.M) and marked > 10 and len(tpts) > 50,
+              (marked, len(tpts)))
+        check("the prime tower stands on the bed", tbox and tbox[0] >= 0 and tbox[1] >= 0 and tbox[2] <= 256 and tbox[3] <= 256, tbox)
         pts = extrusions(g)
         for i, (x0, y0, x1, y1) in enumerate(boxes):
             inside = [p for p in pts if x0 - 1 <= p[0] <= x1 + 1 and y0 - 1 <= p[1] <= y1 + 1]
@@ -324,6 +341,9 @@ def main(slicer, out):
         g2 = state.get("gcode") or b""
         open(os.path.join(out, "plate-moved.gcode"), "wb").write(g2)
         diagnose(g2, state["posted"][1])
+        marked2, tpts2, tbox2 = tower(g2, boxes2)
+        check("moved apart, the prime tower is still there and on the bed", marked2 > 10 and tbox2 and tbox2[0] >= 0 and tbox2[1] >= 0
+              and tbox2[2] <= 256 and tbox2[3] <= 256, (marked2, tbox2))
         pts2 = extrusions(g2)
         for i, (x0, y0, x1, y1) in enumerate(boxes2):
             inside = [p for p in pts2 if x0 - 1 <= p[0] <= x1 + 1 and y0 - 1 <= p[1] <= y1 + 1]
@@ -375,22 +395,39 @@ def main(slicer, out):
         pg.wait_for_function("PLATE.state().GC", timeout=20 * 60000)
         check("an A1 plate slices with the A1's own profile", state["posted"][0].get("machine") == "Bambu Lab A1 0.4 nozzle",
               state["posted"][0])
+        ga = state.get("gcode") or b""
+        check("the A1's red and white plate gets a prime tower too", state["posted"][0].get("colours") == "e53935,ffffff"
+              and re.search(rb"^; enable_prime_tower = 1$", ga, re.M) and tower(ga, [])[0] > 10, state["posted"][0].get("colours"))
         txt = pg.inner_text("#go")
         check("after slicing for the A1 the button downloads the G-code, nothing is sent", txt == "Download G-code", txt)
         pg.evaluate("PLATE.tab('device')")
         pg.wait_for_timeout(400)
         pg.screenshot(path=os.path.join(out, "plate-11-a1-device.jpg"), quality=80)
         ctx.close()
-        # dark mode, as a phone set to dark shows it
+        # dark mode, as a phone set to dark shows it; head 2 holds black PLA, which the layer view must still show
+        heads[1]["colour"] = "#000000"
         ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True,
                             color_scheme="dark")
         ctx.route(ORIGIN + "**", route)
         pg = ctx.new_page()
         pg.goto(ORIGIN + "plate")
         pg.wait_for_function("window.PLATE && PLATE.state().SET.machine", timeout=60000)
+        pg.evaluate("PLATE.objects.length && PLATE.objects.splice(0).forEach(o => o.parent.remove(o))")
         load("Phone stand.stl", box(40, 30, 18))
         pg.wait_for_timeout(800)
         pg.screenshot(path=os.path.join(out, "plate-9-dark.jpg"), quality=80)
+        load("Pen cup.stl", cylinder(14, 30))
+        pg.evaluate("(() => { PLATE.objects[1].userData.fil = 2; PLATE.arrange(); PLATE.changed(); })()")
+        state["jobs"].pop("p1", None)
+        pg.evaluate("PLATE.slice()")
+        pg.wait_for_function("PLATE.state().GC", timeout=20 * 60000)
+        pg.wait_for_timeout(800)
+        pg.screenshot(path=os.path.join(out, "plate-12-dark-tower.jpg"), quality=80)
+        check("the black filament goes as black", (state["posted"][0].get("colours") or "").endswith(",000000"), state["posted"][0])
+        lift = pg.evaluate("""(() => { const c = PLATE.segColours(), t = PLATE.gc().tools; let m = 1;
+          for (let s = 0; s < t.length; s++) if (t[s] === 1) m = Math.min(m, Math.max(c[3 * s], c[3 * s + 1], c[3 * s + 2]));
+          return m; })()""")
+        check("black filament is drawn dark grey on the dark theme, not lost in the background", 0.2 < lift < 0.5, lift)
         b.close()
     print("\nall passed" if not FAILS else f"\n{len(FAILS)} failed: {FAILS}")
     return 1 if FAILS else 0
