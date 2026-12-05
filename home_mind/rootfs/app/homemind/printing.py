@@ -22,6 +22,7 @@ import os
 import re
 import time
 import uuid
+from urllib.parse import quote
 
 import aiohttp
 
@@ -37,6 +38,7 @@ STATUS_WORDS = {"ready": "Ready", "busy": "Busy", "printing": "Printing", "pause
 STARTING = ("downloading", "sending", "unzipping", "cloud_slicing", "loading")
 MODEL_TYPES = (".stl", ".3mf", ".obj", ".step", ".stp", ".amf")
 SLICE_JOBS_KEEP = 20
+PNG_SIG = b"\x89PNG\r\n\x1a\n"
 
 
 class PrintError(Exception):
@@ -79,6 +81,7 @@ class Printing:
         self._found = None        # last network search
         self._cam = {"frame": None, "at": 0.0, "subs": set(), "task": None}   # one shared camera reader (0.71.3)
         self._start_watch = None   # logs what the printer does after Start (0.71.4)
+        self._pics = {}            # file name on the printer -> (when looked up, PNG or None) (0.71.5)
 
     # --- settings ---------------------------------------------------------------------------------------------
 
@@ -567,7 +570,73 @@ class Printing:
             raise PrintError("the sliced file is gone from the slicer (slice it again)")
         out = await self.upload(name or res.get("gcode_name") or "model.gcode", g, start=False)
         job["sent"] = out["sent"]
+        if res.get("thumb"):
+            self._remember_sent(out["sent"], res.get("id"))
         return out
+
+    # --- the picture of a print (0.71.5): for the printer card while it prints ----------------------------------
+
+    def _sent_path(self):
+        return os.path.join(os.path.dirname(self.path) or ".", "print_pictures.json")
+
+    def _sent_jobs(self):
+        try:
+            with open(self._sent_path()) as f:
+                d = json.load(f)
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _remember_sent(self, name, slicer_id):
+        """Which slice a file on the printer came from, so its picture outlives a restart (the last 40)."""
+        if not (name and slicer_id and re.fullmatch(r"[0-9a-f]{32}", str(slicer_id))):
+            return
+        d = self._sent_jobs()
+        d.pop(name, None)
+        d[name] = slicer_id
+        d = dict(list(d.items())[-40:])
+        try:
+            tmp = self._sent_path() + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(d, f)
+            os.replace(tmp, self._sent_path())
+        except OSError:
+            pass
+        self._pics.pop(name, None)
+
+    async def picture(self, name):
+        """A PNG of the print for a file on the printer, or None: from the slice it was sent from, else the slicer's
+        newest slice of that name, else the picture in the file itself (the printer's /gcodeThumb)."""
+        name = str(name or "").strip()
+        if not name or len(name) > 200:
+            return None
+        hit = self._pics.get(name)
+        if hit and time.time() - hit[0] < (3600 if hit[1] else 60):
+            return hit[1]
+        png = None
+        sid = self._sent_jobs().get(name)
+        tries = ([f"/job/{sid}/thumb.png"] if sid else []) + ["/picture?name=" + quote(name)]
+        for path in tries:
+            try:
+                png = await self._slicer_get(path)
+            except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
+                png = None
+            if png and png.startswith(PNG_SIG):
+                break
+            png = None
+        if not png and self.configured:
+            try:
+                data = await self._post("/gcodeThumb", {"fileName": name})
+                img = data.get("imageData")
+                png = base64.b64decode(img) if isinstance(img, str) and img else None
+            except (PrintError, ValueError):
+                png = None
+            if png and not png.startswith(PNG_SIG):
+                png = None
+        self._pics[name] = (time.time(), png)
+        for old in list(self._pics)[:-20]:
+            self._pics.pop(old, None)
+        return png
 
 
     # --- the full window's shared folder (Home Mind Slicer 0.2) ------------------------------------------------

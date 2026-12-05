@@ -210,6 +210,20 @@ def unit():
     assert not slicer.add_thumbnails(f.name, big, [(140, 110)])     # never twice
     info, pic = slicer.read_gcode(f.name)
     assert info["layers"] == 5 and slicer.png_read(pic)[:2] == (140, 110)
+    jobs = tempfile.mkdtemp()
+    old_jobs, slicer.JOBS = slicer.JOBS, jobs
+    for jid, gname, thumb, age in (("a" * 32, "3dbenchy.gcode", True, 100), ("b" * 32, "3dbenchy.gcode", True, 10),
+                                   ("c" * 32, "3dbenchy.gcode", False, 1), ("d" * 32, "cube.gcode", True, 5)):
+        d = os.path.join(jobs, jid)
+        os.makedirs(d)
+        with open(os.path.join(d, "job.json"), "w") as jf:
+            json.dump({"id": jid, "gcode_name": gname}, jf)
+        if thumb:
+            open(os.path.join(d, "thumb.png"), "wb").write(slicer.png_write(1, 1, bytes(4)))
+        os.utime(os.path.join(d, "job.json"), (time.time() - age, time.time() - age))
+    assert slicer.picture_for("3dbenchy.gcode") == os.path.join(jobs, "b" * 32, "thumb.png")   # newest one with a picture
+    assert slicer.picture_for("3DBenchy.GCODE") and slicer.picture_for("nothing.gcode") is None and slicer.picture_for("") is None
+    slicer.JOBS = old_jobs
     print("unit: G-code reading ok")
 
 
@@ -264,6 +278,9 @@ def live(base):
     assert job["thumb"], job
     st, p = call(base, f"/job/{job['id']}/thumb.png")
     assert st == 200 and p.startswith(b"\x89PNG"), p[:20]
+    st, p2 = call(base, "/picture?name=" + urllib.parse.quote(job["gcode_name"]))
+    assert st == 200 and p2 == p, (st, p2[:40])     # the printer card finds it by the file's name
+    assert call(base, "/picture?name=nothing.gcode")[0] == 404
     import re as _re
     m = _re.search(r"^; thumbnail begin 140x110 (\d+)$", g.decode(errors="replace"), _re.M)
     assert m and g.decode(errors="replace").index("; HEADER_BLOCK_END") < m.start(), "no 140x110 picture in the G-code's header"

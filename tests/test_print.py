@@ -94,6 +94,27 @@ async def control(req):
     return ff()
 
 
+PNG = b"\x89PNG\r\n\x1a\n"
+SEEN["thumbs"] = []
+
+
+async def gcode_thumb(req):
+    b, bad = await authed(req)
+    if bad:
+        return bad
+    SEEN["thumbs"].append(b["fileName"])
+    if b["fileName"] == "old.gcode":       # a file with a picture inside, from some other slicer
+        import base64
+        return ff(imageData=base64.b64encode(PNG + b"FROMFILE").decode())
+    return ff(3)
+
+
+async def s_picture(req):
+    if req.query.get("name") == "benchy.gcode":
+        return web.Response(body=PNG + b"BENCHY", content_type="image/png")
+    return web.json_response({"error": "no picture"}, status=404)
+
+
 async def camera(_):
     return web.Response(body=b"--b\r\nContent-Type: image/jpeg\r\n\r\n\xff\xd8JPEGDATA\xff\xd9\r\n", content_type="multipart/x-mixed-replace")
 
@@ -117,7 +138,7 @@ async def s_slice(req):
     if req.query.get("name", "").endswith(".bad.stl"):
         return web.json_response({"error": "the model has no volume"}, status=400)
     await asyncio.sleep(0.2)
-    jid = f"j{len(SLICES) + 1}"
+    jid = f"{len(SLICES) + 1:032x}"     # the slicer's ids are 32 hex digits
     SLICES[jid] = {"q": dict(req.query), "bytes": len(data)}
     return web.json_response({"id": jid, "gcode_name": "cube.gcode", "time_s": 1234, "total_g": 5.6, "filament_g": [5.6],
                               "layers": 100, "tools": [0], "filament_type": ["PLA"], "filament_colour": ["#FFFFFF"],
@@ -129,8 +150,8 @@ async def s_gcode(req):
     return web.Response(body=b"; sliced\nG1 X1\n" if req.match_info["id"] in SLICES else b"", status=200 if req.match_info["id"] in SLICES else 404)
 
 
-async def s_thumb(_):
-    return web.Response(body=b"\x89PNG\r\n", content_type="image/png")
+async def s_thumb(req):
+    return web.Response(body=b"\x89PNG\r\n\x1a\nJOB" + req.match_info["id"][-2:].encode(), content_type="image/png")
 
 
 SAVED = {}
@@ -178,6 +199,7 @@ async def main():
     pa.router.add_post("/uploadGcode", upload)
     pa.router.add_post("/printGcode", print_gcode)
     pa.router.add_post("/control", control)
+    pa.router.add_post("/gcodeThumb", gcode_thumb)
     pr, pport = await serve(pa)
     ca = web.Application()
     ca.router.add_get("/", camera)
@@ -189,6 +211,7 @@ async def main():
     sa.router.add_get("/job/{id}/gcode", s_gcode)
     sa.router.add_get("/job/{id}/thumb.png", s_thumb)
     sa.router.add_get("/files", s_files)
+    sa.router.add_get("/picture", s_picture)
     sa.router.add_get("/gui", s_gui)
     sa.router.add_post("/files/model", s_model)
     sa.router.add_get("/files/print/{name}", s_print)
@@ -302,6 +325,18 @@ async def main():
     up = SEEN["uploads"][-1]
     check("send uploads the G-code", out["sent"] == "cube.gcode" and up["data"].startswith(b"; sliced"))
     check("send does not start the print", up["printNow"] == "false" and not SEEN["prints"])
+
+    # ---- the print's picture on the printer card (0.71.5) ----
+    pic = await P.picture("cube.gcode")
+    check("a sent file's picture is its slice's", pic and pic.startswith(PNG + b"JOB"), pic)
+    check("and is remembered by name on disk", printing.Printing(path, P.opts)._sent_jobs().get("cube.gcode") == j["result"]["id"])
+    check("another slicer's file: the slicer's newest slice of that name", await P.picture("benchy.gcode") == PNG + b"BENCHY")
+    check("else the picture inside the file, from the printer", await P.picture("old.gcode") == PNG + b"FROMFILE")
+    n = len(SEEN["thumbs"])
+    check("no picture: none", await P.picture("plain.gcode") is None and SEEN["thumbs"][-1] == "plain.gcode")
+    await P.picture("plain.gcode")
+    check("a file without one isn't asked about again every few seconds", len(SEEN["thumbs"]) == n + 1)
+    check("no name, no picture", await P.picture("") is None and await P.picture(None) is None)
 
     # ---- the full window's shared folder ----
     os.environ["HOSTNAME"] = "220ab8a9-home-mind"

@@ -33,7 +33,8 @@ folder come from `/share/slicer/models`.
 
 Each slice draws a picture of the plate on a small virtual screen of its own (apart from the full window) and writes
 it into the G-code's header at the size the printer's profile asks for (140 × 110 on the Creator 5), so the printer
-shows the print instead of a plain file icon (this app 0.5 or later). The same picture shows in Home Mind.
+shows the print instead of a plain file icon (this app 0.5 or later). The same picture shows in Home Mind, on the
+slice and on 3D Print's printer card while the file prints (`/picture?name=<file>.gcode`).
 
 ## Options
 

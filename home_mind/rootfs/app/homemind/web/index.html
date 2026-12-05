@@ -573,6 +573,9 @@
   .pr-start { padding:8px 10px; margin:0 0 8px; border-radius:10px; background:var(--card2); color:var(--ink); font-size:13px; line-height:1.35 } .pr-start.warn, .pr-start.bad { color:var(--bad) }
   .pr-plate { display:flex; align-items:center; gap:12px; padding:14px 16px; margin:0 0 12px; border-radius:14px; background:var(--card); border:1px solid var(--line); color:inherit; text-decoration:none }
   .pr-plate > span:nth-child(2) { flex:1; display:flex; flex-direction:column; gap:2px } .pr-plate .mute { font-size:12px }
+  .pr-now { display:flex; align-items:center; gap:12px } .pr-now > div { flex:1; min-width:0 }
+  .pr-pic { width:72px; height:72px; flex:none; object-fit:contain; border-radius:12px; background:var(--card2); border:1px solid var(--line) }
+  #pr_pic:empty { display:none }
   .pr-plate-i { width:40px; height:40px; border-radius:10px; display:grid; place-items:center; background:var(--acc); color:#fff; font-size:22px }
   body.solo #nav { display:none !important } body.solo main { padding-bottom:24px }
   /* Edge to edge (0.67.1): inside Home Assistant the app draws under the phone's home bar and notch itself, so the page
@@ -1299,7 +1302,7 @@
 </section>
 <section id="house" class="hide" style="--tint:var(--house);--tint-on:var(--house-on)">
   <div class="ck-head">
-    <div class="pg-top"><button class="pg-ib pg-menu" onclick="hostMenu()" aria-label="Open the sidebar" title="Sidebar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button><div class="pg-t"><h1>House</h1><span class="ck-sub" id="ho_sub">Bedroom</span></div></div>
+    <div class="pg-top"><button class="pg-ib pg-menu" onclick="hostMenu()" aria-label="Open the sidebar" title="Sidebar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button><button class="pg-ib hide" id="ho_back" onclick="prBack()" aria-label="Back to the plate" title="Back to the plate"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button><div class="pg-t"><h1>House</h1><span class="ck-sub" id="ho_sub">Bedroom</span></div></div>
     <div class="ck-tabs pg-tabs" role="tablist" aria-label="House views">
         <button class="on" id="hs_c" onclick="homeTab('c')">Live Controls</button>
         <button id="hs_u" onclick="homeTab('u')">Upkeep</button>
@@ -4424,11 +4427,16 @@ function homeTab(t) {
     $('#hs_' + k).classList.toggle('on', HTAB === k);
     $('#' + p).classList.toggle('hide', HTAB !== k);
   });
+  $('#ho_back').classList.toggle('hide', !(HTAB === 'p' && PRBACK));
   if (HTAB === 'u') upLoad();
   else if (HTAB === 'd') embLoad();
   else if (HTAB === 'p') prLoad();
   else if (HTAB !== 'c') houseTab();
 }
+// Opened from the plate's Print step (0.71.5): 3D Print gets a back button to the plate, which keeps its models.
+var PRBACK = false;
+try { PRBACK = sessionStorage.getItem('hm_from') === 'plate'; sessionStorage.removeItem('hm_from'); } catch (e) {}
+function prBack() { location.href = 'plate'; }
 // --- 3D Print: the Flashforge in LAN mode and the Home Mind Slicer app. Nothing starts a print but Start and its question.
 let PR = {}, PRSL = null, PRJOB = null, PRTIMER = 0, PREXP = {}, PRSTART = null;
 const prMin = s => s == null ? '–' : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : `${Math.round(s / 60)} min`;
@@ -4450,14 +4458,26 @@ async function prLoad() {
     $('#pr_state').textContent = p.status_text;
     const sl = prStartLine(p);
     const heads = (p.heads || []).map(h => `<div class="hrow" style="font-size:13px"><span>Head ${h.head}${h.material ? ' · ' + esc(h.material) : ''}${h.colour ? ` <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${esc(h.colour)};vertical-align:middle"></span>` : ''}</span><span class="mute">${h.temp ?? '–'}°${h.target ? ' / ' + h.target + '°' : ''}</span></div>`).join('');
-    $('#pr_live').innerHTML = sl + (p.status === 'error' && p.error_code && !sl ? `<div class="pr-start bad">The printer reports error ${esc(p.error_code)}.</div>` : '') + (p.file ? `<div><b>${esc(p.file)}</b> · ${p.progress ?? 0}%${p.left_s ? ' · ' + prMin(p.left_s) + ' left' : ''}</div><div class="bar" style="height:6px;background:var(--line);border-radius:3px;margin:6px 0"><div style="height:6px;border-radius:3px;background:var(--acc);width:${Math.min(100, p.progress || 0)}%"></div></div>` : '')
+    $('#pr_live').innerHTML = sl + (p.status === 'error' && p.error_code && !sl ? `<div class="pr-start bad">The printer reports error ${esc(p.error_code)}.</div>` : '') + (p.file ? `<div class="pr-now"><span id="pr_pic"></span><div><div><b>${esc(p.file)}</b> · ${p.progress ?? 0}%${p.left_s ? ' · ' + prMin(p.left_s) + ' left' : ''}</div><div class="bar" style="height:6px;background:var(--line);border-radius:3px;margin:6px 0"><div style="height:6px;border-radius:3px;background:var(--acc);width:${Math.min(100, p.progress || 0)}%"></div></div></div></div>` : '')
       + `<div class="mute" style="font-size:12px;margin-bottom:6px">Bed ${p.bed ?? '–'}°${p.chamber != null ? ' · chamber ' + p.chamber + '°' : ''}</div>` + heads;
+    if (p.file) prPic(p.file);
     const run = p.printing;
     $('#pr_ctl').innerHTML = `<button ${run && p.status !== 'paused' ? '' : 'disabled'} onclick="prJob('pause')">Pause</button><button ${p.status === 'paused' ? '' : 'disabled'} onclick="prJob('continue')">Resume</button><button class="stop" ${run ? '' : 'disabled'} onclick="confirm('Cancel the current print?') && prJob('cancel')">Cancel…</button><button onclick="prLight(${p.light === 'open' ? 'false' : 'true'})">Light ${p.light === 'open' ? 'off' : 'on'}</button><button onclick="prCam()">Camera</button>`;
     prFiles();
     if (!$('#house').classList.contains('hide') && HTAB === 'p') PRTIMER = setTimeout(prLoad, PRSTART ? 2000 : run ? 8000 : 20000);
   }
   if (!PRSL) prSlicer();
+}
+// The print's picture beside its name (0.71.5): from the slice it came from, or the picture inside the file. Looked up
+// once per file; a file with no picture shows none.
+const PRPIC = { name: null, src: null };
+function prPic(file) {
+  const fill = () => { const s = $('#pr_pic'); if (s && PRPIC.name === file) s.innerHTML = PRPIC.src ? `<img class="pr-pic" src="${esc(PRPIC.src)}" alt="Picture of ${esc(file)}">` : ''; };
+  if (PRPIC.name === file) return fill();
+  PRPIC.name = file; PRPIC.src = null;
+  const src = 'api/print/picture?name=' + encodeURIComponent(file), im = new Image();
+  im.onload = () => { if (PRPIC.name === file) { PRPIC.src = src; fill(); } };
+  im.src = src;
 }
 async function prFiles() {
   const f = await api('api/print/files');
@@ -4467,8 +4487,11 @@ async function prSlicer() {
   const d = await api('api/print/slicer');
   if (d.error) { $('#pr_smsg').textContent = d.error; $('#pr_slice').disabled = true; return; }
   PRSL = d.profiles || {}; $('#pr_slice').disabled = false; $('#pr_smsg').textContent = d.health && d.health.orca ? 'OrcaSlicer ' + d.health.orca : '';
-  const ms = PRSL.machines || [];
-  $('#pr_machine').innerHTML = ms.map(m => `<option value="${esc(m.name)}" ${/0\.4/.test(m.name) ? 'selected' : ''}>${esc(m.nozzle ? m.nozzle + ' mm nozzle' : m.name)}</option>`).join('');
+  // this card sends to the Flashforge, so it lists only its nozzles (0.71.5: the A1's had the same names, and its
+  // 0.4 was the one picked); the A1 slices on the plate page
+  const ms = (PRSL.machines || []).filter(m => m.send !== false);
+  const pick = ms.find(m => /0\.4/.test(m.name)) || ms[0];
+  $('#pr_machine').innerHTML = ms.map(m => `<option value="${esc(m.name)}" ${m === pick ? 'selected' : ''}>${esc(m.nozzle ? m.nozzle + ' mm nozzle' : m.name)}</option>`).join('');
   prMachine(); prExports();
 }
 // The full OrcaSlicer window (Home Mind Slicer's own page in Home Assistant) and its shared folder

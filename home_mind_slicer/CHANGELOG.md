@@ -6,6 +6,8 @@
   virtual screen of its own, and the picture is written into the G-code's header at the size the printer's profile
   asks for (140 × 110 on the Creator 5), in the usual `; thumbnail begin` form. `/job/<id>/thumb.png` now gives the
   full-size picture.
+- `/picture?name=<file>.gcode` gives the picture of the newest slice whose G-code has that name, so Home Mind's
+  printer card can show the print that is running, also after a restart.
 - The slice's 3MF copy (`--export-3mf`) is written again: it was given a full path, which OrcaSlicer puts under the
   output folder a second time, so it was never saved.
 

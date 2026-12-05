@@ -1019,6 +1019,10 @@ House > **3D Print** connects to a Flashforge printer in LAN mode (Creator 5 / 5
    changes made under Process; changing something there afterwards shows as Custom. A profile carries over when you
    switch printers, as that printer's own version of it.
 
+7. While a file prints, the printer card shows its picture beside its name and progress: from the slice it was sent
+   from, else from Home Mind Slicer's newest slice of that name, else from the picture inside the file. When 3D Print
+   was opened from the plate, the back arrow beside its name returns to the plate.
+
 Turning LAN mode off and on gives the printer a new Check Code; type the new one in the same card.
 
 ## TickTick tasks
@@ -1692,6 +1696,7 @@ note), 502 (a model failed) or 500.
 | POST | `/api/print/slice` | admin | slice the model file in the body (`name`, `machine`, `process`, `filaments` one per head, `supports`, `infill`, `orient`, `set` as `key:value,…` for the plate page's extra settings); a background job |
 | GET | `/api/print/job/{jid}` | admin | a slice job: state, time, grams, layers |
 | GET | `/api/print/job/{jid}/thumb.png` | admin | the sliced plate's picture |
+| GET | `/api/print/picture` | admin | the picture of a file on the printer (`name`), for the printer card; 404 when it has none |
 | GET | `/api/print/job/{jid}/gcode` | admin | a finished slice's G-code, for the plate page's layer view |
 | POST | `/api/print/job/{jid}/send` | admin | put a finished slice on the printer without starting it |
 | POST | `/api/print/start` | admin | start a file on the printer (`name`, `mappings` of filament to head, `level`, `confirm: true`); the 3D Print tab sends filament N to head N, then follows the printer's state to the first layer (the log records each change for ten minutes) |

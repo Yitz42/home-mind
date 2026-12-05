@@ -667,6 +667,28 @@ def _last_error(log):
     return lines[-1][:300] if lines else ""
 
 
+def picture_for(name):
+    """The picture of the newest slice whose G-code has this name (a file on the printer), for Home Mind's card."""
+    stem = os.path.splitext(os.path.basename(str(name)))[0].strip().lower()
+    if not stem:
+        return None
+    best = None
+    for jf in glob.glob(os.path.join(JOBS, "*", "job.json")):
+        thumb = os.path.join(os.path.dirname(jf), "thumb.png")
+        if not os.path.exists(thumb):
+            continue
+        try:
+            with open(jf) as f:
+                meta = json.load(f)
+            when = os.path.getmtime(jf)
+        except (OSError, ValueError):
+            continue
+        g = os.path.splitext(str(meta.get("gcode_name") or ""))[0].strip().lower() if isinstance(meta, dict) else ""
+        if g == stem and (best is None or when > best[0]):
+            best = (when, thumb)
+    return best and best[1]
+
+
 def tidy():
     keep = int(options().get("keep_hours", 48)) * 3600
     now = time.time()
@@ -835,6 +857,11 @@ class Handler(BaseHTTPRequestHandler):
             if not p:
                 return self._json({"error": "no such file in the prints folder"}, 404)
             return self._file(p, "application/octet-stream")
+        if path == "/picture":
+            p = picture_for(q.get("name") or "")
+            if not p:
+                return self._json({"error": "no picture for that file"}, 404)
+            return self._file(p, "image/png")
         m = re.fullmatch(r"/job/([0-9a-f]{32})/(gcode|thumb\.png|info)", path)
         if m:
             jdir = os.path.join(JOBS, m.group(1))

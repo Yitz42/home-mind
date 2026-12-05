@@ -695,7 +695,7 @@ function renderDevice() {
       <small>${r ? `${esc(minutes(r.time_s))} · ${esc(r.total_g ?? '–')} g · ${JOB.sent ? 'on the printer' : 'not sent yet'}` : 'Slice it on Prepare first'}</small></span></div></div>
     <div class="note">Start opens the 3D Print tab. Filament 1 prints from head 1, filament 2 from head 2, and so on, and nothing prints until you confirm.</div>
     <div class="btnrow"><button class="btn" id="d_print">Open 3D Print</button><button class="btn" id="d_ref">Refresh</button></div>`;
-  $('#d_print').onclick = () => { location.href = './'; };
+  $('#d_print').onclick = () => { fromPlate(); location.href = './'; };
   $('#d_ref').onclick = refreshPrinter;
 }
 // The A1's AMS lite (0.70.1): each slot's filament is set to the matching Bambu profile (or Generic for the
@@ -1011,8 +1011,10 @@ function download() {
 function startOnPrinter() {
   const r = JOB.result || {};
   sessionStorage.setItem('hm_print_start', JSON.stringify({ name: JOB.sent, tools: r.tools, filament_type: r.filament_type, filament_colour: r.filament_colour }));
-  location.href = './';
+  fromPlate(); location.href = './';
 }
+// 3D Print shows a back button to the plate when it was opened from here (0.71.5)
+function fromPlate() { try { sessionStorage.setItem('hm_from', 'plate'); } catch (e) {} }
 
 // --- the layer view: the sliced G-code, drawn layer by layer ----------------------------------------------------
 const WORKER = `onmessage = e => {
