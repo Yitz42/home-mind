@@ -2831,14 +2831,17 @@ def build(app_state):
 
     @r.get("/vendor/{name}")
     async def vendor_file(q):
-        """Libraries the pages load (three.js for the plate), shipped in web/vendor."""
+        """Libraries the pages load (three.js for the plate; the file viewers' PDF.js, epub.js, STEP reader, DXF reader
+        and map), shipped in web/vendor: scripts, the STEP reader's WebAssembly, and the map's stylesheet."""
         name = q.match_info["name"]
-        if not re.fullmatch(r"[A-Za-z0-9._-]+\.js", name):
+        m = re.fullmatch(r"[A-Za-z0-9._-]+\.(js|wasm|css)", name)
+        if not m:
             raise web.HTTPNotFound()
         path = os.path.join(WEB, "vendor", name)
         if not os.path.isfile(path):
             raise web.HTTPNotFound()
-        return web.FileResponse(path, headers={"Content-Type": "text/javascript", "Cache-Control": "public, max-age=604800"})
+        ctype = {"js": "text/javascript", "wasm": "application/wasm", "css": "text/css"}[m.group(1)]
+        return web.FileResponse(path, headers={"Content-Type": ctype, "Cache-Control": "public, max-age=604800"})
 
     @r.get("/api/status")
     async def status(_):
@@ -4622,6 +4625,120 @@ def build(app_state):
             "Content-Disposition": f"{how}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}",
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "sandbox"})     # an uploaded HTML or SVG file can't run script here
+
+    # --- what Files' viewer shows for Office files, emails, zips, calendar invites and contacts (0.72) ----------
+    def _fv_file(q, cap=200 * 1024 * 1024):
+        from . import fileview
+        dv = drive_ok()
+        try:
+            row = dv.get(q.match_info["fid"])
+            p = dv.path_of(q.match_info["fid"])
+        except (KeyError, ValueError):
+            raise web.HTTPNotFound(text=json.dumps({"error": "no such file"}), content_type="application/json")
+        if os.path.getsize(p) > cap:
+            raise ValueError("that file is too big to look inside here; download it instead")
+        with open(p, "rb") as fh:
+            return dv, row, fh.read(), fileview
+
+    def _fv_send(name, blob):
+        from .drive import guess_type
+        from urllib.parse import quote
+        ascii_name = name.encode("ascii", "replace").decode().replace('"', "'").replace("?", "_")
+        return web.Response(body=blob, headers={
+            "Content-Type": guess_type(name), "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox",
+            "Content-Disposition": f"inline; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"})
+
+    @r.get("/api/files/{fid}/view")
+    async def files_view(q):
+        """Word, Excel and PowerPoint as text and tables, an email with its attachments, a zip's list, a calendar
+        invite's events, a contact card's people (fileview.py)."""
+        def run():
+            _dv, row, data, fv = _fv_file(q)
+            return fv.view(row["name"], data)
+        return J(await asyncio.to_thread(run))
+
+    @r.get("/api/files/{fid}/part/{n}")
+    async def files_email_part(q):
+        """A saved email's attachment, to open or download."""
+        def run():
+            _dv, _row, data, fv = _fv_file(q)
+            try:
+                return fv.email_part(data, int(q.match_info["n"]))
+            except (KeyError, ValueError):
+                raise web.HTTPNotFound(text=json.dumps({"error": "no such attachment"}), content_type="application/json")
+        name, _t, blob = await asyncio.to_thread(run)
+        return _fv_send(name, blob)
+
+    @r.get("/api/files/{fid}/entry")
+    async def files_zip_entry(q):
+        """One file from inside a zip (?name=its path in the zip), to open or download."""
+        def run():
+            _dv, _row, data, fv = _fv_file(q)
+            return fv.zip_entry(data, q.query.get("name") or "")
+        try:
+            name, blob = await asyncio.to_thread(run)
+        except KeyError as e:
+            raise web.HTTPNotFound(text=json.dumps({"error": str(e).strip("'")}), content_type="application/json")
+        return _fv_send(name, blob)
+
+    @r.post("/api/files/{fid}/keep")
+    async def files_keep_inner(q):
+        """Keep a zip's file ({entry}) or an email's attachment ({part}) as a file of its own, in the same folder."""
+        b = await read_body(q, entry=str, part=float)
+
+        def run():
+            dv, row, data, fv = _fv_file(q)
+            if b.get("entry"):
+                try:
+                    name, blob = fv.zip_entry(data, b["entry"])
+                except KeyError as e:
+                    raise ValueError(str(e).strip("'")) from None
+            elif b.get("part") is not None:
+                try:
+                    name, _t, blob = fv.email_part(data, int(b["part"]))
+                except KeyError:
+                    raise ValueError("no such attachment") from None
+            else:
+                raise ValueError("send entry (a file in the zip) or part (an attachment's number)")
+            return dv.add(name, blob, folder=row.get("folder") or "", note=f"from {row['name']}")
+        return J(await asyncio.to_thread(run))
+
+    @r.post("/api/files/{fid}/calendar")
+    async def files_ics_add(q):
+        """Add event number {i} of a calendar invite (.ics) to the household calendar in Home Assistant."""
+        b = await read_body(q, i=float)
+        _dv, _row, data, fv = await asyncio.to_thread(_fv_file, q)
+        evs = fv.ics_events(data)
+        i = int(b.get("i") or 0)
+        if not 0 <= i < len(evs):
+            raise ValueError("no such event in the invite")
+        ev = evs[i]
+        if not getattr(A, "ha", None) or not getattr(A.ha, "available", False):
+            raise ValueError("adding to the calendar needs Home Assistant")
+        from .ask_actions import _pick_calendar
+        eid, cname = await _pick_calendar(A)
+        if not eid:
+            raise ValueError("there's no Home Assistant calendar to add it to")
+        payload = {"entity_id": eid, "summary": (ev.get("title") or "Event")[:200]}
+        if ev.get("where"):
+            payload["location"] = ev["where"][:300]
+        if ev.get("notes"):
+            payload["description"] = ev["notes"][:2000]
+        if ev.get("all_day"):
+            payload["start_date"] = ev["start"]
+            payload["end_date"] = ev.get("end") or (date.fromisoformat(ev["start"]) + timedelta(days=1)).isoformat()
+        else:
+            start = datetime.fromisoformat(ev["start"])
+            end = datetime.fromisoformat(ev["end"]) if ev.get("end") else start + timedelta(hours=1)
+            if start.tzinfo:                    # Home Assistant takes local wall time
+                start, end = start.astimezone().replace(tzinfo=None), end.astimezone().replace(tzinfo=None)
+            payload["start_date_time"] = start.strftime("%Y-%m-%d %H:%M:%S")
+            payload["end_date_time"] = end.strftime("%Y-%m-%d %H:%M:%S")
+        await A.ha.call("calendar", "create_event", payload)
+        cal = getattr(A, "calendars", None)
+        if cal is not None and hasattr(A, "_spawn"):
+            A._spawn("cal_sync", cal.sync)
+        return J({"added": payload["summary"], "calendar": cname})
 
     @r.post("/api/files/{fid}")
     async def files_change(q):

@@ -11,8 +11,19 @@
   it on the plate (House › 3D Print) to slice and send. A G-code file shows the slicer's picture, print time, filament
   and layers, and **Send to printer** puts it on the Flashforge without starting it (`POST /api/print/files/send`,
   admin only); Start in 3D Print starts it as before.
-- **The viewers' libraries ship with the app** (PDF.js 6.5, epub.js 0.3.93 with JSZip 3.10, in `web/vendor`, rebuilt
-  by `tools/build_viewers.sh`) and load only when a PDF or an ebook opens.
+- **More files open in Home Mind:** **Word, Excel and PowerPoint** as a readable view (text, lists and tables; sheets as
+  tabs; slides as cards with notes), **Markdown** formatted, **saved emails** with their attachments (open one or save it
+  to Files), **zips** (look inside, open one file or take it out into the same folder), **calendar invites** with **Add
+  to my calendar** on Home Assistant, **contact cards**, **audiobooks** (M4B, or anything over 20 minutes: your place
+  kept, ±30 second skips, speed), **comics** (CBZ), **CAD** (STEP: a 3D preview, and **Print** saves an STL copy and opens
+  the plate), **DXF drawings** (pan and zoom) and **GPX/KML routes** on an OpenStreetMap map with miles, climb and time.
+  Office files, emails, zips, invites and contacts are read on the server with Python's own libraries
+  (`homemind/fileview.py`, size-capped); new routes `GET /api/files/{fid}/view`, `/part/{n}`, `/entry`, and
+  `POST /api/files/{fid}/keep` and `/calendar`.
+- **The viewers' libraries ship with the app** (PDF.js 6.5, epub.js 0.3.93 with JSZip 3.10, occt-import-js 0.0.23 —
+  OpenCascade in WebAssembly, LGPL, 7.6 MB —, dxf-parser 1.1.2 and Leaflet 1.9.4, in `web/vendor`, rebuilt by
+  `tools/build_viewers.sh`) and load only when a file that needs one opens. The map's tiles come from OpenStreetMap.
+
 ## 0.71.5
 - **Plate, print profiles:** a Profile row above Process picks **Fine**, **Standard** or **Fast** in one tap, for the
   printer and nozzle chosen. Standard is the printer's own default and stays the default. Fast takes the thickest

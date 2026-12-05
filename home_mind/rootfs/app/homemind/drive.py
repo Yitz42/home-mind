@@ -37,7 +37,7 @@ KINDS = {
     "pdf": (".pdf",), "doc": (".doc", ".docx", ".odt", ".rtf", ".txt", ".md", ".markdown", ".pages"),
     "sheet": (".xls", ".xlsx", ".ods", ".csv", ".tsv", ".numbers"), "slides": (".ppt", ".pptx", ".odp", ".key"),
     "image": (".jpg", ".jpeg", ".png", ".gif", ".heic", ".heif", ".webp", ".bmp", ".tif", ".tiff", ".svg"),
-    "video": (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm"), "audio": (".mp3", ".m4a", ".wav", ".flac", ".ogg", ".aac"),
+    "video": (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm"), "audio": (".mp3", ".m4a", ".m4b", ".wav", ".flac", ".ogg", ".aac", ".opus"),
     "archive": (".zip", ".7z", ".rar", ".tar", ".gz", ".tgz"), "email": (".eml",), "web": (".html", ".htm"),
 }
 # shown in the browser rather than downloaded
@@ -579,5 +579,17 @@ FILLER = {"file", "files", "document", "documents", "doc", "docs", "copy", "copi
           "folder", "my", "the", "our", "me", "it", "that", "this"}
 
 
+# types Python's table doesn't know or gets wrong, so phones play and show them (0.72)
+EXTRA_TYPES = {".m4b": "audio/mp4", ".m4a": "audio/mp4", ".opus": "audio/ogg", ".flac": "audio/flac", ".epub": "application/epub+zip",
+               ".heic": "image/heic", ".heif": "image/heif", ".webp": "image/webp", ".avif": "image/avif", ".stl": "model/stl",
+               ".3mf": "model/3mf", ".gcode": "text/x-gcode", ".gpx": "application/gpx+xml",
+               ".kml": "application/vnd.google-earth.kml+xml", ".kmz": "application/vnd.google-earth.kmz",
+               ".cbz": "application/vnd.comicbook+zip", ".step": "model/step", ".stp": "model/step", ".dxf": "image/vnd.dxf"}
+
+
 def guess_type(name):
+    low = (name or "").lower()
+    for ext, t in EXTRA_TYPES.items():
+        if low.endswith(ext):
+            return t
     return mimetypes.guess_type(name)[0] or "application/octet-stream"
