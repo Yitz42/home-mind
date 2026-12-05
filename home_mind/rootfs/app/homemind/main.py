@@ -5497,6 +5497,33 @@ def build(app_state):
         b = await read_body(q, name=str)
         return await _pr(A.printing.send_export(b["name"]))
 
+    @r.post("/api/print/files/send")
+    async def print_files_send(q):
+        """A G-code file from Files onto the printer, waiting there (Files > the file > Send to printer). Starting it
+        stays the Print tab's Start, which asks first. Models (STL, 3MF, OBJ) go to the plate to be sliced instead."""
+        b = await read_body(q, id=float)
+        if b.get("id") is None:
+            raise ValueError("send id: the file's number in Files")
+        try:
+            p = drive_ok().path_of(str(int(b["id"])))
+        except (KeyError, ValueError):
+            raise web.HTTPNotFound(text=json.dumps({"error": "no such file"}), content_type="application/json")
+        if not p.lower().endswith((".gcode", ".gco")):
+            raise ValueError("only a G-code file goes straight to the printer; open a model on the plate to slice it")
+        if os.path.getsize(p) > 512 * 1024 * 1024:
+            raise ValueError("that G-code file is over 512 MB")
+
+        def read():
+            with open(p, "rb") as fh:
+                return fh.read()
+        data = await asyncio.to_thread(read)
+        from .printing import gcode_tools
+
+        async def go():
+            out = await A.printing.upload(os.path.basename(p), data, start=False)
+            return dict(out, **gcode_tools(data))
+        return await _pr(go())
+
     @r.post("/api/print/slice")
     async def print_slice(q):
         data = await q.read()

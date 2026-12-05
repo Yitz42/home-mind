@@ -960,7 +960,22 @@ folders you make, so the Samba share and the File Explorer app show the same one
   send it to your phone?") sends a notification that opens the file in the Home Mind panel. The phone is the person's
   `notify` in `people`, else the first phone app in Home Assistant. House words aren't taken for files: "open the
   garage" still goes to the house.
-- **Opening.** Open shows a PDF, picture, video or text file in the browser; Download saves any file. Rename / move
+- **Opening.** Tap a file's name and it opens in Home Mind's own viewer, over the page (inside Home Assistant too):
+  - **Photos** (JPEG, PNG, GIF, WebP and more; HEIC on iPhones and Macs): swipe or use the arrows for the next photo in
+    the list, double-tap to zoom.
+  - **Video** (MP4, MOV, WebM) and **music** (MP3, M4A, AAC, WAV, FLAC, OGG): music plays on to the next song in the
+    list, and the phone's lock screen has play, next and back.
+  - **PDFs**: every page, − and + to zoom, the arrows or a swipe for the next page; it opens again at the page you
+    were on.
+  - **Ebooks** (EPUB): pages you turn by tapping the left or right side or swiping, the contents, A− and A+ for the
+    text size; it opens again where you stopped.
+  - **Text files** (TXT, Markdown, CSV, JSON, logs) as plain text.
+  - **3D models** (STL, 3MF, OBJ): a preview you turn with a finger, with the size in mm. **Print** opens the plate
+    (House › 3D Print) with the model on it, to slice and send.
+  - **G-code**: the slicer's picture, print time, filament and layers, and **Send to printer**, which puts it on the
+    Flashforge waiting; Start in House › 3D Print starts it after checking the filament.
+  Other files open in a browser tab, and **⋯** in the viewer has Download, Send to my phone and Rename / move. A file
+  sent to your phone ("send my lease to my phone") opens straight in the viewer. Download saves any file; Rename / move
   changes the name, folder or note.
 - **Moving and deleting.** Drag a file (press and hold on a phone): a **Trash** zone shows at the bottom and the folders
   light up. Drop it on a folder to move it there, or on Trash to delete it; **Undo** in the bar at the bottom puts it
@@ -1693,6 +1708,7 @@ note), 502 (a model failed) or 500.
 | GET | `/api/print/slicer/model/{name}` | admin | a model from the slicer's Models folder, for the plate page |
 | POST | `/api/print/slicer/model` | admin | save the model file in the body (`name`) to the slicer's Models folder, for the full window |
 | POST | `/api/print/slicer/send` | admin | put a G-code file from the slicer's Prints folder (`name`) on the printer without starting it |
+| POST | `/api/print/files/send` | admin | put a G-code file from Files (`id`) on the printer without starting it |
 | POST | `/api/print/slice` | admin | slice the model file in the body (`name`, `machine`, `process`, `filaments` one per head, `supports`, `infill`, `orient`, `set` as `key:value,…` for the plate page's extra settings); a background job |
 | GET | `/api/print/job/{jid}` | admin | a slice job: state, time, grams, layers |
 | GET | `/api/print/job/{jid}/thumb.png` | admin | the sliced plate's picture |

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.72.0
+- **Files open in Home Mind:** tapping a file's name opens it in a viewer over the page instead of a browser tab, so
+  it works inside the Home Assistant app too. **Photos** swipe to the next one and zoom with a double-tap; **video** and
+  **music** play here, music goes on to the next song with lock-screen controls; **PDFs** show every page with zoom and
+  open again at your page; **ebooks** (EPUB) turn pages with a tap or swipe, with contents, text size and your place
+  kept; **text files** show as text. Other files still open in a browser tab. A file sent to your phone opens straight
+  in the viewer.
+- **3D models and the printer from Files:** an STL, 3MF or OBJ opens as a 3D preview with its size, and **Print** puts
+  it on the plate (House › 3D Print) to slice and send. A G-code file shows the slicer's picture, print time, filament
+  and layers, and **Send to printer** puts it on the Flashforge without starting it (`POST /api/print/files/send`,
+  admin only); Start in 3D Print starts it as before.
+- **The viewers' libraries ship with the app** (PDF.js 6.5, epub.js 0.3.93 with JSZip 3.10, in `web/vendor`, rebuilt
+  by `tools/build_viewers.sh`) and load only when a PDF or an ebook opens.
 ## 0.71.5
 - **Plate, print profiles:** a Profile row above Process picks **Fine**, **Standard** or **Fast** in one tap, for the
   printer and nozzle chosen. Standard is the printer's own default and stays the default. Fast takes the thickest
