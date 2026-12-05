@@ -1,6 +1,16 @@
 # Changelog
 
-## 0.73.1
+## 0.74.0
+- **Sketches, full screen:** while you sketch, Home Assistant's sidebar is hidden (put back when you close), and the
+  top bar becomes two frosted, see-through pills floating over the page (Done and the name; undo, redo, ⋯ and full
+  screen). They and the toolbar fade while the Pencil writes. The button at the top right turns it off and on.
+- **Sketches, text:** a Text tool (T): tap the page to type, or write with the Pencil and the iPad's Scribble turns it
+  into typed text; tap a text to change it; tap a colour while typing to colour it. Select moves, resizes (the font
+  grows with it), recolours, copies and deletes texts like ink; the eraser takes a text off whole. Texts are kept in
+  the SVG and printed in PDFs (Helvetica).
+- **Sketches, shapes:** hold at the end of a closed shape and it becomes a clean square, rectangle (turned or level),
+  triangle, circle or oval; squares and circles when the sides are nearly even. A scribble is left alone.
+
 - **Sketches, smoother ink with the Apple Pencil:** the Pencil's pressure is steadied from point to point and points
   closer than about 1.5 px are skipped, so thick lines no longer get bumpy, splattered edges.
 - **Sketches, smart lines on the iPad:** the "is it straight?" check ignores hand tremor, the hold allows a little

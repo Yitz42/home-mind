@@ -1035,6 +1035,13 @@ folders you make, so the Samba share and the File Explorer app show the same one
   to it (Letter pages as they are, with their ruling; endless paper fitted to one Letter page), and **Print or share
   (PDF)** opens it in the phone's viewer, which has Print and Share. PDFs print from white paper even when the sketch
   is inverted.
+- **Sketches, full screen, text and shapes (0.74).** Sketches open full screen: Home Assistant's sidebar hides (and
+  comes back when you close), and the top bar becomes two frosted pills floating over the page that fade while you
+  write; the button at the top right turns full screen off or on (remembered). The **Text** tool (T): tap the page to
+  type, or write in the box with the Pencil and Scribble turns it into typed text; tap a text to change it, empty it to
+  remove it; its panel sets the size. Texts are selected, moved, resized, recoloured, copied and erased like ink, and
+  print in PDFs. **Shapes:** draw a closed shape and hold the Pencil still at the end: it becomes a clean square,
+  rectangle, triangle, circle or oval (Hold to straighten lines and shapes in ⋯ › Pencil and colours).
 - **Writing on PDFs and pictures.** A PDF in the viewer has **Write on it**, and a picture has **Draw on it**: the
   file's pages become the paper, with all the sketch tools. It saves (every minute, and on Done) as a copy named
   "<name> (with notes).pdf" in the same folder, with your ink drawn into the pages as sharp vector lines; the
