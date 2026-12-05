@@ -988,7 +988,8 @@ folders you make, so the Samba share and the File Explorer app show the same one
   - **GPX and KML routes** (KMZ too): the route on an OpenStreetMap map with start and end, places marked, and its
     length in miles and km, the climb in feet and the time taken when the file has times. The map's tiles come from
     OpenStreetMap, so the map needs the internet; the route itself is read on your device.
-  - **3D models** (STL, 3MF, OBJ): a preview you turn with a finger, with the size in mm. **Print** opens the plate
+  - **3D models** (STL, 3MF, OBJ): a preview you turn with a finger, with the size in mm. It's drawn only while it
+    moves, so leaving one open doesn't drain the battery. **Print** opens the plate
     (House › 3D Print) with the model on it, to slice and send.
   - **CAD** (STEP, STP): the parts in their colours as a 3D preview, made in the browser by OpenCascade (a large
     assembly takes a few seconds). **Print** saves an STL copy next to it and opens the plate with it.
@@ -1002,17 +1003,23 @@ folders you make, so the Samba share and the File Explorer app show the same one
 - **Sketches.** **⋯ › New sketch** in Files (or **New sketch here** in a folder) opens a page of white paper to draw on.
   The **Apple Pencil** draws with pressure, and its hover shows where it will touch on iPads that have hover. Once
   you've used the Pencil, a finger moves the page and two fingers pinch to zoom, and your palm is ignored while the
-  Pencil draws. Before that, or with **⋯ › Draw with a finger**, a finger draws. Tools: pen, highlighter and an eraser
-  that takes off whole strokes, three sizes and eight colours. **Undo** is the arrow button, a quick two-finger tap or
-  ⌘Z. **⋯ › Pencil and colours** has **Lift when pressing lighter than** (a slider, off to 60%): a Pencil touch lighter
+  Pencil draws. Before that, or with **⋯ › Draw with a finger**, a finger draws. Tools: pen, highlighter and eraser,
+  and eight colours. The round button after the tools (or tapping the tool you're already on) opens that tool's panel,
+  with a sample line: **Size** for each tool (pen 1–30, highlighter 6–60, eraser 4–100), the highlighter's
+  **Strength**, and what the eraser **Erases**: **Whole strokes** (any line it touches comes off) or **Part of a
+  stroke** (only the ink under it, splitting the line). Sizes and choices are remembered on the device. **Undo** is the arrow button, a quick two-finger tap or
+  ⌘Z. **⋯ › Pencil and colours** has **Smoothing** (0–100%, with a sample line): higher evens out shaky lines, with the
+  ink trailing the Pencil a little more while you draw; it applies to new lines, and each line keeps its own. It also has **Lift when pressing lighter than** (a slider, off to 60%): a Pencil touch lighter
   than that doesn't draw, so resting the Pencil or not quite lifting it leaves no marks, and a line that goes light in
   the middle splits in two. A live meter shows how hard you're pressing against the line, to set it. It's the Pencil
   only, since a finger has no pressure on an iPad. **Invert colours** (also in ⋯) gives dark paper with light ink; each
   colour keeps its hue, and the sketch is saved the way it looks. Both settings are remembered on the device. ⋯ also
   has plain, grid, dot or lined paper, Fit the drawing, Rename, Download as a picture (PNG), Clear the page
-  and Close without saving. **Done** saves it to Files as an SVG picture (in Sketches, or the folder you started it
+  and Close without saving. A sketch is named for the day ("Dec 5, 2026") until you rename it (tap the name). It
+  **autosaves every minute** while it has changes, and when the app goes to the background; the line under the name
+  says when it last saved. **Done** saves it to Files as an SVG picture (in Sketches, or the folder you started it
   from), which opens like any picture and has **Draw on it** to keep going. A sketch you haven't saved is kept on the
-  device if the app reloads, and New sketch picks it up. After each save, Claude reads the handwriting on it through
+  device if the app reloads, and New sketch picks it up. When you tap Done, Claude reads the handwriting on it through
   Home Assistant's AI Task (the first `ha_ai_task` model; it needs the media folder, like pantry photos), and the
   words go into the picture so **Files search finds a sketch by what's written on it**. The viewer shows what it read.
 - **Moving and deleting.** Drag a file (press and hold on a phone): a **Trash** zone shows at the bottom and the folders

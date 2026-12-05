@@ -4721,7 +4721,7 @@ def build(app_state):
                 if not row["name"].lower().endswith(".svg") or not SK.is_sketch(open(dv.path_of(fid), "rb").read(65536)):
                     raise ValueError("that file isn't a sketch")
                 return dv.replace(fid, svg.encode())
-            name = re.sub(r"\.svg$", "", (b.get("name") or "").strip(), flags=re.I) or f"Sketch {datetime.now():%b %-d %-I.%M %p}"
+            name = re.sub(r"\.svg$", "", (b.get("name") or "").strip(), flags=re.I) or f"{datetime.now():%b} {datetime.now().day}, {datetime.now().year}"
             return dv.add(name + ".svg", svg.encode(), folder=b.get("folder") or "", note="sketch")
         try:
             row = await asyncio.to_thread(save)
