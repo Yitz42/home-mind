@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+- `/slice` takes `colours=RRGGBB,…`, one per filament, and gives them to OrcaSlicer. Without them OrcaSlicer turns
+  the prime tower off whenever every filament is the same preset, even when each head holds a different colour. Two
+  heads with the same colour are told apart by one step of blue so the tower stays.
+
 ## 0.4.0
 - `/slice` takes `set=key:value,…` for the Plate page's extra settings (layer height, walls, top and bottom layers,
   infill pattern, support style, brim, seam, prime tower). Only those keys and sensible values are accepted;

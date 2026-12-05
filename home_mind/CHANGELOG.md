@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.71.1
+- **Plate, the prime tower is back:** a plate with two or more filaments gets its prime tower again. The slicer
+  turned it off when every head was set to the same filament (PLA Basic in each), so the nozzles weren't primed
+  between colours. The plate now sends each head's colour with the slice, which keeps the tower, and the preview
+  draws it. Needs Home Mind Slicer 0.4.1.
+- **Plate, black filament in the dark preview:** black (and other very dark) filament is drawn dark grey on the dark
+  theme, so a black model no longer disappears into the background.
+
 ## 0.71.0
 - **Files, delete a folder by dragging it:** press and hold a folder (or drag it with the mouse) and drop it on the
   Trash. Everything in it goes to the trash, kept for 30 days, and **Undo** puts the folder back as it was

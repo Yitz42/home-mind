@@ -204,6 +204,24 @@ def parse_set(text):
     return out
 
 
+def parse_colours(text, count):
+    """'E53935,000000' -> ['#E53935', '#000000'], one per filament, no two alike.
+
+    OrcaSlicer's command line reads a 3MF like the plate's as one of its own projects, and when every filament is the
+    same preset (PLA Basic in each head) it decides they are all one filament and turns the prime tower off, unless the
+    colours it is given differ. So the plate sends each head's colour, and two heads that hold the same colour are
+    told apart by one step of blue, which no print can show."""
+    out = []
+    for part in [x.strip().lstrip("#") for x in (text or "").split(",") if x.strip()][:count]:
+        if not re.fullmatch(r"[0-9A-Fa-f]{6}", part):
+            raise ValueError(f"{part!r} isn't a colour")
+        rgb = int(part, 16)
+        while f"#{rgb:06X}" in out:
+            rgb = rgb - 1 if rgb & 0xFF else rgb + 1
+        out.append(f"#{rgb:06X}")
+    return out
+
+
 def process_values(process):
     """What a quality profile sets for each SETTABLE key, as text ('15%' for infill)."""
     out = {k: first(value(process, k)) for k in list(SETTABLE) + ["sparse_infill_density", "enable_support"]}
@@ -336,6 +354,7 @@ def slice_model(body, q):
     machine, process = q.get("machine", ""), q.get("process", "")
     fils = [x for x in (q.get("filaments") or "").split("|") if x]
     extra = parse_set(q.get("set", ""))
+    colours = parse_colours(q.get("colours", ""), len(fils))
     if not project:
         if idx.get(machine, {}).get("type") != "machine":
             raise ValueError(f"unknown printer profile {machine!r}")
@@ -368,6 +387,8 @@ def slice_model(body, q):
         if re.fullmatch(r"\d{1,3}", infill or "") and 0 <= int(infill) <= 100:
             cmd += [f"--sparse-infill-density={int(infill)}%"]
         cmd += [f"--{k.replace('_', '-')}={v}" for k, v in extra]
+        if len(colours) == len(fils):
+            cmd += ["--filament-colour=" + ";".join(colours)]
     if ext == ".3mf":
         cmd += ["--allow-newer-file"]   # a bool: a value after it would be read as an input file
     cmd += [model]

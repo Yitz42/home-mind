@@ -897,6 +897,8 @@ async function slice() {
   const used = Math.max(...objects.map(o => o.userData.fil));
   const q = new URLSearchParams({ name: plateName(), machine: SET.machine, process: SET.process, filaments: SET.fils.slice(0, used).join('|'), supports: SET.supports ? '1' : '0' });
   if (SET.infill) q.set('infill', SET.infill);
+  // each filament's colour: the slicer keeps the prime tower only when the filaments differ (0.71.1)
+  q.set('colours', Array.from({ length: used }, (_, i) => new THREE.Color(slotColour(i)).getHexString()).join(','));
   const extra = Object.entries(SET.extra || {}).filter(([k, v]) => v !== '' && v != null).map(([k, v]) => `${k}:${v}`).join(',');
   if (extra) q.set('set', extra);
   JOB = { state: 'slicing' }; ui();
@@ -1009,9 +1011,14 @@ function beadHeight() {
 function segColours() {
   if (GC.col) return GC.col;
   const cs = Array.from({ length: 8 }, (_, i) => new THREE.Color(slotColour(i % slots())));
-  // a colour too close to the background (white PLA on the light theme) is drawn a shade darker so it still shows
+  // a colour too close to the background is drawn a shade off it so it still shows: white PLA a shade darker on the
+  // light theme, black PLA a dark grey on the dark one (black can't be brightened by scaling, so it is lifted) (0.71.1)
   const bg = scene.background, near = c => Math.abs(c.r - bg.r) + Math.abs(c.g - bg.g) + Math.abs(c.b - bg.b) < 0.35;
-  cs.forEach(c => { if (near(c)) c.multiplyScalar(dark ? 1.6 : 0.82); });
+  const hsl = {};
+  cs.forEach(c => {
+    if (dark) { c.getHSL(hsl); if (hsl.l < 0.3) c.setHSL(hsl.h, hsl.s, 0.3); }
+    else if (near(c)) c.multiplyScalar(0.82);
+  });
   const col = new Float32Array(GC.segs * 3);
   for (let s = 0; s < GC.segs; s++) { const c = cs[GC.tools[s] % 8], o = s * 3; col[o] = c.r; col[o + 1] = c.g; col[o + 2] = c.b; }
   return GC.col = col;
@@ -1105,7 +1112,7 @@ function applyMachine() {
   else { PROF = sl.profiles || {}; fixSettings(); applyMachine(); homeView(); }
   await restore();
   ui();
-  window.PLATE = { objects, arrange, select, slice, changed, setMode, layer, loadFile, homeView, tab, undo, redo,
+  window.PLATE = { objects, arrange, select, slice, changed, setMode, layer, loadFile, homeView, tab, undo, redo, segColours, gc: () => GC,
     state: () => ({ JOB, GC: !!GC, PREVIEW, SET, BED, TAB, BEADS: TUBES ? TUBES.geometry.instanceCount : 0, LINES: !!LINES }) };   // for the tests
 })();
 </script>
