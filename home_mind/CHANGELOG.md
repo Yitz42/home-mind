@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.73.1
+- **Sketches, smoother ink with the Apple Pencil:** the Pencil's pressure is steadied from point to point and points
+  closer than about 1.5 px are skipped, so thick lines no longer get bumpy, splattered edges.
+- **Sketches, smart lines on the iPad:** the "is it straight?" check ignores hand tremor, the hold allows a little
+  drift, and with light-touch lift on, easing off while holding no longer ends the line: a light dip pauses it, and it
+  splits only if you press again.
+- **Sketches, select:** the lasso shows only as a dashed outline (it was also drawn as ink), and one finger can lasso
+  with the select tool even after the Pencil has been used.
+- **Fixed:** a file changed in place (notes written on a PDF again, a sketch drawn on again) could show the old version,
+  because the browser kept its copy; file contents now always check for a newer version.
+
 ## 0.73.0
 - **Sketches, cleaner writing:** lines are smoothed as you write (not only after you lift), and pen lines get a solid
   core so sharp turns in thick ink no longer leave small triangles and dots of gap.
