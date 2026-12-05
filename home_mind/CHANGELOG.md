@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.71.4
+- **3D Print, Start follows the print until it begins:** after Start, the page goes back to the printer card and shows
+  what the printer is doing with the file (getting the file and its percent, unpacking, heating), until the first
+  layer. It says so when nothing has changed for a minute, when the printer goes back to Ready without starting, and
+  when the printer reports an error code. Start's question no longer lists each filament's head; it only warns when a
+  head is empty or holds another material.
+- **3D Print, the printer's in-between states have names:** getting the file, unpacking it, preparing it, loading
+  filament and cancelling now read in words, count as busy (so Cancel works), and the error code shows on the card.
+  For ten minutes after each Start, Home Mind's log records every change in the printer's state, so a start that
+  stalls leaves a trail.
+- **Plate, round walls stay round in Preview:** the layer view drew the slicer's arc moves (G2 / G3) as one straight
+  line from end to end, so small round parts such as a Benchy's chimney showed as a flat slab or not at all. Arcs are
+  now drawn as arcs. The G-code itself was right; only the picture was wrong.
+
 ## 0.71.3
 - **3D Print, the live camera works through Home Assistant:** 0.71.2's live video showed a broken picture, because
   Home Assistant's app page drops part of a video stream's header on the way through. The camera now sends its

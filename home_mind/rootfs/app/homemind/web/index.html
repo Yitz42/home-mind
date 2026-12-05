@@ -570,6 +570,7 @@
   .rc-bc { padding:8px 10px; border-radius:10px; background:var(--food-bg); border:1px solid var(--food-line); font-size:12px; margin-top:6px }
   body.simple [data-adv] { display:none !important }
   /* Home Mind's pages as Home Assistant sidebar items (0.67): Home Assistant's sidebar is the menu, so this one steps aside */
+  .pr-start { padding:8px 10px; margin:0 0 8px; border-radius:10px; background:var(--card2); color:var(--ink); font-size:13px; line-height:1.35 } .pr-start.warn, .pr-start.bad { color:var(--bad) }
   .pr-plate { display:flex; align-items:center; gap:12px; padding:14px 16px; margin:0 0 12px; border-radius:14px; background:var(--card); border:1px solid var(--line); color:inherit; text-decoration:none }
   .pr-plate > span:nth-child(2) { flex:1; display:flex; flex-direction:column; gap:2px } .pr-plate .mute { font-size:12px }
   .pr-plate-i { width:40px; height:40px; border-radius:10px; display:grid; place-items:center; background:var(--acc); color:#fff; font-size:22px }
@@ -4429,7 +4430,7 @@ function homeTab(t) {
   else if (HTAB !== 'c') houseTab();
 }
 // --- 3D Print: the Flashforge in LAN mode and the Home Mind Slicer app. Nothing starts a print but Start and its question.
-let PR = {}, PRSL = null, PRJOB = null, PRTIMER = 0, PREXP = {};
+let PR = {}, PRSL = null, PRJOB = null, PRTIMER = 0, PREXP = {}, PRSTART = null;
 const prMin = s => s == null ? '–' : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : `${Math.round(s / 60)} min`;
 async function prLoad() {
   clearTimeout(PRTIMER);
@@ -4447,13 +4448,14 @@ async function prLoad() {
     $('#pr_state').textContent = 'offline'; $('#pr_live').textContent = p.error || d.printer_error || 'The printer isn\'t answering.'; $('#pr_ctl').innerHTML = '';
   } else {
     $('#pr_state').textContent = p.status_text;
+    const sl = prStartLine(p);
     const heads = (p.heads || []).map(h => `<div class="hrow" style="font-size:13px"><span>Head ${h.head}${h.material ? ' · ' + esc(h.material) : ''}${h.colour ? ` <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${esc(h.colour)};vertical-align:middle"></span>` : ''}</span><span class="mute">${h.temp ?? '–'}°${h.target ? ' / ' + h.target + '°' : ''}</span></div>`).join('');
-    $('#pr_live').innerHTML = (p.file ? `<div><b>${esc(p.file)}</b> · ${p.progress ?? 0}%${p.left_s ? ' · ' + prMin(p.left_s) + ' left' : ''}</div><div class="bar" style="height:6px;background:var(--line);border-radius:3px;margin:6px 0"><div style="height:6px;border-radius:3px;background:var(--acc);width:${Math.min(100, p.progress || 0)}%"></div></div>` : '')
+    $('#pr_live').innerHTML = sl + (p.status === 'error' && p.error_code && !sl ? `<div class="pr-start bad">The printer reports error ${esc(p.error_code)}.</div>` : '') + (p.file ? `<div><b>${esc(p.file)}</b> · ${p.progress ?? 0}%${p.left_s ? ' · ' + prMin(p.left_s) + ' left' : ''}</div><div class="bar" style="height:6px;background:var(--line);border-radius:3px;margin:6px 0"><div style="height:6px;border-radius:3px;background:var(--acc);width:${Math.min(100, p.progress || 0)}%"></div></div>` : '')
       + `<div class="mute" style="font-size:12px;margin-bottom:6px">Bed ${p.bed ?? '–'}°${p.chamber != null ? ' · chamber ' + p.chamber + '°' : ''}</div>` + heads;
     const run = p.printing;
     $('#pr_ctl').innerHTML = `<button ${run && p.status !== 'paused' ? '' : 'disabled'} onclick="prJob('pause')">Pause</button><button ${p.status === 'paused' ? '' : 'disabled'} onclick="prJob('continue')">Resume</button><button class="stop" ${run ? '' : 'disabled'} onclick="confirm('Cancel the current print?') && prJob('cancel')">Cancel…</button><button onclick="prLight(${p.light === 'open' ? 'false' : 'true'})">Light ${p.light === 'open' ? 'off' : 'on'}</button><button onclick="prCam()">Camera</button>`;
     prFiles();
-    if (!$('#house').classList.contains('hide') && HTAB === 'p') PRTIMER = setTimeout(prLoad, run ? 8000 : 20000);
+    if (!$('#house').classList.contains('hide') && HTAB === 'p') PRTIMER = setTimeout(prLoad, PRSTART ? 2000 : run ? 8000 : 20000);
   }
   if (!PRSL) prSlicer();
 }
@@ -4566,7 +4568,7 @@ async function prSend() {
   PRJOB.sent = d.sent; prPoll(); prFiles();
 }
 // Start: filament N prints from head N, as the plate and the 3D Print tab chose it, so no head question;
-// one confirm names each head and warns when it is empty or holds another material. Only this press starts a print. (0.71.2)
+// one confirm, which only warns when a head is empty or holds another material. Only this press starts a print. (0.71.2, 0.71.4)
 function prStartPlan(name, heads, r) {
   const tools = Array.isArray(r.tools) && r.tools.length ? r.tools : null;
   if (!tools) return { picks: null, lines: [], warn: [] };   // a file Home Mind didn't slice: the printer runs filament N on head N itself
@@ -4585,10 +4587,41 @@ function prStartAsk(name) {
   const heads = ((PR.printer || {}).heads || []), r = (PRJOB && PRJOB.sent === name && PRJOB.result) || PREXP[name] || {};
   const plan = prStartPlan(name, heads, r);
   const level = confirm('Level the bed before printing? (OK = yes, Cancel = no)');
-  const which = plan.lines.length ? ' ' + plan.lines.join(', ') + '.' : ' Each filament prints from the head with its number.';
-  if (!confirm(`Start printing ${name} on the ${(PR.printer || {}).name || 'printer'}?${which}${plan.warn.length ? '\n\n' + plan.warn.join('\n') : ''}`)) return;
+  if (!confirm(`Start printing ${name} on the ${(PR.printer || {}).name || 'printer'}?${plan.warn.length ? '\n\n' + plan.warn.join('\n') : ''}`)) return;
   const body = { name, level, confirm: true }; if (plan.picks && plan.picks.length) body.mappings = plan.picks;
-  api('api/print/start', body).then(d => { if (d.error) alert(d.error); prLoad(); });
+  // Back to the printer card, which follows the start until the first layer (0.71.4)
+  PRSTART = { name, at: Date.now(), sent: false, last: '', since: Date.now() };
+  if (HTAB !== 'p') homeTab('p');
+  const c = $('#pr_card'); if (c && c.scrollIntoView) c.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('#pr_live').innerHTML = prStartLine({});
+  api('api/print/start', body).then(d => {
+    if (d.error) { PRSTART = null; $('#pr_live').innerHTML = `<div class="pr-start bad">${esc(d.error)}</div>`; return; }
+    PRSTART.sent = true; PRSTART.since = Date.now(); prLoad();
+  });
+}
+// The line at the top of the printer card after Start: what the printer is doing with the file, from its own state,
+// until the first layer. It says so when nothing moves for a minute, or the printer is back to Ready without starting.
+function prStartLine(p) {
+  const S = PRSTART;
+  if (!S) return '';
+  const n = esc(S.name), secs = (Date.now() - S.at) / 1000, row = (t, c) => `<div class="pr-start${c ? ' ' + c : ''}">${t}</div>`;
+  if (!S.sent) return row(`Sending Start for <b>${n}</b> to the printer…`);
+  const st = p.status || '', key = st + '|' + (p.progress ?? '');
+  if (key !== S.last) { S.last = key; S.since = Date.now(); }
+  const still = (Date.now() - S.since) / 1000, err = p.error_code ? ` It reports error ${esc(p.error_code)}.` : '';
+  if (st === 'error') { PRSTART = null; return row(`The printer stopped with an error before printing <b>${n}</b>.${err}`, 'bad'); }
+  if (st === 'printing' && (p.layer || p.progress)) { PRSTART = null; return ''; }
+  if (st === 'printing' || st === 'heating') return row(`<b>${n}</b> started. The printer is heating up.`);
+  if (p.starting) {
+    const pc = p.progress ? ` ${Math.round(p.progress)}%` : '';
+    return row(`${esc(p.status_text)}${pc}: <b>${n}</b>.` + (still > 60 ? ` Nothing has changed for ${Math.round(still / 60)} min, so it may be stuck. Check the printer's screen; Cancel stops it.` : ''), still > 60 ? 'warn' : '');
+  }
+  if (st === 'ready' || st === 'completed' || st === 'cancel') {
+    if (secs < 90) return row(`Start sent. Waiting for the printer to pick up <b>${n}</b>…`);
+    PRSTART = null; return row(`The printer didn't start <b>${n}</b> and is back to ${esc((p.status_text || 'ready').toLowerCase())}.${err} Check its screen.`, 'warn');
+  }
+  if (secs > 600) { PRSTART = null; return ''; }
+  return row(`${esc(p.status_text || 'Waiting')}: <b>${n}</b>.${err}`);
 }
 async function prJob(action) { const d = await api('api/print/job_control', { action }); if (d.error) alert(d.error); prLoad(); }
 async function prLight(on) { await api('api/print/light', { on }); prLoad(); }

@@ -329,6 +329,15 @@ def main(slicer, out):
             inside = [p for p in pts if x0 - 1 <= p[0] <= x1 + 1 and y0 - 1 <= p[1] <= y1 + 1]
             tools = sorted({p[2] for p in inside})
             check(f"model {i + 1} is printed where it was put, with filament {i + 1}", len(inside) > 50 and tools == [i], (len(inside), tools))
+        # the pen cup is round in the layer view, also where the slicer wrote its walls as arcs (G2 / G3) (0.71.4)
+        print("arc moves (G2/G3) in the Creator G-code:", len(re.findall(rb"^G[23] ", g, re.M)), flush=True)
+        x0, y0, x1, y1 = boxes[1]
+        span = pg.evaluate("""([x0, y0, x1, y1]) => { const G = PLATE.gc(), p = G.pos; let a = 1e9, b = -1e9, c = 1e9, d = -1e9, n = 0;
+          for (let i = 0; i < p.length; i += 3) { const x = p[i], y = p[i + 1], z = p[i + 2];
+            if (z > 3 && z < 12 && x > x0 - 1 && x < x1 + 1 && y > y0 - 1 && y < y1 + 1) { a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); n++; } }
+          return [b - a, d - c, n]; }""", [x0, y0, x1, y1])
+        check("the pen cup's walls are round in the layer view (as wide as the cup both ways)",
+              span[2] > 100 and span[0] > (x1 - x0) - 3 and span[1] > (y1 - y0) - 3, (span, x1 - x0, y1 - y0))
         # one model alone near a corner: does it stay there?
         pg.evaluate("(() => { const o = PLATE.objects[1]; PLATE.select(o); o.position.x = 40; o.position.y = 40; o.updateMatrixWorld(true); })()")
         pg.evaluate("(() => { const o = PLATE.objects[0]; o.position.x = 200; o.position.y = 190; o.updateMatrixWorld(true); PLATE.select(null); PLATE.changed(); })()")
