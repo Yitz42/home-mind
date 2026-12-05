@@ -1004,7 +1004,12 @@ folders you make, so the Samba share and the File Explorer app show the same one
   you've used the Pencil, a finger moves the page and two fingers pinch to zoom, and your palm is ignored while the
   Pencil draws. Before that, or with **⋯ › Draw with a finger**, a finger draws. Tools: pen, highlighter and an eraser
   that takes off whole strokes, three sizes and eight colours. **Undo** is the arrow button, a quick two-finger tap or
-  ⌘Z. **⋯** has plain, grid, dot or lined paper, Fit the drawing, Rename, Download as a picture (PNG), Clear the page
+  ⌘Z. **⋯ › Pencil and colours** has **Lift when pressing lighter than** (a slider, off to 60%): a Pencil touch lighter
+  than that doesn't draw, so resting the Pencil or not quite lifting it leaves no marks, and a line that goes light in
+  the middle splits in two. A live meter shows how hard you're pressing against the line, to set it. It's the Pencil
+  only, since a finger has no pressure on an iPad. **Invert colours** (also in ⋯) gives dark paper with light ink; each
+  colour keeps its hue, and the sketch is saved the way it looks. Both settings are remembered on the device. ⋯ also
+  has plain, grid, dot or lined paper, Fit the drawing, Rename, Download as a picture (PNG), Clear the page
   and Close without saving. **Done** saves it to Files as an SVG picture (in Sketches, or the folder you started it
   from), which opens like any picture and has **Draw on it** to keep going. A sketch you haven't saved is kept on the
   device if the app reloads, and New sketch picks it up. After each save, Claude reads the handwriting on it through

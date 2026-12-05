@@ -813,6 +813,15 @@
   .sk-sw.on::before { box-shadow:0 0 0 3px var(--card), 0 0 0 5px var(--c) }
   .fl-win-sk { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; min-height:44px; margin-top:8px; border-radius:14px }
   body:has(#fv:not(.hide)) .hm-bar { bottom:calc(92px + env(safe-area-inset-bottom)) } body.sk-on .hm-bar { top:calc(70px + env(safe-area-inset-top)); bottom:auto }
+  .sk-c.inv { background:#121418 }
+  .sk-set { position:absolute; top:calc(68px + env(safe-area-inset-top)); right:10px; z-index:2; width:min(330px, calc(100% - 20px)); padding:14px 16px; border-radius:20px; background:var(--card); color:var(--ink); border:1px solid var(--line); box-shadow:0 10px 32px rgba(0,0,0,.22); display:flex; flex-direction:column; gap:8px; font-size:14px }
+  .sk-set-h { display:flex; align-items:center; justify-content:space-between; font-size:16px } .sk-set-h .soft { min-height:36px; padding:0 14px; border-radius:12px }
+  .sk-set input[type=range] { width:100%; accent-color:var(--acc); min-height:32px }
+  .sk-meter { position:relative; height:10px; border-radius:5px; background:var(--card2); overflow:visible }
+  .sk-meter i { position:absolute; left:0; top:0; bottom:0; width:0; border-radius:5px; background:var(--acc); transition:width .05s } .sk-meter i.low { background:var(--mute) }
+  .sk-meter span { position:absolute; top:-4px; bottom:-4px; width:2px; margin-left:-1px; background:var(--bad) }
+  .sk-set small { color:var(--mute) } .sk-note { margin:0; color:var(--mute); font-size:13px; line-height:1.4 }
+  .sk-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:8px; border-top:1px solid var(--line) } .sk-row span { display:flex; flex-direction:column } .sk-row input { width:22px; height:22px; accent-color:var(--acc) }
   .sk-sep { flex:none; width:1px; height:26px; background:var(--line); margin:0 4px }
   @media (max-width:620px) { .sk-tools { flex-wrap:wrap; justify-content:center; border-radius:22px; width:max-content; overflow:visible } .sk-sws { width:100%; justify-content:center } .sk-tools .sk-sep:has(+ .sk-sws) { display:none } .sk-tool, .sk-sz { width:42px; height:42px } .sk-sw { height:38px } }
 </style>
@@ -839,6 +848,15 @@
     <button class="pg-ib" id="sk_more" onclick="skMore(this)" aria-label="More" aria-haspopup="menu" title="More"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
   </div>
   <div class="sk-c" id="sk_c"><canvas id="sk_base"></canvas><canvas id="sk_live"></canvas><div class="sk-toast" id="sk_toast" aria-live="polite"></div></div>
+    <div class="sk-set hide" id="sk_set" role="dialog" aria-label="Pencil and colours">
+      <div class="sk-set-h"><b>Pencil and colours</b><button class="soft" onclick="skSetClose()">Done</button></div>
+      <label for="sk_lift">Lift when pressing lighter than <b id="sk_lift_v">Off</b></label>
+      <input type="range" id="sk_lift" aria-label="Lift when pressing lighter than" min="0" max="60" step="1" value="0" oninput="skLiftSet(this.value)">
+      <div class="sk-meter" aria-hidden="true"><i id="sk_pbar"></i><span id="sk_pmark" class="hide"></span></div>
+      <small id="sk_pv">Draw on the page with the Pencil to see how hard you press.</small>
+      <p class="sk-note">A light touch below the line won't draw, so resting the Pencil doesn't leave marks. The Pencil only; a finger has no pressure on an iPad.</p>
+      <label class="sk-row" for="sk_inv"><span>Invert colours<small>Dark paper, light ink; saved that way</small></span><input type="checkbox" id="sk_inv" onchange="skInvert(this.checked)"></label>
+    </div>
   <div class="sk-tools" id="sk_tools" role="toolbar" aria-label="Drawing tools">
     <button class="sk-tool" data-tool="pen" onclick="skPick('tool', 'pen')" aria-label="Pen" title="Pen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg></button>
     <button class="sk-tool" data-tool="hl" onclick="skPick('tool', 'hl')" aria-label="Highlighter" title="Highlighter"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l-6 6v3h9l3-3"/><path d="M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg></button>
@@ -6358,10 +6376,26 @@ async function fvMap(f) {
 // ---- Sketches (0.72): draw with the Apple Pencil (pressure), pan and pinch with a finger, saved to Files as an SVG
 // picture with its strokes inside, so it opens again to keep drawing. The handwriting is read after saving (sketch.py).
 const SK = {strokes: [], undo: [], redo: [], tool: 'pen', color: '#1b1f27', size: 1, bg: 'plain', view: {x: 0, y: 0, z: 1},
-  id: null, name: '', folder: '', dirty: false, live: null, pts: new Map(), pen: false, hover: null, gesture: null};
+  id: null, name: '', folder: '', dirty: false, live: null, pts: new Map(), pen: false, hover: null, gesture: null, inv: false, lastP: null};
 const SK_COLORS = ['#1b1f27', '#2f63cc', '#d62b26', '#1f9d55', '#e8890c', '#8a3ffc', '#8a94a6', '#ffd84d'];
 const SK_SIZES = {pen: [2, 4, 8], hl: [14, 24, 40], eraser: [8, 16, 32]};
 const SK_GAP = 32;                              // the grid, dot and line spacing (in drawing units)
+const skInv = c => {
+  const m = /^#([0-9a-f]{6})$/i.exec(c || ''); if (!m) return c;
+  const n = parseInt(m[1], 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  const sat = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+  const hue = !d ? 0 : mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  const L = 1 - l, C = (1 - Math.abs(2 * L - 1)) * sat, X = C * (1 - Math.abs(hue % 2 - 1)), o = L - C / 2;
+  const [R, G, B] = hue < 1 ? [C, X, 0] : hue < 2 ? [X, C, 0] : hue < 3 ? [0, C, X] : hue < 4 ? [0, X, C] : hue < 5 ? [X, 0, C] : [C, 0, X];
+  return '#' + [R, G, B].map(v => Math.round(Math.max(0, Math.min(1, v + o)) * 255).toString(16).padStart(2, '0')).join('');
+};
+const skCol = (c, hl) => SK.inv && !hl ? skInv(c) : c;          // highlighters keep their colour and glow on dark paper
+const skPaperCol = () => SK.inv ? '#121418' : '#fff';
+const skRuleCol = () => SK.bg === 'dots' ? (SK.inv ? '#4a515e' : '#b9c0cc') : (SK.inv ? '#2a2f38' : '#dde2ea');
+const skBlend = () => SK.inv ? 'screen' : 'multiply';
+const skHlA = () => SK.inv ? 0.6 : 0.38;           // a highlighter shows less on dark paper, so it's stronger there
+const skLift = () => { try { return Math.max(0, Math.min(0.6, +(localStorage.getItem('hm_sk_lift') || 0))); } catch (e) { return 0; } };
 let skPF = null;
 const skFinger = () => { try { const v = localStorage.getItem('hm_sk_finger'); return v === null ? !SK.pen : v === '1'; } catch (e) { return !SK.pen; } };
 const skPathD = pts => {                        // perfect-freehand's outline as an SVG path (quadratic curves through midpoints)
@@ -6394,15 +6428,15 @@ async function skOpen(file) {
     const m = /<metadata id="hm-sketch">([\s\S]*?)<\/metadata>/.exec(text);
     if (!m) { hmBar(`<span style="flex:1">That picture isn't a sketch Home Mind can draw on.</span><a onclick="hmBar('')">OK</a>`); return; }
     const data = JSON.parse(m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
-    Object.assign(SK, {id: +file.id, name: file.name.replace(/\.svg$/i, ''), folder: file.folder || '', bg: data.bg || 'plain', strokes: (data.strokes || []).map(s => ({t: s.t, c: s.c, s: s.s, pr: s.pr, p: s.p}))});
+    Object.assign(SK, {id: +file.id, name: file.name.replace(/\.svg$/i, ''), folder: file.folder || '', bg: data.bg || 'plain', inv: !!data.inv, strokes: (data.strokes || []).map(s => ({t: s.t, c: s.c, s: s.s, pr: s.pr, p: s.p}))});
   } else {
     try { draft = JSON.parse(localStorage.getItem('hm_sk_draft') || 'null'); } catch (e) {}
-    if (draft && draft.strokes && draft.strokes.length) Object.assign(SK, {name: draft.name || '', folder: draft.folder || SK.folder, bg: draft.bg || 'plain', strokes: draft.strokes, dirty: true});
-    else { draft = null; try { SK.bg = localStorage.getItem('hm_sk_bg') || 'plain'; } catch (e) { SK.bg = 'plain'; } }
+    if (draft && draft.strokes && draft.strokes.length) Object.assign(SK, {name: draft.name || '', folder: draft.folder || SK.folder, bg: draft.bg || 'plain', inv: !!draft.inv, strokes: draft.strokes, dirty: true});
+    else { draft = null; try { SK.bg = localStorage.getItem('hm_sk_bg') || 'plain'; SK.inv = localStorage.getItem('hm_sk_inv') === '1'; } catch (e) { SK.bg = 'plain'; SK.inv = false; } }
   }
   if (fvOpenNow()) fvClose();
   $('#sk').classList.remove('hide'); document.body.classList.add('sk-on');
-  skTitle(); skBar(); skSize(); skFit(true);
+  skSetClose(); skTitle(); skBar(); skSize(); skFit(true);
   if (draft) hmBar(`<span style="flex:1">Picked up the sketch you hadn't saved.</span><a onclick="skFresh()">Start fresh</a><a onclick="hmBar('')">OK</a>`);
   if (!SK.pen) setTimeout(() => { if (!SK.strokes.length && !SK.pen) skToast(skFinger() ? 'Draw with your finger or the Pencil · two fingers move and zoom' : 'Draw with the Pencil · one finger moves, two zoom'); }, 300);
 }
@@ -6412,8 +6446,9 @@ function skTitle() { $('#sk_t').textContent = SK.name || 'New sketch'; $('#sk_su
 function skToast(t) { const el = $('#sk_toast'); el.textContent = t; el.classList.add('on'); clearTimeout(skToast.t); skToast.t = setTimeout(() => el.classList.remove('on'), 2600); }
 function skBar() {
   document.querySelectorAll('#sk_tools [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === SK.tool));
-  document.querySelectorAll('#sk_tools [data-c]').forEach(b => b.classList.toggle('on', b.dataset.c === SK.color));
-  document.querySelectorAll('#sk_tools [data-sz]').forEach(b => { b.classList.toggle('on', +b.dataset.sz === SK.size); b.querySelector('i').style.background = SK.tool === 'eraser' ? 'var(--ink)' : SK.color; });
+  document.querySelectorAll('#sk_tools [data-c]').forEach(b => { b.classList.toggle('on', b.dataset.c === SK.color); b.style.setProperty('--c', skCol(b.dataset.c, SK.tool === 'hl')); });
+  document.querySelectorAll('#sk_tools [data-sz]').forEach(b => { b.classList.toggle('on', +b.dataset.sz === SK.size); b.querySelector('i').style.background = SK.tool === 'eraser' ? 'var(--ink)' : skCol(SK.color, SK.tool === 'hl'); });
+  $('#sk_c').classList.toggle('inv', SK.inv);
   $('#sk_undo').disabled = !SK.undo.length; $('#sk_redo').disabled = !SK.redo.length;
 }
 function skPick(k, v) { if (k === 'tool') SK.tool = v; if (k === 'c') { SK.color = v; if (SK.tool === 'eraser') SK.tool = 'pen'; } if (k === 'sz') SK.size = +v; skBar(); }
@@ -6426,14 +6461,14 @@ function skSize() {
 function skCtx(c) { const g = c.getContext('2d'), v = SK.view, k = SK.dpr * v.z; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.setTransform(k, 0, 0, k, -v.x * k, -v.y * k); return g; }
 function skPaint(g, s) {
   skPrep(s);
-  if (s.t === 'hl') { g.save(); g.globalAlpha = 0.38; g.globalCompositeOperation = 'multiply'; g.fillStyle = s.c; g.fill(s._path); g.restore(); }
-  else { g.fillStyle = s.c; g.fill(s._path); }
+  if (s.t === 'hl') { g.save(); g.globalAlpha = skHlA(); g.globalCompositeOperation = skBlend(); g.fillStyle = s.c; g.fill(s._path); g.restore(); }
+  else { g.fillStyle = skCol(s.c); g.fill(s._path); }
 }
 function skPaper(g, w, h) {
-  const v = SK.view; g.fillStyle = '#fff'; g.fillRect(v.x, v.y, w / v.z, h / v.z);
+  const v = SK.view; g.fillStyle = skPaperCol(); g.fillRect(v.x, v.y, w / v.z, h / v.z);
   if (SK.bg === 'plain' || SK.view.z * SK_GAP < 9) return;
   const x0 = Math.floor(v.x / SK_GAP) * SK_GAP, y0 = Math.floor(v.y / SK_GAP) * SK_GAP, x1 = v.x + w / v.z, y1 = v.y + h / v.z;
-  g.fillStyle = g.strokeStyle = SK.bg === 'dots' ? '#b9c0cc' : '#dde2ea'; g.lineWidth = 1 / v.z;
+  g.fillStyle = g.strokeStyle = skRuleCol(); g.lineWidth = 1 / v.z;
   g.beginPath();
   if (SK.bg === 'dots') { const r = 1.3 / v.z; for (let x = x0; x <= x1; x += SK_GAP) for (let y = y0; y <= y1; y += SK_GAP) { g.moveTo(x + r, y); g.arc(x, y, r, 0, 7); } g.fill(); return; }
   for (let y = y0; y <= y1; y += SK_GAP) { g.moveTo(v.x, y); g.lineTo(x1, y); }
@@ -6453,15 +6488,15 @@ function skDraw() {
 function skLive() {
   const c = $('#sk_live'), g = skCtx(c);
   if (SK.live && SK.live.t !== 'eraser' && SK.live.p.length) { const s = SK.live; const d = skPathD(skOutline(s, false)); const p = new Path2D(d);
-    if (s.t === 'hl') { g.globalAlpha = 0.38; g.globalCompositeOperation = 'multiply'; } g.fillStyle = s.c; g.fill(p); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
+    if (s.t === 'hl') { g.globalAlpha = skHlA(); g.globalCompositeOperation = skBlend(); } g.fillStyle = skCol(s.c, s.t === 'hl'); g.fill(p); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
   const h = SK.hover || (SK.live && SK.live.t === 'eraser' && SK.live.at);
   if (h) { const r = (SK.tool === 'eraser' ? SK_SIZES.eraser[SK.size] : SK_SIZES[SK.tool][SK.size]) / 2; g.beginPath(); g.arc(h[0], h[1], Math.max(r, 3 / SK.view.z), 0, 7);
-    g.lineWidth = 1.5 / SK.view.z; g.strokeStyle = SK.tool === 'eraser' ? '#8a94a6' : SK.color; g.stroke(); }
+    g.lineWidth = 1.5 / SK.view.z; g.strokeStyle = SK.tool === 'eraser' ? '#8a94a6' : skCol(SK.color, SK.tool === 'hl'); g.stroke(); }
 }
 const skAt = e => { const r = $('#sk_c').getBoundingClientRect(), v = SK.view; return [v.x + (e.clientX - r.left) / v.z, v.y + (e.clientY - r.top) / v.z]; };
 function skStart(e) {
-  const at = skAt(e), t = SK.tool, pr = e.pointerType === 'pen' && e.pressure > 0;
-  SK.live = {t, c: SK.color, s: SK_SIZES[t][SK.size], pr, p: [], id: e.pointerId, ptype: e.pointerType, hit: [], at};
+  const at = skAt(e), t = SK.tool, lift = e.pointerType === 'pen' && t !== 'eraser' ? skLift() : 0, pr = e.pointerType === 'pen' && (e.pressure > 0 || lift > 0);
+  SK.live = {t, c: SK.color, s: SK_SIZES[t][SK.size], pr, p: [], id: e.pointerId, ptype: e.pointerType, hit: [], at, lift, up: lift > 0};
   skAdd(e);
 }
 function skAdd(e) {
@@ -6470,8 +6505,15 @@ function skAdd(e) {
   for (const ev of evs) {
     const [x, y] = skAt(ev);
     if (L.t === 'eraser') { L.at = [x, y]; skErase(x, y, L); continue; }
+    let pr = ev.pressure;
+    if (L.ptype === 'pen') skMeter(pr);
+    if (L.lift) {
+      if (L.up) { if (pr < L.lift + 0.03) continue; L.up = false; }          // a little over the line, so it doesn't flicker
+      else if (pr < L.lift) { L.up = true; skCommit(L); continue; }
+      pr = (pr - L.lift) / (1 - L.lift);                                   // the lightest press that draws starts thin
+    }
     const last = L.p[L.p.length - 1]; if (last && Math.abs(last[0] - x) < 0.3 / SK.view.z && Math.abs(last[1] - y) < 0.3 / SK.view.z) continue;
-    L.p.push([Math.round(x * 10) / 10, Math.round(y * 10) / 10, L.pr ? Math.round(Math.max(0.05, ev.pressure) * 100) / 100 : 0.5]);
+    L.p.push([Math.round(x * 10) / 10, Math.round(y * 10) / 10, L.pr ? Math.round(Math.max(0.05, pr) * 100) / 100 : 0.5]);
   }
   skLive();
 }
@@ -6492,18 +6534,20 @@ function skErase(x, y, L) {                      // whole strokes the eraser tou
 function skEnd() {
   const L = SK.live; SK.live = null; if (!L) return;
   if (L.t === 'eraser') { if (L.hit.length) skDid({del: L.hit}); skLive(); return; }
-  if (!L.p.length) { skLive(); return; }
-  const s = {t: L.t, c: L.c, s: L.s, pr: L.pr, p: L.p};
+  skCommit(L); skLive();
+}
+function skCommit(L) {                           // the line so far becomes a stroke (at the end, or when the Pencil lifts lightly)
+  if (!L.p.length) return;
+  const s = {t: L.t, c: L.c, s: L.s, pr: L.pr, p: L.p}; L.p = [];
   SK.strokes.push(s); skDid({add: s});
   const g = $('#sk_base').getContext('2d'), v = SK.view, k = SK.dpr * v.z;      // paint just the new stroke on top
   g.setTransform(k, 0, 0, k, -v.x * k, -v.y * k); skPaint(g, s);
-  skLive();
 }
 function skDid(a) { SK.undo.push(a); SK.redo = []; if (SK.undo.length > 300) SK.undo.shift(); skChanged(); }
 function skChanged() { SK.dirty = true; skBar(); skTitle(); clearTimeout(skChanged.t); skChanged.t = setTimeout(skKeepDraft, 800); }
 function skKeepDraft() {                         // a sketch not yet saved lives through the app reloading
   if (SK.id) return;
-  try { localStorage.setItem('hm_sk_draft', JSON.stringify({name: SK.name, folder: SK.folder, bg: SK.bg, strokes: SK.strokes.map(s => ({t: s.t, c: s.c, s: s.s, pr: s.pr, p: s.p}))})); } catch (e) {}
+  try { localStorage.setItem('hm_sk_draft', JSON.stringify({name: SK.name, folder: SK.folder, bg: SK.bg, inv: SK.inv, strokes: SK.strokes.map(s => ({t: s.t, c: s.c, s: s.s, pr: s.pr, p: s.p}))})); } catch (e) {}
 }
 function skUndo(back) {
   const from = back ? SK.undo : SK.redo, to = back ? SK.redo : SK.undo, a = from.pop(); if (!a) return;
@@ -6576,20 +6620,21 @@ function skWheel(e) { e.preventDefault(); if (e.ctrlKey || e.metaKey) skZoom(Mat
 // saving: an SVG of what's drawn (white paper, the ruling if any) with the strokes inside, and a PNG for reading it
 function skSvg() {
   const b = skBox(), m = 24, x = Math.floor(b[0] - m), y = Math.floor(b[1] - m), w = Math.ceil(b[2] - b[0] + m * 2), h = Math.ceil(b[3] - b[1] + m * 2);
-  const data = JSON.stringify({v: 1, bg: SK.bg, strokes: SK.strokes.map(s => ({t: s.t, c: s.c, s: s.s, pr: s.pr, p: s.p}))}).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const data = JSON.stringify({v: 1, bg: SK.bg, inv: SK.inv, strokes: SK.strokes.map(s => ({t: s.t, c: s.c, s: s.s, pr: s.pr, p: s.p}))}).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   let rule = '';
   if (SK.bg !== 'plain') {
-    const shape = SK.bg === 'dots' ? `<circle cx="0" cy="0" r="1.3" fill="#b9c0cc"/><circle cx="${SK_GAP}" cy="0" r="1.3" fill="#b9c0cc"/><circle cx="0" cy="${SK_GAP}" r="1.3" fill="#b9c0cc"/><circle cx="${SK_GAP}" cy="${SK_GAP}" r="1.3" fill="#b9c0cc"/>`
-      : `<path d="M0 0H${SK_GAP}${SK.bg === 'grid' ? `M0 0V${SK_GAP}` : ''}" stroke="#dde2ea" stroke-width="1" fill="none"/>`;
+    const rc = skRuleCol(), dot = (cx, cy) => `<circle cx="${cx}" cy="${cy}" r="1.3" fill="${rc}"/>`;
+    const shape = SK.bg === 'dots' ? dot(0, 0) + dot(SK_GAP, 0) + dot(0, SK_GAP) + dot(SK_GAP, SK_GAP)
+      : `<path d="M0 0H${SK_GAP}${SK.bg === 'grid' ? `M0 0V${SK_GAP}` : ''}" stroke="${rc}" stroke-width="1" fill="none"/>`;
     rule = `<defs><pattern id="r" width="${SK_GAP}" height="${SK_GAP}" patternUnits="userSpaceOnUse" x="0" y="0">${shape}</pattern></defs><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#r)"/>`;
   }
-  const paths = SK.strokes.map(s => { skPrep(s); return s.t === 'hl' ? `<path d="${s._d}" fill="${s.c}" fill-opacity="0.38" style="mix-blend-mode:multiply"/>` : `<path d="${s._d}" fill="${s.c}"/>`; }).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${w} ${h}" width="${w}" height="${h}"><metadata id="hm-sketch">${data}</metadata><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff"/>${rule}<g>${paths}</g></svg>`;
+  const paths = SK.strokes.map(s => { skPrep(s); return s.t === 'hl' ? `<path d="${s._d}" fill="${s.c}" fill-opacity="${skHlA()}" style="mix-blend-mode:${skBlend()}"/>` : `<path d="${s._d}" fill="${skCol(s.c)}"/>`; }).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${w} ${h}" width="${w}" height="${h}"><metadata id="hm-sketch">${data}</metadata><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${skPaperCol()}"/>${rule}<g>${paths}</g></svg>`;
 }
 function skPng(max) {
   const b = skBox(), m = 24, w = b[2] - b[0] + m * 2, h = b[3] - b[1] + m * 2, k = Math.min(max / Math.max(w, h), 3);
   const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
-  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  const g = c.getContext('2d'); g.fillStyle = skPaperCol(); g.fillRect(0, 0, c.width, c.height);
   g.setTransform(k, 0, 0, k, (m - b[0]) * k, (m - b[1]) * k);
   SK.strokes.forEach(s => skPaint(g, s));
   return c;
@@ -6624,9 +6669,35 @@ function skRename() {
   else skChanged();
   skTitle();
 }
+function skInvert(on) {
+  SK.inv = on === undefined ? !SK.inv : !!on;
+  try { localStorage.setItem('hm_sk_inv', SK.inv ? '1' : '0'); } catch (e) {}
+  if ($('#sk_inv')) $('#sk_inv').checked = SK.inv;
+  if (SK.strokes.length) { SK.dirty = true; skTitle(); skKeepDraft(); }
+  skBar(); skDraw();
+}
+function skSetOpen() {
+  const p = $('#sk_set'), v = Math.round(skLift() * 100);
+  $('#sk_lift').value = v; $('#sk_inv').checked = SK.inv; skLiftShow(v);
+  p.classList.remove('hide'); $('#sk_toast').classList.remove('on'); $('#sk_lift').focus();
+}
+function skSetClose() { const p = $('#sk_set'); if (p) p.classList.add('hide'); }
+function skLiftSet(v) { v = Math.max(0, Math.min(60, +v || 0)); try { localStorage.setItem('hm_sk_lift', v / 100); } catch (e) {} skLiftShow(v); }
+function skLiftShow(v) {
+  $('#sk_lift_v').textContent = +v ? v + '%' : 'Off';
+  $('#sk_pmark').style.left = v + '%'; $('#sk_pmark').classList.toggle('hide', !+v);
+}
+function skMeter(pr) {                           // the Pencil's pressure, live, while the settings are open
+  SK.lastP = pr; const p = $('#sk_set'); if (!p || p.classList.contains('hide')) return;
+  const v = Math.round(pr * 100), lift = skLift();
+  $('#sk_pbar').style.width = v + '%'; $('#sk_pbar').classList.toggle('low', lift > 0 && pr < lift);
+  $('#sk_pv').textContent = `Pressing ${v}%` + (lift > 0 ? (pr < lift ? ' · counts as lifted' : ' · draws') : '');
+}
 function skMore(btn) {
   const bgs = {plain: 'Plain paper', grid: 'Grid', dots: 'Dots', lines: 'Lines'};
   pgMenu(btn, [
+    ['Pencil and colours…', skSetOpen],
+    [(SK.inv ? '✓ ' : '') + 'Invert colours', () => skInvert()],
     ...Object.entries(bgs).map(([k, l]) => [(SK.bg === k ? '✓ ' : '') + l, () => { SK.bg = k; try { localStorage.setItem('hm_sk_bg', k); } catch (e) {} SK.dirty = SK.dirty || SK.strokes.length > 0; skTitle(); skDraw(); }]),
     [(skFinger() ? '✓ ' : '') + 'Draw with a finger', () => { try { localStorage.setItem('hm_sk_finger', skFinger() ? '0' : '1'); } catch (e) {} skToast(skFinger() ? 'A finger draws; two fingers move and zoom' : 'A finger moves the page; the Pencil draws'); }],
     ['Fit the drawing', () => skFit(false)],
@@ -6642,11 +6713,12 @@ function skMore(btn) {
   c.addEventListener('pointerdown', skDown); c.addEventListener('pointermove', skMove);
   c.addEventListener('pointerup', skUp); c.addEventListener('pointercancel', skUp); c.addEventListener('pointerleave', skLeave);
   c.addEventListener('wheel', skWheel, {passive: false});
-  c.addEventListener('touchstart', e => e.preventDefault(), {passive: false});          // no iOS magnifier or text selection
+  c.addEventListener('touchstart', e => { if (e.target.tagName === 'CANVAS') e.preventDefault(); }, {passive: false});   // no iOS magnifier or text selection
   addEventListener('resize', () => { if (!$('#sk').classList.contains('hide')) skSize(); });
   document.addEventListener('keydown', e => {
     if ($('#sk').classList.contains('hide')) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); skUndo(!e.shiftKey); }
+    else if (e.key === 'Escape' && !$('#sk_set').classList.contains('hide')) skSetClose();
     else if (e.key === 'Escape' && !pgMenu.open) skClose();
   });
 })();

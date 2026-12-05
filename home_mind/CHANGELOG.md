@@ -23,7 +23,9 @@
 - **Sketches with the Apple Pencil:** Files › ⋯ › **New sketch** (or **New sketch here** in a folder). Pressure ink, a
   highlighter and a stroke eraser, three sizes and eight colours, and plain, grid, dot or lined paper. The Pencil draws
   while a finger pans and pinches, with palm rejection, hover on iPads that have it, and two-finger tap to undo. Done
-  saves an SVG to Files with the strokes inside, so **Draw on it** in the viewer opens it again. An unsaved sketch
+  saves an SVG to Files with the strokes inside, so **Draw on it** in the viewer opens it again. **Pencil and colours**: a
+  slider so a very light Pencil touch counts as lifted (with a live pressure meter to set it), and **Invert colours** for
+  dark paper with light ink. An unsaved sketch
   survives the app reloading. The handwriting is read by Claude (AI Task) after each save and written into the picture,
   so Files search finds sketches by what's written on them (`homemind/sketch.py`, `POST /api/files/sketch`; saves
   refuse anything in the SVG that isn't drawing).
