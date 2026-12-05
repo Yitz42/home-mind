@@ -5,6 +5,8 @@ records back on trial after a model change. No Home Assistant or model needed.
   python tests/test_soundness.py
 """
 import asyncio
+import json
+import re
 import os
 import shutil
 import sqlite3
@@ -111,8 +113,10 @@ st.purge([a])
 st.purge_about("Sam")
 check("forget: deleted for good", not st.get(a) and not st.get(b) and st.get(c))
 text = open(fl.file).read()
-check("forget: only fingerprints are kept, never the text", "4471" not in text and "Sam" not in text and
-      "locker" not in text.lower())
+# the fingerprints and times are digits too, so a "4471" there is chance, not the note's text: look past them
+rest = json.dumps([{k: v for k, v in json.loads(ln).items() if k not in ("h", "ts")} for ln in text.splitlines() if ln.strip()])
+check("forget: only fingerprints are kept, never the text", "4471" not in rest and "Sam" not in text and
+      "locker" not in text.lower() and all(re.fullmatch(r"[0-9a-f]+", json.loads(ln)["h"]) for ln in text.splitlines() if ln.strip()))
 check("forget: nothing to do while nothing came back", fl.matches() == [])
 # a restore from before the purge: the deleted notes are back, and the table copy of the list too is from before
 st.db.close()
