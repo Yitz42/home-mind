@@ -1013,6 +1013,11 @@ House > **3D Print** connects to a Flashforge printer in LAN mode (Creator 5 / 5
    has a slider to see the print layer by layer, and the button becomes **Send to printer**, then **Start…**, which
    goes back to 3D Print for the head and bed questions. Painted colours in a 3MF need the full slicer; on the plate
    each model has one filament. The plate is kept in the phone's browser until you clear it from the menu.
+   **Profile**, above Process, sets the print in one tap: **Fine** (the printer's thinnest sensible preset, 0.12 mm
+   on a 0.4 nozzle), **Standard** (the printer's own default, as before) and **Fast** (the thickest preset, raised to
+   0.7 of the nozzle: 0.28 mm layers on a 0.4, with 10% infill and at most 4 top layers). Picking one replaces any
+   changes made under Process; changing something there afterwards shows as Custom. A profile carries over when you
+   switch printers, as that printer's own version of it.
 
 Turning LAN mode off and on gives the printer a new Check Code; type the new one in the same card.
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.71.5
+- **Plate, print profiles:** a Profile row above Process picks **Fine**, **Standard** or **Fast** in one tap, for the
+  printer and nozzle chosen. Standard is the printer's own default and stays the default. Fast takes the thickest
+  preset up to 0.7 of the nozzle (on the Creator's 0.4 nozzle, the 0.24 mm preset at 0.28 mm layers), with 10% infill
+  and at most 4 top layers; the speeds stay the preset's own, since the Creator's are already near what the hot end
+  can melt. Fine takes the preset nearest 0.3 of the nozzle (0.12 mm on a 0.4). Any change under Process afterwards
+  shows as Custom.
+
 ## 0.71.4
 - **3D Print, Start follows the print until it begins:** after Start, the page goes back to the printer card and shows
   what the printer is doing with the file (getting the file and its percent, unpacking, heating), until the first

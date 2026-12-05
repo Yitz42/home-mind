@@ -365,6 +365,32 @@ def main(slicer, out):
         st8 = pg.evaluate("PLATE.state()")
         check("going down the layers draws fewer beads", 0 < st8["BEADS"] < st7["BEADS"], (st8["BEADS"], st7["BEADS"]))
         pg.screenshot(path=os.path.join(out, "plate-7-layer-40.jpg"), quality=80)
+        # print profiles (0.71.5): Standard, then Fast, sliced for real; Fast has to be clearly quicker
+        times = {}
+        for key in ("standard", "fast"):
+            pg.evaluate("PLATE.tab('prepare')")
+            pg.wait_for_selector(f"#presets [data-prof='{key}']")
+            pg.click(f"#presets [data-prof='{key}']")
+            on = pg.evaluate("[...document.querySelectorAll('#presets [data-prof].on')].map(b => b.dataset.prof)")
+            check(f"tapping {key.title()} marks it as the profile", on == [key], on)
+            if key == "fast":
+                pg.screenshot(path=os.path.join(out, "plate-7b-profile-fast.jpg"), quality=80)
+            state["jobs"].pop("p1", None)
+            state["gcode"] = None
+            pg.evaluate("PLATE.slice()")
+            pg.wait_for_function("PLATE.state().GC", timeout=20 * 60000)
+            times[key] = (state["jobs"]["p1"].get("time_s") or 0, dict(state["posted"][0]), (state.get("gcode") or b"").decode(errors="replace"))
+            print(f"{key}: {times[key][0]} s, process {times[key][1].get('process')}, set {times[key][1].get('set')}, infill {times[key][1].get('infill')}", flush=True)
+        q = times["standard"][1]
+        check("Standard slices with the printer's own default preset and nothing on top",
+              q.get("process") == "0.20mm Standard @FF C5" and not q.get("set") and not q.get("infill"), q)
+        q, gf = times["fast"][1], times["fast"][2]
+        check("Fast slices with the 0.24 mm preset at 0.28 mm layers, 4 top layers and 10% infill",
+              q.get("process") == "0.24mm Standard @FF C5" and set((q.get("set") or "").split(",")) == {"layer_height:0.28", "top_shell_layers:4"}
+              and q.get("infill") == "10", q)
+        check("the slicer used Fast's settings", re.search(r"^; layer_height = 0.28$", gf, re.M) and re.search(r"^; sparse_infill_density = 10%$", gf, re.M), "")
+        check("Fast is clearly quicker than Standard", 0 < times["fast"][0] < 0.85 * times["standard"][0],
+              (times["fast"][0], times["standard"][0]))
         txt = pg.inner_text("#go")
         check("after slicing the button sends to the printer", txt == "Send to printer", txt)
         pg.click("#go")
@@ -393,6 +419,8 @@ def main(slicer, out):
         check("the A1 is picked, with its 256 mm bed", st["SET"]["machine"] == "Bambu Lab A1 0.4 nozzle" and
               255 <= st["BED"][2] - st["BED"][0] <= 257, (st["SET"]["machine"], st["BED"]))
         check("the A1 has four filament slots (AMS lite)", len(st["SET"]["fils"]) == 4, st["SET"]["fils"])
+        check("the Fast profile carries over as the A1's own fastest preset", st["SET"]["process"].startswith("0.28mm")
+              and st["SET"]["infill"] == "10", (st["SET"]["process"], st["SET"]["infill"]))
         fils = st["SET"]["fils"]
         check("the A1's slots follow its AMS lite", fils[0].startswith("Bambu PLA Basic") and fils[1].startswith("Bambu PLA Basic")
               and fils[3].startswith("Bambu PETG HF"), fils)   # the plate's two models use slots 1 and 2: PLA with PETG won't slice
