@@ -4592,25 +4592,52 @@ function prStartAsk(name) {
 }
 async function prJob(action) { const d = await api('api/print/job_control', { action }); if (d.error) alert(d.error); prLoad(); }
 async function prLight(on) { await api('api/print/light', { on }); prLoad(); }
-// The printer camera: live MJPEG through Home Mind; if the stream won't open, a fresh still every half second while shown. (0.71.2)
-let PRCAMT = null;
+// The printer camera, live: JPEG frames over a WebSocket, since Home Assistant's app page can't pass an MJPEG
+// stream through (it drops the boundary). If the socket won't open or goes quiet, a fresh picture every half second. (0.71.3)
+let PRCAMT = null, PRCAMWS = null, PRCAMURL = null;
 function prCam() {
-  const i = $('#pr_cam'); i.classList.toggle('hide'); clearTimeout(PRCAMT);
-  if (i.classList.contains('hide')) { i.onerror = null; i.onload = null; i.removeAttribute('src'); return; }
+  const i = $('#pr_cam'); i.classList.toggle('hide');
+  if (i.classList.contains('hide')) { prCamStop(); i.removeAttribute('src'); return; }
+  if (!prCam.seen) {   // let the printer's camera rest while the app is in the background
+    prCam.seen = true;
+    document.addEventListener('visibilitychange', () => {
+      if (i.classList.contains('hide')) return;
+      if (document.hidden) { if (PRCAMWS) prCamStop(); } else if (!PRCAMWS) prCamLive();
+    });
+  }
   prCamLive();
 }
-function prCamLive() {   // Home Mind ends a stream after 15 minutes, so it reopens one every 14
-  const i = $('#pr_cam'); clearTimeout(PRCAMT);
-  if (i.classList.contains('hide')) return;
-  i.onload = null; i.onerror = () => { i.onerror = null; prCamPoll(); };
-  i.src = 'api/print/camera.mjpg?t=' + Date.now();
-  PRCAMT = setTimeout(prCamLive, 14 * 60 * 1000);
+function prCamStop() {
+  clearTimeout(PRCAMT); const i = $('#pr_cam'); i.onload = i.onerror = null;
+  if (PRCAMWS) { PRCAMWS.onclose = PRCAMWS.onmessage = PRCAMWS.onerror = null; try { PRCAMWS.close(); } catch (e) {} PRCAMWS = null; }
+  if (PRCAMURL) { URL.revokeObjectURL(PRCAMURL); PRCAMURL = null; }
+}
+function prCamLive() {
+  prCamStop();
+  const i = $('#pr_cam'); if (i.classList.contains('hide')) return;
+  let got = false;
+  const url = new URL('api/print/camera.ws', location.href); url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  let ws; try { ws = PRCAMWS = new WebSocket(url); } catch (e) { prCamPoll(); return; }
+  ws.binaryType = 'blob';
+  PRCAMT = setTimeout(() => { if (!got) prCamPoll(); }, 8000);   // nothing in 8 seconds: fall back to pictures
+  ws.onmessage = ev => {
+    if (typeof ev.data === 'string') return;   // "waiting": the printer is quiet
+    if (!got) { got = true; clearTimeout(PRCAMT); }
+    const old = PRCAMURL; PRCAMURL = URL.createObjectURL(ev.data); i.src = PRCAMURL;
+    if (old) setTimeout(() => URL.revokeObjectURL(old), 1000);
+  };
+  ws.onclose = ws.onerror = () => {
+    if (PRCAMWS !== ws) return;
+    PRCAMWS = null; clearTimeout(PRCAMT);
+    if (i.classList.contains('hide')) return;
+    if (got) PRCAMT = setTimeout(prCamLive, 1500); else prCamPoll();   // reconnect after a drop, or use pictures
+  };
 }
 function prCamPoll() {
-  const i = $('#pr_cam'); clearTimeout(PRCAMT);
-  if (i.classList.contains('hide')) return;
+  prCamStop();
+  const i = $('#pr_cam'); if (i.classList.contains('hide')) return;
   if (document.hidden) { PRCAMT = setTimeout(prCamPoll, 1500); return; }
-  i.onload = i.onerror = () => { PRCAMT = setTimeout(prCamPoll, 500); };
+  i.onload = i.onerror = () => { i.onload = i.onerror = null; clearTimeout(PRCAMT); PRCAMT = setTimeout(prCamPoll, 500); };
   i.src = 'api/print/camera.jpg?t=' + Date.now();
 }
 async function prFind() {

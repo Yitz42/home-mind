@@ -1693,7 +1693,8 @@ note), 502 (a model failed) or 500.
 | POST | `/api/print/job_control` | admin | `action` pause, continue or cancel |
 | POST | `/api/print/light` | admin | the printer's light (`on`) |
 | GET | `/api/print/camera.jpg` | admin | one picture from the printer's camera |
-| GET | `/api/print/camera.mjpg` | admin | the printer's camera as live video (MJPEG, ends after 15 minutes) |
+| GET | `/api/print/camera.mjpg` | admin | the printer's camera as an MJPEG stream (ends after 15 minutes; doesn't show through Home Assistant's app page, which drops its boundary) |
+| GET | `/api/print/camera.ws` | admin | the printer's camera live over a WebSocket, one JPEG per binary message; what the 3D Print tab shows |
 | GET | `/api/fitness` | read | fitness dashboard: goals, auto-baseline, adaptive daily plan, progressive routine, progress, today's tally, workouts, lift/cardio/weight series, volume, bests, stalls, suggestions, review |
 | GET | `/api/fitness/review` | read | the week in review and suggested changes |
 | GET | `/api/fitness/workouts` | read | `days?`, `exercise?`: logged workouts with bests and stalled lifts |

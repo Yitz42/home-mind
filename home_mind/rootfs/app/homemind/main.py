@@ -5574,6 +5574,38 @@ def build(app_state):
             await chunks.aclose()
         return resp
 
+    @r.get("/api/print/camera.ws")
+    async def print_camera_ws(q):
+        """The printer's camera, live, as JPEG frames over a WebSocket: each binary message is one picture. Home
+        Assistant's app page passes WebSockets through, but not an MJPEG stream (it drops the boundary). (0.71.3)"""
+        if (q.headers.get("Upgrade") or "").lower() != "websocket":
+            return J({"error": "open this as a WebSocket"}, status=400)
+        ws = web.WebSocketResponse(heartbeat=30, max_msg_size=0)
+        await ws.prepare(q)
+        frames = A.printing.camera_watch()
+        reader = asyncio.ensure_future(ws.receive())   # ends when the page closes the socket
+        until = time.time() + 1800
+        try:
+            while not ws.closed and time.time() < until:
+                nxt = asyncio.ensure_future(frames.get())
+                done, _ = await asyncio.wait({nxt, reader}, timeout=20, return_when=asyncio.FIRST_COMPLETED)
+                if reader in done:
+                    nxt.cancel()
+                    break
+                if nxt not in done:
+                    nxt.cancel()
+                    await ws.send_str("waiting")   # the printer sent nothing for a while
+                    continue
+                await ws.send_bytes(nxt.result())
+        except (ConnectionResetError, asyncio.CancelledError):
+            pass
+        finally:
+            reader.cancel()
+            A.printing.camera_unwatch(frames)
+            if not ws.closed:
+                await ws.close()
+        return ws
+
     @r.post("/api/body/backfill")
     async def body_backfill(_):
         n = await A.body.backfill()

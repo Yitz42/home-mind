@@ -391,6 +391,7 @@ ROUTES = [
     ("POST", "/api/print/light", ["on"]),
     ("GET", "/api/print/camera.jpg", []),
     ("GET", "/api/print/camera.mjpg", []),
+    ("GET", "/api/print/camera.ws", []),
     ("POST", "/api/body/backfill", []),
     ("GET", "/api/comfort", ["room"]),
     ("POST", "/api/comfort/vote", ["room", "feeling", "source"]),
