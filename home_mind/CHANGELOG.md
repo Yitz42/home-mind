@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.73.0
+- **Sketches, cleaner writing:** lines are smoothed as you write (not only after you lift), and pen lines get a solid
+  core so sharp turns in thick ink no longer leave small triangles and dots of gap.
+- **Sketches, smart lines:** hold the Pencil still at the end of a straight-ish line and it straightens, snapping
+  level, upright or to 45° when close; the end follows the Pencil until you lift. Curves and letters are left alone.
+  On by default (⋯ › Pencil and colours).
+- **Sketches, select:** a lasso or a box selects the lines mostly inside it; move, resize (corners), recolour (tap a
+  colour), Copy, Cut, Duplicate, Delete and Paste (also between sketches), with undo and keyboard shortcuts.
+- **Sketches, Letter pages and PDFs:** ⋯ › Letter pages (8.5 × 11 in) or Endless paper; **Save as PDF** (vector ink,
+  Letter pages with their ruling, or the drawing fitted to one page) and **Print or share (PDF)**.
+- **Write on PDFs and pictures:** Write on it (PDFs) and Draw on it (pictures) in the viewer. Saved every minute and on
+  Done as "<name> (with notes).pdf" next to the original, which isn't changed; Keep writing reopens the ink, still
+  editable, on the original's pages. New route `POST /api/files/{fid}/replace` (notes PDFs only).
+- **Sketches, autosave:** also saves right after a line once a minute has passed, so a missed timer can't leave a
+  sketch unsaved.
+- pdf-lib 1.17.1 (MIT, 0.5 MB) ships in `web/vendor` and loads only when a PDF is saved.
+
 ## 0.72.1
 - **Sketches, cleaner lines:** a **Smoothing** slider in ⋯ › Pencil and colours, with a sample line. Higher settings
   even out shaky lines, both as you draw and when the line is finished. Each line keeps the smoothing it was drawn with.

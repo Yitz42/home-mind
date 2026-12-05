@@ -12,6 +12,8 @@ from datetime import datetime
 
 MAX_SVG = 12 * 1024 * 1024
 MAX_PNG = 8 * 1024 * 1024
+MAX_PDF = 200 * 1024 * 1024
+NOTES_MARK = b"home-mind-sketch.json"      # the strokes attachment in a notes PDF (saved without object streams)
 WORDS_MAX = 4000
 MEDIA = "/media/home_mind"                 # Home Assistant reads the picture from its media folder
 _DESC = re.compile(r'<desc id="hm-words">(.*?)</desc>', re.S)
@@ -27,6 +29,11 @@ def is_sketch(data):
     """Whether these SVG bytes are one of Home Mind's sketches."""
     head = data[:65536] if isinstance(data, (bytes, bytearray)) else (data or "")[:65536].encode()
     return head.lstrip().startswith(b"<svg") and b'id="hm-sketch"' in head
+
+
+def is_notes_pdf(data):
+    """Whether these bytes are a PDF the sketch page made: notes on a PDF or a picture, or a sketch saved as a PDF."""
+    return bool(data) and data[:5] == b"%PDF-" and NOTES_MARK in data
 
 
 def check(svg):

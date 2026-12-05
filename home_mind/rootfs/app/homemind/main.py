@@ -4703,6 +4703,35 @@ def build(app_state):
             return dv.add(name, blob, folder=row.get("folder") or "", note=f"from {row['name']}")
         return J(await asyncio.to_thread(run))
 
+    @r.post("/api/files/{fid}/replace")
+    async def files_replace(q):
+        """New contents for notes written on a PDF or a picture (Files › Write on it), saved as a PDF by the page.
+        Only a Home Mind notes PDF replaces a Home Mind notes PDF: both must carry the strokes attachment (sketch.py)."""
+        from . import sketch as SK
+        dv = drive_ok()
+        try:
+            row = dv.get(q.match_info["fid"])
+            path = dv.path_of(q.match_info["fid"])
+        except (KeyError, ValueError):
+            raise web.HTTPNotFound(text=json.dumps({"error": "no such file"}), content_type="application/json")
+        if not row["name"].lower().endswith(".pdf") or os.path.getsize(path) > SK.MAX_PDF:
+            raise ValueError("only notes saved from Files › Write on it can be replaced")
+        with open(path, "rb") as fh:
+            if not SK.is_notes_pdf(fh.read()):
+                raise ValueError("only notes saved from Files › Write on it can be replaced")
+        data = None
+        async for part in (await q.multipart()):
+            if part.name == "file":
+                buf = bytearray()
+                while chunk := await part.read_chunk(1 << 20):
+                    buf += chunk
+                    if len(buf) > SK.MAX_PDF:
+                        raise ValueError("the notes PDF is too big (over 200 MB)")
+                data = bytes(buf)
+        if not data or not SK.is_notes_pdf(data):
+            raise ValueError("send the notes as a PDF made by the sketch page")
+        return J(await asyncio.to_thread(dv.replace, row["id"], data))
+
     @r.post("/api/files/sketch")
     async def files_sketch(q):
         """Save a sketch from Files › New sketch: {svg, name, folder, id? (draw on an existing one again), png? (a picture
