@@ -329,6 +329,12 @@ ROUTES = [
     ("GET", "/api/files/{fid}/raw", ["download"]),
     ("POST", "/api/files/{fid}", ["name", "folder", "note"]),
     ("POST", "/api/files/{fid}/send", []),
+    ("GET", "/api/files/{fid}/view", []),
+    ("GET", "/api/files/{fid}/part/{n}", []),
+    ("GET", "/api/files/{fid}/entry", ["name"]),
+    ("POST", "/api/files/{fid}/keep", ["entry", "part"]),
+    ("POST", "/api/files/{fid}/calendar", ["i"]),
+    ("POST", "/api/files/sketch", ["svg", "name", "folder", "id", "png"]),
     ("DELETE", "/api/files/{fid}", []),
     ("GET", "/files/{fid}", []),
     ("GET", "/api/inbox", []),
@@ -374,6 +380,7 @@ ROUTES = [
     ("POST", "/api/print/a1/forget", []),
     ("POST", "/api/print/find", ["subnet"]),
     ("GET", "/api/print/files", []),
+    ("POST", "/api/print/files/send", ["id"]),
     ("GET", "/api/print/slicer", ["model"]),
     ("GET", "/api/print/slicer/files", []),
     ("GET", "/api/print/slicer/model/{name}", []),
@@ -457,7 +464,7 @@ BAD_BODIES = [NOBODY, NOTJSON, [], [1, 2], "text", 42, None, True, {}]
 def paths_for(path):
     """The route's path filled in: with good placeholder values and each op, then with bad ones."""
     fills = {"id": ["1"], "name": ["1-ab.jpg"], "did": ["1"], "fid": ["1"], "tid": ["1"], "sid": ["1"], "topic": ["finance"], "view": ["today", "rules"],
-             "target": ["control", "persona", "memgraph", "nope"], "jid": ["0123456789ab"]}
+             "target": ["control", "persona", "memgraph", "nope"], "jid": ["0123456789ab"], "n": ["0"]}
     if path == "/api/item/{id}/{op}":
         return [f"/api/item/1/{op}" for op in OPS["op"]] + [f"/api/item/{i}/forget" for i in BAD_PATH["id"]]
     for key, opk in (("/api/automations/{op}", "automations_op"), ("/api/pantry/{op}", "pantry_op"),
