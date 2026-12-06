@@ -1,6 +1,16 @@
 # Changelog
 
-## 0.74.0
+## 0.74.1
+- **Sketches, clean ink:** lines are drawn as round-ended segments whose width follows the Pencil's pressure, instead of
+  an outline traced around the line, which could fold over itself on real Pencil input and leave little teeth and
+  stray mini lines. Saved sketches, PDFs and SVGs use the same ink.
+- **Sketches, less latency:** the line being drawn is redrawn once per screen frame instead of for each of the
+  Pencil's ~240 points a second (about 17 times less work per point), and its last stretch is drawn right to the
+  Pencil's tip, so smoothing no longer makes the ink trail behind.
+- **Sketches, steadier look:** the floating bubbles and the toolbar no longer fade while you write.
+- **Sketches, a compact ⋯ menu:** page (Endless or Letter), paper (plain, grid, dots, lines), Draw with a finger and
+  Invert colours moved into ⋯ › Settings, leaving nine items in the menu, with tighter rows.
+
 - **Sketches, full screen:** while you sketch, Home Assistant's sidebar is hidden (put back when you close), and the
   top bar becomes two frosted, see-through pills floating over the page (Done and the name; undo, redo, ⋯ and full
   screen). They and the toolbar fade while the Pencil writes. The button at the top right turns it off and on.
