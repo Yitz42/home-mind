@@ -630,12 +630,20 @@ class CommonSense:
                 # "car wash ... can wash a car" with "my car" in the question -> the car has to go there
                 outside = set(toks[:i] + toks[j:]) - STOP
                 outside |= {singular(w) for w in outside}
+                walk_drive = bool(re.search(r"\bwalk", q) and re.search(r"\b(?:drive|driving)\b", q))
                 for text, rel, end in facts:
                     if rel in ("CapableOf", "UsedFor"):
-                        hit = [w for w in end.split() if w in outside and w in own and w not in WEAK_SINGLE]
+                        ew = end.split()
+                        objs = ew[1:] if len(ew) > 1 else ew     # "wash car": the verb isn't what has to go there
+                        hit = [w for w in objs if w in outside and w in own and w not in WEAK_SINGLE]
+                        hit.sort(key=lambda w: w not in VEHICLES)
+                        if not hit and walk_drive:
+                            # "The car wash is 50 m away, walk or drive?": the car is only in the place's name, but
+                            # what the place works on is still the thing that has to be there (0.75.0)
+                            hit = [w for w in objs if w in own and w in VEHICLES]
                         if hit:
                             parts.append(f"so the {hit[0]} itself has to be taken to the {term}")
-                            if hit[0] in VEHICLES and re.search(r"\bwalk", q) and re.search(r"\b(?:drive|driving)\b", q):
+                            if hit[0] in VEHICLES and walk_drive:
                                 verdict.append(f"- walk or drive [common sense]: the {hit[0]} itself has to be at "
                                                f"the {term}, so drive it there, however close it is; walking there "
                                                f"leaves the {hit[0]} behind")

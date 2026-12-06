@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.75.0
+- **The brain reads the USDA food data:** questions like "how much protein is in 100 g of cooked chicken breast?" or
+  "how many calories are in Stouffer's meat lovers lasagna?" get the matching USDA FoodData Central foods, per 100 g,
+  per label serving and per common portion (a cup, a slice), with brand names picking the branded product. Before,
+  that data only fed the pantry and recipes.
+- **The brain sees medicines, upkeep and trackers:** "did I take my vitamin D?", "when is the furnace filter due?",
+  "is any maintenance overdue?" and "how have my headaches been?" now get the Body page's medicines and habits
+  (today's check, streak, the week), the Upkeep list (due dates, overdue, warranty, notes) and your trackers (entries,
+  average, latest). Only for questions about them; a person's own medicines and trackers stay theirs (an unknown voice
+  hears only the household's).
+- **Files by meaning:** each section of your Files is embedded in the background with the model the offline Wikipedia
+  meaning search already uses, so "my internet box is acting up, how do I restart it from scratch?" finds the router
+  manual's reset steps without sharing its words. Needs the Wikipedia meaning search downloaded.
+- **Claude and Jeeves see more:** recall through the Claude link (MCP) and Jeeves now includes the matching Files pages
+  and the medicines, upkeep and tracker lines, as the brain's own answers do.
+- **Fewer false pantry lists:** "do I have…" and "any left…" bring the whole pantry only when the rest names something
+  in it; "do I have the printer manual?" no longer does.
+- **One line per device:** a switch that turned on seven times filled the results with seven "Printer power strip: on"
+  notes; now the newest stands for them all, unless the question asks about the past ("when", "how often", "last
+  week").
+- **Common sense, the car wash:** "I want to wash my car, the car wash is 50 m away, walk or drive?" picked the word
+  "wash" instead of the car and gave no verdict, and the bare "car wash is 50 m away, walk or drive?" had none either.
+  Both now get "drive: the car has to be there".
+
 ## 0.74.1
 - **Sketches, clean ink:** lines are drawn as round-ended segments whose width follows the Pencil's pressure, instead of
   an outline traced around the line, which could fold over itself on real Pencil input and leave little teeth and

@@ -173,6 +173,15 @@ async def main():
     assert k._add_to_food_db({"survey2": odd}) == 1
     oat = k.food("oatmeal made with water")[0]
     assert oat["per_100g"] == {"kcal": 71.0, "protein": 2.5, "fiber": 1.7}, oat
+    # --- 0.75.0: nutrition questions reach USDA through the brain's reference lines -----------------------------------
+    fl = k.food_lines("How many calories are in the Healthy Choice beef merlot?")
+    assert fl and "HEALTHY CHOICE" in fl[0] and "per label serving (1 MEAL 269 g): 180 kcal, 13 g protein" in fl[0], fl
+    chili = k.food_lines("How much fiber is in a cup of chili with beans?")
+    assert "1 cup (253 g):" in chili[0] and "8.1 g fiber" in chili[0], chili
+    ref = k.reference_lines("How much protein is in canned chickpeas?")
+    assert ref.startswith("NUTRITION (USDA FoodData Central") and "139 kcal, 7 g protein" in ref, ref
+    assert k.food_lines("What is my wifi password?") == [] and k.food_lines("How many calories did I burn today?") == []
+    assert k.food_lines("What fat should I use for frying?") == []
     sr_nbr = os.path.join(kd, "nbr.zip")             # FNDDS 2021-2023 writes the SR numbers in food_nutrient.csv
     make_zip(sr_nbr, {
         "Folder/Food.csv": [("fdc_id", "data_type", "description"), ("40", "survey_fndds_food", "Lentil soup, home made")],

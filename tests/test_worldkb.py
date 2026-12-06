@@ -155,6 +155,11 @@ def main():
           bool(lines) and lines[0].startswith("- walk or drive [common sense]") and "drive it there" in lines[0], lines)
     check("car wash: walk and drive aren't looked up on their own",
           not any(x.startswith("- walk ") and "[common sense]" not in x for x in lines) and not any(x.startswith("- drive") for x in lines), lines)
+    for q in ("The car wash is 50 m away. Should I walk or drive?",
+              "I want to wash my car. The car wash is 50 meters away. Should I walk or drive?"):
+        lines = k.world.lines(q)                     # 0.75.0: "wash my car" picked "wash"; the bare one had no verdict
+        check(f"car wash verdict: {q}", bool(lines) and lines[0].startswith("- walk or drive [common sense]")
+              and "drive it there" in lines[0] and not any("the wash itself" in x for x in lines), lines)
     cup = "I have a metal cup but the bottom is missing and the top is sealed. How do I drink from it?"
     lines = k.world.lines(cup)
     check("cup: turn it upside down", lines and "upside down" in lines[0], lines)

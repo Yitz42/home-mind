@@ -211,6 +211,8 @@ class App:
         from .docs import Docs
         from .apps import Apps
         self.mind.docs = self.docs = Docs(self.mind.store, self.opts.get("docs_folder") or None)
+        self.docs.encoder = lambda: (self.knowledge.sense.encoder
+                                     if getattr(getattr(self, "knowledge", None), "sense", None) else None)
         if getattr(self, "maintenance", None) is not None:
             self.maintenance.docs = self.docs
         from .drive import Drive
@@ -308,7 +310,7 @@ class App:
         self.scenes = Scenes(self)
         # phase 13: trackers, the medicines log, events, nudges, exertion zones, travel mode
         from .tracking import Tracking, Zones
-        self.tracking = Tracking(st9, None, folder=DATA)
+        self.mind.tracking = self.tracking = Tracking(st9, None, folder=DATA)
         self.zones = Zones(st9, self.opts, None, folder=DATA)
         self.ha.travelling = self.tracking.travelling
         # connected answers: the symptom log, your own known issues, the brief (connect.py)
@@ -459,8 +461,8 @@ class App:
         from .meds import MedsHabits
         from .maintenance import Maintenance
         self.recipes = Recipes(self.mind.store, self.pantry, self.knowledge)
-        self.meds = MedsHabits(self.mind.store)
-        self.maintenance = Maintenance(self.mind.store)
+        self.mind.meds = self.meds = MedsHabits(self.mind.store)
+        self.mind.maintenance = self.maintenance = Maintenance(self.mind.store)
         try:
             synced = self.memgraph.sync_patterns(self.patterns, days=60, owner=mg_owner)
             if synced.get("ingested"):
@@ -2244,6 +2246,12 @@ class App:
                     log.info("files: %s", r)
             except Exception as e:  # noqa: BLE001
                 log.warning("files folder: %s", e)
+        if getattr(self.docs, "encoder", None) and now - last.get("docvec", 0) > 120:
+            last["docvec"] = now             # Files by meaning: a batch of sections a pass, in a thread (0.75.0)
+            try:
+                await asyncio.to_thread(self.docs.index_meaning, 24)
+            except Exception as e:  # noqa: BLE001
+                log.warning("documents by meaning: %s", e)
         if now - last.get("docs", 0) > 3600:
             last["docs"] = now
             try:
@@ -2851,8 +2859,11 @@ def build(app_state):
     async def recall(q):
         p = q.query
         from .mind import lookup
-        res = lookup(st, p.get("q", ""), num(p.get("limit"), "limit", 10, 1, 200), p.get("shelf"), p.get("kind"),
-                     p.get("old") == "1", p.get("touch", "1") == "1", extras=p.get("raw") != "1")
+        res = await asyncio.to_thread(lookup, st, p.get("q", ""), num(p.get("limit"), "limit", 10, 1, 200),
+                                      p.get("shelf"), p.get("kind"), p.get("old") == "1", p.get("touch", "1") == "1",
+                                      extras=p.get("raw") != "1",
+                                      docs=A.docs if p.get("raw") != "1" else None,
+                                      reach_parts=(A.meds, A.maintenance, A.tracking) if p.get("raw") != "1" else None)
         if p.get("raw") != "1":
             # what leaves through this lookup goes to Jeeves (Claude in the cloud): hide secrets not asked for
             from . import privacy as sec
@@ -2869,8 +2880,8 @@ def build(app_state):
                 ids = {e["id"] for e in evs}
                 res = [dict(e, score=99.0) for e in evs] + [h for h in res if h["id"] not in ids]
             # a question about food at home gets the pantry
-            from .pantry import PANTRY_Q
-            if PANTRY_Q.search(p.get("q", "")):
+            from .pantry import pantry_asked
+            if pantry_asked(p.get("q", ""), A.pantry):
                 res = [{"id": 0, "title": "Pantry", "body": A.pantry.lines(), "shelf": "pantry", "kind": "note",
                         "updated": time.time(), "score": 97.0}] + res
             # a question about how a reading went ("coldest this week") gets a summary of its dated readings

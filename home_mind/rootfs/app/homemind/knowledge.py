@@ -931,6 +931,62 @@ STOP = set("the a an of in on at to for is are was were be what who when where w
            "and or with from by about as it its that this than then there their into much many".split())
 
 
+NUTRIENT = r"(?:calories|calorie|kcals?|protein|carbs?|carbohydrates?|fat|fats|fiber|fibre|sugars?|sodium|salt|macros|nutrition(?:al)?(?: facts| info(?:rmation)?| value)?)"
+FOOD_Q = re.compile(rf"\b{NUTRIENT}\b", re.I)
+_FOOD_LEAD = re.compile(
+    r"^(?:(?:a|an|the|one|1|2|3|half(?: a)?|some|my|this|that|each|per)\s+)*"
+    r"(?:(?:\d+(?:\.\d+)?\s*)?(?:g|grams?|oz|ounces?|cups?|tbsp|tablespoons?|tsp|teaspoons?|slices?|pieces?|"
+    r"servings?|portions?|bowls?|cans?|lbs?|pounds?|ml|large|medium|small)\s+(?:of\s+)?)?", re.I)
+
+
+def food_asked(question):
+    """The food a nutrition question asks about, or None: "How much protein is in 100 g of cooked chicken breast?" ->
+    "cooked chicken breast"; "Stouffer's lasagna calories" -> "Stouffer's lasagna"."""
+    q = re.sub(r"\(.*?\)", " ", question or "")
+    q = re.split(r"[?!]|\s[-—–]\s|;", q)[0].strip()
+    if not FOOD_Q.search(q) or CODEISH.search(q):
+        return None
+    m = (re.search(r"^(?:does|do|is|are|has)\s+(.+?)\s+(?:have|has|contain|got|high|low|rich|good|full)\b", q, re.I)
+         or re.search(rf"\b{NUTRIENT}(?:\s+(?:is|are|was|were|there|does|do|would be|will be|facts|info|content|"
+                      rf"count|value|values|label))*\s+(?:in|of|for)\s+(.+)$", q, re.I)
+         or re.search(rf"^(?:what(?:'s| is| are)?|how (?:much|many))?\s*(?:the\s+)?(.+?)\s+{NUTRIENT}\b", q, re.I)
+         )
+    if not m:
+        return None
+    name = m.group(1)
+    name = re.sub(r"\b(?:have|has|contain|contains|got|there|is|are|it|they)\b\s*$", "", name.strip(), flags=re.I)
+    name = re.sub(r"\s+(?:have|has|contain)\b.*$", "", name, flags=re.I)
+    name = re.sub(rf"\s+{NUTRIENT}\b.*$", "", name, flags=re.I)
+    name = re.sub(r"\b(?:in it|in them|per serving|per 100 ?g|a day|today)\b", " ", name, flags=re.I)
+    name = _FOOD_LEAD.sub("", name.strip())
+    name = _FOOD_LEAD.sub("", name.strip())
+    name = re.sub(r"[\s.,]+$", "", name).strip()
+    words = [w for w in re.findall(r"[a-z0-9]+", name.lower()) if w not in STOP]
+    if not words or len(words) > 8 or re.fullmatch(r"(?:i|me|my|you|we|food|foods|this|that|it)", name.lower()):
+        return None
+    return name
+
+
+def _nut_text(v):
+    units = {"kcal": " kcal", "sodium": " mg sodium"}
+    out = []
+    for c in COLS:
+        if v.get(c) is None:
+            continue
+        x = v[c]
+        x = f"{x:.0f}" if c in ("kcal", "sodium") else f"{x:g}"
+        out.append(x + units[c] if c in units else f"{x} g {c}")
+    return ", ".join(out) or "no values listed"
+
+
+def food_block(lines):
+    if not lines:
+        return ""
+    return ("NUTRITION (USDA FoodData Central: lab values, as-eaten survey foods and product labels; general facts, "
+            "not about the user. Name USDA when you use these numbers, and scale by grams for other amounts):\n"
+            + "\n".join(lines))
+
+
 def _zpath(r):
     """A search result's ZIM path. Suggestions give the path as a string; libzim 4's full-text results are SearchResult
     objects, which get_entry_by_path refuses: before 0.58.0 every full-text hit was skipped that way, so "word search"
@@ -1350,6 +1406,36 @@ class Knowledge:
             res["serving"] = {"g": d["serving_g"], "text": d.get("serving_text"),
                               **{c: round(d[c] * k, 1) for c in COLS if d.get(c) is not None}}
         return res
+
+    def food_lines(self, question, limit=2):
+        """Nutrition questions ("protein in 100 g of cooked chicken breast", "calories in Stouffer's lasagna", "how
+        much fiber in a cup of black beans"): the best USDA FoodData matches per 100 g, per label serving and per
+        common portion, as '- ...' lines. Brand words pick branded products. Nothing for other questions (0.75.0)."""
+        if not self.food_ready():
+            return []
+        name = food_asked(question)
+        if not name:
+            return []
+        try:
+            hits = self.food(name, limit=limit)
+        except Exception as e:  # noqa: BLE001
+            log.warning("food lookup: %s", e)
+            return []
+        out = []
+        for n in hits:
+            src = n["source"] + (f", {n['brand']}" if n.get("brand") else "")
+            parts = [f"per 100 g: {_nut_text(n['per_100g'])}"]
+            sv = n.get("serving") or {}
+            if sv.get("g"):
+                parts.append(f"per label serving ({sv.get('text') or ''} {sv['g']:g} g".replace("( ", "(")
+                             + f"): {_nut_text(sv)}")
+            for x in (n.get("portions") or [])[:3]:
+                k = (x.get("g") or 0) / 100
+                if k:
+                    parts.append(f"{x['text']} ({x['g']:g} g): "
+                                 + _nut_text({c: round(v * k, 1) for c, v in n["per_100g"].items()}))
+            out.append(f"- {n['name']} [{src}]: " + "; ".join(parts))
+        return out
 
     def by_upc(self, upc):
         if not os.path.exists(self.food_path):
@@ -2379,7 +2465,8 @@ class Knowledge:
         from .worldkb import block as world_block
         from .guides import block as guides_block
         from .library import block as library_block
-        parts = [block(self.science_lines(question)), world_block(self.world_lines(question)),
+        fl = self.food_lines(question)
+        parts = [food_block(fl), block(self.science_lines(question)), world_block(self.world_lines(question)),
                  guides_block(self.guide_passages(question)), library_block(self.library_lines(question))]
         ps = self.passages(question, guesses=guesses, hyde=hyde, personal_ok=personal_ok)
         if ps:

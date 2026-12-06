@@ -526,12 +526,55 @@ def then_first(hits, cutoff):
     return out
 
 
+SERIES_HISTORY_Q = re.compile(r"\b(?:when|how often|how many times|times|history|log|logs|ago|since|yesterday|"
+                              r"last (?:night|week|month|time)|earlier|before|was it|did (?:it|the|i|we)|trend|over time|"
+                              r"change[sd]?|average|progress|readings|every)\b", re.I)
+
+
+def one_per_series(hits, question, dated=False):
+    """Device and reading logs file one note per change, so "is the printer on?" matched "Printer power strip: on" seven
+    times and pushed everything else out. Unless the question asks about the past, only the newest note of each
+    home series is kept, marked with how many older ones it stands for (0.75.0)."""
+    if dated or SERIES_HISTORY_Q.search(question or ""):
+        return hits
+    newest, count = {}, {}
+    for h in hits:
+        ser = (h.get("meta") or {}).get("series")
+        if not ser:
+            continue
+        count[ser] = count.get(ser, 0) + 1
+        if ser not in newest or (h.get("created") or 0) > (newest[ser].get("created") or 0):
+            newest[ser] = h
+    if all(c == 1 for c in count.values()):
+        return hits
+    out, done = [], set()
+    for h in hits:
+        ser = (h.get("meta") or {}).get("series")
+        if not ser:
+            out.append(h)
+        elif ser not in done:
+            done.add(ser)
+            keep = newest[ser]
+            if count[ser] > 1:
+                keep = dict(keep, meta=dict(keep.get("meta") or {}, older_logs=count[ser] - 1))
+            out.append(keep)
+    return out
+
+
 def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=False):
     """The brain's search. A question about a past day ("yesterday", "last Tuesday", "on Mar 3") also gets replaced
     versions, and the version current that day comes first, so even a brain-only answer gives the right one."""
     at = asked_time(question, store.clock())
     q2 = structure.expand_aliases(store, question)
     hits = store.recall(q2, shelf=shelf, kind=kind, limit=k, include_old=bool(at) or include_old, touch=touch)
+    fewer = one_per_series(hits, question, bool(at))
+    if len(fewer) < len(hits):
+        # repeated device logs took places: look further for what they pushed out (recall's own top k is kept as is,
+        # since a bigger limit changes how it links and ranks)
+        more = store.recall(q2, shelf=shelf, kind=kind, limit=k + 12, include_old=bool(at) or include_old, touch=False)
+        have = {h["id"] for h in hits}
+        fewer = one_per_series(hits + [h for h in more if h["id"] not in have], question, bool(at))[:k]
+    hits = fewer
     if q2 != question and not re.search(r"\bwho(?:'s| is| are)\b", question, re.I):
         # "Where does my partner work?": the who-is-who note is always shown anyway; the note about Dana answers
         alias = lambda h: bool((h.get("meta") or {}).get("alias"))
@@ -604,7 +647,8 @@ def log_first(store, question, hits, limit=4):
     return lead + [h for h in hits if h["id"] not in ids]
 
 
-def lookup(store, question, k=8, shelf=None, kind=None, include_old=False, touch=True, extras=True):
+def lookup(store, question, k=8, shelf=None, kind=None, include_old=False, touch=True, extras=True, docs=None,
+           reach_parts=None):
     """What a lookup from outside returns (Jeeves through /api/recall, Claude through MCP): the brain's search, and,
     for a plain question, the always-shown profile and the worked-out lines as the first two items (id 0), so a model
     that only reads search results still gets "the drill is in the red toolbox, in the shed"."""
@@ -628,6 +672,27 @@ def lookup(store, question, k=8, shelf=None, kind=None, include_old=False, touch
     if prof:
         extra.append({"id": 0, "title": "About you and the house (always shown)", "body": "\n".join(prof),
                       "shelf": "profile", "kind": "note", "created": now, "updated": now, "score": 99.4})
+    if reach_parts and not kind_bulk:
+        from . import reach
+        from .speakers import VIEWER
+        try:                    # medicines, upkeep and trackers, as the brain's own answers get them (0.75.0)
+            rl = reach.lines(reach_parts, question, VIEWER.get())    # as asked: the typo fix makes "head" "had"
+        except Exception as e:  # noqa: BLE001
+            log.warning("lookup reach: %s", e)
+            rl = ""
+        if rl:
+            extra.append({"id": 0, "title": "From the Body and House pages", "body": rl, "shelf": "pages",
+                          "kind": "note", "created": now, "updated": now, "score": 99.3})
+    if docs is not None and not kind_bulk:
+        # the Files: Claude and Jeeves see the manual's page too, not only the notes (0.75.0)
+        try:
+            for h in docs.find(question):
+                where = "page" if h["name"].lower().endswith(".pdf") else "section"
+                hits.append({"id": 0, "title": f"From your files: {h['name']}, {where} {h['page']}",
+                             "body": (h["text"] or "")[:1500], "shelf": "files", "kind": "document",
+                             "created": now, "updated": now, "score": 50.0})
+        except Exception as e:  # noqa: BLE001
+            log.warning("lookup documents: %s", e)
     return extra + hits
 
 
@@ -1170,8 +1235,8 @@ class Mind:
                     ctx = fl + "\n\n" + (ctx or "")
         pt = getattr(self, "pantry", None)
         if pt and store is self.store:
-            from .pantry import PANTRY_Q
-            if PANTRY_Q.search(question or ""):
+            from .pantry import pantry_asked
+            if pantry_asked(question, pt):
                 try:
                     pl = pt.lines()
                 except Exception:  # noqa: BLE001
@@ -1222,9 +1287,24 @@ class Mind:
                 ctx = flag_instructions(tl) + "\n\n" + (ctx or "")
         dc = getattr(self, "docs", None)
         if dc and store is self.store:
-            dl = dc.lines(question)          # #50: manuals and other documents, after the notes
+            try:                             # #50: manuals and other documents, after the notes (a thread: the
+                dl = await asyncio.to_thread(dc.lines, question)        # meaning search runs a model, 0.75.0)
+            except Exception as e:  # noqa: BLE001
+                log.warning("documents: %s", e)
+                dl = ""
             if dl:
                 ctx = (ctx + "\n\n" if ctx else "") + flag_instructions(dl)
+        if store is self.store and any(getattr(self, a, None) is not None for a in ("meds", "maintenance", "tracking")):
+            from . import reach
+            from .speakers import VIEWER
+            try:                                  # medicines, upkeep and trackers (0.75.0)
+                rl = reach.lines((getattr(self, "meds", None), getattr(self, "maintenance", None),
+                                  getattr(self, "tracking", None)), question, VIEWER.get())
+            except Exception as e:  # noqa: BLE001
+                log.warning("reach lines: %s", e)
+                rl = ""
+            if rl:
+                ctx = flag_instructions(rl) + "\n\n" + (ctx or "")
         apps = getattr(self, "apps", None)
         if apps and store is self.store and apps.configured:
             try:
