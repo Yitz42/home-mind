@@ -1008,7 +1008,7 @@ folders you make, so the Samba share and the File Explorer app show the same one
   with a sample line: **Size** for each tool (pen 1–30, highlighter 6–60, eraser 4–100), the highlighter's
   **Strength**, and what the eraser **Erases**: **Whole strokes** (any line it touches comes off) or **Part of a
   stroke** (only the ink under it, splitting the line). Sizes and choices are remembered on the device. **Undo** is the arrow button, a quick two-finger tap or
-  ⌘Z. **⋯ › Pencil and colours** has **Smoothing** (0–100%, with a sample line): higher evens out shaky lines, with the
+  ⌘Z. **⋯ › Settings** has **Smoothing** (0–100%, with a sample line): higher evens out shaky lines, with the
   ink trailing the Pencil a little more while you draw; it applies to new lines, and each line keeps its own. It also has **Lift when pressing lighter than** (a slider, off to 60%): a Pencil touch lighter
   than that doesn't draw, so resting the Pencil or not quite lifting it leaves no marks, and a line that goes light in
   the middle splits in two. A live meter shows how hard you're pressing against the line, to set it. It's the Pencil
@@ -1025,7 +1025,7 @@ folders you make, so the Samba share and the File Explorer app show the same one
 - **Sketches, more (0.73).** Lines are smoothed as you write, the same as when you lift, and each pen line has a solid
   core so sharp turns in thick ink don't leave gaps. **Smart lines:** draw a fairly straight line and hold the Pencil
   still for half a second at the end: it becomes a straight line, level, upright or at 45° when it's close to one, and
-  its end follows the Pencil until you lift (⋯ › Pencil and colours › Hold to straighten lines turns it off). A curve
+  its end follows the Pencil until you lift (⋯ › Settings › Hold to straighten lines turns it off). A curve
   or a letter isn't straightened. **Select** (the dashed loop in the toolbar; tap it again for Lasso or Box): draw
   around ink, or drag a box over a section, to select the lines mostly inside. Drag the selection to move it, pull a
   corner to resize it (the ink's thickness goes with it), tap a colour to recolour it, or use Copy, Cut, Duplicate,
@@ -1041,7 +1041,7 @@ folders you make, so the Samba share and the File Explorer app show the same one
   type, or write in the box with the Pencil and Scribble turns it into typed text; tap a text to change it, empty it to
   remove it; its panel sets the size. Texts are selected, moved, resized, recoloured, copied and erased like ink, and
   print in PDFs. **Shapes:** draw a closed shape and hold the Pencil still at the end: it becomes a clean square,
-  rectangle, triangle, circle or oval (Hold to straighten lines and shapes in ⋯ › Pencil and colours).
+  rectangle, triangle, circle or oval (Hold to straighten lines and shapes in ⋯ › Settings).
 - **Writing on PDFs and pictures.** A PDF in the viewer has **Write on it**, and a picture has **Draw on it**: the
   file's pages become the paper, with all the sketch tools. It saves (every minute, and on Done) as a copy named
   "<name> (with notes).pdf" in the same folder, with your ink drawn into the pages as sharp vector lines; the
