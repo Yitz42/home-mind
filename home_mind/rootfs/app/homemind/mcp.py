@@ -268,7 +268,8 @@ class MCP:
                                           a.get("shelf"), a.get("kind"), bool(a.get("include_old")),
                                           docs=getattr(app, "docs", None),
                                           reach_parts=(getattr(app, "meds", None), getattr(app, "maintenance", None),
-                                                       getattr(app, "tracking", None)))
+                                                       getattr(app, "tracking", None)),
+                                          cloud_never=getattr(app.mind, "PRIVATE_CLOUD", "") == "never")
             if scope == "admin":        # the owner's own client (main token on the LAN, or a person's admin link)
                 return res
             return [dict(h, body=sec.mask(h.get("body") or "", qq, words, names_in),

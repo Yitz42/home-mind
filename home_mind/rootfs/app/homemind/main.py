@@ -2863,7 +2863,8 @@ def build(app_state):
                                       p.get("shelf"), p.get("kind"), p.get("old") == "1", p.get("touch", "1") == "1",
                                       extras=p.get("raw") != "1",
                                       docs=A.docs if p.get("raw") != "1" else None,
-                                      reach_parts=(A.meds, A.maintenance, A.tracking) if p.get("raw") != "1" else None)
+                                      reach_parts=(A.meds, A.maintenance, A.tracking) if p.get("raw") != "1" else None,
+                                      cloud_never=getattr(A.mind, "PRIVATE_CLOUD", "") == "never")
         if p.get("raw") != "1":
             # what leaves through this lookup goes to Jeeves (Claude in the cloud): hide secrets not asked for
             from . import privacy as sec

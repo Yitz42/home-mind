@@ -14,7 +14,8 @@ import re
 from urllib.parse import urlparse
 
 SECRET_WORDS = r"(?:codes?|passwords?|passcodes?|pins?|combinations?|combos?|passphrases?|wi-?fi keys?|keycodes?|" \
-               r"lock codes?|access codes?|security answers?|secret)"
+               r"lock codes?|access codes?|security answers?|secret|ssn|social security(?: numbers?)?|" \
+               r"(?:account|routing|policy|member|card|license|licence|passport|claim) (?:numbers?|ids?))"
 SECRET = re.compile(rf"\b{SECRET_WORDS}\b", re.I)
 VALUE = re.compile(r"\b\d{3,}\b|\b(?:is|to|=|:)\s+([A-Za-z0-9!@#$%^&*_\-]{4,})", re.I)
 # a value right after the secret word, with no "is" ("Guest wifi password sunflower88"): it must have a digit or a

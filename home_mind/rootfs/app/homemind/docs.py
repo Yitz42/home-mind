@@ -237,7 +237,8 @@ class Docs:
     def __init__(self, store, folder=None):
         self.store, self.folder = store, folder
         self.encoder = None            # a callable giving the e5 encoder (wikisense) or None; set by main
-        self._mat = None               # (section ids, matrix) of the vectors, rebuilt when the count changes
+        self._mat = None               # (generation, section ids, matrix) of the vectors
+        self._gen = 0                  # bumped by every change to sections or vectors: ids are reused after a delete
         with store.lock:
             store.db.executescript(SCHEMA)
             store.db.commit()
@@ -270,20 +271,35 @@ class Docs:
             with self.store.lock:
                 self.store.db.executemany("INSERT OR REPLACE INTO doc_vec(section, vec) VALUES(?,?)", done)
                 self.store.db.commit()
+            self._gen += 1
         return len(done)
 
     def _matrix(self):
         import numpy as np
-        n = self.store.db.execute("SELECT COUNT(*), MAX(section) FROM doc_vec").fetchone()
-        key = (n[0], n[1])
-        if self._mat is None or self._mat[0] != key:
-            rows = self.store.db.execute("SELECT section, vec FROM doc_vec ORDER BY section").fetchall()
-            ids = [r[0] for r in rows]
-            m = np.stack([np.frombuffer(r[1], dtype=np.float16).astype(np.float32) for r in rows]) if rows else None
-            self._mat = (key, ids, m)
+        gen = self._gen
+        if self._mat is None or self._mat[0] != gen:
+            with self.store.lock:
+                rows = self.store.db.execute("SELECT section, vec FROM doc_vec ORDER BY section").fetchall()
+            vecs = [(r[0], np.frombuffer(r[1], dtype=np.float16)) for r in rows]
+            if vecs:              # the most common length wins: a vector from another model is skipped, not a crash
+                from collections import Counter
+                dim = Counter(len(v) for _, v in vecs).most_common(1)[0][0]
+                vecs = [(i, v) for i, v in vecs if len(v) == dim]
+            ids = [i for i, _ in vecs]
+            m = np.stack([v.astype(np.float32) for _, v in vecs]) if vecs else None
+            self._mat = (gen, ids, m)
         return self._mat[1], self._mat[2]
 
     def by_meaning(self, question, k=2):
+        """Sections near the question in meaning; [] on any trouble, so the keyword results always stand."""
+        try:
+            return self._by_meaning(question, k)
+        except Exception as e:  # noqa: BLE001
+            import logging
+            logging.getLogger("homemind.docs").warning("documents by meaning: %s", e)
+            return []
+
+    def _by_meaning(self, question, k=2):
         enc = self._enc()
         if enc is None or not (question or "").strip():
             return []
@@ -337,6 +353,7 @@ class Docs:
             self.store.db.executemany("INSERT INTO doc_sections(doc, page, heading, text) VALUES(?,?,?,?)",
                                       [(did, p, h, t) for p, h, t in secs])
             self.store.db.commit()
+        self._gen += 1
         self.store.log("doc", None, name=name, sections=len(secs))
         return {"id": did, "name": name, "sections": len(secs)}
 
@@ -345,6 +362,7 @@ class Docs:
             self.store.db.execute("DELETE FROM doc_sections WHERE doc=?", (int(did),))
             n = self.store.db.execute("DELETE FROM docs WHERE id=?", (int(did),)).rowcount
             self.store.db.commit()
+        self._gen += 1
         return bool(n)
 
     def list(self):

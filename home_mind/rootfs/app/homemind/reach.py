@@ -3,17 +3,16 @@ upkeep and warranties (Maintenance), and personal trackers and the medicines log
 
 Each gives '- ...' lines only for questions about it: its words ("meds", "maintenance", "tracker") or the name of one
 of its own items ("did I take my vitamin D?", "when is the furnace filter due?", "how have my headaches been?").
-Medicines, habits and trackers are personal: a person sees their own and the household's, an unknown voice only the
-household's (the same rule as the Body pages).
+Medicines and trackers are health data (0.75.0, as /api/meds and health.py treat them): the owner's panel or admin link
+(viewer None) sees all of it, a recognised person their own and the ones with no owner, and an unknown voice or a
+guest link none of it, only household habits. lines() says whether what it gave is personal, so a spoken answer is
+held back unless the person is alone, and the question is routed as private.
 """
 import re
 from datetime import date, datetime
 
 MEDS_Q = re.compile(r"\b(?:meds?|medicines?|medications?|pills?|vitamins?|supplements?|doses?|habits?|streaks?|"
-                    r"prescriptions?|did (?:i|we) take|have (?:i|we) taken)\b", re.I)
-MAINT_Q = re.compile(r"\b(?:maintenance|upkeep|chores?|overdue|warrant(?:y|ies)|service|serviced|filters?|due|"
-                     r"replace|replaced|last (?:done|changed|cleaned|replaced|serviced))\b", re.I)
-TRACK_Q = re.compile(r"\b(?:trackers?|tracking|tracked|logged|how often|how many times)\b", re.I)
+                    r"prescriptions?)\b", re.I)    # "did I take out the trash?" isn't one; "did I take my vitamin D?" names it
 _WEAK = set("the and for with from that this what when where which how much many have has had did does my our your "
             "his her their item items thing things time times day days week weeks month last next done take took "
             "taken change clean check".split())
@@ -36,7 +35,12 @@ def named(question, names):
 
 
 def _mine(owner, viewer):
-    return owner in (None, "") or (viewer and owner == viewer)
+    """A tracker or log entry this viewer may see: viewer None (the owner's panel) sees all; "" (unknown) none."""
+    if viewer is None:
+        return True
+    if not viewer:
+        return False
+    return owner in (None, "") or str(owner).lower() == viewer.lower()
 
 
 def meds_lines(meds, tracking, question, viewer, now=None):
@@ -48,10 +52,12 @@ def meds_lines(meds, tracking, question, viewer, now=None):
             items = meds.dashboard(now=now)["items"]          # already only what this viewer may see
         except Exception:  # noqa: BLE001
             items = []
+    if viewer == "":
+        items = [x for x in items if x["kind"] == "habit"]    # an unknown voice: household habits only
     log = []
-    if tracking is not None:
+    if tracking is not None and viewer != "":
         try:
-            log = [m for m in tracking.meds(viewer or None, days=14)]
+            log = [m for m in tracking.meds(days=14, everyone=True) if _mine(m.get("owner"), viewer)]
         except Exception:  # noqa: BLE001
             log = []
     hit = named(question, [x["name"] for x in items] + [m["name"] for m in log])
@@ -138,9 +144,13 @@ def tracker_lines(tracking, question, viewer):
     return "TRACKERS (what the person logged; counts are only what was logged):\n" + "\n".join(out)
 
 
-def lines(app_parts, question, viewer, now=None):
-    """All three blocks for one question, joined; '' when none applies."""
+def lines(app_parts, question, viewer, now=None, health=True):
+    """(text, personal): the blocks that apply to this question, joined ('' when none), and whether any holds
+    medicines or tracker entries. health=False leaves those out (a lookup that goes to the cloud with
+    private_to_cloud "never")."""
     meds, maint, tracking = app_parts
-    parts = [meds_lines(meds, tracking, question, viewer, now), maintenance_lines(maint, question, now),
-             tracker_lines(tracking, question, viewer)]
-    return "\n\n".join(p for p in parts if p)
+    m = meds_lines(meds, tracking, question, viewer, now) if health else ""
+    t = tracker_lines(tracking, question, viewer) if health else ""
+    personal = bool(t) or ("(med," in m or "- took " in m)
+    parts = [m, maintenance_lines(maint, question, now), t]
+    return "\n\n".join(p for p in parts if p), personal

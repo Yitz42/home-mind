@@ -103,28 +103,71 @@ tid = tr.add_tracker("headache", kind="scale")
 tr.log_said("headache 3")
 tr.log_said("headache 5")
 parts = (meds, mt, tr)
-l1 = reach.lines(parts, "did I take my vitamin D today?", "")
+
+
+def R(parts, q, viewer, **kw):
+    return reach.lines(parts, q, viewer, **kw)[0]
+
+
+l1 = R(parts, "did I take my vitamin D today?", None)
 check("did I take my vitamin D: the med and today's check", "Vitamin D (med, 1000 IU, morning): done today" in l1, l1)
 check("only the asked one", "Stretching" not in l1, l1)
-l2 = reach.lines(parts, "what meds am I on?", "")
+l2 = R(parts, "what meds am I on?", None)
 check("what meds: both items", "Vitamin D" in l2 and "Stretching" in l2, l2)
-l3 = reach.lines(parts, "when is the furnace filter due?", "")
+l3 = R(parts, "when is the furnace filter due?", None)
 check("furnace filter: overdue, size in the notes", "Furnace filter [hvac]: next due 2026-11-01" in l3
       and "overdue" in l3 and "16x25x1" in l3, l3)
 check("no meds block for upkeep", "MEDICINES" not in l3, l3)
-l4 = reach.lines(parts, "how have my headaches been?", "")
+l4 = R(parts, "how have my headaches been?", None)
 check("headaches: the tracker with its average", "headache (scale" in l4 and "2 entries" in l4 and "average 4.0" in l4, l4)
-check("an unrelated question gets nothing", reach.lines(parts, "turn on the kitchen light", "") == "")
+check("an unrelated question gets nothing", R(parts, "turn on the kitchen light", "") == "")
 pid = meds.add("Sertraline", kind="med", scope="personal")
 from homemind.speakers import VIEWER  # noqa: E402
 tok = VIEWER.set("")
-l5 = reach.lines(parts, "what meds am I on?", "")
+l5 = R(parts, "what meds am I on?", "")
 VIEWER.reset(tok)
 check("an unknown voice doesn't hear a personal medicine", "Sertraline" not in l5, l5)
 
 # --- nutrition questions name a food ---------------------------------------------------------------------------------
 check("food asked", food_asked("How many calories are in the Stouffer's meat lovers lasagna?")
       == "Stouffer's meat lovers lasagna")
+
+# --- privacy (cycle 1): health data is the owner's ------------------------------------------------------------------
+tr.med_said("I took 50 mg sumatriptan")
+check("an unknown voice gets no medicines, no log, no trackers",
+      not any(x in R(parts, "what meds am I on? how have my headaches been?", "") for x in ("Vitamin D", "sumatriptan",
+                                                                                           "headache")),
+      R(parts, "what meds am I on? how have my headaches been?", ""))
+check("an unknown voice still gets upkeep", "Furnace filter" in R(parts, "when is the furnace filter due?", ""))
+txt, personal = reach.lines(parts, "did I take my vitamin D today?", None)
+check("medicines are flagged personal", personal and "Vitamin D" in txt)
+check("upkeep is not personal", not reach.lines(parts, "when is the furnace filter due?", None)[1])
+check("health=False (cloud never) drops medicines and trackers",
+      "Vitamin D" not in R(parts, "what meds am I on?", None, health=False))
+check("a medicine added from the panel is personal by default", meds.add("Lorazepam")["scope"] == "personal")
+tok = VIEWER.set("Bob")
+check("a recognised person sees a panel-added medicine (held back unless alone)",
+      "Lorazepam" in R(parts, "what meds am I on?", "Bob"))
+VIEWER.reset(tok)
+tok = VIEWER.set("")
+check("a guest link gets no Files in lookup",
+      not [h for h in lookup(st, "what number do I give if I get in a fender bender?", docs=dc) if h.get("shelf") == "files"])
+VIEWER.reset(tok)
+from homemind import privacy  # noqa: E402
+from homemind.store import words, names_in  # noqa: E402
+m = privacy.mask("Policy number: GX-4471-209. SSN 123-45-6789.", "when does my insurance renew?", words, names_in)
+check("ID numbers are hidden unless asked", "GX-4471" not in m and "123-45" not in m, m)
+
+# --- Files: a bad vector doesn't lose the keyword hit; the cache follows deletes (cycle 1) ---------------------------
+st.db.execute("INSERT OR REPLACE INTO doc_vec(section, vec) VALUES (9999, ?)", (np.zeros(5, dtype=np.float16).tobytes(),))
+dc._gen += 1
+check("a vector of the wrong size is skipped", dc.lines("how do I reset the router?") != "" and
+      dc.by_meaning(q) != [], dc.by_meaning(q))
+before = dc._gen
+did = st.db.execute("SELECT id FROM docs WHERE name='Car insurance.txt'").fetchone()[0]
+dc.remove(did)
+check("removing a file refreshes the meaning index", dc._gen > before and
+      all("insurance" not in h["name"].lower() for h in dc.by_meaning("fender bender insurance policy")))
 
 print("\nBRAIN REACH " + ("OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
 sys.exit(1 if FAILS else 0)
