@@ -15,7 +15,7 @@ from homemind.meds import MedsHabits  # noqa: E402
 from homemind.maintenance import Maintenance  # noqa: E402
 from homemind.tracking import Tracking  # noqa: E402
 from homemind.pantry import Pantry, pantry_asked  # noqa: E402
-from homemind.mind import one_per_series, lookup  # noqa: E402
+from homemind.mind import lookup, wants_history  # noqa: E402
 from homemind.knowledge import food_asked  # noqa: E402
 
 FAILS = []
@@ -83,12 +83,23 @@ check("food words still are", pantry_asked("what can I make for dinner?", pt))
 check("no pantry: only food words", not pantry_asked("do I have any eggs?", None))
 
 # --- one note per device series ---------------------------------------------------------------------------------------
-hits = [{"id": i, "title": "Printer power strip: on", "created": 100 + i, "meta": {"series": "home:switch.printer"}}
-        for i in range(7)] + [{"id": 50, "title": "Printer nozzle notes", "created": 5, "meta": {}}]
-one = one_per_series(hits, "is the printer on?")
-check("seven logs of one switch become the newest one", len(one) == 2 and one[0]["id"] == 6
-      and one[0]["meta"]["older_logs"] == 6 and one[1]["id"] == 50, one)
-check("a history question keeps them all", len(one_per_series(hits, "when did the printer turn on?")) == 8)
+st2 = Store(os.path.join(tempfile.mkdtemp(), "m.db"))
+for i in range(7):
+    st2.remember(text=f"Day {i}: Printer power strip: {'on' if i % 2 == 0 else 'off'}.",
+                 title=f"Printer power strip: {'on' if i % 2 == 0 else 'off'}", kind="fact", shelf="home/devices",
+                 source="home", meta={"series": "home:switch.printer", "entity_id": "switch.printer"})
+    st2.db.execute("UPDATE items SET created=? WHERE id=(SELECT MAX(id) FROM items)", (1000 + i,))
+st2.db.commit()
+st2.remember(text="Printer nozzle: clean it with the needle every month.", title="Printer nozzle", kind="fact")
+one = st2.recall("printer power strip", limit=3, one_per_series=True)
+ser = [h for h in one if (h.get("meta") or {}).get("series")]
+check("seven logs of one switch are one row, the newest, inside recall", len(ser) == 1 and "Day 6" in ser[0]["body"]
+      and ser[0]["meta"].get("older_logs") == 6 and any("nozzle" in h["body"] for h in one), one)
+check("without the flag recall is unchanged", len(st2.recall("printer power strip", limit=8)) >= 7)
+check("'did I leave the printer on?' asks how it is now", not wants_history("did I leave the printer on?"))
+check("'is it on, and when is the cleaning due?' too", not wants_history("is the printer on and when is its cleaning due?"))
+check("'when did the garage open?' asks about the past", wants_history("when did the garage open?"))
+check("'what was my lowest weight?' too", wants_history("what was my lowest weight?"))
 
 # --- medicines, upkeep and trackers ----------------------------------------------------------------------------------
 meds = MedsHabits(st)

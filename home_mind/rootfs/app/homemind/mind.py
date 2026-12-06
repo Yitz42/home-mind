@@ -526,39 +526,17 @@ def then_first(hits, cutoff):
     return out
 
 
-SERIES_HISTORY_Q = re.compile(r"\b(?:when|how often|how many times|times|history|log|logs|ago|since|yesterday|"
-                              r"last (?:night|week|month|time)|earlier|before|was it|did (?:it|the|i|we)|trend|over time|"
-                              r"change[sd]?|average|progress|readings|every)\b", re.I)
+# a question about a device's past wants every log; one about how it is now wants the newest (0.75.0): "did I close
+# the garage?" asks how it is now; "when did the garage open?", "how often", "last week", "lowest" ask about the past
+SERIES_HISTORY_Q = re.compile(
+    r"\b(?:when (?:did|was|were|has|have)|what time did|how often|how many times|how long (?:was|did|has)|history|"
+    r"logs?|ago|since|yesterday|last (?:night|week|month|year|time|weekend|\w+day)|this (?:week|month|morning)|"
+    r"earlier|before|trend|over time|changed?|average|progress|readings|every time|lowest|highest|most|least|"
+    r"lost|gained|first time)\b", re.I)
 
 
-def one_per_series(hits, question, dated=False):
-    """Device and reading logs file one note per change, so "is the printer on?" matched "Printer power strip: on" seven
-    times and pushed everything else out. Unless the question asks about the past, only the newest note of each
-    home series is kept, marked with how many older ones it stands for (0.75.0)."""
-    if dated or SERIES_HISTORY_Q.search(question or ""):
-        return hits
-    newest, count = {}, {}
-    for h in hits:
-        ser = (h.get("meta") or {}).get("series")
-        if not ser:
-            continue
-        count[ser] = count.get(ser, 0) + 1
-        if ser not in newest or (h.get("created") or 0) > (newest[ser].get("created") or 0):
-            newest[ser] = h
-    if all(c == 1 for c in count.values()):
-        return hits
-    out, done = [], set()
-    for h in hits:
-        ser = (h.get("meta") or {}).get("series")
-        if not ser:
-            out.append(h)
-        elif ser not in done:
-            done.add(ser)
-            keep = newest[ser]
-            if count[ser] > 1:
-                keep = dict(keep, meta=dict(keep.get("meta") or {}, older_logs=count[ser] - 1))
-            out.append(keep)
-    return out
+def wants_history(question, dated=False):
+    return bool(dated or SERIES_HISTORY_Q.search(question or ""))
 
 
 def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=False):
@@ -566,15 +544,8 @@ def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=Fa
     versions, and the version current that day comes first, so even a brain-only answer gives the right one."""
     at = asked_time(question, store.clock())
     q2 = structure.expand_aliases(store, question)
-    hits = store.recall(q2, shelf=shelf, kind=kind, limit=k, include_old=bool(at) or include_old, touch=touch)
-    fewer = one_per_series(hits, question, bool(at))
-    if len(fewer) < len(hits):
-        # repeated device logs took places: look further for what they pushed out (recall's own top k is kept as is,
-        # since a bigger limit changes how it links and ranks)
-        more = store.recall(q2, shelf=shelf, kind=kind, limit=k + 12, include_old=bool(at) or include_old, touch=False)
-        have = {h["id"] for h in hits}
-        fewer = one_per_series(hits + [h for h in more if h["id"] not in have], question, bool(at))[:k]
-    hits = fewer
+    hits = store.recall(q2, shelf=shelf, kind=kind, limit=k, include_old=bool(at) or include_old, touch=touch,
+                        one_per_series=not wants_history(question, bool(at)))
     if q2 != question and not re.search(r"\bwho(?:'s| is| are)\b", question, re.I):
         # "Where does my partner work?": the who-is-who note is always shown anyway; the note about Dana answers
         alias = lambda h: bool((h.get("meta") or {}).get("alias"))

@@ -25,6 +25,23 @@ from by as what which who whom whose when where why how do does did can could sh
 your he she they them his her their there here about into over under than then so if not no yes any some all""".split())
 # ordinary words the typo repair leaves alone even when no note holds them ("nine" was turned into "nile", "many"
 # into "may"): number words and a few question words (0.53.5)
+_ENGLISH = None
+
+
+def english_words():
+    """Common English words (data/words_en.txt.gz, from wordfreq), loaded once; an empty set if the file is missing."""
+    global _ENGLISH
+    if _ENGLISH is None:
+        import gzip
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "words_en.txt.gz")
+        try:
+            with gzip.open(path, "rt") as f:
+                _ENGLISH = frozenset(ln.strip() for ln in f if ln.strip() and not ln.startswith("#"))
+        except OSError:
+            _ENGLISH = frozenset()
+    return _ENGLISH
+
+
 TYPO_KEEP = set("""one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen
 seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion
 half third thirds quarter quarters twice double triple many much more most less least few""".split())
@@ -257,15 +274,51 @@ THING_PAIR = re.compile(r"\b([A-Z][a-z]+)(?:['\u2019]s)?\s+([a-z]+)")
 UPDATE_HINT = re.compile(r"\d|\b(now|moved|changed|set|updated|switched|replaced|opens|is in|is at|is on|lives)\b", re.I)
 
 
+def _one_per_series(out):
+    """Scored rows -> (rows with one row per home series, {kept id: older rows it stands for}). A switch that went on
+    seven times is one row, the newest, at the place of its best-scoring row (0.75.0)."""
+    groups = {}
+    for _, _, r in out:
+        m = r["meta"] or ""
+        if '"series"' not in m:
+            continue
+        try:
+            ser = json.loads(m).get("series")
+        except ValueError:
+            ser = None
+        if ser:
+            groups.setdefault(ser, []).append(r)
+    if not any(len(g) > 1 for g in groups.values()):
+        return out, {}
+    newest = {ser: max(g, key=lambda r: r["created"]) for ser, g in groups.items()}
+    sid = {r["id"]: ser for ser, g in groups.items() for r in g}
+    kept, done, counts = [], set(), {}
+    for score, t, r in out:
+        ser = sid.get(r["id"])
+        if ser is None:
+            kept.append([score, t, r])
+        elif ser not in done:
+            done.add(ser)
+            n = newest[ser]
+            kept.append([score, n["created"], n])
+            if len(groups[ser]) > 1:
+                counts[n["id"]] = len(groups[ser]) - 1
+    return kept, counts
+
+
 def edit_distance(a, b, cap=3):
+    """Edits from a to b, two swapped neighbours counting as one ("kye" -> "key", 0.75.0: the commonest typo)."""
     if abs(len(a) - len(b)) > cap:
         return cap + 1
-    prev = list(range(len(b) + 1))
+    pp, prev = None, list(range(len(b) + 1))
     for i, ca in enumerate(a, 1):
         cur = [i]
         for j, cb in enumerate(b, 1):
-            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
-        prev = cur
+            d = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb))
+            if pp is not None and j > 1 and ca == b[j - 2] and a[i - 2] == cb:
+                d = min(d, pp[j - 2] + 1)
+            cur.append(d)
+        pp, prev = prev, cur
     return prev[-1]
 
 
@@ -1416,15 +1469,22 @@ class Store:
         vocab = self.vocab()
         names = names_in(query)      # capitalized words that don't start a sentence
 
+        real_words = english_words()
+
         def fix(m):
             w = m.group(0)
             lw = fold(w).lower()
-            short = 3 if lw in names else 4         # names can be short ("Lsk" for "Losk")
-            if lw in STOP or lw in TYPO_KEEP or len(lw) < short or lw in vocab or not lw.isalpha() or \
+            # 0.75.0: a real English word isn't a typo, even when the notes never use it: "head" stayed "head" (it
+            # was "repaired" to "had"), "oven" to "open", "hose" to "home". Names are still repaired ("Cathy" ->
+            # "Kathy"): they're the capitalised words, checked against the stored names below. Short non-words are
+            # repaired too ("kye" -> "key").
+            if lw in STOP or lw in TYPO_KEEP or len(lw) < 3 or lw in vocab or not lw.isalpha() or \
                     lw in getattr(self, "_gone", ()):
                 return w
-            if lw not in names and any(v.startswith(lw[:4]) for v in vocab):
-                return w        # an ordinary word with a known start ("changes", "changed"): search matches endings
+            if lw not in names and lw in real_words:
+                return w
+            if lw not in names and any(len(v) >= 4 and (v.startswith(lw) or lw.startswith(v)) for v in vocab):
+                return w        # the start or a longer form of a stored word ("defrosting"): search matches it
             if self._is_key(lw):
                 return w        # a note's search key ("bike" for the ebike note): found as it is, not a typo
             cap = 1 if len(lw) < 7 else 2
@@ -1496,7 +1556,7 @@ class Store:
             return False
 
     def recall(self, query, shelf=None, kind=None, limit=5, include_old=False, touch=True, newest_first_ties=True,
-               quiet=False):
+               quiet=False, one_per_series=False):
         """Ranked items for a query. Old versions and archived items are left out unless include_old."""
         query = re.sub(r"(?<=\d)[,_](?=\d{3}\b)", "", self.fix_typos(query or ""))   # 4,417 -> 4417
         self._query = query
@@ -1580,9 +1640,14 @@ class Store:
         older, self._disagree, self._guess, self._unconfirmed = {}, {}, set(), {}
         if self.CLUSTER and idf:
             out, older = self._newest_in_cluster(out, idf, matched, names_in(query))
+        collapsed = {}
+        if one_per_series:
+            out, collapsed = _one_per_series(out)
         res = []
         for score, _, r in out[:limit]:
             d = self._row(r)
+            if r["id"] in collapsed:
+                d["meta"] = dict(d.get("meta") or {}, older_logs=collapsed[r["id"]])
             d["score"] = round(score, 4)
             d.pop("rank", None)
             if r["id"] in older:
