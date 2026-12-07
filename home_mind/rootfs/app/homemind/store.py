@@ -1506,7 +1506,9 @@ class Store:
                 return w        # a note's search key ("bike" for the ebike note): found as it is, not a typo
             cap = 1 if len(lw) < 7 else 2
 
-            pool = self._caps if is_name and self._caps else vocab   # a name is repaired to a stored name
+            if is_name and not self._caps:
+                return w        # no names stored: a name isn't "repaired" into a word ("Omar" -> "simmer")
+            pool = self._caps if is_name else vocab   # a name is repaired to a stored name
 
             def by_sound():
                 keys = sound_key(lw)

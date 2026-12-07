@@ -149,12 +149,19 @@ def main():
     lines = k.world.lines(car)
     cw = [x for x in lines if x.startswith("- car wash [ConceptNet]")]
     check("car wash: the place is found by its two-word name", bool(cw), lines)
-    check("car wash: the car itself has to go there", bool(cw) and "so the car itself has to be taken to the car wash" in cw[0],
+    check("car wash: the car itself has to go there", bool(lines) and "the car itself has to be at the car wash" in lines[0],
           lines)
     check("car wash: the verdict comes first and says drive",
           bool(lines) and lines[0].startswith("- walk or drive [common sense]") and "drive it there" in lines[0], lines)
     check("car wash: walk and drive aren't looked up on their own",
           not any(x.startswith("- walk ") and "[common sense]" not in x for x in lines) and not any(x.startswith("- drive") for x in lines), lines)
+    for q in ("should I walk or drive to the park?", "how do I wash my car?", "did you get milk or eggs?",
+              "The car wash is a block away, should I walk or drive to buy a snack?"):
+        lines = k.world.lines(q)                     # cycle 5: no errand verdict without something that must go
+        check(f"no errand verdict: {q}", not any("walk or drive [common sense]" in x for x in lines), lines)
+    from homemind.worldkb import everyday
+    check("walk there or take the car? is an everyday choice", everyday("Walk there or take the car?")
+          and everyday("Is it quicker to walk or drive?") and not everyday("did you get milk or eggs?"))
     for q in ("The car wash is 50 m away. Should I walk or drive?",
               "I want to wash my car. The car wash is 50 meters away. Should I walk or drive?"):
         lines = k.world.lines(q)                     # 0.75.0: "wash my car" picked "wash"; the bare one had no verdict

@@ -47,7 +47,7 @@ DEEP_Q = re.compile(
     r"always|again)\b|\breally\b|\bwhat(?:'s| is| has)? (?:changed|going on|wrong|different)\b|"
     r"\bwhat (?:do|should) (?:you|i) (?:think|make of)\b|\bis (?:it|this|that) (?:normal|because|why)\b|"
     r"\bcould (?:it|this) be\b|\bwhat could (?:be )?caus\w*\b|\bwhat (?:is|'s) causing\b|\bpattern\w*\b|"
-    r"\bsuspect\w*\b|\bwhat\b.{0,30}\b(?:caus\w*|makes? me|triggers?)\b|"
+    r"\bsuspect\w*\b|\bwhat\b.{0,30}\b(?:caus\w*|triggers?)\b|"
     r"\bcompare\w*\b|\bbusy\b|\bpacked\b|\boverloaded\b|\btoo much\b", re.I)
 NOT_DEEP = re.compile(r"^\s*(?:turn|switch|set|dim|open|close|lock|unlock|play|pause|stop|remind|remember|log|add|"
                       r"delete|forget|note)\b|\b(?:password|wifi|code|serial|phone number|address)\b", re.I)

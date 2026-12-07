@@ -50,9 +50,10 @@ END;
 HEALTH = {"med", "medlog", "tracker", "issue"}
 GROUP = {"recipe": "Recipes", "med": "Medicines and habits", "habit": "Medicines and habits",
          "medlog": "Medicines and habits", "upkeep": "Upkeep", "tracker": "Trackers", "issue": "Suspected causes"}
-TYPE_WORDS = {"recipe": "recipe recipes", "med": "medicine medicines medication medications meds med pill pills "
-               "supplement supplements vitamin vitamins prescription prescriptions",
-              "habit": "habit habits routine routines", "medlog": "medicine medicines medication meds pill pills",
+TYPE_WORDS = {"recipe": "recipe recipes", "med": "medicine medicines medication medications meds med pill "
+               "pills supplement supplements vitamin vitamins prescription prescriptions dose doses",
+              "habit": "habit habits routine routines streak", "medlog": "medicine medicines medication meds pill "
+              "pills dose doses",
               "upkeep": "maintenance upkeep chore chores overdue", "tracker": "tracker trackers",
               "issue": "suspect suspects suspected cause causes trigger triggers"}
 GROUP_ORDER = ["Medicines and habits", "Trackers", "Suspected causes", "Upkeep", "Recipes"]
@@ -69,12 +70,16 @@ DRUG_WORDS = {
     "supplement supplements mineral": "magnesium iron zinc calcium potassium",
     "supplement supplements": "creatine omega fish probiotic collagen biotin",
     "stomach antacid heartburn": "tums omeprazole prilosec famotidine pepcid",
+    "antidepressant ssri mood": "sertraline zoloft fluoxetine prozac escitalopram lexapro citalopram celexa bupropion "
+                                "wellbutrin",
+    "anxiety": "lorazepam ativan alprazolam xanax buspirone",
+    "adhd stimulant focus": "adderall ritalin methylphenidate vyvanse",
 }
 SCHEDULE_WORDS = {
     "morning": "morning breakfast am wake up",
     "noon": "noon lunch midday afternoon",
     "afternoon": "afternoon",
-    "evening": "evening night bedtime bed pm dinner",
+    "evening": "evening night bedtime bed pm",
     "night": "night bedtime bed evening pm",
     "bedtime": "bedtime bed night evening",
     "daily": "daily every day",
@@ -83,7 +88,15 @@ SLOT_WORDS = {"breakfast": "breakfast morning", "lunch": "lunch midday", "dinner
               "snack": "snack", "any": "breakfast lunch dinner supper"}
 GENERIC = set("what which who when where why how is are was were do does did have has had i me my mine we our you "
               "your the a an of to in on at for and or it its this that there any some today now please tell "
-              "show give get can could should would will much many".split())
+              "show give get can could should would will much many play turn off out need want put go going come "
+              "coming doing done good up over back down here then with from about into onto than".split())
+SCHED_ONLY = set(" ".join(SCHEDULE_WORDS.values()).split())   # alone, a time of day says nothing about medicine
+NO_TITLE = {"take", "took", "taken", "make", "made", "do", "did"}  # verbs: "Take out recycling" isn't about pills
+# "did I take my vitamin D", "what do I take at night": taking a medicine; "take out the trash", "take a walk": not
+TAKE_MED = re.compile(r"\b(?:take|took|taken|taking)\b(?!\s+(?:out|off|down|up|over|apart|back|care|place|turns|"
+                      r"the (?:trash|garbage|recycling|dog|car|bus|train|kids)|a (?:walk|nap|shower|bath|break|"
+                      r"picture|photo|look|seat|call|day)))", re.I)
+ABOUT_ME = re.compile(r"\b(?:i|i'm|im|i've|i'd|me|my|mine|myself)\b", re.I)
 
 
 def _type_stems():
@@ -92,8 +105,9 @@ def _type_stems():
 
 
 def _drug_words(name):
+    """The group words and the other names of the same medicine ("advil" for an ibuprofen dose)."""
     low = (name or "").lower()
-    return " ".join(k for k, names in DRUG_WORDS.items() if any(n in low for n in names.split()))
+    return " ".join(f"{k} {names}" for k, names in DRUG_WORDS.items() if any(n in low for n in names.split()))
 
 
 def _owner(owner, personal):
@@ -107,6 +121,7 @@ class Pages:
         self.store = store
         self.meds = self.maintenance = self.tracking = self.recipes = self.known_issues = self.symptoms = None
         self._fp, self._synced = None, 0.0
+        self._ml_names, self._ml_max = set(), 0
         with store.lock:
             store.db.executescript(SCHEMA)
             store.db.commit()
@@ -145,13 +160,14 @@ class Pages:
                             _owner(r["owner"], True)))
             for r in db.execute("SELECT * FROM trackers WHERE active=1"):
                 out.append(("tracker", str(r["id"]), r["name"], f"{r['kind']} tracker {r['question'] or ''}",
-                            "tracker trackers tracking tracked score scores rating",
+                            "tracker trackers tracking tracked score scores rating feeling feel felt",
                             _owner(r["owner"], True)))
         if self.maintenance is not None:
             for r in db.execute("SELECT * FROM maintenance WHERE active=1"):
                 out.append(("upkeep", str(r["id"]), r["name"],
                             f"{r['category'] or ''} {r['notes'] or ''} {r['doc_name'] or ''}",
-                            "maintenance upkeep chore chores due overdue service replace warranty "
+                            "maintenance upkeep chore chores job jobs house home fix repair due overdue service "
+                            "replace warranty "
                             + (r["category"] or ""), {"scope": "household"}))
         if self.known_issues is not None:
             from .connect import ISSUES
@@ -167,13 +183,30 @@ class Pages:
         return out
 
     def _fingerprint(self):
+        # the searchable fields themselves, not only counts: renaming a recipe or changing a dose shows at the next
+        # question (these tables hold dozens of rows; hashing them is well under a millisecond)
         db, parts = self.store.db, []
-        for t, cond in (("recipes", ""), ("habits", " WHERE active=1"), ("meds_log", ""), ("trackers", " WHERE active=1"),
-                        ("maintenance", " WHERE active=1")):
+        for t, cols, cond in (("recipes", "name, slot, ingredients, steps, scope, owner", ""),
+                              ("habits", "name, kind, dose, schedule, scope, owner, active", ""),
+
+                              ("trackers", "name, kind, question, owner, active", ""),
+                              ("maintenance", "name, category, notes, doc_name, active", "")):
             try:
-                parts.append(tuple(db.execute(f"SELECT COUNT(*), MAX(rowid) FROM {t}{cond}").fetchone()))
+                rows = db.execute(f"SELECT rowid, {cols} FROM {t}{cond}").fetchall()
+                parts.append(hash(tuple(tuple(r) for r in rows)))
             except sqlite3.OperationalError:
                 parts.append(None)
+        try:            # the medicines log grows with every dose: only a new name matters, read incrementally
+            top = db.execute("SELECT MAX(rowid) FROM meds_log").fetchone()[0] or 0
+            if top != self._ml_max:
+                if top < self._ml_max:
+                    self._ml_names, self._ml_max = set(), 0
+                for o, nm in db.execute("SELECT owner, LOWER(name) FROM meds_log WHERE rowid > ?", (self._ml_max,)):
+                    self._ml_names.add((o or "", nm))
+                self._ml_max = top
+            parts.append(len(self._ml_names))
+        except sqlite3.OperationalError:
+            parts.append(None)
         if self.known_issues is not None:
             parts.append(json.dumps(self.known_issues._all(), sort_keys=True, default=str))
         return tuple(parts)
@@ -200,18 +233,20 @@ class Pages:
             db.commit()
         self._fp, self._synced = fp, time.time()
         if n:
-            self.store._vocab_n = None          # new page words for typo repair
+            self.store._vocab_n = None          # new page words for typo repair, and forget repairs made without them
+            self.store._fix_memo = None
         return n
 
     def words(self):
         try:
-            return [w for (t,) in self.store.db.execute("SELECT title || ' ' || body FROM pages")
+            # the names only (medicines, recipes, upkeep): steps and ingredients would turn spoken names into food
+            return [w for (t,) in self.store.db.execute("SELECT title FROM pages")
                     for w in re.findall(r"[a-z]{3,}", (t or "").lower())]
         except sqlite3.OperationalError:
             return []
 
     # ---- finding -------------------------------------------------------------------------------------------------
-    def search(self, question, k=4):
+    def search(self, question, k=4, with_meta=False):
         """[(type, ref, title)] of the documents a question is about, best first, that this viewer may see."""
         try:
             self.sync()
@@ -232,22 +267,37 @@ class Pages:
         if not TYPE_STEMS:
             TYPE_STEMS.update(_type_stems())
         qs = {w: stem(w) for w in qw}
+        sched = {stem(w) for w in SCHED_ONLY}
+        no_title = {stem(w) for w in NO_TITLE}
         out = []
         for r in rows:
             meta = json.loads(r["meta"] or "{}")
             if not visible(meta):
                 continue
-            title = set(stem(w) for w in re.findall(r"[a-z0-9]+", (r["title"] or "").lower()))
-            text = set(stem(w) for w in re.findall(r"[a-z0-9]+", f"{r['title']} {r['body']} {r['keys']}".lower()))
-            hit = [w for w, s in qs.items() if s in text or any(t.startswith(s) for t in text if len(s) >= 4)]
-            in_title = [w for w in hit if qs[w] in title or any(t.startswith(qs[w]) for t in title if len(qs[w]) >= 4)]
-            # a name word, a word naming the kind of item ("upkeep", "supplements"), two of the question's words,
-            # or most of a short question
-            kind = [w for w in hit if qs[w] in TYPE_STEMS.get(r["type"], ())]
-            if in_title or kind or len(hit) >= 2 or (hit and len(hit) >= 0.5 * len(qw)):
-                out.append((-(len(in_title) * 2 + len(hit)), r["rank"], r["type"], r["ref"], r["title"]))
-        out.sort()
-        return [(t, ref, title) for _, _, t, ref, title in out[:k]]
+
+            def toks(text):
+                return {stem(w) for w in re.findall(r"[a-z0-9]+", (text or "").lower())}
+            title, keys, body = toks(r["title"]), toks(r["keys"]), toks(r["body"])
+            t_hit = [w for w, x in qs.items() if x not in no_title and (
+                x in title or (len(x) >= 4 and any(t.startswith(x) for t in title)))]
+            k_hit = [w for w, x in qs.items() if x in keys]
+            kind = [w for w in k_hit if qs[w] in TYPE_STEMS.get(r["type"], ())]
+            if r["type"] in ("med", "medlog") and TAKE_MED.search(q):
+                kind.append("take")
+            if r["type"] in HEALTH and not ABOUT_ME.search(q):
+                continue                       # "how much does the cat weigh": not the person's own weight tracker
+            strong = [w for w in k_hit if qs[w] not in sched]
+            b_hit = [w for w, x in qs.items() if x in body] if (t_hit or k_hit) else []
+            hit = set(t_hit) | set(k_hit) | set(b_hit)
+            # the item's name, a word for its kind ("supplements", "upkeep", "take"), or two of the question's words
+            # one of them a key that isn't only a time of day ("good night" isn't about the melatonin)
+            if t_hit or kind or (strong and len(hit) >= 2):
+                out.append((-(len(t_hit) * 2 + len(kind) + len(hit)), r["rank"], r["type"], r["ref"], r["title"],
+                            meta))
+        out.sort(key=lambda x: x[:2])
+        if with_meta:
+            return [(t, ref, title, meta) for _, _, t, ref, title, meta in out[:k]]
+        return [(t, ref, title) for _, _, t, ref, title, meta in out[:k]]
 
     def line(self, typ, ref, now=None):
         """The live line for one document, or None when its item is gone or hidden from this viewer."""
@@ -313,9 +363,9 @@ class Pages:
     def block(self, question, k=4, health=True, now=None):
         """(text, personal) for a question: the live lines of the documents it's about, under one heading."""
         groups, n, personal = {}, 0, False
-        for typ, ref, _ in self.search(question, k + 2):
-            if typ in HEALTH and not health:
-                continue
+        for typ, ref, _, meta in self.search(question, k + 2, with_meta=True):
+            if not health and (typ in HEALTH or meta.get("scope") == "personal"):
+                continue                       # a cloud lookup with private_to_cloud "never": nothing personal
             ln = self.line(typ, ref, now)
             g = groups.setdefault(GROUP[typ], [])
             if ln and ln not in g:

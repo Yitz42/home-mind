@@ -269,9 +269,32 @@ check("an unknown voice still gets upkeep and household habits", "Furnace" in B(
 check("medicines are personal", B("did I take any painkillers today?")[1])
 check("health=False drops medicines", "Ibuprofen" not in B("what meds am I on?", health=False)[0])
 tok = VIEWER.set(None)
+mg = next(x for x in pg.meds.dashboard()["items"] if x["name"] == "Magnesium")
+sp.db.execute("UPDATE habits SET dose='400 mg' WHERE id=?", (mg["id"],))
+sp.db.commit()
+VIEWER.reset(tok)
+check("an edited dose shows at the next question", "400 mg" in B("how much magnesium do I take?")[0],
+      B("how much magnesium do I take?")[0])
+tok = VIEWER.set(None)
 pg.recipes.delete(rid)
 VIEWER.reset(tok)
 check("a deleted recipe is gone at the next question", "lentil" not in B("what's in my red lentil soup recipe?")[0])
+# cycle 5 red-team: everyday questions stay clear of the pages; schedule words alone aren't medicine
+tok = VIEWER.set(None)
+pg.meds.add("Melatonin", kind="med", dose="3 mg", schedule="bedtime")
+pg.maintenance.add("Take out recycling", category="chores", every_days=7)
+pg.meds.add("Meditation", kind="habit", schedule="evening", scope="personal")
+VIEWER.reset(tok)
+for q in ("play jazz", "turn the fan off", "good night", "wake me up at 7", "who is coming over tonight",
+          "what's the weather tomorrow?", "set a timer for ten minutes", "how much does the cat weigh?",
+          "is the heat on?", "what's in the fridge?"):
+    txt, pers = B(q)
+    check(f"everyday question, no page lines: {q}", txt == "" and not pers, txt)
+check("take out the trash isn't medicine", "Melatonin" not in B("did I take out the trash?")[0]
+      and not B("did I take out the trash?")[1])
+check("advil finds the ibuprofen log", "ibuprofen" in B("when did I last take advil?")[0].lower())
+check("what's my bedtime pill -> melatonin", "Melatonin" in B("what's my bedtime pill?")[0])
+check("cloud never: a personal habit stays out too", "Meditation" not in B("what's my evening routine?", health=False)[0])
 check("pages are not notes (export, morning and the rest never see them)",
       sp.db.execute("SELECT COUNT(*) FROM items WHERE source='page'").fetchone()[0] == 0)
 from homemind.fitness import exercise_keys  # noqa: E402
