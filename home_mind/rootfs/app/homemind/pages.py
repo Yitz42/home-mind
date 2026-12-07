@@ -137,6 +137,24 @@ ELSEWHERE = [
 AT_HOME = re.compile(r"\b(?:at home|my house|our house|my place|our place|here at|in the house)\b", re.I)
 
 
+# food words in a figure of speech: "a recipe for disaster", "food for thought" (0.75.2)
+IDIOMS = re.compile(r"\brecipe for (?:disaster|success|failure|trouble|chaos)\b|\bfood for thought\b|"
+                    r"\bspill(?:ed)? the beans\b|\bbig cheese\b|\bon eggshells\b|\bbring(?:s)? home the bacon\b|"
+                    r"\bcool as a cucumber\b|\bapple of my eye\b|\bwalk in the park\b|\bcouch potato\b|"
+                    r"\b(?:that's|it's|is|was) (?:a )?piece of cake\b|\b(?:that's|it's) bananas\b|\btough cookie\b|"
+                    r"\bsour grapes\b|\bcherry on top\b|\bnot my cup of tea\b", re.I)
+_FOOD_ASK = re.compile(r"\b(?:calories?|protein|carbs?|fat|fiber|sugar|nutrition|recipes? (?:for|with)\s+\w+\s+(?:and|with)|"
+                       r"fridge|freezer|pantry|bake|baking|cook|cooking|eat|ate|ingredients?)\b", re.I)
+
+
+def no_idioms(q):
+    """The question without figures of speech made of food words, unless it asks about food anyway."""
+    q = q or ""
+    if _FOOD_ASK.search(IDIOMS.sub(" ", q)):
+        return q
+    return IDIOMS.sub(" ", q)
+
+
 def elsewhere(q):
     """The home things a question puts somewhere else ({"printer"} for "the printer at work is jammed"), else set()."""
     q = q or ""
@@ -295,7 +313,7 @@ class Pages:
             self.sync()
         except Exception as e:  # noqa: BLE001
             log.warning("pages sync: %s", e)
-        q = self.store.fix_typos(question or "")
+        q = no_idioms(self.store.fix_typos(question or ""))
         qw = [w for w in dict.fromkeys(re.findall(r"[a-z0-9]+", q.lower())) if len(w) > 1 and w not in GENERIC]
         if not qw:
             return []

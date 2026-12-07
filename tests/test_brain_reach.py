@@ -429,5 +429,45 @@ check("'take an umbrella' / 'take me to' aren't medicine", not TAKE_MED.search("
 check("calories in the 2 eggs I had -> eggs", nutrition_clauses("calories in the 2 eggs I had") ==
       ["calories in the 2 eggs"])
 
+# --- multi-step round 3 (0.75.2) ----------------------------------------------------------------------------------
+from homemind.mind import corrected, not_our_papers, NOW_STATE_Q  # noqa: E402
+check("'the rice, no wait, the lasagna' -> the lasagna", corrected("calories in the rice, no wait, the lasagna") ==
+      "calories in the lasagna")
+check("a full corrected question replaces it all",
+      corrected("how much rice? sorry, I mean what time is dinner").rstrip("?") == "what time is dinner")
+check("'I mean it' is not a correction", corrected("I mean it") == "I mean it")
+check("'don't tell me the garage is open' asks about now", NOW_STATE_Q.search("don't tell me the garage is open again"))
+from homemind.home import OUTSIDE_Q  # noqa: E402
+check("'is it freezing outside' / 'do I need a jacket' are the weather",
+      OUTSIDE_Q.search("is it freezing outside?") and OUTSIDE_Q.search("do I need a jacket?") and
+      not OUTSIDE_Q.search("is it cold in the bedroom?"))
+from homemind.pages import no_idioms  # noqa: E402
+check("'a recipe for disaster' isn't a recipe", "recipe" not in no_idioms("a recipe for disaster, that week"))
+check("'my neighbor's furnace is noisy' isn't our papers; 'what do the HOA rules say' is",
+      not_our_papers("my neighbor's furnace is making a weird noise") and
+      not not_our_papers("my neighbor's furnace is loud, what do the HOA rules say?"))
+from homemind.pantry import ingredient_core  # noqa: E402
+check("ingredient core", ingredient_core("2 cups red lentils, rinsed") == "red lentils" and
+      ingredient_core("3 cloves garlic (minced)") == "garlic")
+
+# --- multi-step round 3: red-team regressions (0.75.2) -----------------------------------------------------------
+for q in ("where is the correction fluid", "the headache is not that bad, should I take ibuprofen?",
+          "is my car inspection, I mean, still on for the 18th?", "protein in my lasagna, i mean per serving",
+          "add eggs to the list, no wait, milk", "is the garage open, no wait, never mind"):
+    check(f"not rewritten: {q!r}", corrected(q) == q, corrected(q))
+check("'2 eggs, no wait, 3' -> 3 eggs", corrected("calories in 2 eggs, no wait, 3") == "calories in 3 eggs")
+check("'the furnace filter, I mean the dishwasher one' -> the dishwasher filter",
+      corrected("is the furnace filter overdue, I mean the dishwasher one") == "is the dishwasher filter overdue")
+check("'is the door locked? I mean the back door'", corrected("is the door locked? I mean the back door") ==
+      "is the back door locked?")
+for q in ("is it raining in Seattle?", "weather in Paris?", "can I take a rain check with Marcus?",
+          "is the dog outside?", "snowy owl facts", "the weather app crashed", "do I need a jacket for Paris?"):
+    check(f"not this home's weather: {q!r}", not OUTSIDE_Q.search(q))
+for q in ("how cold will it get tonight?", "is it going to storm?", "should I shovel the driveway?",
+          "what's the high today?", "do I need a jacket for tonight?"):
+    check(f"this home's weather: {q!r}", OUTSIDE_Q.search(q))
+for q in ("how many calories in a piece of cake?", "calories in my cup of tea", "is there bread and butter in the fridge?"):
+    check(f"food idioms kept when asking about food: {q!r}", no_idioms(q) == q)
+
 print("\nBRAIN REACH " + ("OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
 sys.exit(1 if FAILS else 0)

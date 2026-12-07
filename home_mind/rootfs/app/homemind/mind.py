@@ -389,8 +389,8 @@ def guarded_context(store, question, hits, voice=False):
         hits = hits[:privacy.BULK_MAX]
     ctx, gids = build_context(store, question, hits, lists=kind != "dump",
                               list_max=privacy.VOICE_LIST_MAX if voice else None)
-    if unknown and voice:
-        # #78: codes and passwords are never read out to a voice the house doesn't recognise
+    if unknown:
+        # #78: codes and passwords are never given to someone the house doesn't recognise, said or typed (0.75.2)
         masked = privacy.mask_all(ctx)
         if masked != ctx:
             ctx = ("AN UNKNOWN VOICE IS ASKING: secret values are hidden; say you can give codes and passwords only to "
@@ -546,8 +546,65 @@ def then_first(hits, cutoff):
 # cycle 3): "is the printer on?", "did I leave the garage open?", "what's my weight?", "what's the temperature in the
 # living room?". Anything else ("did the garage open at all today?", "what did I weigh in November?", "am I losing
 # weight?") keeps every log, as before.
+CORRECTION = re.compile(r"(?:,\s*|\s+|^)(?:sorry,?\s+|oops,?\s+)?(?:no wait|wait,? no|no,? wait|i meant|scratch that|actually,? no|"
+                        r"make that|not that one|correction:|i mean(?![,\s]+(?:still|like|it|so|that|really|seriously|"
+                        r"honestly|literally|basically|you know|come on)\b)(?!,))\b[,:\s]*", re.I)
+_NP_STOP = set("is are was were be been in on at to for of with from by and or but overdue locked unlocked open "
+               "closed off due done left still running working broken empty full set".split())
+
+
+def not_our_papers(q):
+    """"my neighbor's furnace is making a noise": someone else's thing, and no ask for a file or rules (0.75.2)."""
+    from .pages import elsewhere
+    return bool(elsewhere(q)) and not re.search(r"\b(?:files?|manuals?|documents?|docs?|pdf|rules?|policy|policies|"
+                                                r"lease|contract|warranty|hoa|says?)\b", q or "", re.I)
+
+
+def corrected(question):
+    """A question the speaker corrects mid-way, rewritten only when the intent is clear (0.75.2):
+    "calories in the rice, no wait, the lasagna" -> "calories in the lasagna"; "is the door locked? I mean the back
+    door" -> "is the back door locked?"; "is the furnace filter overdue, I mean the dishwasher one" -> "is the
+    dishwasher filter overdue"; "calories in 2 eggs, no wait, 3" -> "calories in 3 eggs"; a full new question replaces
+    the part before it. Anything else ("add eggs, no wait, milk", "never mind") is left as it was."""
+    q = question or ""
+    ms = list(CORRECTION.finditer(q))
+    if not ms:
+        return q
+    m = ms[-1]
+    head, tail = q[:m.start()].strip(" ,"), q[m.end():].strip(" ,?.!")
+    end = "?" if q.rstrip().endswith("?") or head.endswith("?") else ""
+    head = head.rstrip("?.! ")
+    if not head or not tail or re.fullmatch(r"(?:never ?mind|forget it|nothing|sorry)", tail, re.I):
+        return q
+    if re.match(r"(?:what|how|when|where|who|which|why|is|are|do|does|did|can|could|should|will|turn|set|tell)\b",
+                tail, re.I):
+        from .knowledge import clauses as _cl
+        parts = _cl(head)
+        return (", ".join(parts[:-1]) + ", " if len(parts) > 1 else "") + tail + end
+    if re.fullmatch(r"\d+(?:\.\d+)?", tail):
+        nums = list(re.finditer(r"\b\d+(?:\.\d+)?\b", head))
+        return head[:nums[-1].start()] + tail + head[nums[-1].end():] + end if nums else q
+    dets = list(re.finditer(r"\b(?:the|a|an|my|our|that|this)\b", head, re.I))
+    tm = re.match(r"(?:the|a|an|my|our|that|this)\s+(.+)$", tail, re.I)
+    if not dets or not tm:
+        return q
+    d = dets[-1]
+    rest = head[d.end():].split()
+    n = 0
+    while n < len(rest) and rest[n].lower().strip(",?") not in _NP_STOP:
+        n += 1
+    phrase, after = rest[:n], rest[n:]
+    new = tm.group(1).split()
+    if new and new[-1].lower() == "one" and len(phrase) >= 2:       # "the dishwasher one": keep "filter"
+        new = new[:-1] + phrase[len(new) - 1:] if len(new) - 1 < len(phrase) else new[:-1] + phrase[-1:]
+    if not phrase:
+        return q
+    return (head[:d.end()] + " " + " ".join(new + after)).strip() + end
+
+
 NOW_STATE_Q = re.compile(
     r"^\s*(?:(?:hey|ok|okay|so|and)[,\s]+)?(?:is|are|isn'?t|aren'?t)\b"
+    r"|^\s*(?:please\s+)?(?:don'?t|do not) tell me (?:that )?(?:the|my|our|i|we)\b"
     r"|^\s*(?:did|have) (?:i|we|you|someone|anyone) (?:leave|left|close|closed|lock|locked|shut|turn|turned|switch|"
     r"switched|forget|forgot)\b"
     r"|^\s*what(?:'s| is| are)\s+(?:the|my|our)\s+(?:\w+\s+){0,3}?(?:weight|temp|temperature|humidity|state|status|"
@@ -555,7 +612,7 @@ NOW_STATE_Q = re.compile(
     r"|^\s*how (?:hot|cold|warm|cool|humid|dry|bright|full|charged|high|low) (?:is|are)\b"
     r"|\b(?:right now|currently|at the moment)\b", re.I)
 _PAST_IN_NOW = re.compile(r"\b(?:yesterday|ago|last (?:night|week|month|time)|overnight|earlier|today|ever|at all|"
-                          r"since|history|how (?:often|long|many times)|when did|trend|changed?)\b", re.I)
+                          r"since|history|how (?:often|long|many times)|when did|trend|changed?|was|were|all (?:night|day))\b", re.I)
 
 
 def wants_now(question, dated=False):
@@ -580,6 +637,16 @@ def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=Fa
         alias = lambda h: bool((h.get("meta") or {}).get("alias"))
         hits = [h for h in hits if not alias(h)] + [h for h in hits if alias(h)]
     hits = entity_hop(store, question, hits, shelf=shelf, kind=kind)
+    from .home import OUTSIDE_Q, _NOT_OUTSIDE
+    if _NOT_OUTSIDE.search(question or ""):
+        # "weather in Paris?", "the weather app crashed": this home's forecast would be passed off as the answer
+        hits = [h for h in hits if not ((h.get("shelf") or "").startswith("home")
+                                        and re.match(r"(?:forecast|weather)\b", h.get("title") or "", re.I))]
+    if not shelf and OUTSIDE_Q.search(question or "") and not any(
+            re.match(r"(?:forecast|weather)\b", h.get("title") or "", re.I) for h in hits):
+        have = {h["id"] for h in hits}
+        hits = hits + [dict(h, hop=True) for h in store.recall("forecast weather", limit=4, touch=False)
+                       if (h.get("shelf") or "").startswith("home") and h["id"] not in have and re.match(r"(?:forecast|weather)\b", h.get("title") or "", re.I)]
     from .pages import elsewhere, _away_title
     away = elsewhere(question)
     if away:      # only that thing: "my coworker's thermostat, and is our garage closed?" keeps the garage
@@ -733,6 +800,7 @@ def lookup(store, question, k=8, shelf=None, kind=None, include_old=False, touch
     for a plain question, the always-shown profile and the worked-out lines as the first two items (id 0), so a model
     that only reads search results still gets "the drill is in the red toolbox, in the shed"."""
     from . import privacy
+    question = corrected(question)
     hits = find(store, question, k, shelf, touch, kind, include_old)
     kind_bulk = privacy.bulk(question) if extras else None
     if kind_bulk == "dump":
@@ -763,7 +831,7 @@ def lookup(store, question, k=8, shelf=None, kind=None, include_old=False, touch
         if rl:
             extra.append({"id": 0, "title": "From the Body and House pages", "body": rl, "shelf": "pages",
                           "kind": "note", "created": now, "updated": now, "score": 99.3})
-    if docs is not None and not kind_bulk and VIEWER.get() != "":     # a guest link gets no Files
+    if docs is not None and not kind_bulk and VIEWER.get() != "" and not not_our_papers(store.fix_typos(question)):
         # the Files: Claude and Jeeves see the manual's page too, not only the notes (0.75.0)
         try:
             for h in docs.find(question):
@@ -1333,13 +1401,15 @@ class Mind:
         return out, extra
 
     async def context_for(self, store, question, k=8, shelf=None, model=None, expand=False, voice=False):
+        question = corrected(question)
         hits, _ = await self.search(store, question, k, shelf, model, expand)
         hits = log_first(store, question, hits)      # by date again: meaning and rerank sort by words
         procs = [p for p in store.recall(question, kind="procedure", limit=2, touch=False) if p["score"] > 0.5]
         ctx, _, hits = guarded_context(store, question, hits, voice)
         # the question with its typos repaired, for every source's gate, not only the notes ("how many calorie in
         # the lazagna in my freezer"); names keep their own repair (0.75.2)
-        fq = store.fix_typos(question or "") if store is self.store else question
+        from .pages import no_idioms as _noid
+        fq = _noid(store.fix_typos(question or "") if store is self.store else question)
         home = getattr(self, "home", None)
         if home and store is self.store and home.catalog:
             live = home.now_lines(question)
@@ -1380,6 +1450,25 @@ class Mind:
                     if rl:
                         pl = (pl or pt.lines()) + "\nRECIPES USING WHAT GOES SOONEST:\n" + "\n".join(rl)
                 pg0 = getattr(self, "pages", None)
+                if pg0 is not None and pg0.recipes is not None and _nq(fq) and \
+                        re.search(r"\b(?:recipes?|per serving|a serving|each serving)\b", fq or "", re.I):
+                    # "fiber in the soup recipe per serving": USDA for its ingredients; the recipe line has the
+                    # amounts and servings to add up and divide (0.75.2)
+                    from .pantry import ingredient_core, _head
+                    for typ, ref, rname in pg0.search(fq, 3):
+                        # the recipe the question names: every word of its name ("red lentil soup": "lentil soup"
+                        # or "the soup"), not any shared word ("my homemade chicken soup") (0.75.2)
+                        nw = set(words(rname)) - {"red", "green", "easy", "quick", "classic", "simple", "my", "best"}
+                        qw_ = set(words(fq))
+                        if typ == "recipe" and nw and (nw <= qw_ or (len(nw & qw_) == 1 and
+                                                                     re.search(rf"\b(?:the|my|this|that) {next(iter(nw & qw_))}\b",
+                                                                               fq, re.I))):
+                            for ing in (pg0.recipes.get(int(ref)).get("ingredients") or [])[:6]:
+                                core = ingredient_core(ing)
+                                for nm in dict.fromkeys([core, _head(core)]):
+                                    if nm and ("+", nm) not in food_extra:
+                                        food_extra.append(("+", nm))
+                            break
                 if pg0 is not None and HAVE_Q.search(fq or ""):
                     for typ, ref, _ in pg0.search(fq, 3):
                         if typ == "recipe" and pg0.recipes is not None:
@@ -1410,7 +1499,7 @@ class Mind:
                 glinks = gres.get("links") or []
                 gtxt = gres.get("context") or ""
                 if glinks and gtxt:
-                    if viewer == "" and voice:
+                    if viewer == "":            # anyone unrecognised, typed or said (0.75.2)
                         gtxt = _priv.mask_all(gtxt)
                     holder = GRAPH_LINKS.get()
                     if holder is not None:
@@ -1439,11 +1528,27 @@ class Mind:
         dc = getattr(self, "docs", None)
         if dc and store is self.store and not _bulk_q:
             try:                             # #50: manuals and other documents, after the notes (a thread: the
-                dl = await asyncio.to_thread(dc.lines, question)        # meaning search runs a model, 0.75.0)
+                if not_our_papers(fq):
+                    dl = ""      # "my neighbor's furnace is making a noise": not this home's papers (0.75.2)
+                else:
+                    dl = await asyncio.to_thread(dc.lines, question)    # meaning search runs a model, 0.75.0)
+                    # "what upkeep is overdue and is its manual in my files?": the Files for the item the upkeep
+                    # list names, soonest due first (0.75.2)
+                    pgx = getattr(self, "pages", None)
+                    if pgx is not None and pgx.maintenance is not None and re.search(
+                            r"\b(?:manuals?|files?|instructions?|guide|docs?|documents?)\b", fq or "", re.I) and \
+                            re.search(r"\b(?:upkeep|maintenance|chores?|overdue|its manual)\b", fq or "", re.I):
+                        due = sorted((x for x in pgx.maintenance.list()["items"]),
+                                     key=lambda x: x["days_left"] if x["days_left"] is not None else 9e9)[:2]
+                        for x in due:
+                            more = await asyncio.to_thread(dc.lines, f"{x['name']} manual")
+                            for ln in (more or "").splitlines():
+                                if ln.strip() and ln not in (dl or ""):
+                                    dl = (dl + "\n" if dl else "") + ln
             except Exception as e:  # noqa: BLE001
                 log.warning("documents: %s", e)
                 dl = ""
-            if dl and _unknown and voice:
+            if dl and _unknown:
                 dl = _pv.mask_all(dl)            # #78's rule for notes: no codes read out to an unknown voice
             if dl:
                 ctx = (ctx + "\n\n" if ctx else "") + flag_instructions(dl)
@@ -2210,6 +2315,7 @@ class Mind:
             logged = await self._log_said(said, model, voice, deadline, conversation_id)
             if logged:
                 return logged
+            said = corrected(said)       # "where's the drill, no wait, the hammer": the shortcuts see the hammer
             la = getattr(self, "learned_answers", None)
             if la is not None:
                 from .speakers import VIEWER

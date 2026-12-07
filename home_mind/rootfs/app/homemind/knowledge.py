@@ -1004,7 +1004,7 @@ _HOUSE_UNITS = {"cup", "cups", "tbsp", "tablespoon", "tablespoons", "tsp", "teas
                 "bar", "bars", "breast", "breasts", "fillet", "fillets", "stick", "sticks", "scoop", "scoops"}
 _FOOD_SKIP = STOP | set(
     "calories calorie kcal kcals protein proteins carb carbs carbohydrate carbohydrates fat fats fiber fibre sugar sugars "
-    "sodium salt macros macro nutrition nutritional facts info information value values content count label "
+    "recipe recipes serving servings homemade sodium salt macros macro nutrition nutritional facts info information value values content count label "
     "much many grams gram have has had contain contains got more less most least which whats what's than vs versus "
     "compare compared healthier high higher low lower rich lot lots does do there per serving servings "
     "size typical average roughly about approximately usually normally get give me tell need would will should i we you "
@@ -1653,7 +1653,10 @@ class Knowledge:
             return []
         # a second hop: what the pantry says "the lasagna in my freezer" is (Stouffer's Meat Lovers Lasagna), given
         # by the brain; it replaces the bare word it names, keeping the amount asked (0.75.2)
+        add = []
         for name in extra or ():
+            also = isinstance(name, tuple)      # ("+", food): a recipe's ingredient, added after, never replacing
+            name = name[1] if also else name
             low = re.sub(r"[^a-z0-9 ]+", " ", re.sub(r"(?<=[a-z])'s\b", "", name.lower())).strip()
             try:
                 found = [n for n in self.food(low, limit=2)
@@ -1662,14 +1665,20 @@ class Knowledge:
                 found = []
             if not found:
                 continue                   # the pantry's name isn't in USDA: keep the question's own food
+            if also:
+                if low not in {x[0] for x in spans + add} and not any(low.startswith(x[0]) or x[0].startswith(low)
+                                                                     for x in add):
+                    add.append((low, None, None, None))
+                continue
             hit = [sp for sp in spans if any(w in low for w in sp[0].split() if len(w) > 2)]
             amt, unit = (hit[0][1], hit[0][2]) if hit else (None, None)
             spans = [sp for sp in spans if sp not in hit]
             spans.insert(0, (low, amt, unit, None))
+        per_food = limit if len(spans) == 1 and not add else 1
+        spans = spans + add[:4]
         if not spans:
             return []
         out = []
-        per_food = limit if len(spans) == 1 else 1
         for name, amt, unit, whole in spans:
             try:
                 hits = self.food(name, limit=4)
@@ -1678,6 +1687,14 @@ class Knowledge:
                 continue
             words = [w for w in re.findall(r"[a-z0-9]+", name) if len(w) > 1]
             hits = [n for n in hits if _covers(n, words)]       # no other food passed off as this one
+            # the food itself before a dish named after it: "lentils" -> Lentils before Lentil soup (0.75.2)
+            stems = [w.rstrip("s") for w in words if not w.isdigit()]
+            def _shape(n):
+                first = n["name"].split(",")[0].lower()
+                return 0 if len(first.split()) <= len(stems) and all(
+                    re.search(rf"\b{re.escape(w)}(?:s|es)?\b", first) for w in stems) else 1
+            hits.sort(key=lambda n: (bool(n.get("brand")) or n.get("source") == "label",
+                                     _shape(n)))
             if not hits:
                 out.append(f"- {whole or name}: no USDA entry found")
                 continue

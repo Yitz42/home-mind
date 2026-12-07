@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.75.2
+Multi-step and tricky questions, three rounds of new test questions, each round attacked by a reviewer and fixed
+(`tests/brain_bench.py`: 109 new questions, 89 at the start, 109 at the end; the earlier 196 unchanged).
+
+- **Questions with several parts:** each part gets its own sources. "Calories in a cup of lentil soup and what did I eat
+  today?" keeps USDA for the soup; "I'm foggy today, did I eat late last night?" gets the fog suspects and last night's
+  meal; follow-ups like "what about a cup of rice?" keep their food.
+- **One step along a link:** "what is Dana's son allergic to?" finds "Eli is Dana's son", then Eli's allergy.
+- **Second hops:** the lasagna in your freezer is looked up in USDA by its product name; "protein in the chicken I had
+  for lunch" looks up the chicken; "fiber in the soup recipe per serving" looks up the recipe's ingredients; "do I have
+  everything for the frittata?" checks the recipe against the pantry; "what upkeep is overdue and is its manual in my
+  files?" searches Files for that item.
+- **Outside:** "is it freezing outside?", "do I need a jacket?" and "should I shovel?" bring in the forecast; "weather
+  in Paris?" and "a rain check" don't.
+- **Speech and typing:** split words are joined ("ibu profen"), shortcuts read ("hav", "enuf", "tmrw"), corrections
+  followed only when clear ("the rice, no wait, the lasagna", "is the door locked? I mean the back door"; "add eggs, no
+  wait, milk" is left alone), slang and Spanish food words understood ("java", "huevos").
+- **Not mixed up:** "the printer at work" or "my coworker's thermostat" isn't your home's; "my apple watch is missing"
+  isn't the pantry; "a recipe for disaster" isn't a recipe; "take an umbrella" isn't a medicine; "my car insurance
+  expires" isn't food.
+- **Privacy:** codes are hidden from anyone the house doesn't recognise, typed as well as spoken (notes, Files, linked
+  facts, and a guest link's search, even asked by name); workouts are
+  personal; "I can only share health records with someone I recognise" is said only for a real match; instructions
+  hidden in notes are flagged for Claude and Jeeves too.
+
 ## 0.75.1
 From testing every offline database live on 0.75.0:
 - **Gas station:** "walk or drive?" said walk and bring a gas can. ConceptNet words it "filling up car with gas", and

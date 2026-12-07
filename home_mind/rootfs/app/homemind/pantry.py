@@ -2436,6 +2436,15 @@ def pantry_words(pantry):
         return []
 
 
+def ingredient_core(ing):
+    """"2 cups red lentils, rinsed" -> "red lentils": the food, without amount, unit or prep."""
+    text = ing if isinstance(ing, str) else " ".join(str(ing.get(f) or "") for f in ("name",))
+    core = re.sub(r"^[\d\s/.½¼¾-]*(?:(?:cups?|tbsp|tsp|tablespoons?|teaspoons?|oz|ounces?|lbs?|pounds?|g|grams?|"
+                  r"cans?|cloves?|pinch|dash|bags?|large|medium|small|whole)\s+)*(?:of\s+)?", "", text.lower()).strip()
+    core = re.split(r"[,(]", core)[0].strip()
+    return " ".join(w for w in core.split() if w not in PREP_WORDS)
+
+
 def recipe_vs_pantry(recipe, pantry):
     """'- <recipe> against the pantry: have ...; not in the pantry: ...' for "do I have everything for the soup?"."""
     try:
