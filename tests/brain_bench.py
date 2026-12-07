@@ -110,6 +110,7 @@ try:
     A.docs.scan()
 except Exception as e:  # noqa: BLE001
     print("docs scan:", e)
+A.docs.index_meaning(limit=100)      # the off-topic background passages first (0.75.1)
 A.docs.index_meaning(limit=100)
 # The fake puts unrelated text near 0 and a shared concept at 0.5-0.95, so 0.5 plays the role the real e5's 0.80 does
 # (unrelated e5 text sits around 0.70-0.77). Same choice as tests/test_brain_reach.py.
@@ -274,7 +275,9 @@ try:
     exec(_w, _wns)
     E = _wns["edge"]
     _wns["CN"].extend([       # held-out (_h) errand places, shaped like ConceptNet's own edges
-        E("UsedFor", "/c/en/gas_station", "/c/en/fuel_car", 2.0), E("CapableOf", "/c/en/gas_station", "/c/en/sell_gas"),
+        # as ConceptNet 5.7 words it (live test: no "fuel car" edge; the vehicle sits inside a longer phrase)
+        E("UsedFor", "/c/en/gas_station", "/c/en/filling_up_car_with_gas", 2.0),
+        E("UsedFor", "/c/en/gas_station", "/c/en/getting_gas", 2.0), E("CapableOf", "/c/en/gas_station", "/c/en/sell_gas"),
         E("AtLocation", "/c/en/gasoline", "/c/en/gas_station", 2.0),
         E("UsedFor", "/c/en/vet", "/c/en/treat_sick_animals", 2.0), E("CapableOf", "/c/en/vet", "/c/en/examine_dog"),
         E("AtLocation", "/c/en/dog", "/c/en/vet"),

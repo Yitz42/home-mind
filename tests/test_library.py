@@ -66,7 +66,9 @@ def make_osm(path):
             ("pharmacy", "Far Pharmacy", (-77.5000, 39.6000)),
             ("supermarket", "Giant", (-76.7330, 39.2650)),
             ("cafe", "Starbucks", (-76.6100, 39.2900)),                # Baltimore-ish
-            ("park", "Patapsco Valley State Park", (-76.7800, 39.2500))]
+            ("park", "Patapsco Valley State Park", (-76.7800, 39.2500)),
+            ("university", "University of Maryland, Baltimore County", (-76.7110, 39.2550)),
+            ("cafe", "True Grit Coffee", (-76.7120, 39.2560))]                 # on the UMBC campus
     pois_a = [("doityourself", "The Home Depot", (-76.7500, 39.2900, -76.7480, 39.2920))]
     pofw = [("jewish_orthodox", "Shomrei Emunah", (-76.7050, 39.3600))]
     traffic = [("fuel", "Shell", (-76.7300, 39.2730)), ("crossing", "", (-76.7310, 39.2725))]
@@ -302,7 +304,7 @@ def main():
     z = os.path.join(tmp, "md.shp.zip")
     make_osm(z)
     rep = L.compile_osm(z, os.path.join(tmp, "local.db"))
-    check("osm: every POI read, the traffic layer only for fuel", rep.get("pois") == 10 and
+    check("osm: every POI read, the traffic layer only for fuel", rep.get("pois") == 12 and
           rep.get("gis_osm_traffic_free_1") == 1, rep)
     loc = L.Local(os.path.join(tmp, "local.db"))
     lines = loc.lines("Where's the nearest pharmacy?", HOME)
@@ -323,6 +325,13 @@ def main():
     lines = loc.lines("How far is Patapsco Valley State Park?", HOME)
     check("a place by name: its kind and distance", lines and lines[0].startswith("- Patapsco Valley State Park "
                                                                                   "[OpenStreetMap]: a park"), lines)
+    lines = loc.lines("What coffee shops are near UMBC?", HOME)       # 0.75.1: "near <a named place>", by initials
+    check("coffee near UMBC: distances from the campus, the campus cafe first", lines and
+          "from University of Maryland, Baltimore County" in lines[0] and lines[0].index("True Grit") < 120, lines)
+    check("near a place by its full name too", "from University of Maryland" in
+          (loc.lines("any cafes near University of Maryland Baltimore County?", HOME) or [""])[0])
+    check("near + a kind of place is a places question", L.local_wanted("pharmacies around Catonsville")
+          and not L.local_wanted("we sat near the window at dinner"))
     check("where is my phone: not a place", loc.lines("Where is my phone?", HOME) == [])
     check("no home and no town: nothing", loc.lines("Where's the nearest pharmacy?", None) == [])
     check("not a place question: nothing", loc.lines("How do I make pancakes?", HOME) == [])

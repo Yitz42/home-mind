@@ -28,6 +28,7 @@ CREATE TRIGGER IF NOT EXISTS doc_ad AFTER DELETE ON doc_sections BEGIN
   INSERT INTO doc_fts(doc_fts, rowid, heading, text) VALUES('delete', old.id, old.heading, old.text);
 END;
 CREATE TABLE IF NOT EXISTS doc_vec (section INTEGER PRIMARY KEY, vec BLOB);
+CREATE TABLE IF NOT EXISTS doc_bg (idx INTEGER PRIMARY KEY, vec BLOB);
 CREATE TRIGGER IF NOT EXISTS doc_vec_ad AFTER DELETE ON doc_sections BEGIN
   DELETE FROM doc_vec WHERE section = old.id;
 END;
@@ -37,6 +38,46 @@ END;
 # words: "my internet box is acting up, how do I restart it from scratch?" finds the router manual's reset steps.
 SENSE_MIN = 0.80          # e5 cosine: unrelated text sits around 0.70-0.77
 SENSE_NEAR = 0.025        # and within this of the best section
+# e5's cosines bunch up (0.7-0.9) and a vague question scores high against everything, so an absolute floor let
+# "what house upkeep is coming up?" find pages of a personal letter (live test, 0.75.1). A section now has to beat
+# the question's similarity to these off-topic passages by SENSE_MARGIN, and, with enough sections, stand out from
+# the rest of the Files (z-score). The passages are embedded once in the background, before any section.
+SENSE_MARGIN = 0.03
+SENSE_Z = 3.0
+BACKGROUND = [
+    "The recipe calls for two cups of flour, a pinch of salt and butter, baked for twenty minutes.",
+    "The team scored in the final minute to win the championship game in overtime.",
+    "Quarterly tax payments are due in April, June, September and January for self-employed people.",
+    "The Roman Empire expanded across the Mediterranean before its western half fell in the fifth century.",
+    "Change the oil every five thousand miles and rotate the tires at the same time.",
+    "The hotel has a pool, free breakfast and a shuttle to the airport every half hour.",
+    "Photosynthesis turns sunlight, water and carbon dioxide into sugar and oxygen.",
+    "The meeting was moved to Thursday afternoon because the manager is traveling.",
+    "Water the tomato plants in the morning and add mulch to keep the soil moist.",
+    "The novel follows a young detective solving a murder in a small coastal town.",
+    "Press and hold the power button for ten seconds to restart the device.",
+    "The lease requires sixty days of notice before moving out and a security deposit.",
+    "A balanced diet includes vegetables, whole grains, lean protein and fruit.",
+    "The concert tickets go on sale Friday at ten in the morning online.",
+    "Use a level and a stud finder before mounting the shelf on the wall.",
+    "The flight was delayed by two hours because of a storm over Chicago.",
+    "Dogs need daily walks, regular vet visits and their vaccines kept up to date.",
+    "The warranty covers parts and labor for one year from the date of purchase.",
+    "Students must submit the final project and presentation by the end of the semester.",
+    "The museum is open Tuesday through Sunday and closed on public holidays.",
+    "Our family dinner on Sunday will have grandparents, cousins and a big roast.",
+    "The bank charges a fee for wire transfers and overdrafts on checking accounts.",
+    "Stretch for ten minutes before running to avoid pulling a muscle.",
+    "The software update fixes bugs, improves battery life and adds new emoji.",
+    "Recycling goes out on Tuesdays and the trash is collected on Fridays.",
+    "The insurance claim needs photos of the damage and the police report number.",
+    "Plant bulbs in the fall about six inches deep for flowers in the spring.",
+    "The doctor said to rest, drink fluids and come back if the fever lasts.",
+    "We wrote this letter to explain our decision and answer questions from family and friends.",
+    "Clean the filter monthly and replace it once a year for best performance.",
+    "The election results will be announced after all the ballots are counted.",
+    "Set the oven to 350 degrees and grease the pan before pouring the batter.",
+]
 SENSE_CHARS = 1200
 EXTS = (".pdf", ".txt", ".md", ".markdown", ".html", ".htm",
         ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".csv", ".tsv", ".json", ".rtf", ".eml")   # 0.56: office files too
@@ -239,6 +280,7 @@ class Docs:
         self.encoder = None            # a callable giving the e5 encoder (wikisense) or None; set by main
         self._mat = None               # (generation, section ids, matrix) of the vectors
         self._gen = 0                  # bumped by every change to sections or vectors: ids are reused after a delete
+        self._bg, self.last_sense = None, None
         with store.lock:
             store.db.executescript(SCHEMA)
             store.db.commit()
@@ -249,12 +291,36 @@ class Docs:
         except Exception:  # noqa: BLE001
             return None
 
+    def _background(self, enc=None, build=False):
+        """The off-topic passages' vectors (matrix), from the table; built once when build=True."""
+        import numpy as np
+        if self._bg is not None:
+            return self._bg
+        rows = self.store.db.execute("SELECT idx, vec FROM doc_bg ORDER BY idx").fetchall()
+        if len(rows) == len(BACKGROUND):
+            self._bg = np.stack([np.frombuffer(r[1], dtype=np.float16).astype(np.float32) for r in rows])
+            return self._bg
+        if not build or enc is None:
+            return None
+        vecs = [np.asarray(enc.embed("passage: " + t), dtype=np.float16) for t in BACKGROUND]
+        with self.store.lock:
+            self.store.db.execute("DELETE FROM doc_bg")
+            self.store.db.executemany("INSERT INTO doc_bg(idx, vec) VALUES(?,?)",
+                                      [(i, v.tobytes()) for i, v in enumerate(vecs)])
+            self.store.db.commit()
+        self._bg = np.stack([v.astype(np.float32) for v in vecs])
+        return self._bg
+
     def index_meaning(self, limit=24):
-        """Embed up to limit sections that have no vector yet; returns how many. Nothing without the encoder."""
+        """Embed up to limit sections that have no vector yet; returns how many. Nothing without the encoder.
+        The off-topic background passages come first, once."""
         enc = self._enc()
         if enc is None:
             return 0
         import numpy as np
+        if self._background() is None:
+            self._background(enc, build=True)
+            return 0
         rows = self.store.db.execute(
             "SELECT s.id, s.heading, s.text, d.name FROM doc_sections s JOIN docs d ON d.id = s.doc "
             "LEFT JOIN doc_vec v ON v.section = s.id WHERE v.section IS NULL ORDER BY s.id LIMIT ?",
@@ -311,12 +377,22 @@ class Docs:
             q = np.asarray(enc.embed("query: " + question), dtype=np.float32)
         except Exception:  # noqa: BLE001
             return []
+        bg = self._background()
+        if bg is None:
+            return []                    # not calibrated yet: no meaning hits rather than loose ones
         sims = m @ q
+        floor = float(np.mean(np.sort(bg @ q)[-3:])) + SENSE_MARGIN
         order = np.argsort(-sims)[: k * 2]
         best = float(sims[order[0]])
-        if best < SENSE_MIN:
+        self.last_sense = {"best": round(best, 3), "floor": round(floor, 3)}     # for tuning on the device
+        if best < max(SENSE_MIN, floor):
             return []
-        keep = [(ids[i], float(sims[i])) for i in order if sims[i] >= best - SENSE_NEAR][:k]
+        if len(sims) >= 50 and float(np.std(sims)) > 0:
+            z = (sims - float(np.mean(sims))) / float(np.std(sims))
+        else:
+            z = None
+        keep = [(ids[i], float(sims[i])) for i in order
+                if sims[i] >= max(best - SENSE_NEAR, floor, SENSE_MIN) and (z is None or z[i] >= SENSE_Z)][:k]
         out = []
         for sid, sim in keep:
             r = self.store.db.execute("SELECT s.id, s.page, s.heading, s.text, d.name FROM doc_sections s "

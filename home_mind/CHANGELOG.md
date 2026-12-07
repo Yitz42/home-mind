@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.75.1
+From testing every offline database live on 0.75.0:
+- **Gas station:** "walk or drive?" said walk and bring a gas can. ConceptNet words it "filling up car with gas", and
+  the rule took the phrase's last word; now a vehicle anywhere in the phrase is what has to go, and what a place sells
+  ("sell gas", "getting gas") is never something to bring. The car drives there.
+- **Files by meaning, calibrated:** "what house upkeep is coming up?" brought back pages of a personal letter. Each
+  question is now also compared with a fixed set of off-topic passages, and a section has to beat them by a margin
+  (and stand out from the rest of your Files once there are many), so a vague question finds nothing rather than
+  something loose. The passages are embedded once in the background.
+- **"Coffee shops near UMBC":** places near a named place now work (before: only "near me", "nearest", "where is"),
+  measured from that place, found by name or, for an all-capitals name, by its initials.
+
 ## 0.75.0
 What the brain can reach, rebuilt over five review cycles and scored on a 196-question test set
 (`tests/brain_bench.py`): 99 of 126 at the start, 195 of 196 at the end.

@@ -260,8 +260,26 @@ LOCAL_CUE = re.compile(r"\b(?:nearest|closest|near (?:me|here|home|us|my|the hou
                        re.I)
 
 
+NEAR_PLACE = re.compile(r"\b(?:near|around|close to|next to|by|walking distance (?:of|from)) (?:the )?"
+                        r"((?:[A-Z][\w'’&.-]*)(?:\s+(?:of\s+)?[A-Z][\w'’&.-]*){0,5})")
+
+
 def local_wanted(question):
-    return bool(LOCAL_CUE.search(question or ""))
+    """"nearest pharmacy", "is there a gas station near me", and (0.75.1) a kind of place near a named one: "what
+    coffee shops are near UMBC?" didn't match before (only "near me/home/here")."""
+    q = question or ""
+    if LOCAL_CUE.search(q):
+        return True
+    if re.search(r"\b(?:near|around|close to|next to|walking distance)\b", q, re.I):
+        t = " " + norm(q) + " "
+        return any(f" {w} " in t or f" {w}s " in t or f" {w}es " in t or
+                   (w.endswith("y") and f" {w[:-1]}ies " in t) for w in KIND_WORDS)
+    return False
+
+
+def initials(name):
+    """"University of Maryland, Baltimore County" -> "umbc"."""
+    return "".join(w[0] for w in re.findall(r"[a-z0-9]+", norm(name)) if w not in ("of", "the", "and", "at", "for"))
 
 
 class Local:
@@ -329,6 +347,28 @@ class Local:
             return []
         return sorted(((haversine(at, (r[2], r[3])), r) for r in rows), key=lambda x: x[0])[:n]
 
+    def anchor(self, question, at):
+        """(name, fclass, lat, lon) of the named place a question asks near ("near UMBC", "around Patapsco Valley
+        State Park"), from these places by name or, for an all-capitals name, by initials; None otherwise."""
+        m = NEAR_PLACE.search(question or "")
+        if not m:
+            return None
+        name = m.group(1).strip(" .?!,")
+        hits = [r for d, r in self.by_name(" " + name, at, n=5) if r[0]]
+        if hits:
+            return hits[0]
+        if re.fullmatch(r"[A-Z]{2,6}", name):
+            ac = name.lower()
+            rows = self.db.execute("SELECT name, fclass, lat, lon FROM pois WHERE name LIKE ? LIMIT 5000",
+                                   (ac[0] + "%",)).fetchall()
+            found = [r for r in rows if r[0] and initials(r[0]) == ac]
+            if found:
+                # the biggest-looking one: a university over a shop that happens to share the initials
+                found.sort(key=lambda r: (r[1] not in ("university", "college", "hospital", "park", "stadium",
+                                                       "school", "mall", "airport"), haversine(at, (r[2], r[3]))))
+                return found[0]
+        return None
+
     def lines(self, question, home=None, town=None):
         """town: (name, lat, lon) when the question names one; else distances are from home."""
         if not local_wanted(question):
@@ -336,6 +376,9 @@ class Local:
         at, frm = (town[1:], f"from {town[0]}") if town else (home, "from home") if home else (None, "")
         if not at:
             return []
+        anchor = self.anchor(question, at)
+        if anchor:                          # "near UMBC": distances from that place, not from home
+            at, frm = (anchor[2], anchor[3]), f"from {anchor[0]}"
         named = re.search(r"\s[A-Z][a-z]", question.strip()) and not re.search(r"\b(?:my|our|mine)\b", question, re.I)
         if named:                           # "how far is Patapsco Valley State Park?": the place itself, by name
             hits = [(d, r) for d, r in self.by_name(question, at) if r[0] and norm(r[0]) in norm(question)]
