@@ -247,6 +247,31 @@ def _midnight(d):
     return datetime(d.year, d.month, d.day).timestamp()
 
 
+
+# words people use about an exercise, and race names for a run's distance (0.75.0, cycle 4): "how fast was my last 5k?"
+# finds a 3.1 mile run, "how much did I pick up off the floor?" a deadlift
+EXERCISE_WORDS = {
+    "deadlift": "pick up off floor pull lift lifted lifting deadlifts", "squat": "squats legs lift lifted lifting",
+    "bench": "press chest lift lifted lifting", "press": "overhead shoulder lift lifted lifting",
+    "run": "ran running jog jogged jogging pace fast speed race", "walk": "walked walking steps",
+    "bike": "biked biking cycling cycled rode ride", "swim": "swam swimming laps", "row": "rowed rowing erg",
+    "pullup": "pull ups chin ups", "pushup": "push ups",
+}
+RACES = ((3.0, 3.25, "5k"), (6.1, 6.35, "10k"), (13.0, 13.3, "half marathon"), (26.1, 26.5, "marathon"))
+
+
+def exercise_keys(entries):
+    out = []
+    for e in entries:
+        ex = (e.get("exercise") or "").lower()
+        for k, v in EXERCISE_WORDS.items():
+            if ex.startswith(k):
+                out += v.split()
+        mi = e.get("miles")
+        if mi and ex in ("run", "walk"):
+            out += [name for lo, hi, name in RACES if lo <= mi <= hi][:1]
+    return [w for w in dict.fromkeys(" ".join(out).split())]
+
 class Fitness:
     def __init__(self, store, patterns=None, pantry=None):
         self.store, self.patterns, self.pantry = store, patterns, pantry
@@ -433,6 +458,12 @@ class Fitness:
                                 title=f"Workout: {words}"[:100], kind="note", shelf="body/workouts",
                                 tags=["workout"] + sorted({e["exercise"].split()[0] for e in entries})[:5],
                                 source=source, meta=m_out, at=now)
+        try:      # the words people use about a workout that its note doesn't have ("5k", "off the floor")
+            ks = exercise_keys(entries)
+            if ks and isinstance(r, dict) and r.get("id"):
+                self.store.add_keys(r["id"], ks, by="workout")
+        except Exception:  # noqa: BLE001  - keys only help search; the workout is logged either way
+            pass
         notes = []
         for e in entries:
             p = prev.get(e["exercise"])

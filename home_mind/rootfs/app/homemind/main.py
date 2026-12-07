@@ -469,6 +469,29 @@ class App:
             log.warning("personal body notes: %s", e)
         self.mind.meds = self.meds = MedsHabits(self.mind.store)
         self.mind.maintenance = self.maintenance = Maintenance(self.mind.store)
+        from .pages import Pages                 # the pages, findable like notes (0.75.0)
+        self.mind.pages = self.pages = Pages(self.mind.store)
+        self.pages.recipes, self.pages.meds, self.pages.maintenance = self.recipes, self.meds, self.maintenance
+        self.pages.tracking, self.pages.known_issues, self.pages.symptoms = \
+            self.tracking, self.known_issues, self.symptoms
+        try:
+            self.pages.sync(force=True)
+        except Exception as e:  # noqa: BLE001
+            log.warning("pages sync: %s", e)
+        try:      # once: workouts logged before 0.75.0 get their search words ("5k", "off the floor")
+            st = self.mind.store
+            if not st.kv_get("workout_keys_v1"):
+                from .fitness import exercise_keys
+                for r in st.db.execute("SELECT id, meta FROM items WHERE shelf='body/workouts'").fetchall():
+                    try:
+                        ks = exercise_keys((json.loads(r["meta"] or "{}") or {}).get("workout") or [])
+                    except ValueError:
+                        ks = []
+                    if ks:
+                        st.add_keys(r["id"], ks, by="workout")
+                st.kv_set("workout_keys_v1", 1)
+        except Exception as e:  # noqa: BLE001
+            log.warning("workout keys: %s", e)
         try:
             synced = self.memgraph.sync_patterns(self.patterns, days=60, owner=mg_owner)
             if synced.get("ingested"):
@@ -2869,7 +2892,7 @@ def build(app_state):
                                       p.get("shelf"), p.get("kind"), p.get("old") == "1", p.get("touch", "1") == "1",
                                       extras=p.get("raw") != "1",
                                       docs=A.docs if p.get("raw") != "1" else None,
-                                      reach_parts=(A.meds, A.maintenance, A.tracking) if p.get("raw") != "1" else None,
+                                      pages=A.pages if p.get("raw") != "1" else None,
                                       cloud_never=getattr(A.mind, "PRIVATE_CLOUD", "") == "never")
         if p.get("raw") != "1":
             # what leaves through this lookup goes to Jeeves (Claude in the cloud): hide secrets not asked for

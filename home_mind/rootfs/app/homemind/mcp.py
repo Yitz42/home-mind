@@ -267,8 +267,7 @@ class MCP:
             res = await asyncio.to_thread(lookup, st, a["query"], max(1, min(200, int(a.get("limit") or 8))),
                                           a.get("shelf"), a.get("kind"), bool(a.get("include_old")),
                                           docs=getattr(app, "docs", None),
-                                          reach_parts=(getattr(app, "meds", None), getattr(app, "maintenance", None),
-                                                       getattr(app, "tracking", None)),
+                                          pages=getattr(app, "pages", None),
                                           cloud_never=getattr(app.mind, "PRIVATE_CLOUD", "") == "never")
             if scope == "admin":        # the owner's own client (main token on the LAN, or a person's admin link)
                 return res

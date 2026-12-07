@@ -316,7 +316,8 @@ SEED_S = time.time() - T0
 # ======================================================================================================================
 C, M, B, FIX = "context", "mcp", "brief", "typo"
 CB = (C, M)
-PANTRY_H, MEDS_H, UPKEEP_H, TRACK_H = "PANTRY (", "MEDICINES AND HABITS", "HOME UPKEEP", "TRACKERS ("
+# cycle 4: the pages share one block (pages.py), grouped by these labels
+PANTRY_H, MEDS_H, UPKEEP_H, TRACK_H = "PANTRY (", "Medicines and habits:", "Upkeep:", "Trackers:"
 NUTR_H, DOCS_H, WORLD_H, FIT_H = "NUTRITION (", "FROM YOUR DOCUMENTS", "[ConceptNet]", "FITNESS"
 
 

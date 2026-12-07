@@ -632,7 +632,7 @@ def log_first(store, question, hits, limit=4):
 
 
 def lookup(store, question, k=8, shelf=None, kind=None, include_old=False, touch=True, extras=True, docs=None,
-           reach_parts=None, cloud_never=False):
+           pages=None, cloud_never=False):
     """What a lookup from outside returns (Jeeves through /api/recall, Claude through MCP): the brain's search, and,
     for a plain question, the always-shown profile and the worked-out lines as the first two items (id 0), so a model
     that only reads search results still gets "the drill is in the red toolbox, in the shed"."""
@@ -657,13 +657,12 @@ def lookup(store, question, k=8, shelf=None, kind=None, include_old=False, touch
         extra.append({"id": 0, "title": "About you and the house (always shown)", "body": "\n".join(prof),
                       "shelf": "profile", "kind": "note", "created": now, "updated": now, "score": 99.4})
     from .speakers import VIEWER
-    if reach_parts and not kind_bulk:
-        from . import reach
-        try:                    # medicines, upkeep and trackers, as the brain's own answers get them (0.75.0)
+    if pages is not None and not kind_bulk:
+        try:                    # the pages, as the brain's own answers get them (0.75.0)
             # lookups go to Claude or Jeeves in the cloud: with private_to_cloud "never", no health lines
-            rl, _ = reach.lines(reach_parts, question, VIEWER.get(), health=not cloud_never)
+            rl, _ = pages.block(question, health=not cloud_never)
         except Exception as e:  # noqa: BLE001
-            log.warning("lookup reach: %s", e)
+            log.warning("lookup pages: %s", e)
             rl = ""
         if rl:
             extra.append({"id": 0, "title": "From the Body and House pages", "body": rl, "shelf": "pages",
@@ -891,7 +890,7 @@ WORLD_TAG = "REFERENCE DATA (common sense, places and words"   # worldkb.BLOCK_T
 GUIDES_TAG = "REFERENCE (survival and emergency guides"         # guides.BLOCK_TAG
 LIBRARY_TAG = "REFERENCE (travel guide, nearby places and books"  # library.BLOCK_TAG
 FOOD_TAG = "NUTRITION (USDA FoodData Central"                      # knowledge.food_block
-PAGE_TAGS = ("MEDICINES AND HABITS (", "HOME UPKEEP (", "TRACKERS (", "FROM YOUR DOCUMENTS")   # reach.py, docs.py
+PAGE_TAGS = ("FROM YOUR PAGES (", "FROM YOUR DOCUMENTS")   # pages.py, docs.py
 LOW_MATCH = ("LOW MATCH: the notes below share few words with the question and may be about something else. If none "
              "of them plainly answers it, say you don't know.")
 
@@ -1289,15 +1288,12 @@ class Mind:
                 dl = _pv.mask_all(dl)            # #78's rule for notes: no codes read out to an unknown voice
             if dl:
                 ctx = (ctx + "\n\n" if ctx else "") + flag_instructions(dl)
-        if store is self.store and not _bulk_q and \
-                any(getattr(self, a, None) is not None for a in ("meds", "maintenance", "tracking")):
-            from . import reach
-            from .speakers import VIEWER
-            try:                                  # medicines, upkeep and trackers (0.75.0)
-                rl, personal = reach.lines((getattr(self, "meds", None), getattr(self, "maintenance", None),
-                                            getattr(self, "tracking", None)), question, VIEWER.get())
+        pg = getattr(self, "pages", None)
+        if pg is not None and store is self.store and not _bulk_q:
+            try:                                  # recipes, medicines, upkeep, trackers, suspected causes (pages.py)
+                rl, personal = await asyncio.to_thread(pg.block, question)
             except Exception as e:  # noqa: BLE001
-                log.warning("reach lines: %s", e)
+                log.warning("pages: %s", e)
                 rl, personal = "", False
             if rl:
                 ctx = flag_instructions(rl) + "\n\n" + (ctx or "")

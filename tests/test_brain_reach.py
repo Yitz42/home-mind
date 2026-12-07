@@ -222,5 +222,61 @@ check("an unknown voice's recall doesn't see it", not [h for h in st.recall("did
                                                        if "Iron" in h.get("body", "")])
 VIEWER.reset(tok)
 
+# --- cycle 4: the pages, findable like notes ---------------------------------------------------------------------------
+from homemind.pages import Pages  # noqa: E402
+from homemind.recipes import Recipes  # noqa: E402
+from homemind.connect import KnownIssues, Symptoms  # noqa: E402
+sp = Store(os.path.join(tempfile.mkdtemp(), "m.db"))
+pg = Pages(sp)
+pg.recipes, pg.meds, pg.maintenance = Recipes(sp), MedsHabits(sp), Maintenance(sp)
+pg.tracking, pg.known_issues, pg.symptoms = Tracking(sp), KnownIssues(sp), Symptoms(sp)
+tok = VIEWER.set(None)
+rid = pg.recipes.save({"name": "Red lentil soup", "slot": "dinner", "minutes": 40, "servings": 4,
+                       "ingredients": ["1 cup red lentils", "2 carrots"], "steps": "Simmer 30 minutes."})["id"]
+pg.meds.add("Ibuprofen", kind="med", dose="400 mg", schedule="as needed")
+pg.meds.add("Magnesium", kind="med", schedule="evening")
+pg.meds.add("Stretching", kind="habit", schedule="evening", scope="household")
+pg.maintenance.add("Furnace filter", category="hvac", every_days=90)
+pg.known_issues.add(None, "fog", words=r"\b(?:brain fog|foggy)\b", suspects=["late meals"])
+pg.tracking.med_said("I took 400 mg ibuprofen")
+VIEWER.reset(tok)
+check("first sync writes the documents, the second changes nothing", pg.sync(force=True) > 0 and pg.sync(force=True) == 0)
+
+
+def B(q, viewer=None, **kw):
+    t = VIEWER.set(viewer)
+    try:
+        return pg.block(q, **kw)
+    finally:
+        VIEWER.reset(t)
+
+
+check("what can I make for dinner -> the soup", "Red lentil soup" in B("what can I make for dinner?")[0])
+check("how many carrots go in the soup -> the ingredients", "2 carrots" in B("how many carrots go in the soup?")[0],
+      B("how many carrots go in the soup?")[0])
+check("painkillers -> ibuprofen and its log", "ibuprofen" in B("did I take any painkillers today?")[0].lower())
+check("at night before bed -> the evening magnesium", "Magnesium" in B("what do I take at night before bed?")[0])
+check("days in a row stretched -> the habit's streak", "Stretching" in B("how many days in a row have I stretched?")[0])
+check("what makes me foggy -> the suspect", "late meals" in B("what do I think makes me foggy?")[0])
+check("what upkeep is coming up -> the furnace filter", "Furnace filter" in B("what house upkeep is coming up?")[0])
+check("magnesum is repaired to magnesium", "Magnesium" in B("how much magnesum do i take")[0])
+check("unrelated: nothing", B("turn on the kitchen light")[0] == "" and B("what's the weather tomorrow?")[0] == "")
+txt, personal = B("did I take any painkillers today?", "")
+check("an unknown voice: no medicines, no log, no suspects", "ibuprofen" not in txt.lower()
+      and "late meals" not in B("what do I think makes me foggy?", "")[0], txt)
+check("an unknown voice still gets upkeep and household habits", "Furnace" in B("what upkeep is due?", "")[0]
+      and "Stretching" in B("how many days in a row have I stretched?", "")[0])
+check("medicines are personal", B("did I take any painkillers today?")[1])
+check("health=False drops medicines", "Ibuprofen" not in B("what meds am I on?", health=False)[0])
+tok = VIEWER.set(None)
+pg.recipes.delete(rid)
+VIEWER.reset(tok)
+check("a deleted recipe is gone at the next question", "lentil" not in B("what's in my red lentil soup recipe?")[0])
+check("pages are not notes (export, morning and the rest never see them)",
+      sp.db.execute("SELECT COUNT(*) FROM items WHERE source='page'").fetchone()[0] == 0)
+from homemind.fitness import exercise_keys  # noqa: E402
+check("a 3.1 mile run is a 5k; a deadlift is picking up off the floor",
+      "5k" in exercise_keys([{"exercise": "run", "miles": 3.1}]) and "floor" in exercise_keys([{"exercise": "deadlift"}]))
+
 print("\nBRAIN REACH " + ("OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
 sys.exit(1 if FAILS else 0)

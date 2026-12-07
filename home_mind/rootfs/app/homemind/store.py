@@ -1222,6 +1222,8 @@ class Store:
                 for w in set(words(" ".join(r))):
                     v[w] = v.get(w, 0) + 1
                 caps.update(w.lower().split("'")[0] for w in re.findall(r"\b[A-Z][a-z]+(?:'s)?", r[0] + " " + r[1]))
+            for w in (self.extra_vocab() if callable(getattr(self, "extra_vocab", None)) else ()):
+                v[w] = v.get(w, 0) + 1          # page words: recipes, medicines, upkeep (pages.py, 0.75.0)
             self._vocab, self._vocab_n = v, n
             self._caps = {w: v[w] for w in caps if w in v and w not in STOP and w not in CALENDAR}
             # names that only appear in forgotten notes: a question naming one is about that (forgotten) thing,
