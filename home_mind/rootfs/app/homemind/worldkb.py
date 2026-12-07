@@ -146,6 +146,17 @@ DIST_RX = re.compile(r"(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|ni
 SICK_RX = re.compile(r"\b(?:sick|ill|injured|hurt|limping|old|elderly|can'?t walk|bleeding)\b", re.I)
 
 
+def _verb(v):
+    """The base of an edge's verb: "getting" -> "get", "buying" -> "buy", "filled" -> "fill"."""
+    for suf in ("ing", "ed", "s"):
+        if v.endswith(suf) and len(v) > len(suf) + 2:
+            b = v[:-len(suf)]
+            if len(b) > 2 and b[-1] == b[-2] and b[-1] not in "lsz":
+                b = b[:-1]                      # "getting" -> "get", "shopping" -> "shop"
+            return b
+    return v
+
+
 def near(q):
     """(True when close enough to walk, False when not, None when not said; the phrase)."""
     m = NEAR_RX.search(q)
@@ -664,7 +675,17 @@ class CommonSense:
         """[(verb, thing, weight)] of what a place does to things: car wash -> ("wash", "car", 2.0)."""
         rows = self.db.execute("SELECT end, weight FROM edges WHERE start=? AND rel IN ('CapableOf','UsedFor') "
                                "ORDER BY weight DESC LIMIT 40", (place,)).fetchall()
-        return [(e.split()[0], singular(e.split()[-1]), w) for e, w in rows if 2 <= len(e.split()) <= 4]
+        out = []
+        for e, w in rows:
+            ws = e.split()
+            if not 2 <= len(ws) <= 6:
+                continue
+            # "filling up car with gas": the vehicle in the phrase is what the place works on, not its last word
+            objs = [singular(x) for x in ws[1:] if x not in STOP and x not in ("up", "with", "for", "into", "out")]
+            veh = [x for x in objs if x in VEHICLES]
+            if veh or objs:
+                out.append((ws[0], veh[0] if veh else objs[-1], w))
+        return out
 
     def _isa(self, term, hops=2):
         seen, front = set(), {term}
@@ -713,7 +734,11 @@ class CommonSense:
             return singular(m.group(1).split()[-1])
         if purpose:
             return None                  # "to buy a snack": the errand isn't the place's own service
-        svc = [(v, o, w) for v, o, w in self._services(place) if v not in PROVIDE_VERBS | ACTIVITY_VERBS]
+        allsvc = self._services(place)
+        # what the place sells or gives you ("sell gas", "get gas") is never something you bring there
+        provided = {o for v, o, w in allsvc if _verb(v) in PROVIDE_VERBS}
+        svc = [(v, o, w) for v, o, w in allsvc if _verb(v) not in PROVIDE_VERBS | ACTIVITY_VERBS and o not in provided]
+        svc.sort(key=lambda x: (self._kind(x[1]) != "vehicle", -x[2]))
         named = [o for v, o, w in svc if o in qforms or o in place.split()]
         if named:
             return named[0]

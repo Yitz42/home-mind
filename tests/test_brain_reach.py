@@ -51,7 +51,8 @@ dc.add("Car insurance.txt", b"Progressive auto policy.\nPolicy number: GX-4471-2
 dc.add("Lasagna.txt", b"Bake at 375 for 45 minutes, covered with foil for the first half.\n")
 check("no encoder: nothing indexed, keyword search unchanged", dc.index_meaning() == 0 and dc.by_meaning("x") == [])
 dc.encoder = lambda: FakeE5()
-check("every section embedded once", dc.index_meaning() == 3 and dc.index_meaning() == 0)
+check("the off-topic background first, then every section once",
+      dc.index_meaning() == 0 and dc._background() is not None and dc.index_meaning() == 3 and dc.index_meaning() == 0)
 D.SENSE_MIN = 0.5
 q = "my internet box is acting up, how do I restart it from scratch?"
 check("keywords miss the natural wording", dc.search(q) == [], dc.search(q))
@@ -60,6 +61,8 @@ check("meaning finds the router manual's reset steps", "Router manual.txt" in ls
 check("and not the lasagna", "Lasagna" not in ls, ls)
 check("unrelated question: nothing", dc.by_meaning("what time is the game on sunday") == [],
       dc.by_meaning("what time is the game on sunday"))
+check("a vague question that's as close to the off-topic passages: nothing (live: upkeep found a letter)",
+      dc.by_meaning("what is coming up this week?") == [], (dc.by_meaning("what is coming up this week?"), dc.last_sense))
 did = st.db.execute("SELECT id FROM docs WHERE name='Lasagna.txt'").fetchone()[0]
 dc.remove(did)
 check("a removed file's vectors go too", st.db.execute("SELECT COUNT(*) FROM doc_vec").fetchone()[0] == 2)
