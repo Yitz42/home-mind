@@ -461,6 +461,12 @@ class App:
         from .meds import MedsHabits
         from .maintenance import Maintenance
         self.recipes = Recipes(self.mind.store, self.pantry, self.knowledge)
+        try:      # 0.75.0: medicines taken and weigh-ins become the household's own, not any voice's
+            n = self.mind.store.make_personal(("body/meds", "body/weight"), "personal_body_notes_v1")
+            if n:
+                log.info("made %s medicine and weigh-in notes personal", n)
+        except Exception as e:  # noqa: BLE001
+            log.warning("personal body notes: %s", e)
         self.mind.meds = self.meds = MedsHabits(self.mind.store)
         self.mind.maintenance = self.maintenance = Maintenance(self.mind.store)
         try:

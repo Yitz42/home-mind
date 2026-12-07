@@ -182,6 +182,16 @@ async def main():
     assert ref.startswith("NUTRITION (USDA FoodData Central") and "139 kcal, 7 g protein" in ref, ref
     assert k.food_lines("What is my wifi password?") == [] and k.food_lines("How many calories did I burn today?") == []
     assert k.food_lines("What fat should I use for frying?") == []
+    # cycle 3: foods found by the database's own names; amounts worked out; intake questions left to the meals data
+    assert k.food_spans("which has more protein, chickpeas or eggs?") == [("chickpeas", None, None, None),
+                                                                          ("eggs", None, None, None)], \
+        k.food_spans("which has more protein, chickpeas or eggs?")
+    two = k.food_lines("how many calories are in a cup of chili with beans?")
+    assert any("asked: 1 x 1 cup (253 g) = 253 g: 278 kcal" in x for x in two), two
+    assert k.food_lines("how much protein did I eat today?") == [] and k.food_lines("calories in the chili I made") == []
+    assert k.food_lines("how many calories were in my lunch?") == []
+    hc2 = k.food_lines("calories in two Healthy Choice beef merlot meals")
+    assert hc2 and "HEALTHY CHOICE" in hc2[0], hc2
     sr_nbr = os.path.join(kd, "nbr.zip")             # FNDDS 2021-2023 writes the SR numbers in food_nutrient.csv
     make_zip(sr_nbr, {
         "Folder/Food.csv": [("fdc_id", "data_type", "description"), ("40", "survey_fndds_food", "Lentil soup, home made")],

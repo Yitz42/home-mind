@@ -526,17 +526,30 @@ def then_first(hits, cutoff):
     return out
 
 
-# a question about a device's past wants every log; one about how it is now wants the newest (0.75.0): "did I close
-# the garage?" asks how it is now; "when did the garage open?", "how often", "last week", "lowest" ask about the past
-SERIES_HISTORY_Q = re.compile(
-    r"\b(?:when (?:did|was|were|has|have)|what time did|how often|how many times|how long (?:was|did|has)|history|"
-    r"logs?|ago|since|yesterday|last (?:night|week|month|year|time|weekend|\w+day)|this (?:week|month|morning)|"
-    r"earlier|before|trend|over time|changed?|average|progress|readings|every time|lowest|highest|most|least|"
-    r"lost|gained|first time)\b", re.I)
+# Device and scale logs are grouped to their newest row only for a question about how something is now (0.75.0,
+# cycle 3): "is the printer on?", "did I leave the garage open?", "what's my weight?", "what's the temperature in the
+# living room?". Anything else ("did the garage open at all today?", "what did I weigh in November?", "am I losing
+# weight?") keeps every log, as before.
+NOW_STATE_Q = re.compile(
+    r"^\s*(?:(?:hey|ok|okay|so|and)[,\s]+)?(?:is|are|isn'?t|aren'?t)\b"
+    r"|^\s*(?:did|have) (?:i|we|you|someone|anyone) (?:leave|left|close|closed|lock|locked|shut|turn|turned|switch|"
+    r"switched|forget|forgot)\b"
+    r"|^\s*what(?:'s| is| are)\s+(?:the|my|our)\s+(?:\w+\s+){0,3}?(?:weight|temp|temperature|humidity|state|status|"
+    r"setting|level|reading|battery|mode)\b"
+    r"|^\s*how (?:hot|cold|warm|cool|humid|dry|bright|full|charged|high|low) (?:is|are)\b"
+    r"|\b(?:right now|currently|at the moment)\b", re.I)
+_PAST_IN_NOW = re.compile(r"\b(?:yesterday|ago|last (?:night|week|month|time)|overnight|earlier|today|ever|at all|"
+                          r"since|history|how (?:often|long|many times)|when did|trend|changed?)\b", re.I)
+
+
+def wants_now(question, dated=False):
+    """True for a question about how a device or reading is now: its logs are grouped to the newest."""
+    q = question or ""
+    return not dated and bool(NOW_STATE_Q.search(q)) and not _PAST_IN_NOW.search(q)
 
 
 def wants_history(question, dated=False):
-    return bool(dated or SERIES_HISTORY_Q.search(question or ""))
+    return not wants_now(question, dated)
 
 
 def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=False):

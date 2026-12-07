@@ -15,7 +15,7 @@ from homemind.meds import MedsHabits  # noqa: E402
 from homemind.maintenance import Maintenance  # noqa: E402
 from homemind.tracking import Tracking  # noqa: E402
 from homemind.pantry import Pantry, pantry_asked  # noqa: E402
-from homemind.mind import lookup, wants_history  # noqa: E402
+from homemind.mind import lookup, wants_history, wants_now  # noqa: E402
 from homemind.knowledge import food_asked  # noqa: E402
 
 FAILS = []
@@ -179,6 +179,48 @@ did = st.db.execute("SELECT id FROM docs WHERE name='Car insurance.txt'").fetcho
 dc.remove(did)
 check("removing a file refreshes the meaning index", dc._gen > before and
       all("insurance" not in h["name"].lower() for h in dc.by_meaning("fender bender insurance policy")))
+
+# --- cycle 3: red-team cases ------------------------------------------------------------------------------------------
+st3 = Store(os.path.join(tempfile.mkdtemp(), "m.db"))
+for t in ["Kathy has a red bike.", "Mia is coming in May.", "The spare key is under the fake rock.",
+          "My HR was 60 this morning.", "The locker is by the gym.", "The hose is in the shed."]:
+    st3.remember(text=t, title=t[:30])
+for q, want in [("where is cathys bike", "kathy"), ("is Mya home", "Mia"), ("whre is the spare kye", "key"),
+                ("what is my hrv", "hrv"), ("where is the lockr", "locker"), ("is the oven on?", "oven"),
+                ("how bad was my head today", "head"), ("did the mail come", "mail")]:
+    got = st3.fix_typos(q)
+    check(f"typo: {q!r} -> has {want!r}", want in got, got)
+st4 = Store(os.path.join(tempfile.mkdtemp(), "m.db"))
+for i in range(120):
+    st4.remember(text=f"Log {i}: Garage door: {'open' if i % 2 == 0 else 'closed'}.",
+                 title=f"Garage door: {'open' if i % 2 == 0 else 'closed'}", kind="fact", shelf="home/devices",
+                 source="home", meta={"series": "home:cover.garage"})
+    st4.db.execute("UPDATE items SET created=? WHERE id=(SELECT MAX(id) FROM items)", (1000 + i,))
+st4.db.commit()
+st4.remember(text="The garage door opener remote is in the car.", title="Opener remote", kind="fact")
+g = st4.recall("is the garage open?", limit=4, one_per_series=True)
+gs = [h for h in g if (h.get("meta") or {}).get("series")]
+check("120 garage logs: the real newest (closed), counting all the older ones", len(gs) == 1 and "Log 119" in gs[0]["body"]
+      and gs[0]["meta"].get("older_logs") == 119 and any("remote" in h["body"] for h in g), g)
+for q in ("did the garage open at all today?", "what did I weigh in November?", "am I losing weight?",
+          "was the garage open overnight?", "what time was the garage opened?"):
+    check(f"history kept: {q}", not wants_now(q))
+for q in ("is the garage open?", "did I leave the printer on?", "what's my weight?", "how warm is the living room?"):
+    check(f"grouped to now: {q}", wants_now(q))
+from homemind.speakers import visible  # noqa: E402
+check("owner '*': any recognised person, not an unknown voice, all for the panel",
+      visible({"scope": "personal", "owner": "*"}, "Bob") and not visible({"scope": "personal", "owner": "*"}, "")
+      and visible({"scope": "personal", "owner": "*"}, None) is True)
+tok = VIEWER.set(None)
+mid = meds.add("Iron", kind="med")["id"]
+meds.toggle(mid)
+VIEWER.reset(tok)
+took = st.db.execute("SELECT meta FROM items WHERE shelf='body/meds' ORDER BY id DESC LIMIT 1").fetchone()[0]
+check("a medicine checked off files a personal note", '"scope": "personal"' in took and '"owner": "*"' in took, took)
+tok = VIEWER.set("")
+check("an unknown voice's recall doesn't see it", not [h for h in st.recall("did I take iron", limit=8)
+                                                       if "Iron" in h.get("body", "")])
+VIEWER.reset(tok)
 
 print("\nBRAIN REACH " + ("OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
 sys.exit(1 if FAILS else 0)

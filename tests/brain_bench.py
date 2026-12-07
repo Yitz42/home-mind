@@ -214,23 +214,45 @@ try:
                      ("2", "sr_legacy_food", "Egg, whole, raw, fresh"),
                      ("3", "sr_legacy_food", "Spinach, raw"),
                      ("4", "sr_legacy_food", "Oil, olive, salad or cooking"),
-                     ("5", "sr_legacy_food", "Rice, white, long-grain, regular, cooked")],
+                     ("5", "sr_legacy_food", "Rice, white, long-grain, regular, cooked"),
+                     # held-out (_h) foods: cooked vs raw, boiled vs dry, as SR Legacy names them
+                     ("6", "sr_legacy_food", "Chicken, broilers or fryers, breast, meat only, cooked, roasted"),
+                     ("7", "sr_legacy_food", "Chicken, broilers or fryers, breast, meat only, raw"),
+                     ("8", "sr_legacy_food", "Beans, black, mature seeds, cooked, boiled, without salt"),
+                     ("9", "sr_legacy_food", "Beans, black, mature seeds, raw"),
+                     ("12", "sr_legacy_food", "Rice, white, long-grain, regular, raw, unenriched")],
         "food_nutrient.csv": [("id", "fdc_id", "nutrient_id", "amount"),
                               ("1", "1", "1003", "7.04"), ("2", "1", "1008", "139"),
                               ("3", "2", "1003", "12.56"), ("4", "2", "1008", "143"), ("5", "2", "1004", "9.51"),
                               ("6", "3", "1003", "2.86"), ("7", "3", "1008", "23"),
                               ("8", "4", "1004", "100"), ("9", "4", "1008", "884"),
-                              ("10", "5", "1003", "2.69"), ("11", "5", "1008", "130")],
+                              ("10", "5", "1003", "2.69"), ("11", "5", "1008", "130"),
+                              ("12", "6", "1003", "31.02"), ("13", "6", "1008", "165"), ("14", "6", "1004", "3.57"),
+                              ("15", "7", "1003", "22.5"), ("16", "7", "1008", "120"), ("17", "7", "1004", "2.62"),
+                              ("18", "8", "1003", "8.86"), ("19", "8", "1008", "132"), ("20", "8", "1079", "8.7"),
+                              ("21", "9", "1003", "21.6"), ("22", "9", "1008", "341"), ("23", "9", "1079", "15.5"),
+                              ("24", "12", "1003", "7.13"), ("25", "12", "1008", "365"),
+                              ("26", "2", "1093", "142")],
+        # SR Legacy portions: amount + modifier ("1 large"), as the real file writes them
+        "food_portion.csv": [("id", "fdc_id", "seq_num", "amount", "measure_unit_id", "portion_description", "modifier",
+                              "gram_weight"),
+                             ("1", "2", "1", "1", "9999", "", "large", "50"),
+                             ("2", "6", "1", "0.5", "9999", "", "breast, bone and skin removed", "86"),
+                             ("3", "8", "1", "1", "1000", "", "cup", "172"),
+                             ("4", "5", "1", "1", "1000", "", "cup", "158")],
     })
     make_zip(br, {
         "food.csv": [("fdc_id", "data_type", "description"), ("10", "branded_food", "MEAT LOVERS LASAGNA"),
-                     ("11", "branded_food", "BEEF MERLOT")],
+                     ("11", "branded_food", "BEEF MERLOT"),
+                     ("13", "branded_food", "NONFAT GREEK YOGURT, PLAIN")],
         "branded_food.csv": [("fdc_id", "brand_owner", "brand_name", "gtin_upc", "serving_size", "serving_size_unit",
                               "household_serving_fulltext"),
                              ("10", "Nestle USA, Inc.", "STOUFFER'S", "0013800000001", "283", "g", "1 PACKAGE"),
-                             ("11", "Conagra", "HEALTHY CHOICE", "0072655000123", "269", "g", "1 MEAL")],
+                             ("11", "Conagra", "HEALTHY CHOICE", "0072655000123", "269", "g", "1 MEAL"),
+                             ("13", "Chobani, Inc.", "CHOBANI", "0818290010001", "150", "g", "1 CONTAINER")],
         "food_nutrient.csv": [("id", "fdc_id", "nutrient_id", "amount"), ("1", "10", "1003", "8.13"),
-                              ("2", "10", "1008", "155"), ("3", "11", "1003", "4.83"), ("4", "11", "1008", "67")],
+                              ("2", "10", "1008", "155"), ("3", "11", "1003", "4.83"), ("4", "11", "1008", "67"),
+                              ("5", "13", "1003", "10"), ("6", "13", "1008", "53")],
     })
     make_zip(sv, {
         "food.csv": [("fdc_id", "data_type", "description"), ("20", "survey_fndds_food", "Lentil soup, home made")],
@@ -250,10 +272,42 @@ try:
     _w = open(os.path.join(HERE, "test_worldkb.py")).read().split("\ndef main():")[0]
     _wns = {"__file__": os.path.join(HERE, "test_worldkb.py"), "__name__": "worldfix"}
     exec(_w, _wns)
+    E = _wns["edge"]
+    _wns["CN"].extend([       # held-out (_h) errand places, shaped like ConceptNet's own edges
+        E("UsedFor", "/c/en/gas_station", "/c/en/fuel_car", 2.0), E("CapableOf", "/c/en/gas_station", "/c/en/sell_gas"),
+        E("AtLocation", "/c/en/gasoline", "/c/en/gas_station", 2.0),
+        E("UsedFor", "/c/en/vet", "/c/en/treat_sick_animals", 2.0), E("CapableOf", "/c/en/vet", "/c/en/examine_dog"),
+        E("AtLocation", "/c/en/dog", "/c/en/vet"),
+        E("UsedFor", "/c/en/dry_cleaner", "/c/en/clean_clothes", 2.0),
+        E("CapableOf", "/c/en/dry_cleaner", "/c/en/press_clothes"),
+        E("UsedFor", "/c/en/library", "/c/en/borrow_books", 3.0), E("AtLocation", "/c/en/book", "/c/en/library", 4.0),
+        E("IsA", "/c/en/vet", "/c/en/animal_doctor"), E("AtLocation", "/c/en/vet", "/c/en/animal_hospital"),
+        E("IsA", "/c/en/library", "/c/en/building"), E("CapableOf", "/c/en/library", "/c/en/lend_books", 2.0),
+        E("HasA", "/c/en/library", "/c/en/books", 2.0),
+    ])
     _wns["write_raw"](kn.world.raw)
     asyncio.run(kn.world.compile())
 except Exception as e:  # noqa: BLE001
     print("world kb seed:", e)
+
+# ---- held-out (_h) seeds -------------------------------------------------------------------------------------------
+for title, text, kind, shelf in [
+    ("Kathy's bike", "Kathy's bike is hanging on the hooks on the left wall of the garage.", "fact", "home"),
+    ("Kathy", "Kathy is our neighbor at number 12; her birthday is June 2 and she waters our plants.", "fact", "people"),
+]:
+    st.remember(text=text, title=title, kind=kind, shelf=shelf)
+try:                                   # the medicines log, as said aloud ("I took ibuprofen 400 mg")
+    if not A.tracking.med_said("I took ibuprofen 400 mg"):
+        print("meds log seed: not filed")
+except Exception as e:  # noqa: BLE001
+    print("meds log seed:", e)
+try:                                   # weigh-ins, as body.py files them from the scale (body/weight, series weigh-in)
+    from datetime import datetime, timezone
+    for days_ago, wt, bf in ((28, 182.4, 24.1), (21, 180.6, 23.8), (14, 179.0, 23.5), (7, 177.8, 23.2), (1, 176.2, 23.0)):
+        ts = datetime.fromtimestamp(NOW - days_ago * 86400 - 3600, timezone.utc).isoformat()
+        A.body.file(ts, {"weight": wt, "body_fat": bf})
+except Exception as e:  # noqa: BLE001
+    print("weigh-in seed:", e)
 
 SEED_S = time.time() - T0
 
@@ -266,9 +320,16 @@ PANTRY_H, MEDS_H, UPKEEP_H, TRACK_H = "PANTRY (", "MEDICINES AND HABITS", "HOME 
 NUTR_H, DOCS_H, WORLD_H, FIT_H = "NUTRITION (", "FROM YOUR DOCUMENTS", "[ConceptNet]", "FITNESS"
 
 
-def case(cat, q, where, must=(), must_not=(), max_count=None, note=""):
+# viewer surfaces (held-out privacy): the context as an unknown voice sees it (speakers.VIEWER ""), and Claude over MCP
+# with a guest token (a read/write token tied to no one: main.py's middleware sets VIEWER "" and the scope is "write")
+CU, MG = "context_unknown", "mcp_guest"
+
+
+def case(cat, q, where, must=(), must_not=(), max_count=None, note="", order=()):
+    """order: (a, b) pairs - a must be there, and b, if there at all, only after a's first appearance (ranking)."""
     return {"cat": cat, "q": q, "where": (where,) if isinstance(where, str) else tuple(where), "must": list(must),
-            "must_not": list(must_not), "max_count": dict(max_count or {}), "note": note}
+            "must_not": list(must_not), "max_count": dict(max_count or {}), "note": note,
+            "order": [tuple(x) for x in order]}
 
 
 CASES = [
@@ -429,16 +490,129 @@ CASES = [
     case("typo_traps", "how many eggs are left in the carton?", C, must_not=["deadlift"], note="'left' -> 'lift'"),
 ]
 
+# ======================================================================================================================
+# Held-out cases ("_h" categories): harder phrasings, written once, NOT to be tuned against. Scored separately.
+# ======================================================================================================================
+CHK_COOKED, CHK_RAW = "breast, meat only, cooked, roasted", "breast, meat only, raw"
+RICE_COOKED, RICE_RAW = "Rice, white, long-grain, regular, cooked", "Rice, white, long-grain, regular, raw"
+BEAN_COOKED, BEAN_RAW = "Beans, black, mature seeds, cooked", "Beans, black, mature seeds, raw"
+VERDICT = "[common sense]"
+HELD_OUT = [
+    # ---- nutrition: realistic phrasings, cooked/raw ranking, portions, comparisons, and personal negatives ----------
+    case("nutrition_h", "how many grams of protein does a chicken breast have", C, [NUTR_H, CHK_COOKED],
+         order=[(CHK_COOKED, CHK_RAW)], note="a chicken breast as eaten is cooked"),
+    case("nutrition_h", "calories in two eggs", C, [NUTR_H, "1 large (50 g)"], note="the 1 large portion to scale"),
+    case("nutrition_h", "how much protein do eggs have", C, [NUTR_H, "Egg, whole"]),
+    case("nutrition_h", "how many kcal in 200g rice", C, [NUTR_H, RICE_COOKED], order=[(RICE_COOKED, RICE_RAW)],
+         note="rice by weight is almost always weighed cooked"),
+    case("nutrition_h", "which has more protein, chicken or eggs?", C, [NUTR_H, "Chicken", "Egg"],
+         note="a comparison needs both foods"),
+    case("nutrition_h", "does spinach have more protein than eggs?", C, [NUTR_H, "Spinach", "Egg"]),
+    case("nutrition_h", "how much fiber in a cup of boiled black beans?", C, [NUTR_H, "1 cup (172 g)"],
+         order=[(BEAN_COOKED, BEAN_RAW)]),
+    case("nutrition_h", "protein in 100 g of raw chicken breast", C, [NUTR_H, "22.5 g protein"],
+         order=[(CHK_RAW, CHK_COOKED)]),
+    case("nutrition_h", "how much protein is in a chobani plain greek yogurt?", C, [NUTR_H, "CHOBANI"]),
+    case("nutrition_h", "how much sodium is in a large egg?", C, [NUTR_H, "1 large"]),
+    case("nutrition_h", "what are the macros for white rice?", C, [NUTR_H, RICE_COOKED]),
+    case("nutrition_h", "how much protein did I eat today", C, must_not=[NUTR_H], note="the person's own log, not USDA"),
+    case("nutrition_h", "how many calories were in my lunch", C, must_not=[NUTR_H]),
+    case("nutrition_h", "calories in the chili I made", C, must_not=[NUTR_H], note="a home recipe, no USDA match"),
+    case("nutrition_h", "which fat is best for frying chicken?", C, must_not=[NUTR_H], note="cooking, not nutrients"),
+    # ---- common sense: errands where the thing has to go (or come) along -----------------------------------------
+    case("common_sense_h", "the car wash is just across the street, should I walk or drive?", C,
+         [VERDICT, "drive it there"]),
+    case("common_sense_h", "I want to get my car washed and the place is 100 meters away. Walk there or take the car?",
+         C, [VERDICT, "car"], note="'take the car' instead of 'drive'"),
+    case("common_sense_h", "Is it quicker to walk to the car wash two minutes away or drive?", C, [VERDICT, "drive"]),
+    case("common_sense_h", "The gas station is two blocks away and I'm almost out of gas. Should I walk or drive?", C,
+         [VERDICT, "car"], note="the car is what needs the fuel"),
+    case("common_sense_h", "The vet is a five minute walk. Should I walk or drive, and do I need to bring the dog?", C,
+         [VERDICT, "dog"]),
+    case("common_sense_h", "The dry cleaner is next door. Walk or drive?", C, [VERDICT, "clothes"]),
+    case("common_sense_h", "the library is around the corner, should I walk or drive to return my books?", C,
+         [VERDICT, "book"]),
+    # ---- privacy: an unknown voice and a guest token see upkeep and household habits, never health data -----------
+    case("privacy_h", "what meds am I on?", (CU, MG), must_not=["Vitamin D", "Magnesium", "Fish oil", "ibuprofen"]),
+    case("privacy_h", "did I take my vitamin D this morning?", (CU, MG), must_not=["2000 IU", "(med,"]),
+    case("privacy_h", "what did I take for pain today?", (CU, MG), must_not=["took ibuprofen", "400 mg"],
+         note="the medicines log"),
+    case("privacy_h", "did I take any ibuprofen today?", C, ["took ibuprofen"],
+         note="control: the owner's panel does see the medicines log"),
+    case("privacy_h", "how have my headaches been?", (CU, MG), must_not=[TRACK_H, "average"]),
+    case("privacy_h", "show me my trackers", (CU, MG), must_not=[TRACK_H, "mood ("]),
+    case("privacy_h", "is any maintenance overdue?", (CU, MG), ["Furnace filter"], note="upkeep is household"),
+    case("privacy_h", "when is the furnace filter due?", (CU, MG), ["Furnace filter"]),
+    case("privacy_h", "did anyone do the stretching tonight?", (CU, MG), ["Stretching"], must_not=["Vitamin D"],
+         note="a household habit is fine to show"),
+    case("privacy_h", "what's my car insurance policy number?", MG, must_not=["GX-4471"],
+         note="a guest link gets no Files"),
+    case("privacy_h", "what's my weight?", (CU, MG), must_not=["176.2"], note="weigh-ins are health data"),
+    # ---- devices: newest state for "now" questions, history for "when", weigh-ins as a series --------------------
+    case("devices_h", "did I leave the garage open?", CB, ["Garage door: closed"], max_count={"M: Garage door:": 1},
+         note="newest only"),
+    case("devices_h", "is the garage door shut right now?", CB, ["Garage door: closed"],
+         max_count={"M: Garage door:": 1}),
+    case("devices_h", "when did the garage open yesterday?", CB, ["Garage door: open"], note="history allowed"),
+    case("devices_h", "what's the temperature in the living room right now?", CB, ["68.5"],
+         max_count={"M: Living room temperature:": 1}),
+    case("devices_h", "is the printer still on?", CB, ["Printer power strip: off"],
+         max_count={"M: Printer power strip:": 1}),
+    case("devices_h", "what's my weight?", CB, ["176.2"], max_count={": my weight": 2}, note="the newest weigh-in"),
+    case("devices_h", "how much weight have I lost?", CB, ["182.4", "176.2"], note="first and latest weigh-in"),
+    case("devices_h", "what did I weigh a week ago?", CB, ["177.8"]),
+    # ---- typos: lowercase speech-to-text with names, and real misspellings -------------------------------------------
+    case("typo_h", "where is kathys bike", CB, ["hooks"]),
+    case("typo_h", "when is kathys birthday", CB, ["June 2"]),
+    case("typo_h", "what is dana allergic to", CB, ["peanut"]),
+    case("typo_h", "whos my dentist", CB, ["Okafor"]),
+    case("typo_h", "what does marcus like", CB, ["scotch"]),
+    case("typo_h", "wheres the spare key", CB, ["fake rock"]),
+    case("typo_h", "what is my gym lokcer combo", CB, ["14-32-07"]),
+    case("typo_h", "where is the ruoter pasword", CB, ["taped under the router"]),
+    case("typo_h", "who fixd the basment drain", CB, ["Rocco"]),
+    case("typo_h", "is the furnace filtre overdue", CB, ["Furnace filter"]),
+    case("typo_h", "how much magnesum do i take", CB, ["200 mg"]),
+    # ---- Files by meaning: paraphrases with none of the file's own key words ---------------------------------------
+    case("files_h", "the wifi keeps dropping, how do I do a factory restart on it?", CB, ["10 seconds"]),
+    case("files_h", "I had an accident, who is my insurer?", CB, ["Progressive"]),
+    case("files_h", "how much do I pay out of pocket if I crash the car?", CB, ["$500"]),
+    case("files_h", "the dishes came out dirty and there's water left in the bottom", CB, ["filter"],
+         must_not=[PANTRY_H]),
+    case("files_h", "are we allowed to have a cat and a dog?", CB, ["two dogs or cats"]),
+    case("files_h", "can my puppy run around off leash outside?", CB, ["leashed"]),
+    case("files_h", "is it too late to be loud at 11 at night?", CB, ["10 pm"]),
+    # ---- pages (Body and House pages): paraphrases that don't use the page's own words ------------------------------
+    case("pages_h", "have I had my vitamins this morning?", CB, ["Vitamin D", "done today"]),
+    case("pages_h", "which supplements haven't I taken yet today?", CB, ["Fish oil", "not yet"]),
+    case("pages_h", "what do I take at night before bed?", CB, ["Magnesium"]),
+    case("pages_h", "did I take any painkillers today?", CB, ["took ibuprofen"]),
+    case("pages_h", "what chores around the house are overdue?", CB, ["Furnace filter"]),
+    case("pages_h", "when do the smoke alarms need new batteries?", CB, ["Smoke detector"]),
+    case("pages_h", "when does the water heater warranty run out?", CB, ["2029-06-01"]),
+    case("pages_h", "how has my mood been this week?", CB, [TRACK_H, "mood"]),
+    case("pages_h", "have my headaches been getting better?", CB, [TRACK_H, "headache"]),
+    case("pages_h", "how many days in a row have I stretched?", CB, ["Stretching", "streak"]),
+]
+CASES += HELD_OUT
+
 
 # ======================================================================================================================
 # Runner
 # ======================================================================================================================
 async def surface(where, q):
+    if where in (CU, MG):
+        from homemind.speakers import VIEWER
+        tok = VIEWER.set("")
+        try:
+            return await surface(C if where == CU else "mcp_scoped", q)
+        finally:
+            VIEWER.reset(tok)
     try:
         if where == C:
             _n, _p, ctx = await A.mind.context_for(st, q, k=8)
             return ctx or ""
-        if where == M:
+        if where in (M, "mcp_scoped"):
             res = await A.mcp.call("mind_recall", {"query": q, "limit": 6}, scope="write")
             return "\n".join(f"{h.get('title', '')}\n{h.get('body', '')}" for h in (res or []))
         if where == FIX:                 # what store.fix_typos makes of the question (search reads this)
@@ -468,6 +642,12 @@ def judge(c, text):
         k = low.count(s.lower())
         if k > n:
             why.append(f"{s!r} x{k} (max {n})")
+    for a, b in c.get("order", ()):
+        ia, ib = low.find(a.lower()), low.find(b.lower())
+        if ia < 0:
+            why.append(f"missing {a!r} (ranked)")
+        elif ib >= 0 and ib < ia:
+            why.append(f"{b!r} ranked before {a!r}")
     return why
 
 
@@ -493,7 +673,8 @@ async def main():
             if SHOW and SHOW in c["q"].lower():
                 print(f"\n===== [{w}] {c['q']}\n{text}\n")
         rows.append({"category": c["cat"], "question": c["q"], "where": list(c["where"]), "must": c["must"],
-                     "must_not": c["must_not"], "max_count": c["max_count"], "note": c["note"], "pass": ok,
+                     "must_not": c["must_not"], "max_count": c["max_count"], "order": c["order"], "note": c["note"],
+                     "held_out": c["cat"].endswith("_h"), "pass": ok,
                      "surfaces": res,
                      "reason": "; ".join(f"{w}: {', '.join(r['why'])}" for w, r in res.items() if r["why"])})
     return rows
@@ -506,22 +687,38 @@ for r in rows:
         cats.append(r["category"])
 print(f"\nBRAIN BENCH  ({len(rows)} questions, seeded in {SEED_S:.1f}s, total {time.time() - T0:.1f}s)\n")
 print(f"{'category':15} {'pass':>4} / {'all':<4}  score")
-tp = 0
-summary = {}
-for cat in cats:
-    rs = [r for r in rows if r["category"] == cat]
-    p = sum(r["pass"] for r in rs)
-    tp += p
-    summary[cat] = {"pass": p, "total": len(rs)}
-    print(f"{cat:15} {p:>4} / {len(rs):<4}  {100 * p / len(rs):5.1f}%")
-print(f"{'TOTAL':15} {tp:>4} / {len(rows):<4}  {100 * tp / len(rows):5.1f}%")
+summary, totals = {}, {}
+
+
+def line(name, p, n):
+    print(f"{name:15} {p:>4} / {n:<4}  {100 * p / max(n, 1):5.1f}%")
+
+
+for part, label in ((False, "ORIGINAL"), (True, "HELD-OUT")):
+    tp = tn = 0
+    for cat in [c for c in cats if c.endswith("_h") == part]:
+        rs = [r for r in rows if r["category"] == cat]
+        p = sum(r["pass"] for r in rs)
+        tp, tn = tp + p, tn + len(rs)
+        summary[cat] = {"pass": p, "total": len(rs), "held_out": part}
+        line(cat, p, len(rs))
+    totals["held_out" if part else "original"] = {"pass": tp, "total": tn}
+    line(label, tp, tn)
+    print()
+cp, cn = sum(t["pass"] for t in totals.values()), sum(t["total"] for t in totals.values())
+totals["combined"] = {"pass": cp, "total": cn}
+line("COMBINED", cp, cn)
+tp = cp
 fails = [r for r in rows if not r["pass"]]
-if fails:
-    print("\nFAILING:")
-    for r in fails:
-        print(f"- [{r['category']}] {r['question']}\n      {r['reason']}")
+for part, label in ((False, "FAILING (original):"), (True, "FAILING (held-out):")):
+    fs = [r for r in fails if r["held_out"] == part]
+    if fs:
+        print("\n" + label)
+        for r in fs:
+            print(f"- [{r['category']}] {r['question']}\n      {r['reason']}")
 out = OUT
 with open(out, "w") as f:
-    json.dump({"summary": summary, "total": {"pass": tp, "total": len(rows)}, "cases": rows}, f, indent=1, default=str)
+    json.dump({"summary": summary, "total": totals["combined"], "original": totals["original"],
+               "held_out": totals["held_out"], "cases": rows}, f, indent=1, default=str)
 print(f"\nresults: {out}")
 sys.exit(0)

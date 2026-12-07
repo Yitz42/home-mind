@@ -120,8 +120,8 @@ class MedsHabits:
                     existing_ids.append(mr["id"])
             if want and not existing_ids:
                 meta = {"at": ts, "day": d, "habit_id": int(hid), "med": row["name"], "dose": row["dose"] or ""}
-                if row["owner"] and row["scope"] == "personal":
-                    meta.update(scope="personal", owner=row["owner"])
+                if row["scope"] == "personal":       # the taken note is as private as the medicine (0.75.0)
+                    meta.update(scope="personal", owner=row["owner"] or "*")
                 label = f"{row['name']} ({row['dose']})" if row["dose"] else row["name"]
                 self.store.remember(
                     text=f"Took {label} on {d}.",

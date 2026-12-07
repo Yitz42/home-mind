@@ -100,7 +100,12 @@ def visible(meta, viewer=None):
     if viewer is None:
         return True
     m = meta or {}
-    return m.get("scope") != "personal" or (bool(viewer) and str(m.get("owner") or "").lower() == viewer.lower())
+    if m.get("scope") != "personal":
+        return True
+    owner = str(m.get("owner") or "").lower()
+    # owner "*": personal to the household's own people (a medicine checked off or a weigh-in from the scale, with no
+    # one named): any recognised person, never an unknown voice (0.75.0)
+    return bool(viewer) and (owner == "*" or owner == viewer.lower())
 
 
 def sql(alias=""):
