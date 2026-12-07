@@ -27,7 +27,17 @@ END;
 CREATE TRIGGER IF NOT EXISTS doc_ad AFTER DELETE ON doc_sections BEGIN
   INSERT INTO doc_fts(doc_fts, rowid, heading, text) VALUES('delete', old.id, old.heading, old.text);
 END;
+CREATE TABLE IF NOT EXISTS doc_vec (section INTEGER PRIMARY KEY, vec BLOB);
+CREATE TRIGGER IF NOT EXISTS doc_vec_ad AFTER DELETE ON doc_sections BEGIN
+  DELETE FROM doc_vec WHERE section = old.id;
+END;
 """
+# meaning search (0.75.0): each section is embedded with the e5-base model the offline Wikipedia meaning search already
+# loads ("passage: ..."), in the background; a question ("query: ...") finds sections near it even with none of their
+# words: "my internet box is acting up, how do I restart it from scratch?" finds the router manual's reset steps.
+SENSE_MIN = 0.80          # e5 cosine: unrelated text sits around 0.70-0.77
+SENSE_NEAR = 0.025        # and within this of the best section
+SENSE_CHARS = 1200
 EXTS = (".pdf", ".txt", ".md", ".markdown", ".html", ".htm",
         ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".csv", ".tsv", ".json", ".rtf", ".eml")   # 0.56: office files too
 OFFICE = (".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp")
@@ -226,9 +236,94 @@ def pages_of(name, data):
 class Docs:
     def __init__(self, store, folder=None):
         self.store, self.folder = store, folder
+        self.encoder = None            # a callable giving the e5 encoder (wikisense) or None; set by main
+        self._mat = None               # (generation, section ids, matrix) of the vectors
+        self._gen = 0                  # bumped by every change to sections or vectors: ids are reused after a delete
         with store.lock:
             store.db.executescript(SCHEMA)
             store.db.commit()
+
+    def _enc(self):
+        try:
+            return self.encoder() if callable(self.encoder) else self.encoder
+        except Exception:  # noqa: BLE001
+            return None
+
+    def index_meaning(self, limit=24):
+        """Embed up to limit sections that have no vector yet; returns how many. Nothing without the encoder."""
+        enc = self._enc()
+        if enc is None:
+            return 0
+        import numpy as np
+        rows = self.store.db.execute(
+            "SELECT s.id, s.heading, s.text, d.name FROM doc_sections s JOIN docs d ON d.id = s.doc "
+            "LEFT JOIN doc_vec v ON v.section = s.id WHERE v.section IS NULL ORDER BY s.id LIMIT ?",
+            (int(limit),)).fetchall()
+        done = []
+        for r in rows:
+            text = f"{os.path.splitext(r['name'])[0]}. {r['heading'] or ''}. {r['text'] or ''}"[:SENSE_CHARS]
+            try:
+                v = np.asarray(enc.embed("passage: " + text), dtype=np.float16)
+            except Exception:  # noqa: BLE001
+                continue
+            done.append((r["id"], v.tobytes()))
+        if done:
+            with self.store.lock:
+                self.store.db.executemany("INSERT OR REPLACE INTO doc_vec(section, vec) VALUES(?,?)", done)
+                self.store.db.commit()
+            self._gen += 1
+        return len(done)
+
+    def _matrix(self):
+        import numpy as np
+        gen = self._gen
+        if self._mat is None or self._mat[0] != gen:
+            with self.store.lock:
+                rows = self.store.db.execute("SELECT section, vec FROM doc_vec ORDER BY section").fetchall()
+            vecs = [(r[0], np.frombuffer(r[1], dtype=np.float16)) for r in rows]
+            if vecs:              # the most common length wins: a vector from another model is skipped, not a crash
+                from collections import Counter
+                dim = Counter(len(v) for _, v in vecs).most_common(1)[0][0]
+                vecs = [(i, v) for i, v in vecs if len(v) == dim]
+            ids = [i for i, _ in vecs]
+            m = np.stack([v.astype(np.float32) for _, v in vecs]) if vecs else None
+            self._mat = (gen, ids, m)
+        return self._mat[1], self._mat[2]
+
+    def by_meaning(self, question, k=2):
+        """Sections near the question in meaning; [] on any trouble, so the keyword results always stand."""
+        try:
+            return self._by_meaning(question, k)
+        except Exception as e:  # noqa: BLE001
+            import logging
+            logging.getLogger("homemind.docs").warning("documents by meaning: %s", e)
+            return []
+
+    def _by_meaning(self, question, k=2):
+        enc = self._enc()
+        if enc is None or not (question or "").strip():
+            return []
+        import numpy as np
+        ids, m = self._matrix()
+        if m is None:
+            return []
+        try:
+            q = np.asarray(enc.embed("query: " + question), dtype=np.float32)
+        except Exception:  # noqa: BLE001
+            return []
+        sims = m @ q
+        order = np.argsort(-sims)[: k * 2]
+        best = float(sims[order[0]])
+        if best < SENSE_MIN:
+            return []
+        keep = [(ids[i], float(sims[i])) for i in order if sims[i] >= best - SENSE_NEAR][:k]
+        out = []
+        for sid, sim in keep:
+            r = self.store.db.execute("SELECT s.id, s.page, s.heading, s.text, d.name FROM doc_sections s "
+                                      "JOIN docs d ON d.id = s.doc WHERE s.id=?", (sid,)).fetchone()
+            if r:
+                out.append(dict(r, score=round(sim, 3), meaning=True))
+        return out
 
     def add(self, name, data, path=None):
         name = os.path.basename(str(name or "").replace("\\", "/")).strip() or "document"   # never a path (bug-hunt set)
@@ -258,6 +353,7 @@ class Docs:
             self.store.db.executemany("INSERT INTO doc_sections(doc, page, heading, text) VALUES(?,?,?,?)",
                                       [(did, p, h, t) for p, h, t in secs])
             self.store.db.commit()
+        self._gen += 1
         self.store.log("doc", None, name=name, sections=len(secs))
         return {"id": did, "name": name, "sections": len(secs)}
 
@@ -266,6 +362,7 @@ class Docs:
             self.store.db.execute("DELETE FROM doc_sections WHERE doc=?", (int(did),))
             n = self.store.db.execute("DELETE FROM docs WHERE id=?", (int(did),)).rowcount
             self.store.db.commit()
+        self._gen += 1
         return bool(n)
 
     def list(self):
@@ -331,8 +428,16 @@ class Docs:
                 out.append(dict(r))
         return out[:k]
 
+    def find(self, question, k=2):
+        """Keyword sections first, then sections near in meaning that the keywords missed."""
+        hs = self.search(question, k)
+        if len(hs) < k:
+            have = {h["id"] for h in hs}
+            hs += [h for h in self.by_meaning(question, k) if h["id"] not in have][: k - len(hs)]
+        return hs
+
     def lines(self, question):
-        hs = self.search(question)
+        hs = self.find(question)
         if not hs:
             return ""
         return ("FROM YOUR DOCUMENTS (say which document and page you used):\n" +

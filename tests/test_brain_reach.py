@@ -1,0 +1,305 @@
+"""0.75.0: what the brain can reach. Medicines, upkeep and trackers in the context; Files found by meaning and given to
+Claude and Jeeves; the pantry only for food questions; one note per device series; nutrition from USDA."""
+import os
+import re
+import sys
+import tempfile
+import time
+
+import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "home_mind", "rootfs", "app"))
+from homemind import docs as D, reach  # noqa: E402
+from homemind.store import Store  # noqa: E402
+from homemind.meds import MedsHabits  # noqa: E402
+from homemind.maintenance import Maintenance  # noqa: E402
+from homemind.tracking import Tracking  # noqa: E402
+from homemind.pantry import Pantry, pantry_asked  # noqa: E402
+from homemind.mind import lookup, wants_history, wants_now  # noqa: E402
+from homemind.knowledge import food_asked  # noqa: E402
+
+FAILS = []
+
+
+def check(name, ok, got=None):
+    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"  -> {got!r}"))
+    if not ok:
+        FAILS.append(name)
+
+
+CONCEPTS = [{"router", "internet", "modem", "wifi", "netgear", "box"}, {"reset", "restart", "scratch", "factory"},
+            {"insurance", "policy", "fender", "bender", "accident", "auto", "progressive"}]
+
+
+class FakeE5:
+    """Words that mean the same thing share a dimension, like a real meaning model would put them close."""
+    def embed(self, text):
+        v = np.zeros(64, dtype=np.float32)
+        for w in re.findall(r"[a-z]+", text.lower().split(": ", 1)[-1]):
+            c = next((i for i, s in enumerate(CONCEPTS) if w in s), None)
+            v[c if c is not None else 3 + hash(w) % 61] += 3.0 if c is not None else 0.3
+        return v / (np.linalg.norm(v) or 1)
+
+
+st = Store(os.path.join(tempfile.mkdtemp(), "m.db"))
+
+# --- Files by meaning ----------------------------------------------------------------------------------------------
+dc = D.Docs(st)
+dc.add("Router manual.txt", b"Netgear R7000 manual.\n\nResetting: hold the Reset button on the back for 10 seconds "
+                            b"until the power light blinks amber.\n")
+dc.add("Car insurance.txt", b"Progressive auto policy.\nPolicy number: GX-4471-209.\nRenews on March 3, 2027.\n")
+dc.add("Lasagna.txt", b"Bake at 375 for 45 minutes, covered with foil for the first half.\n")
+check("no encoder: nothing indexed, keyword search unchanged", dc.index_meaning() == 0 and dc.by_meaning("x") == [])
+dc.encoder = lambda: FakeE5()
+check("every section embedded once", dc.index_meaning() == 3 and dc.index_meaning() == 0)
+D.SENSE_MIN = 0.5
+q = "my internet box is acting up, how do I restart it from scratch?"
+check("keywords miss the natural wording", dc.search(q) == [], dc.search(q))
+ls = dc.lines(q)
+check("meaning finds the router manual's reset steps", "Router manual.txt" in ls and "10 seconds" in ls, ls)
+check("and not the lasagna", "Lasagna" not in ls, ls)
+check("unrelated question: nothing", dc.by_meaning("what time is the game on sunday") == [],
+      dc.by_meaning("what time is the game on sunday"))
+did = st.db.execute("SELECT id FROM docs WHERE name='Lasagna.txt'").fetchone()[0]
+dc.remove(did)
+check("a removed file's vectors go too", st.db.execute("SELECT COUNT(*) FROM doc_vec").fetchone()[0] == 2)
+
+# --- Claude and Jeeves see the Files ---------------------------------------------------------------------------------
+st.remember(text="The router's admin password is taped under the router.", title="Router password", kind="fact",
+            shelf="home")
+res = lookup(st, "what number do I give if I get in a fender bender?", docs=dc)
+fh = [h for h in res if h.get("shelf") == "files"]
+check("lookup carries the insurance file", fh and "GX-4471" in fh[0]["body"] and "Car insurance" in fh[0]["title"], res)
+check("raw lookup (no docs) is unchanged", not [h for h in lookup(st, "insurance policy number") if h.get("shelf") == "files"])
+
+# --- the pantry only for food ----------------------------------------------------------------------------------------
+pt = Pantry(st, None, None, tempfile.mkdtemp())
+pt.add("Stouffer's meat lovers lasagna", location="freezer")
+pt.add("eggs", amount="12")
+check("'do I have eggs' is the pantry", pantry_asked("do I have any eggs?", pt))
+check("'do I have the printer manual' isn't", not pantry_asked("do I have the printer manual?", pt))
+check("'do we have lasagna' is", pantry_asked("do we have lasagna left?", pt))
+check("food words still are", pantry_asked("what can I make for dinner?", pt))
+check("no pantry: only food words", not pantry_asked("do I have any eggs?", None))
+
+# --- one note per device series ---------------------------------------------------------------------------------------
+st2 = Store(os.path.join(tempfile.mkdtemp(), "m.db"))
+for i in range(7):
+    st2.remember(text=f"Day {i}: Printer power strip: {'on' if i % 2 == 0 else 'off'}.",
+                 title=f"Printer power strip: {'on' if i % 2 == 0 else 'off'}", kind="fact", shelf="home/devices",
+                 source="home", meta={"series": "home:switch.printer", "entity_id": "switch.printer"})
+    st2.db.execute("UPDATE items SET created=? WHERE id=(SELECT MAX(id) FROM items)", (1000 + i,))
+st2.db.commit()
+st2.remember(text="Printer nozzle: clean it with the needle every month.", title="Printer nozzle", kind="fact")
+one = st2.recall("printer power strip", limit=3, one_per_series=True)
+ser = [h for h in one if (h.get("meta") or {}).get("series")]
+check("seven logs of one switch are one row, the newest, inside recall", len(ser) == 1 and "Day 6" in ser[0]["body"]
+      and ser[0]["meta"].get("older_logs") == 6 and any("nozzle" in h["body"] for h in one), one)
+check("without the flag recall is unchanged", len(st2.recall("printer power strip", limit=8)) >= 7)
+check("'did I leave the printer on?' asks how it is now", not wants_history("did I leave the printer on?"))
+check("'is it on, and when is the cleaning due?' too", not wants_history("is the printer on and when is its cleaning due?"))
+check("'when did the garage open?' asks about the past", wants_history("when did the garage open?"))
+check("'what was my lowest weight?' too", wants_history("what was my lowest weight?"))
+
+# --- medicines, upkeep and trackers ----------------------------------------------------------------------------------
+meds = MedsHabits(st)
+vid = meds.add("Vitamin D", kind="med", dose="1000 IU", schedule="morning", scope="household")["id"]
+meds.add("Stretching", kind="habit", schedule="evening", scope="household")
+meds.toggle(vid)
+mt = Maintenance(st)
+mt.add("Furnace filter", category="hvac", every_days=90, next_due="2026-11-01", notes="16x25x1 MERV 8")
+mt.add("Printer nozzle clean", category="appliance", every_days=30)
+tr = Tracking(st)
+tid = tr.add_tracker("headache", kind="scale")
+tr.log_said("headache 3")
+tr.log_said("headache 5")
+parts = (meds, mt, tr)
+
+
+def R(parts, q, viewer, **kw):
+    return reach.lines(parts, q, viewer, **kw)[0]
+
+
+l1 = R(parts, "did I take my vitamin D today?", None)
+check("did I take my vitamin D: the med and today's check", "Vitamin D (med, 1000 IU, morning): done today" in l1, l1)
+check("only the asked one", "Stretching" not in l1, l1)
+l2 = R(parts, "what meds am I on?", None)
+check("what meds: both items", "Vitamin D" in l2 and "Stretching" in l2, l2)
+l3 = R(parts, "when is the furnace filter due?", None)
+check("furnace filter: overdue, size in the notes", "Furnace filter [hvac]: next due 2026-11-01" in l3
+      and "overdue" in l3 and "16x25x1" in l3, l3)
+check("no meds block for upkeep", "MEDICINES" not in l3, l3)
+l4 = R(parts, "how have my headaches been?", None)
+check("headaches: the tracker with its average", "headache (scale" in l4 and "2 entries" in l4 and "average 4.0" in l4, l4)
+check("an unrelated question gets nothing", R(parts, "turn on the kitchen light", "") == "")
+pid = meds.add("Sertraline", kind="med", scope="personal")
+from homemind.speakers import VIEWER  # noqa: E402
+tok = VIEWER.set("")
+l5 = R(parts, "what meds am I on?", "")
+VIEWER.reset(tok)
+check("an unknown voice doesn't hear a personal medicine", "Sertraline" not in l5, l5)
+
+# --- nutrition questions name a food ---------------------------------------------------------------------------------
+check("food asked", food_asked("How many calories are in the Stouffer's meat lovers lasagna?")
+      == "Stouffer's meat lovers lasagna")
+
+# --- privacy (cycle 1): health data is the owner's ------------------------------------------------------------------
+tr.med_said("I took 50 mg sumatriptan")
+check("an unknown voice gets no medicines, no log, no trackers",
+      not any(x in R(parts, "what meds am I on? how have my headaches been?", "") for x in ("Vitamin D", "sumatriptan",
+                                                                                           "headache")),
+      R(parts, "what meds am I on? how have my headaches been?", ""))
+check("an unknown voice still gets upkeep", "Furnace filter" in R(parts, "when is the furnace filter due?", ""))
+txt, personal = reach.lines(parts, "did I take my vitamin D today?", None)
+check("medicines are flagged personal", personal and "Vitamin D" in txt)
+check("upkeep is not personal", not reach.lines(parts, "when is the furnace filter due?", None)[1])
+check("health=False (cloud never) drops medicines and trackers",
+      "Vitamin D" not in R(parts, "what meds am I on?", None, health=False))
+check("a medicine added from the panel is personal by default", meds.add("Lorazepam")["scope"] == "personal")
+tok = VIEWER.set("Bob")
+check("a recognised person sees a panel-added medicine (held back unless alone)",
+      "Lorazepam" in R(parts, "what meds am I on?", "Bob"))
+VIEWER.reset(tok)
+tok = VIEWER.set("")
+check("a guest link gets no Files in lookup",
+      not [h for h in lookup(st, "what number do I give if I get in a fender bender?", docs=dc) if h.get("shelf") == "files"])
+VIEWER.reset(tok)
+from homemind import privacy  # noqa: E402
+from homemind.store import words, names_in  # noqa: E402
+m = privacy.mask("Policy number: GX-4471-209. SSN 123-45-6789.", "when does my insurance renew?", words, names_in)
+check("ID numbers are hidden unless asked", "GX-4471" not in m and "123-45" not in m, m)
+
+# --- Files: a bad vector doesn't lose the keyword hit; the cache follows deletes (cycle 1) ---------------------------
+st.db.execute("INSERT OR REPLACE INTO doc_vec(section, vec) VALUES (9999, ?)", (np.zeros(5, dtype=np.float16).tobytes(),))
+dc._gen += 1
+check("a vector of the wrong size is skipped", dc.lines("how do I reset the router?") != "" and
+      dc.by_meaning(q) != [], dc.by_meaning(q))
+before = dc._gen
+did = st.db.execute("SELECT id FROM docs WHERE name='Car insurance.txt'").fetchone()[0]
+dc.remove(did)
+check("removing a file refreshes the meaning index", dc._gen > before and
+      all("insurance" not in h["name"].lower() for h in dc.by_meaning("fender bender insurance policy")))
+
+# --- cycle 3: red-team cases ------------------------------------------------------------------------------------------
+st3 = Store(os.path.join(tempfile.mkdtemp(), "m.db"))
+for t in ["Kathy has a red bike.", "Mia is coming in May.", "The spare key is under the fake rock.",
+          "My HR was 60 this morning.", "The locker is by the gym.", "The hose is in the shed."]:
+    st3.remember(text=t, title=t[:30])
+for q, want in [("where is cathys bike", "kathy"), ("is Mya home", "Mia"), ("whre is the spare kye", "key"),
+                ("what is my hrv", "hrv"), ("where is the lockr", "locker"), ("is the oven on?", "oven"),
+                ("how bad was my head today", "head"), ("did the mail come", "mail")]:
+    got = st3.fix_typos(q)
+    check(f"typo: {q!r} -> has {want!r}", want in got, got)
+st4 = Store(os.path.join(tempfile.mkdtemp(), "m.db"))
+for i in range(120):
+    st4.remember(text=f"Log {i}: Garage door: {'open' if i % 2 == 0 else 'closed'}.",
+                 title=f"Garage door: {'open' if i % 2 == 0 else 'closed'}", kind="fact", shelf="home/devices",
+                 source="home", meta={"series": "home:cover.garage"})
+    st4.db.execute("UPDATE items SET created=? WHERE id=(SELECT MAX(id) FROM items)", (1000 + i,))
+st4.db.commit()
+st4.remember(text="The garage door opener remote is in the car.", title="Opener remote", kind="fact")
+g = st4.recall("is the garage open?", limit=4, one_per_series=True)
+gs = [h for h in g if (h.get("meta") or {}).get("series")]
+check("120 garage logs: the real newest (closed), counting all the older ones", len(gs) == 1 and "Log 119" in gs[0]["body"]
+      and gs[0]["meta"].get("older_logs") == 119 and any("remote" in h["body"] for h in g), g)
+for q in ("did the garage open at all today?", "what did I weigh in November?", "am I losing weight?",
+          "was the garage open overnight?", "what time was the garage opened?"):
+    check(f"history kept: {q}", not wants_now(q))
+for q in ("is the garage open?", "did I leave the printer on?", "what's my weight?", "how warm is the living room?"):
+    check(f"grouped to now: {q}", wants_now(q))
+from homemind.speakers import visible  # noqa: E402
+check("owner '*': any recognised person, not an unknown voice, all for the panel",
+      visible({"scope": "personal", "owner": "*"}, "Bob") and not visible({"scope": "personal", "owner": "*"}, "")
+      and visible({"scope": "personal", "owner": "*"}, None) is True)
+tok = VIEWER.set(None)
+mid = meds.add("Iron", kind="med")["id"]
+meds.toggle(mid)
+VIEWER.reset(tok)
+took = st.db.execute("SELECT meta FROM items WHERE shelf='body/meds' ORDER BY id DESC LIMIT 1").fetchone()[0]
+check("a medicine checked off files a personal note", '"scope": "personal"' in took and '"owner": "*"' in took, took)
+tok = VIEWER.set("")
+check("an unknown voice's recall doesn't see it", not [h for h in st.recall("did I take iron", limit=8)
+                                                       if "Iron" in h.get("body", "")])
+VIEWER.reset(tok)
+
+# --- cycle 4: the pages, findable like notes ---------------------------------------------------------------------------
+from homemind.pages import Pages  # noqa: E402
+from homemind.recipes import Recipes  # noqa: E402
+from homemind.connect import KnownIssues, Symptoms  # noqa: E402
+sp = Store(os.path.join(tempfile.mkdtemp(), "m.db"))
+pg = Pages(sp)
+pg.recipes, pg.meds, pg.maintenance = Recipes(sp), MedsHabits(sp), Maintenance(sp)
+pg.tracking, pg.known_issues, pg.symptoms = Tracking(sp), KnownIssues(sp), Symptoms(sp)
+tok = VIEWER.set(None)
+rid = pg.recipes.save({"name": "Red lentil soup", "slot": "dinner", "minutes": 40, "servings": 4,
+                       "ingredients": ["1 cup red lentils", "2 carrots"], "steps": "Simmer 30 minutes."})["id"]
+pg.meds.add("Ibuprofen", kind="med", dose="400 mg", schedule="as needed")
+pg.meds.add("Magnesium", kind="med", schedule="evening")
+pg.meds.add("Stretching", kind="habit", schedule="evening", scope="household")
+pg.maintenance.add("Furnace filter", category="hvac", every_days=90)
+pg.known_issues.add(None, "fog", words=r"\b(?:brain fog|foggy)\b", suspects=["late meals"])
+pg.tracking.med_said("I took 400 mg ibuprofen")
+VIEWER.reset(tok)
+check("first sync writes the documents, the second changes nothing", pg.sync(force=True) > 0 and pg.sync(force=True) == 0)
+
+
+def B(q, viewer=None, **kw):
+    t = VIEWER.set(viewer)
+    try:
+        return pg.block(q, **kw)
+    finally:
+        VIEWER.reset(t)
+
+
+check("what can I make for dinner -> the soup", "Red lentil soup" in B("what can I make for dinner?")[0])
+check("how many carrots go in the soup -> the ingredients", "2 carrots" in B("how many carrots go in the soup?")[0],
+      B("how many carrots go in the soup?")[0])
+check("painkillers -> ibuprofen and its log", "ibuprofen" in B("did I take any painkillers today?")[0].lower())
+check("at night before bed -> the evening magnesium", "Magnesium" in B("what do I take at night before bed?")[0])
+check("days in a row stretched -> the habit's streak", "Stretching" in B("how many days in a row have I stretched?")[0])
+check("what makes me foggy -> the suspect", "late meals" in B("what do I think makes me foggy?")[0])
+check("what upkeep is coming up -> the furnace filter", "Furnace filter" in B("what house upkeep is coming up?")[0])
+check("magnesum is repaired to magnesium", "Magnesium" in B("how much magnesum do i take")[0])
+check("unrelated: nothing", B("turn on the kitchen light")[0] == "" and B("what's the weather tomorrow?")[0] == "")
+txt, personal = B("did I take any painkillers today?", "")
+check("an unknown voice: no medicines, no log, no suspects", "ibuprofen" not in txt.lower()
+      and "late meals" not in B("what do I think makes me foggy?", "")[0], txt)
+check("an unknown voice still gets upkeep and household habits", "Furnace" in B("what upkeep is due?", "")[0]
+      and "Stretching" in B("how many days in a row have I stretched?", "")[0])
+check("medicines are personal", B("did I take any painkillers today?")[1])
+check("health=False drops medicines", "Ibuprofen" not in B("what meds am I on?", health=False)[0])
+tok = VIEWER.set(None)
+mg = next(x for x in pg.meds.dashboard()["items"] if x["name"] == "Magnesium")
+sp.db.execute("UPDATE habits SET dose='400 mg' WHERE id=?", (mg["id"],))
+sp.db.commit()
+VIEWER.reset(tok)
+check("an edited dose shows at the next question", "400 mg" in B("how much magnesium do I take?")[0],
+      B("how much magnesium do I take?")[0])
+tok = VIEWER.set(None)
+pg.recipes.delete(rid)
+VIEWER.reset(tok)
+check("a deleted recipe is gone at the next question", "lentil" not in B("what's in my red lentil soup recipe?")[0])
+# cycle 5 red-team: everyday questions stay clear of the pages; schedule words alone aren't medicine
+tok = VIEWER.set(None)
+pg.meds.add("Melatonin", kind="med", dose="3 mg", schedule="bedtime")
+pg.maintenance.add("Take out recycling", category="chores", every_days=7)
+pg.meds.add("Meditation", kind="habit", schedule="evening", scope="personal")
+VIEWER.reset(tok)
+for q in ("play jazz", "turn the fan off", "good night", "wake me up at 7", "who is coming over tonight",
+          "what's the weather tomorrow?", "set a timer for ten minutes", "how much does the cat weigh?",
+          "is the heat on?", "what's in the fridge?"):
+    txt, pers = B(q)
+    check(f"everyday question, no page lines: {q}", txt == "" and not pers, txt)
+check("take out the trash isn't medicine", "Melatonin" not in B("did I take out the trash?")[0]
+      and not B("did I take out the trash?")[1])
+check("advil finds the ibuprofen log", "ibuprofen" in B("when did I last take advil?")[0].lower())
+check("what's my bedtime pill -> melatonin", "Melatonin" in B("what's my bedtime pill?")[0])
+check("cloud never: a personal habit stays out too", "Meditation" not in B("what's my evening routine?", health=False)[0])
+check("pages are not notes (export, morning and the rest never see them)",
+      sp.db.execute("SELECT COUNT(*) FROM items WHERE source='page'").fetchone()[0] == 0)
+from homemind.fitness import exercise_keys  # noqa: E402
+check("a 3.1 mile run is a 5k; a deadlift is picking up off the floor",
+      "5k" in exercise_keys([{"exercise": "run", "miles": 3.1}]) and "floor" in exercise_keys([{"exercise": "deadlift"}]))
+
+print("\nBRAIN REACH " + ("OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
+sys.exit(1 if FAILS else 0)

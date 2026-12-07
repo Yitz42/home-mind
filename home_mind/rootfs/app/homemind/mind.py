@@ -526,12 +526,39 @@ def then_first(hits, cutoff):
     return out
 
 
+# Device and scale logs are grouped to their newest row only for a question about how something is now (0.75.0,
+# cycle 3): "is the printer on?", "did I leave the garage open?", "what's my weight?", "what's the temperature in the
+# living room?". Anything else ("did the garage open at all today?", "what did I weigh in November?", "am I losing
+# weight?") keeps every log, as before.
+NOW_STATE_Q = re.compile(
+    r"^\s*(?:(?:hey|ok|okay|so|and)[,\s]+)?(?:is|are|isn'?t|aren'?t)\b"
+    r"|^\s*(?:did|have) (?:i|we|you|someone|anyone) (?:leave|left|close|closed|lock|locked|shut|turn|turned|switch|"
+    r"switched|forget|forgot)\b"
+    r"|^\s*what(?:'s| is| are)\s+(?:the|my|our)\s+(?:\w+\s+){0,3}?(?:weight|temp|temperature|humidity|state|status|"
+    r"setting|level|reading|battery|mode)\b"
+    r"|^\s*how (?:hot|cold|warm|cool|humid|dry|bright|full|charged|high|low) (?:is|are)\b"
+    r"|\b(?:right now|currently|at the moment)\b", re.I)
+_PAST_IN_NOW = re.compile(r"\b(?:yesterday|ago|last (?:night|week|month|time)|overnight|earlier|today|ever|at all|"
+                          r"since|history|how (?:often|long|many times)|when did|trend|changed?)\b", re.I)
+
+
+def wants_now(question, dated=False):
+    """True for a question about how a device or reading is now: its logs are grouped to the newest."""
+    q = question or ""
+    return not dated and bool(NOW_STATE_Q.search(q)) and not _PAST_IN_NOW.search(q)
+
+
+def wants_history(question, dated=False):
+    return not wants_now(question, dated)
+
+
 def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=False):
     """The brain's search. A question about a past day ("yesterday", "last Tuesday", "on Mar 3") also gets replaced
     versions, and the version current that day comes first, so even a brain-only answer gives the right one."""
     at = asked_time(question, store.clock())
     q2 = structure.expand_aliases(store, question)
-    hits = store.recall(q2, shelf=shelf, kind=kind, limit=k, include_old=bool(at) or include_old, touch=touch)
+    hits = store.recall(q2, shelf=shelf, kind=kind, limit=k, include_old=bool(at) or include_old, touch=touch,
+                        one_per_series=not wants_history(question, bool(at)))
     if q2 != question and not re.search(r"\bwho(?:'s| is| are)\b", question, re.I):
         # "Where does my partner work?": the who-is-who note is always shown anyway; the note about Dana answers
         alias = lambda h: bool((h.get("meta") or {}).get("alias"))
@@ -604,7 +631,8 @@ def log_first(store, question, hits, limit=4):
     return lead + [h for h in hits if h["id"] not in ids]
 
 
-def lookup(store, question, k=8, shelf=None, kind=None, include_old=False, touch=True, extras=True):
+def lookup(store, question, k=8, shelf=None, kind=None, include_old=False, touch=True, extras=True, docs=None,
+           pages=None, cloud_never=False):
     """What a lookup from outside returns (Jeeves through /api/recall, Claude through MCP): the brain's search, and,
     for a plain question, the always-shown profile and the worked-out lines as the first two items (id 0), so a model
     that only reads search results still gets "the drill is in the red toolbox, in the shed"."""
@@ -628,6 +656,27 @@ def lookup(store, question, k=8, shelf=None, kind=None, include_old=False, touch
     if prof:
         extra.append({"id": 0, "title": "About you and the house (always shown)", "body": "\n".join(prof),
                       "shelf": "profile", "kind": "note", "created": now, "updated": now, "score": 99.4})
+    from .speakers import VIEWER
+    if pages is not None and not kind_bulk:
+        try:                    # the pages, as the brain's own answers get them (0.75.0)
+            # lookups go to Claude or Jeeves in the cloud: with private_to_cloud "never", no health lines
+            rl, _ = pages.block(question, health=not cloud_never)
+        except Exception as e:  # noqa: BLE001
+            log.warning("lookup pages: %s", e)
+            rl = ""
+        if rl:
+            extra.append({"id": 0, "title": "From the Body and House pages", "body": rl, "shelf": "pages",
+                          "kind": "note", "created": now, "updated": now, "score": 99.3})
+    if docs is not None and not kind_bulk and VIEWER.get() != "":     # a guest link gets no Files
+        # the Files: Claude and Jeeves see the manual's page too, not only the notes (0.75.0)
+        try:
+            for h in docs.find(question):
+                where = "page" if h["name"].lower().endswith(".pdf") else "section"
+                hits.append({"id": 0, "title": f"From your files: {h['name']}, {where} {h['page']}",
+                             "body": (h["text"] or "")[:1500], "shelf": "files", "kind": "document",
+                             "created": now, "updated": now, "score": 50.0})
+        except Exception as e:  # noqa: BLE001
+            log.warning("lookup documents: %s", e)
     return extra + hits
 
 
@@ -832,7 +881,7 @@ def general_question(question, ctx):
     # a general question said with I/my/we ("I've always wondered, how tall is the Eiffel Tower?") is general too when
     # Wikipedia passages came for it: they only come when the notes had nothing close (knowledge_wiki_personal, 0.60.0)
     if about_user(q) and not (BLOCK_TAG in c and everyday(q)) and not (GUIDES_TAG in c and guide_q(q)) and \
-            not (LIBRARY_TAG in c and library_q(q)) and "REFERENCE (offline Wikipedia" not in c:
+            not (LIBRARY_TAG in c and library_q(q)) and "REFERENCE (offline Wikipedia" not in c and FOOD_TAG not in c:
         return False
     return LOW_MATCH in c or "NOTHING in memory mentions" in c
 
@@ -840,6 +889,8 @@ def general_question(question, ctx):
 WORLD_TAG = "REFERENCE DATA (common sense, places and words"   # worldkb.BLOCK_TAG
 GUIDES_TAG = "REFERENCE (survival and emergency guides"         # guides.BLOCK_TAG
 LIBRARY_TAG = "REFERENCE (travel guide, nearby places and books"  # library.BLOCK_TAG
+FOOD_TAG = "NUTRITION (USDA FoodData Central"                      # knowledge.food_block
+PAGE_TAGS = ("FROM YOUR PAGES (", "FROM YOUR DOCUMENTS")   # pages.py, docs.py
 LOW_MATCH = ("LOW MATCH: the notes below share few words with the question and may be about something else. If none "
              "of them plainly answers it, say you don't know.")
 
@@ -1106,6 +1157,9 @@ def spoken(text, limit=None, ids=()):
 # typed question answered at the same time doesn't turn it off (or on) for the voice one
 VOICE = contextvars.ContextVar("homemind_voice", default=False)
 GRAPH_LINKS = contextvars.ContextVar("homemind_graph_links", default=None)
+# set by context_for when the context holds someone's medicines or tracker entries (0.75.0): the answer is personal
+# (held back by voice unless they're alone, never streamed, private routing)
+PERSONAL_CTX = contextvars.ContextVar("homemind_personal_ctx", default=None)
 
 
 class Mind:
@@ -1170,8 +1224,8 @@ class Mind:
                     ctx = fl + "\n\n" + (ctx or "")
         pt = getattr(self, "pantry", None)
         if pt and store is self.store:
-            from .pantry import PANTRY_Q
-            if PANTRY_Q.search(question or ""):
+            from .pantry import pantry_asked
+            if pantry_asked(question, pt):
                 try:
                     pl = pt.lines()
                 except Exception:  # noqa: BLE001
@@ -1220,11 +1274,32 @@ class Mind:
             tl = tt.lines_for(question)
             if tl:
                 ctx = flag_instructions(tl) + "\n\n" + (ctx or "")
+        from . import privacy as _pv
+        from .speakers import VIEWER as _VW
+        _bulk_q, _unknown = _pv.bulk(question), _VW.get() == ""
         dc = getattr(self, "docs", None)
-        if dc and store is self.store:
-            dl = dc.lines(question)          # #50: manuals and other documents, after the notes
+        if dc and store is self.store and not _bulk_q:
+            try:                             # #50: manuals and other documents, after the notes (a thread: the
+                dl = await asyncio.to_thread(dc.lines, question)        # meaning search runs a model, 0.75.0)
+            except Exception as e:  # noqa: BLE001
+                log.warning("documents: %s", e)
+                dl = ""
+            if dl and _unknown and voice:
+                dl = _pv.mask_all(dl)            # #78's rule for notes: no codes read out to an unknown voice
             if dl:
                 ctx = (ctx + "\n\n" if ctx else "") + flag_instructions(dl)
+        pg = getattr(self, "pages", None)
+        if pg is not None and store is self.store and not _bulk_q:
+            try:                                  # recipes, medicines, upkeep, trackers, suspected causes (pages.py)
+                rl, personal = await asyncio.to_thread(pg.block, question)
+            except Exception as e:  # noqa: BLE001
+                log.warning("pages: %s", e)
+                rl, personal = "", False
+            if rl:
+                ctx = flag_instructions(rl) + "\n\n" + (ctx or "")
+                holder = PERSONAL_CTX.get()
+                if personal and holder is not None:
+                    holder.append(True)
         apps = getattr(self, "apps", None)
         if apps and store is self.store and apps.configured:
             try:
@@ -2008,13 +2083,14 @@ class Mind:
         question = self.resolve(question, conversation_id, store) if conversation_id else question
         if voice and deadline is None:
             deadline = self.VOICE_SECONDS
-        graph_links = []
+        graph_links, personal_ctx = [], []
         if use_brain:
-            gtok = GRAPH_LINKS.set(graph_links)
+            gtok, ptok = GRAPH_LINKS.set(graph_links), PERSONAL_CTX.set(personal_ctx)
             try:
                 hits, procs, ctx = await self.context_for(store, question, k, shelf, model, expand, voice)
             finally:
                 GRAPH_LINKS.reset(gtok)
+                PERSONAL_CTX.reset(ptok)
         else:
             hits, procs, ctx = [], [], ""
         from . import privacy
@@ -2058,11 +2134,12 @@ class Mind:
             # model at all (the router's own "local first" can't do this when the fallback list is cloud only)
             from .router import classify
             private = route_info["private"] if route_info else classify(question, hits, voice)[1]
+            private = private or bool(personal_ctx)       # medicines and trackers in the context are health data
             if private:
                 chain = self.private_chain(chain, voice)
                 if not chain:
                     return {"answer": best_note(hits, voice) if hits else None, "hits": hits, "model": None,
-                            "weak": weak, "private": True,
+                            "weak": weak, "private": True, "personal": bool(personal_ctx),
                             "sources": sources_for(hits[0]["body"], hits[:1], question) if hits else []}
                 model = chain[0]
         sysmsg = system or (ANSWER_SYSTEM if use_brain else ALONE_SYSTEM)
@@ -2092,7 +2169,12 @@ class Mind:
             sysmsg += (" REFERENCE DATA lines on common sense, places and words are general facts: for an everyday "
                        "question, think about what physically has to happen (what must go where, which way up a "
                        "thing works) and give the practical answer plainly; for places and words, answer from the "
-                       "lines.")
+                       "lines. A line marked [common sense] that gives a verdict is the answer: say it first and "
+                       "don't reverse it.")
+        if use_brain and FOOD_TAG in (ctx or ""):
+            sysmsg += (" NUTRITION lines are USDA FoodData Central values (lab, as eaten, or a product's label): "
+                       "answer amounts from them, scaling by grams for the amount asked and saying the weight you "
+                       "used (cooked or raw), and name USDA as the source.")
         if use_brain and GUIDES_TAG in (ctx or ""):
             sysmsg += (" REFERENCE passages from survival and emergency guides (US Army, Ready.gov, CDC) are safety "
                        "advice: give the steps that fit the question plainly, and for a life-threatening emergency "
@@ -2109,7 +2191,7 @@ class Mind:
             ctx = (ctx or "").replace(LOW_MATCH, GENERAL_MATCH)
         elif use_brain and system is None and ("REFERENCE (offline Wikipedia" in (ctx or "") or
                                                WORLD_TAG in (ctx or "") or GUIDES_TAG in (ctx or "") or
-                                               LIBRARY_TAG in (ctx or "")) and \
+                                               LIBRARY_TAG in (ctx or "") or FOOD_TAG in (ctx or "")) and \
                 not CODEISH_Q.search(question or ""):
             # notes that mention the subject ("UMBC" in a note about classes) made "When was UMBC founded?" a notes-only
             # question, and the model said the notes don't hold it while the passage did (0.53.7)
@@ -2119,10 +2201,15 @@ class Mind:
             from .library import wanted as _library_q
             if not _about(question) or (WORLD_TAG in (ctx or "") and _everyday(question)) or \
                     (GUIDES_TAG in (ctx or "") and _guide_q(question)) or \
-                    (LIBRARY_TAG in (ctx or "") and _library_q(question)):
+                    (LIBRARY_TAG in (ctx or "") and _library_q(question)) or FOOD_TAG in (ctx or ""):
                 sysmsg = sysmsg.replace("If the notes do not hold the answer, say you don't know. ",
                                         "If neither the notes nor the REFERENCE passages or lines hold the answer, "
                                         "say you don't know. ")
+        if use_brain and system is None and any(t in (ctx or "") for t in PAGE_TAGS):
+            # the Body and House pages and the Files are the person's own records, as good as the notes (0.75.0)
+            sysmsg = sysmsg.replace("If the notes do not hold the answer, say you don't know. ",
+                                    "If neither the notes nor the page, tracker or document lines hold the answer, "
+                                    "say you don't know. ")
         if use_brain and system is None and not general:
             sysmsg += MISSING_SYSTEM
         proc_text = "\n".join(f"- {p['title']}: {p['body']}" for p in procs)
@@ -2139,7 +2226,8 @@ class Mind:
         base_sys = sysmsg
         prior = self._history(conversation_id, store) if conversation_id and not privacy.bulk(question) else []
         has_personal = (
-            any((h.get("meta") or {}).get("scope") == "personal" for h in hits)
+            bool(personal_ctx)
+            or any((h.get("meta") or {}).get("scope") == "personal" for h in hits)
             or any(g.get("scope") == "personal" for g in graph_links)
         )
         from .knowledge import superlative as _sup_q
@@ -2424,6 +2512,7 @@ class Mind:
         except Exception:  # noqa: BLE001
             wiki_src = []
         out = {"answer": text, "hits": hits, "procedures": [p["id"] for p in procs], "model": used, "ms": r["ms"],
+               **({"personal": True} if personal_ctx else {}),
                "sources": sources + wiki_src, "weak": weak}
         if graph_links:
             out["graph_links"] = [

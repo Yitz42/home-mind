@@ -264,8 +264,11 @@ class MCP:
             # a plain link or a read/write token: hide secret values the question doesn't ask for, as /api/recall
             # does for Jeeves
             qq = st.fix_typos(a["query"])
-            res = lookup(st, a["query"], max(1, min(200, int(a.get("limit") or 8))), a.get("shelf"), a.get("kind"),
-                         bool(a.get("include_old")))
+            res = await asyncio.to_thread(lookup, st, a["query"], max(1, min(200, int(a.get("limit") or 8))),
+                                          a.get("shelf"), a.get("kind"), bool(a.get("include_old")),
+                                          docs=getattr(app, "docs", None),
+                                          pages=getattr(app, "pages", None),
+                                          cloud_never=getattr(app.mind, "PRIVATE_CLOUD", "") == "never")
             if scope == "admin":        # the owner's own client (main token on the LAN, or a person's admin link)
                 return res
             return [dict(h, body=sec.mask(h.get("body") or "", qq, words, names_in),

@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.75.0
+What the brain can reach, rebuilt over five review cycles and scored on a 196-question test set
+(`tests/brain_bench.py`): 99 of 126 at the start, 195 of 196 at the end.
+
+- **Your pages, findable like notes:** every recipe, medicine, habit, medicine dose you logged, upkeep item, tracker and
+  suspected cause has a small search entry with the words people use about it, so "what can I make for dinner?", "did I
+  take any painkillers today?" (ibuprofen, Advil), "what do I take before bed?", "how many days in a row have I
+  stretched?", "what do I think makes me foggy?" and "what jobs around the house are coming up?" find them. Answers show
+  the live line from the page (today's check, streak, due date, the recipe's ingredients). Kept in their own table, so
+  the morning brief, tidying, export and backups never see them. Everyday questions ("play jazz", "good night", "take
+  out the trash") don't touch them.
+- **USDA food data in answers:** "how many grams of protein does a chicken breast have?", "calories in two eggs",
+  "which has more protein, chicken or eggs?", "calories in Stouffer's meat lovers lasagna". Foods are found by the
+  database's own names; the asked amount is worked out; cooked comes before raw unless you ask for raw; a dish USDA
+  doesn't have is said so. Questions about what you ate stay with your meals.
+- **Files by meaning:** each section of your Files is embedded in the background with the model the offline Wikipedia
+  meaning search uses, so "my internet box is acting up, how do I restart it?" finds the router manual. Needs the
+  Wikipedia meaning search downloaded.
+- **Claude and Jeeves see more:** recall through the Claude link and Jeeves includes matching Files pages and page lines.
+- **Health data stays yours:** medicines, the medicines log, trackers, suspected causes, a medicine checked off and
+  weigh-ins are personal (an unknown voice or guest link gets none; a spoken answer is held back unless you're alone,
+  routed privately, and with private_to_cloud "never" left out of Claude and Jeeves lookups). Medicines are personal by
+  default. Older medicine and weigh-in notes are updated once. Guest links get no Files; ID numbers (SSN, policy,
+  account, routing, member) are hidden unless you ask for that number.
+- **Typo repair keeps real words:** a list of 50,000 common English words (wordfreq) means "head", "oven", "hose" are
+  never "repaired" into note words; misspellings (recieve, plumer, kye) and spoken lowercase names ("where is cathys
+  bike") are; short names don't collide ("Mya" isn't "May"); abbreviations stay (hrv).
+- **One line per device:** for "is the garage open?" or "did I leave the printer on?" a switch's many logs are one line,
+  the real newest; questions about the past ("did the garage open at all today?", "last week") keep them all.
+- **Common sense for errands:** "walk or drive?" is answered from what the place works on (ConceptNet): the car goes
+  to the car wash and the gas station, the dog comes to the vet, the clothes to the dry cleaner, the books back to the
+  library; nothing for the park or "to buy a snack".
+- **Smaller:** workouts get search words ("5k", "off the floor"); built-in nutrition studies rank below your own
+  records unless you ask for evidence; "do I have the printer manual?" no longer lists the pantry; the answer step
+  treats USDA and page lines as real sources.
+
 ## 0.74.1
 - **Sketches, clean ink:** lines are drawn as round-ended segments whose width follows the Pencil's pressure, instead of
   an outline traced around the line, which could fold over itself on real Pencil input and leave little teeth and

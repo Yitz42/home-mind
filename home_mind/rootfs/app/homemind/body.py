@@ -74,7 +74,9 @@ class Body:
         out = self.store.remember(text=text, title=text.split(": my ")[0] + f": {vals['weight']:.1f} lb",
                                   kind="fact", shelf="body/weight",
                                   tags=["weight", "scale", "body"], source="scale",
-                                  meta={"weigh_in": ts, "series": "weigh-in", **{k: round(v, 3) for k, v in vals.items() if v is not None}},
+                                  # a weigh-in is health data: the household's own people, never an unknown voice
+                                  meta={"weigh_in": ts, "series": "weigh-in", "scope": "personal", "owner": "*",
+                                        **{k: round(v, 3) for k, v in vals.items() if v is not None}},
                                   at=when.timestamp())
         log.info("filed weigh-in %s as #%s", ts, out.get("id"))
         return out

@@ -2340,7 +2340,34 @@ class Pantry:
 PANTRY_Q = re.compile(
     r"\b(?:pantry|fridge|refrigerator|freezer|groceries|grocery|food|eat|eating|cook|cooking|recipe|recipes|"
     r"meal|meals|make (?:for|with)|dinner|lunch|breakfast|snack|expire|expiring|expires|expired|go bad|going bad|"
-    r"use up|do (?:i|we) have|have any|left in|ingredients?)\b", re.I)
+    r"use up|ingredients?)\b", re.I)
+# "do I have", "have any", "any left": only when the rest names something in the pantry - "do I have the printer
+# manual?" isn't about food (0.75.0)
+PANTRY_MAYBE_Q = re.compile(r"\b(?:do (?:i|we) have|have any|have (?:some|enough)|any left|left in|got any|"
+                            r"(?:are|is) there any|we out of|run out of|ran out of)\b", re.I)
+_PQ_STOP = set("have any some enough left there out the and for with from that this what which how much many "
+               "still got are is our my your".split())
+
+
+def pantry_asked(question, pantry=None):
+    """True when a question is about the food at home: food words, or "do I have X" with X in the pantry."""
+    q = question or ""
+    if PANTRY_Q.search(q):
+        return True
+    if not pantry or not PANTRY_MAYBE_Q.search(q):
+        return False
+    words = {w.rstrip("s") for w in re.findall(r"[a-z]{3,}", q.lower()) if w not in _PQ_STOP}
+    words -= {"you", "the", "we", "do", "i"}
+    if not words:
+        return False
+    try:
+        names = [it["name"] for it in pantry.items()]
+    except Exception:  # noqa: BLE001
+        return False
+    for n in names:
+        if words & {w.rstrip("s") for w in re.findall(r"[a-z]{3,}", (n or "").lower())}:
+            return True
+    return False
 
 NOT_MEAL_IDEA_Q = re.compile(
     r"^\s*(?:remember|log|note|ate|i ate|i had|i bought|i used|i finished|i tossed|used|finished|tossed|"

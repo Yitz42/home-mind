@@ -173,6 +173,25 @@ async def main():
     assert k._add_to_food_db({"survey2": odd}) == 1
     oat = k.food("oatmeal made with water")[0]
     assert oat["per_100g"] == {"kcal": 71.0, "protein": 2.5, "fiber": 1.7}, oat
+    # --- 0.75.0: nutrition questions reach USDA through the brain's reference lines -----------------------------------
+    fl = k.food_lines("How many calories are in the Healthy Choice beef merlot?")
+    assert fl and "HEALTHY CHOICE" in fl[0] and "per label serving (1 MEAL 269 g): 180 kcal, 13 g protein" in fl[0], fl
+    chili = k.food_lines("How much fiber is in a cup of chili with beans?")
+    assert "1 cup (253 g):" in chili[0] and "8.1 g fiber" in chili[0], chili
+    ref = k.reference_lines("How much protein is in canned chickpeas?")
+    assert ref.startswith("NUTRITION (USDA FoodData Central") and "139 kcal, 7 g protein" in ref, ref
+    assert k.food_lines("What is my wifi password?") == [] and k.food_lines("How many calories did I burn today?") == []
+    assert k.food_lines("What fat should I use for frying?") == []
+    # cycle 3: foods found by the database's own names; amounts worked out; intake questions left to the meals data
+    assert k.food_spans("which has more protein, chickpeas or eggs?") == [("chickpeas", None, None, None),
+                                                                          ("eggs", None, None, None)], \
+        k.food_spans("which has more protein, chickpeas or eggs?")
+    two = k.food_lines("how many calories are in a cup of chili with beans?")
+    assert any("asked: 1 x 1 cup (253 g) = 253 g: 278 kcal" in x for x in two), two
+    assert k.food_lines("how much protein did I eat today?") == [] and k.food_lines("calories in the chili I made") == []
+    assert k.food_lines("how many calories were in my lunch?") == []
+    hc2 = k.food_lines("calories in two Healthy Choice beef merlot meals")
+    assert hc2 and "HEALTHY CHOICE" in hc2[0], hc2
     sr_nbr = os.path.join(kd, "nbr.zip")             # FNDDS 2021-2023 writes the SR numbers in food_nutrient.csv
     make_zip(sr_nbr, {
         "Folder/Food.csv": [("fdc_id", "data_type", "description"), ("40", "survey_fndds_food", "Lentil soup, home made")],

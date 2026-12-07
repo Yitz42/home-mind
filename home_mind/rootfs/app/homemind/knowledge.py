@@ -931,6 +931,167 @@ STOP = set("the a an of in on at to for is are was were be what who when where w
            "and or with from by about as it its that this than then there their into much many".split())
 
 
+NUTRIENT = r"(?:calories|calorie|kcals?|protein|carbs?|carbohydrates?|fat|fats|fiber|fibre|sugars?|sodium|salt|macros|nutrition(?:al)?(?: facts| info(?:rmation)?| value)?)"
+FOOD_Q = re.compile(rf"\b{NUTRIENT}\b", re.I)
+_FOOD_LEAD = re.compile(
+    r"^(?:(?:a|an|the|one|1|2|3|half(?: a)?|some|my|this|that|each|per)\s+)*"
+    r"(?:(?:\d+(?:\.\d+)?\s*)?(?:g|grams?|oz|ounces?|cups?|tbsp|tablespoons?|tsp|teaspoons?|slices?|pieces?|"
+    r"servings?|portions?|bowls?|cans?|lbs?|pounds?|ml|large|medium|small)\s+(?:of\s+)?)?", re.I)
+
+
+def food_asked(question):
+    """The first food a nutrition question names, by the sentence's shape (kept for callers without the database;
+    Knowledge.food_spans finds foods by the database's own names)."""
+    if INTAKE_Q.search(question or ""):
+        return None
+    return _food_asked_shape(question)
+
+
+def _food_asked_shape(question):
+    """The food a nutrition question asks about, or None: "How much protein is in 100 g of cooked chicken breast?" ->
+    "cooked chicken breast"; "Stouffer's lasagna calories" -> "Stouffer's lasagna"."""
+    q = re.sub(r"\(.*?\)", " ", question or "")
+    q = re.split(r"[?!]|\s[-—–]\s|;", q)[0].strip()
+    if not FOOD_Q.search(q) or CODEISH.search(q):
+        return None
+    m = (re.search(r"^(?:does|do|is|are|has)\s+(.+?)\s+(?:have|has|contain|got|high|low|rich|good|full)\b", q, re.I)
+         or re.search(rf"\b{NUTRIENT}(?:\s+(?:is|are|was|were|there|does|do|would be|will be|facts|info|content|"
+                      rf"count|value|values|label))*\s+(?:in|of|for)\s+(.+)$", q, re.I)
+         or re.search(rf"^(?:what(?:'s| is| are)?|how (?:much|many))?\s*(?:the\s+)?(.+?)\s+{NUTRIENT}\b", q, re.I)
+         )
+    if not m:
+        return None
+    name = m.group(1)
+    name = re.sub(r"\b(?:have|has|contain|contains|got|there|is|are|it|they)\b\s*$", "", name.strip(), flags=re.I)
+    name = re.sub(r"\s+(?:have|has|contain)\b.*$", "", name, flags=re.I)
+    name = re.sub(rf"\s+{NUTRIENT}\b.*$", "", name, flags=re.I)
+    name = re.sub(r"\b(?:in it|in them|per serving|per 100 ?g|a day|today)\b", " ", name, flags=re.I)
+    name = _FOOD_LEAD.sub("", name.strip())
+    name = _FOOD_LEAD.sub("", name.strip())
+    name = re.sub(r"[\s.,]+$", "", name).strip()
+    words = [w for w in re.findall(r"[a-z0-9]+", name.lower()) if w not in STOP]
+    if not words or len(words) > 8 or re.fullmatch(r"(?:i|me|my|you|we|food|foods|this|that|it)", name.lower()):
+        return None
+    return name
+
+
+def _nut_text(v):
+    units = {"kcal": " kcal", "sodium": " mg sodium"}
+    out = []
+    for c in COLS:
+        if v.get(c) is None:
+            continue
+        x = v[c]
+        x = f"{x:.0f}" if c in ("kcal", "sodium") else f"{x:g}"
+        out.append(x + units[c] if c in units else f"{x} g {c}")
+    return ", ".join(out) or "no values listed"
+
+
+# ---- finding the food in a nutrition question (0.75.0, cycle 3) ----------------------------------------------------
+# The question's own words are matched against the food database's names, longest run first, instead of guessing the
+# food from the sentence's shape: "how many grams of protein does a chicken breast have" and "which has more protein,
+# chicken or eggs" both work, and a comparison gives both foods.
+INTAKE_Q = re.compile(
+    r"\b(?:my|our) (?:lunch|breakfast|dinner|supper|meals?|snacks?|food|diet|intake|day|plate)\b"
+    r"|\b(?:i|we) (?:ate|eaten|had|made|cooked|baked|logged|eat|drank|drink)\b|\b(?:did|do) (?:i|we) (?:eat|have|drink)\b"
+    r"|\bhave (?:i|we) (?:eaten|had)\b|\bwhat (?:i|we)\b|\b(?:today|so far|this week)\b", re.I)
+_NUM_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+              "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "half": 0.5, "dozen": 12, "couple": 2}
+_MASS_G = {"g": 1, "gram": 1, "grams": 1, "gr": 1, "kg": 1000, "kilo": 1000, "kilos": 1000, "oz": 28.35,
+           "ounce": 28.35, "ounces": 28.35, "lb": 453.6, "lbs": 453.6, "pound": 453.6, "pounds": 453.6}
+_HOUSE_UNITS = {"cup", "cups", "tbsp", "tablespoon", "tablespoons", "tsp", "teaspoon", "teaspoons", "slice", "slices",
+                "piece", "pieces", "serving", "servings", "can", "cans", "bowl", "bowls", "large", "medium", "small",
+                "bar", "bars", "breast", "breasts", "fillet", "fillets", "stick", "sticks", "scoop", "scoops"}
+_FOOD_SKIP = STOP | set(
+    "calories calorie kcal kcals protein proteins carb carbs carbohydrate carbohydrates fat fats fiber fibre sugar sugars "
+    "sodium salt macros macro nutrition nutritional facts info information value values content count label "
+    "much many grams gram have has had contain contains got more less most least which whats what's than vs versus "
+    "compare compared healthier high higher low lower rich lot lots does do there per serving servings "
+    "size typical average roughly about approximately usually normally get give me tell need would will should i we you "
+    "your my our".split())
+_PLAIN_WORDS = set("fresh plain homemade organic boneless skinless whole lean regular plain natural frozen grilled "
+                   "scrambled poached sliced chopped diced ground cooked healthy good bad meal meals dish snack "
+                   "snacks portion box pack package packet".split())
+_COOKED = re.compile(r"\b(?:cooked|boiled|roasted|baked|grilled|steamed|fried|stewed|braised|canned|broiled|"
+                     r"prepared|drained|heated|microwaved)\b", re.I)
+_RAW = re.compile(r"\b(?:raw|dry|dried|uncooked|unprepared|mature seeds)\b", re.I)
+
+
+AMOUNT_ASK = re.compile(
+    rf"\b(?:how (?:much|many)|amount|grams? of|macros?|nutrition|nutritional|content|count|value|high in|low in|"
+    rf"rich in|full of|more|less|most|least|per|is there|are there|enough)\b|\b{NUTRIENT}\s+(?:in|of|for)\b"
+    rf"|\b(?:does|do|did)\b.{{1,60}}\b(?:have|contain|got)\b|^\s*{NUTRIENT}\b|\b{NUTRIENT}\s*[?.!]*\s*$", re.I)
+
+
+def nutrition_q(question):
+    """A question asking how much of a nutrient a food has, not about what the person ate: "which fat is best for
+    frying chicken?" names a nutrient but asks no amount (cycle 3)."""
+    q = question or ""
+    return bool(FOOD_Q.search(q)) and bool(AMOUNT_ASK.search(q)) and not CODEISH.search(q) and \
+        not INTAKE_Q.search(q)
+
+
+def _qty_before(toks, i):
+    """(amount, unit) said just before token i: "200 g", "two large", "a cup of", "half a cup"; else (None, None)."""
+    j = i - 1
+    if j >= 0 and toks[j] == "of":
+        j -= 1
+    unit = None
+    if j >= 0 and (toks[j] in _MASS_G or toks[j] in _HOUSE_UNITS):
+        unit, j = toks[j], j - 1
+    if j >= 0 and toks[j] == "a" and j >= 1 and toks[j - 1] == "half":
+        return 0.5, unit
+    if j >= 0:
+        t = toks[j]
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)(g|kg|oz|lb|lbs)?", t)
+        if m:
+            return float(m.group(1)), unit or m.group(2)
+        if t in _NUM_WORDS:
+            return float(_NUM_WORDS[t]), unit
+    return (1.0, unit) if unit else (None, None)
+
+
+def _covers(n, words):
+    """The food's name and brand hold at least 60% of the asked words, the last one (the food itself) included."""
+    text = f"{n['name']} {n.get('brand') or ''}".lower()
+    has = [bool(re.search(rf"\b{re.escape(w.rstrip('s') if len(w) > 3 else w)}", text)) for w in words]
+    return bool(has) and has[-1] and sum(has) >= 0.6 * len(has)
+
+
+def _asked_amount(n, amt, unit):
+    """'asked: 2 x 1 large (50 g) = 100 g: ...' for the amount the question named, or ''."""
+    if amt is None:
+        return ""
+    p = n["per_100g"]
+    grams, how = None, ""
+    if unit in _MASS_G:
+        grams, how = amt * _MASS_G[unit], f"{amt:g} {unit}"
+    else:
+        por = n.get("portions") or []
+        if unit:
+            u = unit.rstrip("s") if unit not in ("tbsp", "tsp") else unit
+            pick = next((x for x in por if re.search(rf"\b{re.escape(u)}", x["text"].lower())), None)
+        else:
+            pick = next((x for x in por if re.match(r"1\b", x["text"])), por[0] if por else None)
+        if pick is None and (n.get("serving") or {}).get("g") and unit in (None, "serving", "servings"):
+            pick = {"text": "1 label serving", "g": n["serving"]["g"]}
+        if pick is None:
+            if not unit:
+                return ""             # "a banana" with no portion weight: per 100 g is all there is
+            return f"asked: {amt:g} {unit} - no USDA weight for that measure, use per 100 g"
+        grams, how = amt * pick["g"], f"{amt:g} x {pick['text']} ({pick['g']:g} g)"
+    k = grams / 100
+    return f"asked: {how} = {grams:g} g: " + _nut_text({c: round(v * k, 1) for c, v in p.items()})
+
+
+def food_block(lines):
+    if not lines:
+        return ""
+    return ("NUTRITION (USDA FoodData Central: lab values, as-eaten survey foods and product labels; general facts, "
+            "not about the user. Name USDA when you use these numbers, and scale by grams for other amounts):\n"
+            + "\n".join(lines))
+
+
 def _zpath(r):
     """A search result's ZIM path. Suggestions give the path as a string; libzim 4's full-text results are SearchResult
     objects, which get_entry_by_path refuses: before 0.58.0 every full-text hit was skipped that way, so "word search"
@@ -1318,6 +1479,15 @@ class Knowledge:
                          - (0.2 if generic else 0.4) * max(extra, 0)
                          - (0.5 if "raw" not in d["name"].lower() and generic and "raw" in (name or "").lower() else 0))
             out.append(d)
+        # "protein in chicken breast" means it as eaten: a raw or dry row goes below a cooked one that matches as well,
+        # unless raw or dry is asked (cycle 3: raw chicken 22.5 g came before roasted 31 g, dry beans before boiled)
+        if not _RAW.search(name or ""):
+            good = [d for d in out if d["kind"] != "branded"]
+            top = max((d["rank"] for d in good), default=None)
+            if top is not None and any(_COOKED.search(d["name"]) and d["rank"] >= top - 3 for d in good):
+                for d in good:
+                    if _RAW.search(d["name"]):
+                        d["rank"] -= 3
         out.sort(key=lambda d: -d["rank"])
         seen, uniq = set(), []
         for d in out:                     # the same product is often listed more than once
@@ -1350,6 +1520,121 @@ class Knowledge:
             res["serving"] = {"g": d["serving_g"], "text": d.get("serving_text"),
                               **{c: round(d[c] * k, 1) for c in COLS if d.get(c) is not None}}
         return res
+
+    def _food_name_hits(self, words):
+        """How many foods have every one of these words in their name or brand (0 when none)."""
+        if not words:
+            return 0
+        db = sqlite3.connect(self.food_path)
+        try:
+            q = " AND ".join(f'"{w}"' for w in words)
+            return db.execute("SELECT COUNT(*) FROM (SELECT 1 FROM foods_fts WHERE foods_fts MATCH ? LIMIT 50)",
+                              (q,)).fetchone()[0]
+        except sqlite3.OperationalError:
+            return 0
+        finally:
+            db.close()
+
+    def food_spans(self, question):
+        """[(food words, amount, unit)] for each food a nutrition question names, found as the longest runs of its
+        words (up to 5) that the food database's names hold. Words like "calories", "how much", "a cup of" split
+        the runs; "or", "and", "vs" separate foods."""
+        q = re.sub(r"\(.*?\)", " ", (question or "").lower().replace("’", "'"))
+        q = re.sub(r"(?<=[a-z])'s\b", "", q)                    # "stouffer's" is indexed as "stouffer"
+        q = re.sub(r"(\d)\s*(g|kg|oz|lbs?)\b", r"\1 \2", q)
+        toks = re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", q)
+        out, run = [], []
+
+        def flush():
+            i, start = 0, len(out)
+            while i < len(run):
+                found = None
+                for n in range(min(5, len(run) - i), 0, -1):
+                    words = [t for _, t in run[i:i + n] if len(t) > 1]
+                    if words and self._food_name_hits(words):
+                        found = (n, words)
+                        break
+                if found:
+                    n, words = found
+                    amt, unit = _qty_before(toks, run[i][0])
+                    out.append((" ".join(words), amt, unit, None))
+                    i += n
+                else:
+                    i += 1
+            # "chipotle chicken burrito": the run names a dish the database doesn't have; its foods are only the
+            # nearest, and the answer is told so
+            whole = " ".join(t for _, t in run if len(t) > 1)
+            extra = set(whole.split()) - set(out[-1][0].split()) if len(out) == start + 1 else set()
+            if extra and not all(_COOKED.search(w) or _RAW.search(w) or w in _PLAIN_WORDS for w in extra):
+                out[-1] = out[-1][:3] + (whole,)
+            run.clear()
+
+        for k, t in enumerate(toks):
+            if t in _FOOD_SKIP or t in _NUM_WORDS or t in _MASS_G or t in _HOUSE_UNITS - {"breast", "breasts"} \
+                    or re.fullmatch(r"\d+(?:\.\d+)?", t) or t in ("of", "and", "or", "with", "s"):
+                flush()
+                continue
+            run.append((k, t))
+        flush()
+        seen, uniq = set(), []
+        for sp in out:
+            if sp[0] not in seen:
+                seen.add(sp[0])
+                uniq.append(sp)
+        return uniq[:3]
+
+    def food_lines(self, question, limit=2):
+        """Nutrition questions ("protein in 100 g of cooked chicken breast", "calories in two eggs", "which has more
+        protein, chicken or eggs?"): for each food named, the best USDA FoodData matches per 100 g, per label serving
+        and per common portion, and the amount asked worked out when there is one. Cooked rows come before raw ones
+        unless raw or dry is asked. Nothing for questions about what the person ate (0.75.0)."""
+        if not self.food_ready() or not nutrition_q(question):
+            return []
+        try:
+            spans = self.food_spans(question)
+        except Exception as e:  # noqa: BLE001
+            log.warning("food spans: %s", e)
+            return []
+        if not spans:
+            return []
+        out = []
+        per_food = limit if len(spans) == 1 else 1
+        for name, amt, unit, whole in spans:
+            try:
+                hits = self.food(name, limit=4)
+            except Exception as e:  # noqa: BLE001
+                log.warning("food lookup: %s", e)
+                continue
+            words = [w for w in re.findall(r"[a-z0-9]+", name) if len(w) > 1]
+            hits = [n for n in hits if _covers(n, words)]       # no other food passed off as this one
+            if not hits:
+                out.append(f"- {whole or name}: no USDA entry found")
+                continue
+            if whole:
+                out.append(f"- {whole}: no USDA entry for this dish; the lines below are only for {name}, the nearest "
+                           f"food in it")
+            for n in hits[:per_food]:
+                src = n["source"] + (f", {n['brand']}" if n.get("brand") else "")
+                parts = [f"per 100 g: {_nut_text(n['per_100g'])}"]
+                asked = _asked_amount(n, amt, unit)
+                if asked:
+                    parts.insert(0, asked)
+                sv = n.get("serving") or {}
+                if sv.get("g"):
+                    parts.append(f"per label serving ({sv.get('text') or ''} {sv['g']:g} g".replace("( ", "(")
+                                 + f"): {_nut_text(sv)}")
+                for x in (n.get("portions") or [])[:3]:
+                    k = (x.get("g") or 0) / 100
+                    if k:
+                        parts.append(f"{x['text']} ({x['g']:g} g): "
+                                     + _nut_text({c: round(v * k, 1) for c, v in n["per_100g"].items()}))
+                rw = _RAW.search(n["name"])
+                state = f" ({'dry' if rw and rw.group(0).lower() in ('dry', 'dried', 'mature seeds') else 'raw'} weight)" \
+                    if rw else " (cooked weight)" if _COOKED.search(n["name"]) else ""
+                line = f"- {n['name']}{state} [{src}]: " + "; ".join(parts)
+                if line not in out:
+                    out.append(line)
+        return out
 
     def by_upc(self, upc):
         if not os.path.exists(self.food_path):
@@ -2379,7 +2664,8 @@ class Knowledge:
         from .worldkb import block as world_block
         from .guides import block as guides_block
         from .library import block as library_block
-        parts = [block(self.science_lines(question)), world_block(self.world_lines(question)),
+        fl = self.food_lines(question)
+        parts = [food_block(fl), block(self.science_lines(question)), world_block(self.world_lines(question)),
                  guides_block(self.guide_passages(question)), library_block(self.library_lines(question))]
         ps = self.passages(question, guesses=guesses, hyde=hyde, personal_ok=personal_ok)
         if ps:

@@ -116,6 +116,55 @@ GEO_CUE = re.compile(r"\b(?:capital|capitals|border|borders|bordering|neighbou?r
                      r"calling code|dialing code|phone code|domain)\b", re.I)
 
 
+# ---- errands: does something have to come along? (0.75.0, cycle 5) --------------------------------------------------
+# "should I walk or drive to X?" turns on what X works on: a car wash washes the car, so the car must go; a vet examines
+# the dog, so the dog comes; a dry cleaner cleans clothes, so you carry them. Found from ConceptNet's CapableOf/UsedFor
+# edges of the place and its IsA edges (car IsA vehicle, dog IsA animal), not from a list of places.
+MODES = {"walk": r"\bwalk\w*|\bon foot\b", "drive": r"\bdriv\w*|\btake (?:the|my|our) car\b|\bby car\b",
+         "ride": r"\bbike\b|\bcycl\w*|\bride\b"}
+MODE_Q = re.compile(r"(?:%s)[^?]*\bor\b[^?]*(?:%s|%s)|(?:%s|%s)[^?]*\bor\b[^?]*(?:%s)" % (
+    MODES["walk"], MODES["drive"], MODES["ride"], MODES["drive"], MODES["ride"], MODES["walk"]), re.I)
+VEHICLE_ROOTS = {"vehicle", "motor vehicle", "automobile", "car"}
+ANIMAL_ROOTS = {"animal", "pet", "mammal", "domestic animal"}
+ANIMALS = set("dog cat puppy kitten pet horse rabbit hamster bird parrot ferret".split())   # when IsA is missing
+# the place gives you the thing, or you do the activity there yourself: nothing to bring
+PROVIDE_VERBS = set("sell buy borrow lend rent get provide serve store find eat drink order shop keep hold".split())
+ACTIVITY_VERBS = set("walk play run read swim sit relax watch exercise meet learn study work pray picnic".split())
+BRING_RX = re.compile(r"\b(?:return|bring|take back|drop off|deliver|carry|mail|ship)\w* (?:my|the|our|his|her|a|an|"
+                      r"some) ([a-z]+(?: [a-z]+)?)", re.I)
+WITH_RX = re.compile(r"\bwith (?:my|the|our) ([a-z]+)", re.I)
+# "to buy a snack" is a different errand; "to get my car washed" is the place's own service
+PURPOSE_RX = re.compile(r"\bto (?:buy|get|grab|borrow|pick up|rent) (?!(?:my|our|his|her|your|it|them)\b)"
+                        r"(?:a |an |some |the )?([a-z]+)", re.I)
+NEAR_RX = re.compile(r"next door|across the (?:street|road)|around the corner|down the (?:street|road|block)|"
+                     r"nearby|close by|just (?:up|down) the", re.I)
+_NUMS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+         "ten": 10, "a few": 3, "a couple": 2, "a couple of": 2, "a": 1}
+DIST_RX = re.compile(r"(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|a few|a couple(?: of)?|a) ?-?"
+                     r"(m|meters?|metres?|km|kilomet\w+|ft|feet|yards?|miles?|blocks?|min(?:ute)?s?)\b(?: (walk|drive))?",
+                     re.I)
+SICK_RX = re.compile(r"\b(?:sick|ill|injured|hurt|limping|old|elderly|can'?t walk|bleeding)\b", re.I)
+
+
+def near(q):
+    """(True when close enough to walk, False when not, None when not said; the phrase)."""
+    m = NEAR_RX.search(q)
+    if m:
+        return True, m.group(0)
+    m = DIST_RX.search(q)
+    if not m:
+        return None, ""
+    a = m.group(1).lower()
+    n = _NUMS.get(a) or float(a) if a not in _NUMS else _NUMS[a]
+    u = m.group(2).lower()
+    lim = 1000 if u.startswith("m") and not u.startswith("mi") else 1 if u.startswith("k") else \
+        3000 if u.startswith(("ft", "fe")) else 1000 if u.startswith("y") else 0.6 if u.startswith("mile") else \
+        6 if u.startswith("b") else 15 if u.startswith("mi") else 0
+    if (m.group(3) or "").lower() == "drive":
+        lim = 0
+    return n <= lim, m.group(0)
+
+
 def norm(s):
     s = (s or "").lower().replace("’", "'").replace("_", " ")
     s = re.sub(r"[^a-z0-9' -]+", " ", s)
@@ -610,6 +659,106 @@ class CommonSense:
                 break
         return out
 
+    # ---- errands ------------------------------------------------------------------------------------------------
+    def _services(self, place):
+        """[(verb, thing, weight)] of what a place does to things: car wash -> ("wash", "car", 2.0)."""
+        rows = self.db.execute("SELECT end, weight FROM edges WHERE start=? AND rel IN ('CapableOf','UsedFor') "
+                               "ORDER BY weight DESC LIMIT 40", (place,)).fetchall()
+        return [(e.split()[0], singular(e.split()[-1]), w) for e, w in rows if 2 <= len(e.split()) <= 4]
+
+    def _isa(self, term, hops=2):
+        seen, front = set(), {term}
+        for _ in range(hops):
+            front = {e for t in front for (e,) in self.db.execute(
+                "SELECT end FROM edges WHERE start=? AND rel='IsA' ORDER BY weight DESC LIMIT 15", (t,))} - seen
+            seen |= front
+        return seen
+
+    def _kind(self, t):
+        up = self._isa(t) | {t}
+        if t in VEHICLES or up & VEHICLE_ROOTS:
+            return "vehicle"
+        if t in ANIMALS or up & ANIMAL_ROOTS:
+            return "animal"
+        return "object"
+
+    def _forms(self, w):
+        f = {w, singular(w)} | set(self.words.lemmas(w) if self.words is not None else [])
+        return f | {x for y in list(f) for x in self._isa(y, 1)}
+
+    def _destination(self, toks, cons):
+        """(place, thing): a named place ("to the vet", "the gas station is two blocks away"), or one found from what
+        the question does ("get my car washed ... the place": wash car -> car wash; the car is the thing)."""
+        for term, i, j in cons:
+            if not self._services(term):
+                continue
+            after = " ".join(toks[j:j + 8])
+            if toks[max(0, i - 2):i] in (["to", "the"], ["to", "a"], ["at", "the"]) or \
+                    (toks[j:j + 1] == ["is"] and (NEAR_RX.search(after) or DIST_RX.search(after))) or \
+                    toks[max(0, i - 1):i] == ["the"]:
+                return term, None
+        for v in toks:
+            for lv in {v} | set(self.words.lemmas(v) if self.words is not None else []):
+                for term, _, _ in cons:
+                    for o in (term, term + "s"):
+                        r = self.db.execute("SELECT start FROM edges WHERE end=? AND rel IN ('CapableOf','UsedFor') "
+                                            "ORDER BY weight DESC LIMIT 1", (f"{lv} {o}",)).fetchone()
+                        if r:
+                            return r[0], term
+        return None, None
+
+    def _needed(self, place, q, qforms, purpose):
+        m = BRING_RX.search(q) or WITH_RX.search(q)
+        if m:
+            return singular(m.group(1).split()[-1])
+        if purpose:
+            return None                  # "to buy a snack": the errand isn't the place's own service
+        svc = [(v, o, w) for v, o, w in self._services(place) if v not in PROVIDE_VERBS | ACTIVITY_VERBS]
+        named = [o for v, o, w in svc if o in qforms or o in place.split()]
+        if named:
+            return named[0]
+        objs = [o for _, o, _ in svc]
+        for v, o, w in svc:              # not named: only a strong edge (a dry cleaner cleans clothes)
+            if objs.count(o) >= 2 or w >= 2:
+                return o
+        return None
+
+    def errand(self, question, cons):
+        """The '- walk or drive [common sense]: ...' verdict for an errand, or []."""
+        if not MODE_Q.search(question or ""):
+            return []
+        q = norm(question)
+        toks = q.split()
+        place, thing = self._destination(toks, cons)
+        if not place:
+            return []
+        p = PURPOSE_RX.search(q)
+        purpose = bool(p) and p.group(1) not in {o for _, o, _ in self._services(place)}
+        qforms = set()
+        for w in toks:
+            if w not in STOP:
+                qforms |= self._forms(w)
+        thing = thing or self._needed(place, q, qforms, purpose)
+        if not thing:
+            return []                    # the park, the library with nothing to return: no verdict
+        kind, (close, how) = self._kind(thing), near(q)
+        d = f"it's {how}" if how else "it's close"
+        if kind == "vehicle":
+            go = "ride" if thing in ("bike", "bicycle", "motorcycle", "motorbike", "scooter") else "drive"
+            return [f"- walk or drive [common sense]: the {thing} itself has to be at the {place}, so {go} it there, "
+                    f"however close it is; walking there leaves the {thing} behind"]
+        if kind == "animal":
+            if SICK_RX.search(q) or close is False:
+                how_go = "drive it there (in a carrier if it's small)"
+            else:
+                how_go = f"{d}, so walk it there if it can walk that far, or drive if it's sick, hurt or small"
+            return [f"- walk or drive [common sense]: the {thing} has to go to the {place} too, so bring it; {how_go}"]
+        them = "them" if thing.endswith("s") else "it"
+        verb = "have" if thing.endswith("s") else "has"
+        go = (f"{d}, so walk and carry {them} unless there's a lot or it's heavy" if close is not False
+              else f"drive and take {them} along")
+        return [f"- walk or drive [common sense]: the {thing} {verb} to be taken to the {place}, so bring {them}; {go}"]
+
     def lines(self, question):
         q = norm(question)
         cons = self.concepts(question)
@@ -617,29 +766,18 @@ class CommonSense:
             return []
         toks = q.split()
         qwords = {w for w in toks if w not in STOP} | {singular(w) for w in toks if w not in STOP}
-        out, verdict = [], []
-        travel = bool(TRAVEL_Q.search(question or ""))
+        out = []
+        try:
+            verdict = self.errand(question, cons)
+        except Exception as e:  # noqa: BLE001
+            log.warning("errand: %s", e)
+            verdict = []
         for k, (term, i, j) in enumerate(cons):
             own = set(term.split())
             facts = self.facts(term, qwords - own, n=6 if k == 0 else 4)
             if not facts:
                 continue
             parts = [t for t, _, _ in facts]
-            if travel:
-                # a place that does something to a thing the question also names, away from the place's own name:
-                # "car wash ... can wash a car" with "my car" in the question -> the car has to go there
-                outside = set(toks[:i] + toks[j:]) - STOP
-                outside |= {singular(w) for w in outside}
-                for text, rel, end in facts:
-                    if rel in ("CapableOf", "UsedFor"):
-                        hit = [w for w in end.split() if w in outside and w in own and w not in WEAK_SINGLE]
-                        if hit:
-                            parts.append(f"so the {hit[0]} itself has to be taken to the {term}")
-                            if hit[0] in VEHICLES and re.search(r"\bwalk", q) and re.search(r"\b(?:drive|driving)\b", q):
-                                verdict.append(f"- walk or drive [common sense]: the {hit[0]} itself has to be at "
-                                               f"the {term}, so drive it there, however close it is; walking there "
-                                               f"leaves the {hit[0]} behind")
-                            break
             out.append(f"- {term} [ConceptNet]: " + "; ".join(parts))
         return verdict + hint_lines(question) + out[:3]
 
@@ -1021,8 +1159,9 @@ class World:
             except Exception as e:  # noqa: BLE001
                 log.warning("world lookup failed: %s", e)
                 got = []
-            if obj is self.cs and out:
-                break                    # a geography or word question needs no common sense on top
+            if obj is self.cs and out and not any("[common sense]" in x for x in got):
+                break                    # a geography or word question needs no common sense on top (a verdict is
+                #                          kept: "the library is around the corner" isn't about a town called that)
             out += got
         return out
 
@@ -1175,8 +1314,9 @@ BLOCK_TAG = "REFERENCE DATA (common sense, places and words"
 
 
 def everyday(question):
-    """An everyday how/should/which question that common sense can help with."""
-    return bool(EVERYDAY_Q.search(question or ""))
+    """An everyday how/should/which question that common sense can help with, or a choice of how to get somewhere
+    ("walk there or take the car?", "is it quicker to walk or drive?")."""
+    return bool(EVERYDAY_Q.search(question or "") or MODE_Q.search(question or ""))
 
 
 def block(lines):

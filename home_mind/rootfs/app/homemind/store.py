@@ -25,6 +25,33 @@ from by as what which who whom whose when where why how do does did can could sh
 your he she they them his her their there here about into over under than then so if not no yes any some all""".split())
 # ordinary words the typo repair leaves alone even when no note holds them ("nine" was turned into "nile", "many"
 # into "may"): number words and a few question words (0.53.5)
+_ENGLISH = None
+REAL_WORD_ZIPF = 3.2       # at least this common, a word isn't a typo: "teh" (3.0) and "recieve" (2.8) still are
+NAME_ZIPF = 4.0            # below this, a word one letter from a stored name is that name ("cathy" -> Kathy)
+SUFFIXES = ("s", "es", "ed", "d", "ing", "er", "ers", "ly", "y")
+
+
+def english_words():
+    """{word: zipf frequency} of common English words (data/words_en.txt.gz, from wordfreq), loaded once; {} if the
+    file is missing."""
+    global _ENGLISH
+    if _ENGLISH is None:
+        import gzip
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "words_en.txt.gz")
+        out = {}
+        try:
+            with gzip.open(path, "rt") as f:
+                for ln in f:
+                    if ln.startswith("#") or not ln.strip():
+                        continue
+                    w, _, z = ln.strip().partition("\t")
+                    out[w] = int(z) / 100 if z else REAL_WORD_ZIPF
+        except OSError:
+            out = {}
+        _ENGLISH = out
+    return _ENGLISH
+
+
 TYPO_KEEP = set("""one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen
 seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion
 half third thirds quarter quarters twice double triple many much more most less least few""".split())
@@ -257,15 +284,37 @@ THING_PAIR = re.compile(r"\b([A-Z][a-z]+)(?:['\u2019]s)?\s+([a-z]+)")
 UPDATE_HINT = re.compile(r"\d|\b(now|moved|changed|set|updated|switched|replaced|opens|is in|is at|is on|lives)\b", re.I)
 
 
-def edit_distance(a, b, cap=3):
+REFERENCE_SOURCES = {"nutrition-tracker"}
+# "how much weight have I lost?" is about the person's weigh-ins; "does sugar make you gain weight?", "what does the
+# research say", "should I eat breakfast to lose weight?" ask for the studies
+ADVICE_Q = re.compile(r"\b(?:stud(?:y|ies)|research|evidence|science|scientific|proven|should (?:i|we|you)|"
+                      r"is it (?:good|bad|better|worse|healthy|ok)|does .{1,40} (?:help|cause|make|work)|"
+                      r"do .{1,40} (?:help|cause|make|work)|best way|tips?|advice|how (?:do|can|should) (?:i|you|we))\b",
+                      re.I)
+
+
+def visible_row(r):
+    """May the current viewer see this items row (speakers.visible on its meta)?"""
+    from .speakers import visible
+    try:
+        return visible(json.loads(r["meta"] or "{}"))
+    except ValueError:
+        return True
+
+
+def edit_distance(a, b, cap=3, swaps=True):
+    """Edits from a to b; with swaps, two swapped neighbours count as one ("receive"/"recieve", 0.75.0)."""
     if abs(len(a) - len(b)) > cap:
         return cap + 1
-    prev = list(range(len(b) + 1))
+    pp, prev = None, list(range(len(b) + 1))
     for i, ca in enumerate(a, 1):
         cur = [i]
         for j, cb in enumerate(b, 1):
-            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
-        prev = cur
+            d = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb))
+            if swaps and pp is not None and j > 1 and ca == b[j - 2] and a[i - 2] == cb:
+                d = min(d, pp[j - 2] + 1)
+            cur.append(d)
+        pp, prev = prev, cur
     return prev[-1]
 
 
@@ -1173,8 +1222,10 @@ class Store:
                 for w in set(words(" ".join(r))):
                     v[w] = v.get(w, 0) + 1
                 caps.update(w.lower().split("'")[0] for w in re.findall(r"\b[A-Z][a-z]+(?:'s)?", r[0] + " " + r[1]))
+            for w in (self.extra_vocab() if callable(getattr(self, "extra_vocab", None)) else ()):
+                v[w] = v.get(w, 0) + 1          # page words: recipes, medicines, upkeep (pages.py, 0.75.0)
             self._vocab, self._vocab_n = v, n
-            self._caps = {w: v[w] for w in caps if w in v and w not in STOP}
+            self._caps = {w: v[w] for w in caps if w in v and w not in STOP and w not in CALENDAR}
             # names that only appear in forgotten notes: a question naming one is about that (forgotten) thing,
             # not a typo for some other name
             gone = set()
@@ -1192,7 +1243,7 @@ class Store:
             self._vocab[w] = self._vocab.get(w, 0) + 1
         for w in re.findall(r"\b[A-Z][a-z]+(?:'s)?", title + " " + body):
             lw = w.lower().split("'")[0]
-            if lw in self._vocab and lw not in STOP:
+            if lw in self._vocab and lw not in STOP and lw not in CALENDAR:
                 self._caps[lw] = self._vocab[lw]
         self._vocab_n = new_id
 
@@ -1416,24 +1467,52 @@ class Store:
         vocab = self.vocab()
         names = names_in(query)      # capitalized words that don't start a sentence
 
+        real_words = english_words()
+
         def fix(m):
             w = m.group(0)
             lw = fold(w).lower()
-            short = 3 if lw in names else 4         # names can be short ("Lsk" for "Losk")
-            if lw in STOP or lw in TYPO_KEEP or len(lw) < short or lw in vocab or not lw.isalpha() or \
+            is_name = lw in names
+            # 0.75.0: a real English word isn't a typo, even when the notes never use it: "head" stayed "head" (it
+            # was "repaired" to "had"), "oven" to "open", "hose" to "home". Names are still repaired ("Cathy" ->
+            # "Kathy"): they're the capitalised words, checked against the stored names below. Short non-words are
+            # repaired too ("kye" -> "key").
+            if lw in STOP or lw in TYPO_KEEP or len(lw) < 3 or lw in vocab or not lw.isalpha() or \
                     lw in getattr(self, "_gone", ()):
                 return w
-            if lw not in names and any(v.startswith(lw[:4]) for v in vocab):
-                return w        # an ordinary word with a known start ("changes", "changed"): search matches endings
+            if len(lw) == 3 and not is_name and not re.search(r"[aeiouy]", lw):
+                return w        # "hrv", "kwh", "ssd": an abbreviation, not a typo
+            zipf = real_words.get(lw, 0)
+            if not is_name and zipf >= REAL_WORD_ZIPF:
+                # a real word; but by speech, names come in lower case ("where is cathys bike"): a rarer word one
+                # letter from a stored name that isn't itself a common word is that name
+                caps = getattr(self, "_caps", {}) or {}
+                if not (zipf < NAME_ZIPF and any(
+                        c[0] == lw[0] and real_words.get(c, 0) < NAME_ZIPF and edit_distance(lw, c, 1, swaps=False) <= 1
+                        for c in caps if abs(len(c) - len(lw)) <= 1)):
+                    return w
+                is_name = True
+            if not is_name and zipf < NAME_ZIPF and self.FIX_SOUNDS and lw.rstrip("s") not in vocab:
+                # "where is cathys bike" by speech: a word that isn't English but sounds like a stored name is it
+                keys = sound_key(lw[:-1] if lw.endswith("s") and len(lw) > 4 else lw)
+                caps = getattr(self, "_caps", {}) or {}
+                if keys and any(set(keys) & set(sound_key(c) or ()) for c in caps
+                                if abs(len(c) - len(lw)) <= 2 and real_words.get(c, 0) < NAME_ZIPF):
+                    is_name = True
+            if not is_name and any(len(v) >= 4 and (v.startswith(lw) or (lw.startswith(v) and lw[len(v):] in
+                                                                            SUFFIXES)) for v in vocab):
+                return w        # the start or an ending of a stored word ("defrost" + "ing"): search matches it
             if self._is_key(lw):
                 return w        # a note's search key ("bike" for the ebike note): found as it is, not a typo
             cap = 1 if len(lw) < 7 else 2
 
-            pool = self._caps if lw in names and self._caps else vocab   # a name is repaired to a stored name
+            if is_name and not self._caps:
+                return w        # no names stored: a name isn't "repaired" into a word ("Omar" -> "simmer")
+            pool = self._caps if is_name else vocab   # a name is repaired to a stored name
 
             def by_sound():
                 keys = sound_key(lw)
-                if not (self.FIX_SOUNDS and lw in names and keys):
+                if not (self.FIX_SOUNDS and is_name and keys):
                     return None
                 cands = []
                 for v, n in pool.items():
@@ -1448,18 +1527,20 @@ class Store:
             # a name that has been used with the thing the question names ("Harvk locker": Harvok has a locker,
             # Harsk only a key) wins a tie
             nxt = re.search(rf"\b{re.escape(w)}(?:['\u2019]s)?\s+([a-z]+)", query)
-            owners = self.index()["things"].get(nxt.group(1), {}) if (nxt and lw in names) else {}
+            owners = self.index()["things"].get(nxt.group(1), {}) if (nxt and is_name) else {}
 
             def by_spelling():
-                best = sorted(((edit_distance(lw, v, cap), v not in owners, -n, v) for v, n in pool.items()
-                               if v[0] == lw[0] and abs(len(v) - len(lw)) <= cap))
+                # a swap counts as one edit only in longer words: "Mya" isn't "May", "Ina" isn't "Ian" (0.75.0)
+                sw = len(lw) >= 5 or not is_name
+                best = sorted(((edit_distance(lw, v, cap, swaps=sw), v not in owners, -n, v) for v, n in pool.items()
+                               if v[0] == lw[0] and abs(len(v) - len(lw)) <= (0 if len(lw) <= 3 and not is_name else cap)))
                 return best[0][3] if best and best[0][0] <= cap else None
 
             # spelling first (a dropped letter changes the sound), then sound ("Shawn" -> "Sean"). A word that is a
             # real topic ("Phaistos", "Andorra", "Channel") is only repaired one letter away ("Cathy" -> "Kathy"),
             # never by sound: "Phaistos Disc" isn't "Physics Desk" and "English Channel" isn't "Chanukah" (0.53.3)
             real = False
-            if lw in names and self.REAL_NAME is not None:
+            if is_name and self.REAL_NAME is not None:
                 try:
                     real = bool(self.REAL_NAME(w))
                 except Exception:  # noqa: BLE001
@@ -1476,7 +1557,7 @@ class Store:
                 v = best[0][2] if best and best[0][0] <= 1 else None
             else:
                 v = by_spelling() or by_sound()
-            if v and lw in names and nxt and owners and v not in owners and self.STRICT_THING:
+            if v and is_name and nxt and owners and v not in owners and self.STRICT_THING:
                 # the question says what the thing is ("Orvok fern") and the candidate has no such thing (Harvok
                 # has a locker): an unknown name, not a typo
                 return w
@@ -1484,6 +1565,72 @@ class Store:
                 return v.capitalize() if w[0].isupper() else v
             return w
         return re.sub(r"[^\W\d_]+", fix, query)
+
+    def _one_per_series(self, out):
+        """Scored rows -> (rows with one row per series, {kept id: older rows it stands for}). The kept row is the
+        series' real newest one from the database (the search only saw some: with 120 garage logs the newest
+        "closed" ranked below the "open" ones and wasn't among them), at the place of its best-scoring row (0.75.0)."""
+        groups = {}
+        for _, _, r in out:
+            m = r["meta"] or ""
+            if '"series"' not in m:
+                continue
+            try:
+                ser = json.loads(m).get("series")
+            except ValueError:
+                ser = None
+            if ser:
+                groups.setdefault(ser, []).append(r)
+        if not groups:
+            return out, {}
+        newest, total = {}, {}
+        for ser, g in groups.items():
+            try:
+                row = self.db.execute(
+                    "SELECT * FROM items WHERE json_extract(meta, '$.series') = ? AND status IN ('active', 'faded') "
+                    "ORDER BY created DESC LIMIT 1", (ser,)).fetchone()
+                n = self.db.execute("SELECT COUNT(*) FROM items WHERE json_extract(meta, '$.series') = ? AND "
+                                    "status IN ('active', 'faded')", (ser,)).fetchone()[0]
+            except sqlite3.OperationalError:
+                row, n = None, len(g)
+            newest[ser] = row if row is not None and visible_row(row) else max(g, key=lambda r: r["created"])
+            total[ser] = max(n, len(g))
+        sid = {r["id"]: ser for ser, g in groups.items() for r in g}
+        kept, done, counts = [], set(), {}
+        for score, t, r in out:
+            ser = sid.get(r["id"])
+            if ser is None:
+                kept.append([score, t, r])
+            elif ser not in done:
+                done.add(ser)
+                n = newest[ser]
+                kept.append([score, n["created"], n])
+                if total[ser] > 1:
+                    counts[n["id"]] = total[ser] - 1
+        return kept, counts
+
+    def make_personal(self, shelves, flag):
+        """Once (kv flag): notes on these shelves with no scope become personal to the household's own people
+        (owner "*"): medicines taken and weigh-ins filed before 0.75.0 were open to any voice."""
+        if self.kv_get(flag):
+            return 0
+        n = 0
+        with self.lock:
+            for i, meta in self.db.execute(
+                    f"SELECT id, meta FROM items WHERE shelf IN ({','.join('?' * len(shelves))})", tuple(shelves)
+            ).fetchall():
+                try:
+                    m = json.loads(meta or "{}")
+                except ValueError:
+                    continue
+                if m.get("scope"):
+                    continue
+                m.update(scope="personal", owner="*")
+                self.db.execute("UPDATE items SET meta=? WHERE id=?", (json.dumps(m), i))
+                n += 1
+            self.db.commit()
+        self.kv_set(flag, 1)
+        return n
 
     def _is_key(self, w):
         """Is a word one of some note's search keys (#71, #82)? Keys aren't in the word list typos are repaired to."""
@@ -1496,10 +1643,11 @@ class Store:
             return False
 
     def recall(self, query, shelf=None, kind=None, limit=5, include_old=False, touch=True, newest_first_ties=True,
-               quiet=False):
+               quiet=False, one_per_series=False):
         """Ranked items for a query. Old versions and archived items are left out unless include_old."""
         query = re.sub(r"(?<=\d)[,_](?=\d{3}\b)", "", self.fix_typos(query or ""))   # 4,417 -> 4417
         self._query = query
+        ref_w = 1 if ADVICE_Q.search(query) else self.REFERENCE_W
         ws = words(query)
         statuses = ("active", "faded", "superseded") if include_old else ("active", "faded")
         where = [f"i.status IN ({','.join('?' * len(statuses))})"]
@@ -1521,6 +1669,14 @@ class Store:
                    f"WHERE items_fts MATCH ? AND {' AND '.join(where)} ORDER BY rank LIMIT ?")
             try:
                 rows = self.db.execute(sql, [q] + args + [max(limit * 6, 30)]).fetchall()
+                if one_per_series and sum(1 for r in rows if '"series"' in (r["meta"] or "")) > len(rows) // 2:
+                    # one switch's 120 logs filled every candidate place: the notes that aren't logs get their own
+                    # look, so grouping the logs leaves room for them (0.75.0)
+                    have = {r["id"] for r in rows}
+                    sql2 = sql.replace(" ORDER BY rank", " AND COALESCE(json_extract(i.meta, '$.series'), '') = '' "
+                                                         "ORDER BY rank")
+                    rows += [r for r in self.db.execute(sql2, [q] + args + [max(limit * 6, 30)]).fetchall()
+                             if r["id"] not in have]
             except sqlite3.OperationalError:
                 rows = []
             scored = [(-r["rank"], r) for r in rows]
@@ -1563,6 +1719,8 @@ class Store:
                 boost *= 0.7
             if r["status"] == "superseded":
                 boost *= 0.5
+            if ref_w != 1 and r["source"] in REFERENCE_SOURCES:
+                boost *= ref_w                     # built-in study notes: below the person's own records (0.75.0)
             if self.ROUTINE_W != 1 and r["source"] == "home" and '"routine": true' in (r["meta"] or ""):
                 boost *= self.ROUTINE_W            # a house change that happens every day: below what matters (#40)
             if self.PROBATION_W != 1 and _on_probation(r, now, self.PROBATION_DAYS):
@@ -1580,9 +1738,14 @@ class Store:
         older, self._disagree, self._guess, self._unconfirmed = {}, {}, set(), {}
         if self.CLUSTER and idf:
             out, older = self._newest_in_cluster(out, idf, matched, names_in(query))
+        collapsed = {}
+        if one_per_series:
+            out, collapsed = self._one_per_series(out)
         res = []
         for score, _, r in out[:limit]:
             d = self._row(r)
+            if r["id"] in collapsed:
+                d["meta"] = dict(d.get("meta") or {}, older_logs=collapsed[r["id"]])
             d["score"] = round(score, 4)
             d.pop("rank", None)
             if r["id"] in older:
@@ -1647,6 +1810,7 @@ class Store:
     OTHER_THING_W = 0.5  # a note about the same kind of thing with a different modifier (#11)
     KEYS = True          # extra search keys from the built-in word list when filing (#71)
     ROUTINE_W = 0.7      # routine house changes (a light going off at its usual time) rank this much lower
+    REFERENCE_W = 0.4    # built-in reference notes (nutrition studies) unless the question asks for advice/evidence
     PROBATION_W = 0.85   # facts learned overnight rank this much lower until confirmed (or PROBATION_DAYS pass)
     PROBATION_DAYS = 7
     STRUCTURE = True     # read recurrence, chores, places, fields, aliases and "since when" from notes as they are filed

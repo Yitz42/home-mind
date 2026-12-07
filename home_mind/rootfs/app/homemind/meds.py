@@ -48,6 +48,11 @@ class MedsHabits:
         return datetime.fromtimestamp(now or time.time()).date().isoformat()
 
     def _visible(self, r):
+        """Household items: anyone. Personal ones: their owner; a personal one added from the panel (no owner) is
+        the household's own person's, so any recognised person, never an unknown voice (0.75.0)."""
+        if (r["scope"] or "household") == "personal" and not r["owner"]:
+            v = VIEWER.get()
+            return v is None or bool(v)
         return visible({"scope": r["scope"] or "household", "owner": r["owner"]})
 
     def _own(self, hid):
@@ -66,7 +71,8 @@ class MedsHabits:
         ds = str(dose or "").strip()[:60]
         sc_time = str(schedule or "morning").strip()[:40]
         who = VIEWER.get() or None
-        sc = scope if scope in ("personal", "household") else ("personal" if who else "household")
+        # a medicine is health data: personal unless it's deliberately the household's (0.75.0)
+        sc = scope if scope in ("personal", "household") else ("personal" if who or kd == "med" else "household")
         now = time.time()
         with self.store.lock:
             cur = self.store.db.execute(
@@ -114,8 +120,8 @@ class MedsHabits:
                     existing_ids.append(mr["id"])
             if want and not existing_ids:
                 meta = {"at": ts, "day": d, "habit_id": int(hid), "med": row["name"], "dose": row["dose"] or ""}
-                if row["owner"] and row["scope"] == "personal":
-                    meta.update(scope="personal", owner=row["owner"])
+                if row["scope"] == "personal":       # the taken note is as private as the medicine (0.75.0)
+                    meta.update(scope="personal", owner=row["owner"] or "*")
                 label = f"{row['name']} ({row['dose']})" if row["dose"] else row["name"]
                 self.store.remember(
                     text=f"Took {label} on {d}.",

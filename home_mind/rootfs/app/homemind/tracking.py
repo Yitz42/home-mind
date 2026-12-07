@@ -241,9 +241,15 @@ CREATE TABLE IF NOT EXISTS nudges (id INTEGER PRIMARY KEY, owner TEXT, goal TEXT
         w[name.lower()] = float(hours)
         self.store.kv_set("med_windows", w)
 
-    def meds(self, owner=None, days=30):
+    def meds(self, owner=None, days=30, everyone=False):
+        """The medicines log of one person (owner None: the entries with no owner); everyone=True: all of it, for the
+        owner's own panel or admin link."""
+        if everyone:
+            return [dict(r) for r in self.store.db.execute(
+                "SELECT ts, name, amount, owner FROM meds_log WHERE ts>=? ORDER BY ts DESC",
+                (self.clock() - days * 86400,))]
         return [dict(r) for r in self.store.db.execute(
-            "SELECT ts, name, amount FROM meds_log WHERE (owner IS ? OR owner=?) AND ts>=? ORDER BY ts DESC",
+            "SELECT ts, name, amount, owner FROM meds_log WHERE (owner IS ? OR owner=?) AND ts>=? ORDER BY ts DESC",
             (owner, owner, self.clock() - days * 86400))]
 
     # ---- significant events -----------------------------------------------------------------------------------------
