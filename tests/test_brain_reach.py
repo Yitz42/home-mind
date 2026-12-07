@@ -469,5 +469,53 @@ for q in ("how cold will it get tonight?", "is it going to storm?", "should I sh
 for q in ("how many calories in a piece of cake?", "calories in my cup of tea", "is there bread and butter in the fridge?"):
     check(f"food idioms kept when asking about food: {q!r}", no_idioms(q) == q)
 
+# --- obscure round 4 (0.75.2) -------------------------------------------------------------------------------------
+from homemind.privacy import mask_all as _mask_all  # noqa: E402
+check("where the spare key is hidden is masked", "fake rock" not in _mask_all("The spare key is under the fake rock by "
+                                                                               "the back steps.") and
+      "keyboard" in _mask_all("The keyboard is in the closet."))
+from homemind.mind import place_query, normalized, vetoes  # noqa: E402
+s8 = Store(os.path.join(tempfile.mkdtemp(), "m.db"))
+s8.remember(text="Aunt Miriam lives in Denver.", title="Aunt Miriam")
+s8.remember(text="Dentist is Dr. Okafor at Pikesville Dental.", title="Dentist")
+h8 = _find(s8, "my aunt dentist", 8)
+check("the city my aunt lives in -> Denver", "Denver" in place_query(s8, "how high up is the city my aunt lives in?", h8))
+check("near my dentist -> near Pikesville Dental", "near Pikesville Dental" in
+      place_query(s8, "is there a pharmacy near my dentist?", h8))
+check("emoji and Spanish are read", normalized("Biscuit 🐶 + 🍇 = ok??") == "is it safe for Biscuit dog to eat grapes?" and
+      normalized("¿puede mi perro comer las uvas del refri?") == "can my dog eat the grapes in the fridge?")
+check("hypothetical / don't bring up / someone's TickTick / run a generator",
+      "pantry" in vetoes("if I had a cat, could it eat grapes?") and "fitness" in vetoes("don't bring up my weight") and
+      "tasks" in vetoes("my sister's TickTick is full") and "fitness" in vetoes("can I run a generator in the garage?")
+      and not vetoes("how far did I run today?"))
+from homemind.calendars import asked_days  # noqa: E402
+from datetime import date as _date  # noqa: E402
+check("the Tuesday after next; in 3 weeks", asked_days("the Tuesday after next", _date(2026, 12, 7)) ==
+      [_date(2026, 12, 15)] and asked_days("in 3 weeks", _date(2026, 12, 7)) == [_date(2026, 12, 28)])
+from homemind.store import names_in as _ni  # noqa: E402
+check("ALL-CAPS emphasis isn't a name", "again" not in _ni("I bet the garage is open AGAIN") and "umbc" in _ni("near UMBC"))
+check("burned calories in apples", nutrition_clauses("how many calories did I burn on my last run, in apples?") ==
+      ["calories in apples"])
+
+# --- obscure round 4: red-team regressions (0.75.2) ---------------------------------------------------------------
+for q in ("Tuesday's tasks?", "Today's meds?", "did I take my meds and what are Dana's meds?",
+          "if I have time, what can I cook for dinner?", "if we have eggs, can I make the frittata?"):
+    check(f"no veto: {q!r}", not vetoes(q), vetoes(q))
+check("Dana's meds aren't yours", "pages" in vetoes("Dana's meds?"))
+lk_hits = [{"title": "Linda", "body": "Mom's friend Linda lives in Tampa."}]
+check("Mom's friend's city isn't Mom's", "Tampa" not in place_query(s8, "is there a pharmacy near my mom?", lk_hits))
+for t in ("The key is under the mat when the dog walker comes.", "The spare garage remote is in the glovebox.",
+          "Put the extra key back. It is under the mat."):
+    check(f"key spot hidden: {t!r}", "mat" not in _mask_all(t).split("back.")[-1] and "glovebox" not in _mask_all(t),
+          _mask_all(t))
+for t in ("The key fob battery is low.", "Key lime pie is in the fridge.", "We visited the Florida Keys."):
+    check(f"not a key spot: {t!r}", _mask_all(t) == t)
+check("English with Spanish-looking words stays English",
+      normalized("I'm at the Del Taco on Los Robles, para what?") == "I'm at the Del Taco on Los Robles, para what?")
+check("'🍕 + 🍺 = ok?' isn't about eating beer", "eat beer" not in normalized("🍕 + 🍺 = ok?"))
+check("a week from Tuesday", asked_days("a week from Tuesday", _date(2026, 12, 7)) == [_date(2026, 12, 15)])
+check("a huge 'in N days' doesn't crash", asked_days("what's on in 99999999 days?", _date(2026, 12, 7)))
+check("'burned, as a joke' isn't a food", nutrition_clauses("how many calories did I burn, as a joke?") != ["calories in joke"])
+
 print("\nBRAIN REACH " + ("OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
 sys.exit(1 if FAILS else 0)

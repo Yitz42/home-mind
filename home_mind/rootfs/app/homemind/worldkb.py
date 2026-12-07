@@ -105,14 +105,18 @@ EVERYDAY_Q = re.compile(r"\b(?:should (?:i|we)|how (?:do|can|would|should) (?:i|
                         r"where (?:do|does|would|should|can|might) (?:i|we|you|people|someone|one) (?:find|keep|put|"
                         r"store|get|buy|go)|"
                         r"what (?:happens|would happen)|which (?:one|is|do|should|weighs|part)|why (?:do|does|is|are|"
-                        r"would|can't)|is it (?:ok|okay|safe|possible|better)|would (?:i|you|it))\b", re.I)
+                        r"would|can't)|is it (?:ok|okay|safe|possible|better)|would (?:i|you|it)|"
+                        r"can (?:he|she|it|they|my \w+|the \w+) (?:have|eat|drink|use|take)|"
+                        r"(?:is|are) (?:\w+ ){0,2}(?:safe|toxic|poisonous|bad) (?:for|to)|ok for (?:a |my )?\w+ to)\b",
+                        re.I)
 WORD_CUE = re.compile(r"\b(?:define|definition|defintion|meaning|mean|means|synonyms?|antonyms?|opposite|plural|"
                       r"singular|past tense|past participle|present participle|participle|gerund|comparative|"
                       r"superlative|pronounce|pronunciation|part of speech|another word|other word|a word|rhymes?|"
                       r"conjugat\w*|spelled|spell)\b", re.I)
 GEO_CUE = re.compile(r"\b(?:capital|capitals|border|borders|bordering|neighbou?r(?:s|ing)?|population|populous|people "
                      r"live|area|currency|money|language|languages|spoken|continent|country|countries|city|cities|"
-                     r"town|state|province|located|where is|where's|time ?zone|elevation|how far|distance|between|"
+                     r"town|state|province|located|where is|where's|time ?zone|elevation|altitude|how high up|above sea level|boil|boiling|bake|baking|high altitude|"
+                     r"how far|distance|between|"
                      r"calling code|dialing code|phone code|domain)\b", re.I)
 
 

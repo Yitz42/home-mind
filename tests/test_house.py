@@ -222,7 +222,8 @@ def house_tests():
     text = Evening(st, None).build(t["now"])
     check("evening brief: the notable change, not the routine one", "Front door: unlocked (lock unlocked, unusual time)" in text
           and "Desk lamp: off" not in text, text)
-    check("evening brief: what was remembered and the suggestions waiting", "Remembered 1: The spare key" in text and "penne" not in text and
+    # where a key is hidden is never put in a notification (0.75.2), like a code
+    check("evening brief: what was remembered and the suggestions waiting", "Remembered 1:" in text and "blue bowl" not in text and "penne" not in text and
           "Check-in" not in text and
           "Suggested automations" in text, text)
     st2 = Store(tempfile.mktemp())

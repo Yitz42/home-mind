@@ -135,9 +135,37 @@ def bulk(question):
     return None
 
 
+KEY_SPOT = re.compile(r"\b(?:spare|hidden|house|front[- ]door|back[- ]door|extra|door|car)\s+keys?\b|\block ?box\b|"
+                      r"\bkey ?safe\b|\bhide-?a-?key\b|\bgarage (?:door )?(?:remote|opener|clicker)\b|"
+                      r"\bthe spare\b|(?<!florida )\bkeys?\b(?! ?(?:fob|board|lime|note|points?|chain|card|word|"
+                      r"stone|frame|hole|pad|stroke|ring))", re.I)
+_SPOT_WORDS = re.compile(r"\b(?:under|in|inside|behind|by|on|above|beneath|taped|hidden|hides|kept|keep|is at|"
+                         r"fake rock|planter|mat|code)\b", re.I)
+
+
+def hide_key_spots(text):
+    """Where a house key or lockbox is hidden is as secret as a code: the sentence saying so is replaced for someone
+    the house doesn't recognise (0.75.2)."""
+    if not text or not KEY_SPOT.search(text):
+        return text
+    out = []
+    for line in text.split("\n"):
+        if KEY_SPOT.search(line):
+            parts = re.split(r"(?<=[.;!?])\s+", line)
+            hid, prev = [], False
+            for p in parts:
+                spot = bool(KEY_SPOT.search(p) and _SPOT_WORDS.search(p)) or \
+                    (prev and re.match(r"(?:it|they|it's|its)\b", p, re.I) and _SPOT_WORDS.search(p))
+                hid.append("[where a key is kept: hidden]" if spot else p)
+                prev = bool(KEY_SPOT.search(p))       # "Put the extra key back. It is under the mat."
+            line = " ".join(hid)
+        out.append(line)
+    return "\n".join(out)
+
+
 def mask_all(text):
-    """Hide every secret value in text (no question is about any of them)."""
-    return mask(text, "", lambda x: [], lambda x: set())
+    """Hide every secret value in text (no question is about any of them), and where house keys are hidden."""
+    return hide_key_spots(mask(text, "", lambda x: [], lambda x: set()))
 
 
 def mask_reversible(text):

@@ -147,6 +147,12 @@ _FOOD_ASK = re.compile(r"\b(?:calories?|protein|carbs?|fat|fiber|sugar|nutrition
                        r"fridge|freezer|pantry|bake|baking|cook|cooking|eat|ate|ingredients?)\b", re.I)
 
 
+_PLAIN_ING = set("water salt pepper olive boil boiling heat minutes serve stir cook cooked bake sugar flour butter "
+                 "milk".split())
+_DISH_CUE = re.compile(r"\b(?:cook|make|making|recipe|dish|meal|dinner|lunch|breakfast|how long does it take|thing "
+                       r"with|the one with|eat|serves?|ingredients?)\b", re.I)
+
+
 def no_idioms(q):
     """The question without figures of speech made of food words, unless it asks about food anyway."""
     q = q or ""
@@ -317,6 +323,12 @@ class Pages:
         qw = [w for w in dict.fromkeys(re.findall(r"[a-z0-9]+", q.lower())) if len(w) > 1 and w not in GENERIC]
         if not qw:
             return []
+        # what people call a dish by: "noodles" for the spaghetti, "pasta" for the penne (0.75.2)
+        for a, bs in (("noodle", ("pasta", "spaghetti")), ("noodles", ("pasta", "spaghetti")),
+                      ("pasta", ("spaghetti", "penne", "noodles", "macaroni")), ("stew", ("soup", "chili")),
+                      ("eggs", ("frittata", "omelet")), ("shake", ("smoothie",))):
+            if a in qw:
+                qw = list(qw) + [b for b in bs if b not in qw]
         fts = " OR ".join(f'"{w}"*' for w in qw)
         try:
             rows = self.store.db.execute(
@@ -366,7 +378,10 @@ class Pages:
             # a title word shared by several items ("filter": Furnace filter, Dishwasher filter) isn't enough alone
             distinct = [w for w in t_hit if title_df.get(qs[w], 0) <= 1]
             row = (-(len(t_hit) * 2 + len(kind) + len(hit)), r["rank"], r["type"], r["ref"], r["title"], meta)
-            accepted = distinct or kind or (strong and len(hit) >= 2)
+            ing = [w for w, x in qs.items() if x in body and len(x) >= 4 and w not in _PLAIN_ING] \
+                if r["type"] == "recipe" and _DISH_CUE.search(q) else []
+            # "the thing with the noodles and garlic": two of its ingredients name a recipe (0.75.2)
+            accepted = distinct or kind or (strong and len(hit) >= 2) or len(ing) >= 2
             if not shown:
                 # a private record that passes the same test, by whole words: the answer is told, not left to guess
                 # ("good night" or "oil" isn't a match for the melatonin or the fish oil) (0.75.2)

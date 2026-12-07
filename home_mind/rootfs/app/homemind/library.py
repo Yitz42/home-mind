@@ -255,7 +255,8 @@ KIND_WORDS = {
     "community center": ["community_centre"], "town hall": ["town_hall"], "courthouse": ["courthouse"],
 }
 LOCAL_CUE = re.compile(r"\b(?:nearest|closest|near (?:me|here|home|us|my|the house)|nearby|close by|around here|"
-                       r"close to (?:me|home|here|my)|how far (?:is|away is)|where(?:'s| is| can i find| are)|"
+                       r"close to (?:me|home|here|my)|how far (?:is|away is|from (?:home|here|me|the house))|how (?:long|far) (?:a )?"
+                       r"(?:drive|walk) (?:is|to)|where(?:'s| is| can i find| are)|"
                        r"is there an? |are there any |any [a-z ]+ (?:near|in|around)|within \d+ (?:miles?|km))",
                        re.I)
 
@@ -379,11 +380,22 @@ class Local:
         anchor = self.anchor(question, at)
         if anchor:                          # "near UMBC": distances from that place, not from home
             at, frm = (anchor[2], anchor[3]), f"from {anchor[0]}"
-        named = re.search(r"\s[A-Z][a-z]", question.strip()) and not re.search(r"\b(?:my|our|mine)\b", question, re.I)
+        named = re.search(r"\s[A-Z][a-z]", question.strip()) and not re.search(r"\b(?:my|our|mine)\b", question, re.I) \
+            and not (anchor and self._kind(question))     # "a pharmacy near Pikesville Dental": the pharmacy
         if named:                           # "how far is Patapsco Valley State Park?": the place itself, by name
             hits = [(d, r) for d, r in self.by_name(question, at) if r[0] and norm(r[0]) in norm(question)]
             if hits:
                 return [self._name_line(d, r, at, frm) for d, r in hits[:1]]
+        far = re.search(r"\bhow (?:far|close|long)\b|\bdistance\b|\bfrom (?:home|here)\b|\bnear\b", question or "", re.I)
+        for ac in re.findall(r"\b([A-Z]{3,6})\b", question or "") if far and not re.search(
+                r"\b(?:my|our)\b", question or "", re.I) else []:
+            # "how far from home is UMBC?": a big place by its initials (a university, a hospital), as anchor()
+            # finds one; not "where is the PD?" (0.75.2)
+            if self._kind(question):
+                break
+            row = self.anchor(f"near {ac}", at)
+            if row and row[1] in ("university", "college", "hospital", "park", "stadium", "school", "mall", "airport"):
+                return [self._name_line(haversine(at, (row[2], row[3])), row, at, frm)]
         kind = self._kind(question)
         if kind:
             hits = self.nearest(kind[0], at)
@@ -395,7 +407,11 @@ class Local:
         if re.search(r"\b(?:my|our|mine)\b", question, re.I) or \
                 not re.search(r"\s[A-Z][a-z]", question.strip()):
             return []                       # "where is my phone": not a place; a place name is written with capitals
-        return [self._name_line(d, r, at, frm) for d, r in self.by_name(question, at)]
+        qn = norm(question)
+        # every longer word of the place's name is in the question: "Supercuts Catonsville" isn't the Catonsville
+        # Animal Hospital (red-team round 4)
+        return [self._name_line(d, r, at, frm) for d, r in self.by_name(question, at)
+                if r[0] and all(w in qn for w in re.findall(r"[a-z]{4,}", norm(r[0])))]
 
     @staticmethod
     def _name_line(d, r, at, frm):

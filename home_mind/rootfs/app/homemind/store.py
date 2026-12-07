@@ -192,6 +192,8 @@ def names_in(text):
         toks = re.findall(r"[A-Za-z0-9][A-Za-z0-9']*", sent)
         for t in toks[1:]:
             if t[0].isupper() and t.lower() not in STOP and t.lower().split("'")[0] not in CALENDAR:
+                if len(t) >= 2 and t.isupper() and english_words().get(t.lower(), 0) >= 4.0:
+                    continue        # "open AGAIN", "NOT now": shouted for emphasis, not a name (0.75.2)
                 out.add(t.lower().split("'")[0])
     return out
 

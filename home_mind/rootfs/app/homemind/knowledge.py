@@ -1065,7 +1065,7 @@ def _nutrition_clause(q):
 def nutrition_q(question):
     """A question (or one part of it) asking how much of a nutrient a food has, not about what the person ate:
     "which fat is best for frying chicken?" names a nutrient but asks no amount (cycle 3)."""
-    return any(_nutrition_clause(c) for c in clauses(question))
+    return bool(nutrition_clauses(question))
 
 
 def nutrition_clauses(question):
@@ -1073,7 +1073,20 @@ def nutrition_clauses(question):
     in eggs? and in spinach?"): a follow-up asks the same amount of another food unless it's about the person's
     own eating or code."""
     out, on = [], False
-    for c in clauses(question):
+    m = re.search(r"\bcalories?\b.*\bburn\w*\b.*,\s*(?:in|as) (?:terms of )?(?:a |an )?((?:[a-z]+ ){0,2}[a-z]+)\s*\??$",
+                  question or "", re.I)
+    if m and m.group(1).lower().split()[-1] not in ("joke", "fun", "total", "comparison", "reality", "theory",
+                                                     "general", "practice", "minutes", "hours", "steps", "miles"):
+        return [f"calories in {m.group(1)}"]     # "calories I burned on my run, in apples?" (0.75.2)
+    cs = clauses(question)
+    conv = re.search(r"\bcalories?\b", question or "", re.I) and len(cs) > 1
+    for c in cs:
+        m = re.fullmatch(r"(?:in|as|in terms of|how many) (?:a |an |the )?((?:[a-z]+ ){0,2}[a-z]+)", c.strip(), re.I) \
+            if conv else None
+        if m and not CODEISH.search(c):
+            # "how many calories did I burn on my run, in apples?": the burn in a food's terms (0.75.2)
+            out.append(f"calories in {m.group(1)}")
+            continue
         if _nutrition_clause(c):
             out.append(_meal_cut(c))
             on = True
@@ -2698,17 +2711,31 @@ class Knowledge:
         return out
 
     def science_lines(self, question, personal_ok=False):
-        if not self.science.ready() or (not personal_ok and about_user(question)):
+        if not self.science.ready():
             return []
-        return self.science.lines(question)
+        if personal_ok or not about_user(question):
+            return self.science.lines(question)
+        # "boiling point of water, and how long do I boil the spaghetti in my recipe?": the general part still asks
+        # for the data; only the part about the person doesn't (0.75.2)
+        out = []
+        for c in clauses(question):
+            if len(clauses(question)) > 1 and not about_user(c):
+                out += [x for x in self.science.lines(c) if x not in out]
+        return out
 
     def world_lines(self, question, personal_ok=False):
         """Common sense, places and words (worldkb.py). Geography and word lines come only for questions that ask for
         them; common sense only for everyday how/should/which questions, which may say "my". Never for codes,
         passwords, appointments and the like."""
-        if not self.world.ready() or (not personal_ok and CODEISH.search(question or "")):
+        if not self.world.ready():
             return []
-        return self.world.lines(question)
+        if personal_ok or not CODEISH.search(question or ""):
+            return self.world.lines(question)
+        out = []
+        for c in clauses(question):          # the clause about an appointment is held back, not the whole question
+            if not CODEISH.search(c):
+                out += [x for x in self.world.lines(c) if x not in out]
+        return out
 
     def guide_passages(self, question, personal_ok=False):
         """Survival and emergency guide passages (guides.py), for questions about emergencies, disasters and
@@ -2724,7 +2751,11 @@ class Knowledge:
         if not self.library.ready():
             return []
         out = []
-        for c in clauses(question):        # "nearest pharmacy to my dentist appointment?" isn't asking for a code
+        cs = clauses(question)
+        # "Biscuit needs a vet, which one is closest?": the kind of place is in the part before (0.75.2)
+        cs = [(cs[i - 1] + " " + c) if i and len(c.split()) <= 6 and self.library_local_q(c) and
+              re.search(r"\b(?:one|ones|it|them|which)\b", c, re.I) else c for i, c in enumerate(cs)]
+        for c in cs:                       # "nearest pharmacy to my dentist appointment?" isn't asking for a code
             secret = re.search(r"\b(?:code|password|pin|combo|combination|locker|wifi|wi-fi|login|account)\b", c, re.I)
             if (personal_ok or not CODEISH.search(c) or (self.library_local_q(c) and not secret)) and c:
                 out += [x for x in self.library.lines(c) if x not in out]

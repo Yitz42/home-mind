@@ -553,6 +553,206 @@ _NP_STOP = set("is are was were be been in on at to for of with from by and or b
                "closed off due done left still running working broken empty full set".split())
 
 
+_PLACE_ROLES = (r"(?:dentist|doctor|vet|therapist|pharmacy|gym|office|school|work|class|aunt|uncle|grandma|grandpa|"
+                r"mom|dad|mother|father|sister|brother|cousin|friend|boss|landlord|mechanic|barber|hairdresser|"
+                r"daycare|church|synagogue|mosque|club|team)")
+_LIVES = re.compile(r"\b(?:lives?|living|moved|is based|works?) (?:in|to|at) ((?:[A-Z][a-z]+)(?: [A-Z][a-z]+){0,2})")
+_AT_PLACE = re.compile(r"\bat ((?:[A-Z][\w'&.-]+)(?: (?:of )?[A-Z][\w'&.-]+){1,4})")
+
+
+def _short_place(loc):
+    """"UMBC Engineering 027" -> "UMBC"; "Pikesville Dental, 123 Main St" -> "Pikesville Dental"."""
+    loc = (loc or "").split(",")[0].strip()
+    m = re.match(r"([A-Z]{2,6})\b", loc)
+    if m and re.search(r"\d|\b(?:room|rm|hall|building|bldg|engineering|lab)\b", loc, re.I):
+        return m.group(1)
+    return re.sub(r"\s+(?:room|rm|suite|ste|#)\s*\S+$", "", loc, flags=re.I)
+
+
+def place_query(store, question, hits):
+    """The question with the places it means by a person or an event written in, for the offline place and geography
+    data, which only read the question's words (0.75.2): "is there a pharmacy near my dentist?" -> "near Pikesville
+    Dental"; "how high up is the city my aunt lives in?" -> "how high up is Denver"; "how far from home is my next
+    class?" -> "... is UMBC". The notes and calendar say where; nothing is guessed."""
+    q = question or ""
+    if not q:
+        return q
+    from .speakers import visible
+    now = store.clock()
+    m = re.search(r"\b(?:my|our|the) next (\w+)\b", q, re.I)
+    if m:
+        want = m.group(1).lower().rstrip("s")
+        best = None
+        for r in store.db.execute("SELECT * FROM items WHERE source='calendar' AND status='active'"):
+            d = store._row(r)
+            mt = d.get("meta") or {}
+            if not visible(mt) or not mt.get("start") or not re.search(r"\bat ", d.get("body") or ""):
+                continue
+            try:
+                st = datetime.fromisoformat(mt["start"]).timestamp()
+            except ValueError:
+                continue
+            if st < now or not (want in (d.get("title") or "").lower() or want in ("event", "appointment",
+                                                                                    "meeting", "thing")):
+                continue
+            loc = mt.get("location") or (re.search(r", at ([^.]+)", d["body"]) or [None, ""])[1]
+            if loc and (best is None or st < best[0]):
+                best = (st, loc)
+        if best:
+            return q[:m.start()] + _short_place(best[1]) + q[m.end():]
+
+    def place_of(word):
+        """Where the notes say this person or thing is: the word has to be the subject ("Aunt Miriam lives in
+        Denver", "Dentist is Dr. Okafor at Pikesville Dental"), not "Mom's friend Linda lives in Tampa"."""
+        w = re.escape(word)
+        for h in hits[:8]:
+            text = (h.get("title") or "") + ". " + (h.get("body") or "")
+            if not re.search(rf"\b{w}\b", text, re.I):
+                continue
+            loc = (h.get("meta") or {}).get("location")
+            if loc and re.search(rf"\b{w}\b", h.get("title") or "", re.I):
+                return _short_place(loc)
+            mm = re.search(rf"\b(?i:{w})\b(?!'s|s')(?: [A-Z][a-z]+)?[^;\n]{{0,25}}?\b(?:lives?|living|works?|is based|"
+                           rf"moved) (?:in|to|at) ((?:[A-Z][a-z]+)(?: [A-Z][a-z]+){{0,2}})", text) or \
+                re.search(rf"\b(?i:{w})\b(?!'s|s')[^;\n]{{0,50}}?\bat ((?:[A-Z][\w'&-]+)(?: (?:of )?[A-Z][\w'&-]+){{1,4}})",
+                          text)
+            if mm:
+                return mm.group(1)
+        return None
+
+    m = re.search(rf"\bthe (?:city|town|place|state|country) (?:my|our) ({_PLACE_ROLES}|\w+) (?:lives|is|works|"
+                  rf"stays) in\b", q, re.I)
+    if m:
+        pl = place_of(m.group(1))
+        if pl:
+            return q[:m.start()] + pl + q[m.end():]
+    m = re.search(rf"\b(near|close to|next to|by|from|to|around|at|in) (?:my|our) ({_PLACE_ROLES})(?:'s)?"
+                  rf"(?: (?:appointment|office|place|house|clinic|apartment))?\b", q, re.I)
+    if m:
+        pl = place_of(m.group(2))
+        if pl:
+            return q[:m.start()] + f"{m.group(1)} {pl}" + q[m.end():]
+    found = []
+    for nm in sorted(names_in(q)) + [w for w in re.findall(rf"\b(?:my|our) ({_PLACE_ROLES})\b", q, re.I)]:
+        pl = place_of(nm)
+        if pl and pl.lower() not in q.lower() and pl not in found:
+            found.append(pl)
+    return q + (" (in " + ", ".join(found[:2]) + ")" if found else "")
+
+
+EMOJI_WORDS = {"🐶": "dog", "🐕": "dog", "🐱": "cat", "🐈": "cat", "🍇": "grapes", "🍎": "apple", "🍏": "apple",
+               "🍌": "banana", "🍫": "chocolate", "🥚": "eggs", "🍕": "pizza", "☕": "coffee", "🍺": "beer", "🍷": "wine",
+               "💊": "pills", "🔑": "key", "🚗": "car", "🏠": "home", "💡": "light", "🌡️": "temperature",
+               "🌡": "temperature", "❄️": "snow", "❄": "snow", "🌧️": "rain", "🌧": "rain", "☔": "umbrella",
+               "🔥": "fire", "🧀": "cheese", "🍞": "bread", "🥛": "milk", "🍗": "chicken", "🍚": "rice", "🥕": "carrots",
+               "🧅": "onion", "🧄": "garlic", "🍝": "pasta", "🎂": "birthday", "📅": "calendar", "⏰": "alarm",
+               "🏋️": "workout", "🏋": "workout", "🏃": "run", "🦷": "dentist", "🧹": "chores", "🗑️": "trash",
+               "🗑": "trash", "🛒": "groceries", "🥜": "peanuts", "🍓": "strawberries", "🧁": "cupcake"}
+# a few Spanish words, so a Spanish question finds the same notes, pantry and data (0.75.2); the answer is still
+# given in the language asked
+SPANISH = {"puede": "can", "puedo": "can I", "mi": "my", "mis": "my", "perro": "dog", "perra": "dog", "gato": "cat",
+           "comer": "eat", "come": "eat", "beber": "drink", "las": "the", "los": "the", "el": "the", "la": "the",
+           "del": "in the", "de": "of", "uvas": "grapes", "uva": "grape", "refri": "fridge", "nevera": "fridge",
+           "refrigerador": "fridge", "congelador": "freezer", "huevos": "eggs", "leche": "milk", "pan": "bread",
+           "queso": "cheese", "pollo": "chicken", "arroz": "rice", "manzanas": "apples", "cuantas": "how many",
+           "cuántas": "how many", "cuantos": "how many", "cuántos": "how many", "calorías": "calories",
+           "calorias": "calories", "tengo": "do I have", "tenemos": "do we have", "hay": "is there", "dónde": "where",
+           "donde": "where", "está": "is", "esta": "is", "llave": "key", "luz": "light", "cocina": "kitchen",
+           "garaje": "garage", "puerta": "door", "abierta": "open", "cerrada": "closed", "cuándo": "when",
+           "cuando": "when", "es": "is", "chocolate": "chocolate", "seguro": "safe", "para": "for", "en": "in",
+           "quedan": "are left", "hoy": "today", "mañana": "tomorrow", "cita": "appointment", "dentista": "dentist"}
+_ES_HINT = re.compile(r"[¿¡ñ]|\b(?:puede|puedo|tengo|tenemos|cuántas?|cuántos?|dónde|está|quedan|mañana|mi|perro|"
+                      r"comer|uvas|nevera|refri|huevos|leche|cocina|garaje|llave)\b|"
+                      r"\b(?:del|las|los|para)\b(?! [A-Z])", re.I)
+_ES_COLLIDE = {"come", "pan", "es", "en", "hay", "esta", "la", "el", "de", "para", "chocolate", "mi"}
+
+
+def normalized(question):
+    """Emoji as words ("Biscuit 🐶 + 🍇 = ok??" -> "is it safe for Biscuit dog to eat grapes?") and a Spanish
+    question word by word in English, for the sources to search; nothing else changes (0.75.2)."""
+    q = question or ""
+    if any(e in q for e in EMOJI_WORDS):
+        for e, w in EMOJI_WORDS.items():
+            q = q.replace(e, f" {w} ")
+        q = re.sub(r"\s+", " ", q).strip()
+        m = re.match(r"(.+?)\s*\+\s*(.+?)\s*=\s*(?:ok|okay|safe|fine|good|bad)\s*\?*(.*)$", q, re.I)
+        if m and re.search(r"\b(?:dog|cat|baby|kid|[A-Z][a-z]+)\b", m.group(1)):
+            # "Biscuit 🐶 + 🍇 = ok?? we have some in the fridge": a pet or person and a food (not "🍕 + 🍺")
+            q = f"is it safe for {m.group(1)} to eat {m.group(2)}?" + (f" {m.group(3).strip()}" if m.group(3).strip()
+                                                                       else "")
+    ws = re.findall(r"[A-Za-zÁÉÍÓÚáéíóúñÑüÜ]+", q)
+    es = [w for w in ws if w.lower() in SPANISH and w.lower() not in _ES_COLLIDE]
+    if len(_ES_HINT.findall(q)) >= 2 and ws and len(es) * 2 >= len(ws) - sum(w.lower() in _ES_COLLIDE for w in ws):
+        q = re.sub(r"[¿¡]", "", q)
+        q = re.sub(r"[A-Za-zÁÉÍÓÚáéíóúñÑüÜ]+", lambda m: SPANISH.get(m.group(0).lower(), m.group(0)), q)
+    return q
+
+
+HYPOTHETICAL = re.compile(r"\bif (?:i|we) (?:had|were|owned|adopted)\b|\bimagine\b|\bsuppose\b|"
+                          r"\bhypothetically\b|\bwhat if (?:i|we) (?:had|got|owned|adopted|were)\b|\bin theory\b",
+                          re.I)
+_NO_TALK = re.compile(r"\b(?:don'?t|do not|never|no need to|stop|without) (?:bring(?:ing)? up|mention(?:ing)?|"
+                      r"talk(?:ing)? about|tell(?:ing)? me about|show(?:ing)?|remind(?:ing)? me (?:of|about))\s+"
+                      r"(?:my |the |our |any )?(\w+)", re.I)
+_NOT_PEOPLE = set("monday tuesday wednesday thursday friday saturday sunday today tonight tomorrow yesterday this last "
+                  "next january february march april may june july august september october november december "
+                  "everyone everybody nobody someone somebody anyone what that it there here".split())
+_OTHERS = re.compile(r"\b(co-?worker|colleague|boss|friend|neighbou?r|mom|dad|mother|father|sister|"
+                     r"brother|grandma|grandpa|aunt|uncle|cousin|roommate|landlord|son|daughter|kid|wife|husband|"
+                     r"partner|[A-Z][a-z]+)(?:'s|s') (?:\w+ )?((?i:ticktick|tasks?|to-?dos?|to-do list|list|workouts?|"
+                     r"weight|pantry|fridge|freezer|meds?|medicines?|pills|vitamins|upkeep|chores|calendar|runs?))\b")
+_RUN_OTHER = re.compile(r"\brun(?:s|ning)? (?:a |the |my |an |our )?(?:\w+ )?(?:generator|errands?|program|script|"
+                        r"dishwasher|washer|dryer|test|ad|business|meeting|cable|wire|cord|extension|bath|tap|faucet|"
+                        r"water|update|backup|scan|numbers|report|for office|out of)\b", re.I)
+_SRC_WORDS = {"fitness": r"weight|weigh|workouts?|run|ran|gym|squat|bench|lift",
+              "pantry": r"fridge|freezer|pantry|food|eat|cook|groceries",
+              "tasks": r"tasks?|to-?dos?|ticktick",
+              "pages": r"meds?|medicines?|pills|vitamins|supplements|upkeep|chores|tracker"}
+
+
+def _vetoes1(q):
+    out = set()
+    for m in _NO_TALK.finditer(q):
+        w = m.group(1).lower()
+        out |= {"weight": {"fitness"}, "weigh": {"fitness"}, "workouts": {"fitness"}, "workout": {"fitness"},
+                "gym": {"fitness"}, "diet": {"fitness", "pantry"}, "food": {"pantry"}, "fridge": {"pantry"},
+                "tasks": {"tasks"}, "todo": {"tasks"}, "meds": {"pages"}, "pills": {"pages"},
+                "health": {"pages", "fitness"}}.get(w, set())
+    for m in _OTHERS.finditer(q):
+        if m.group(1).lower() in _NOT_PEOPLE:
+            continue                     # "Tuesday's tasks", "Today's meds": yours
+        w = m.group(2).lower()
+        out |= {"fitness"} if w in ("workout", "workouts", "weight", "run", "runs") else \
+            {"pantry"} if w in ("pantry", "fridge", "freezer") else \
+            {"tasks", "pages"} if w in ("ticktick", "task", "tasks", "todo", "todos", "to-do list", "list", "upkeep",
+                                        "chores") else {"pages"}
+    if _RUN_OTHER.search(q) and not re.search(r"\b(?:workout|miles?|km|5k|10k|pace|jog|treadmill)\b", q, re.I):
+        out.add("fitness")
+    return out
+
+
+def vetoes(q):
+    """Sources a question rules out, whatever words it contains (0.75.2): "if I had a cat, could it eat grapes?" is
+    not about the fridge; "don't bring up my weight" keeps the weigh-ins out; "my sister's TickTick" isn't yours;
+    "run a generator" isn't a workout. A part that asks for your own ("did I take my meds and what are Dana's?")
+    keeps that source."""
+    q = q or ""
+    out = set()
+    if HYPOTHETICAL.search(q) and not re.search(r"\b(?:do|did) (?:i|we) have\b", q, re.I):
+        out |= {"pantry", "fitness", "tasks", "pages"}
+    from .knowledge import clauses as _cl
+    parts = _cl(q)
+    out |= set().union(*[_vetoes1(c) for c in parts]) if parts else set()
+    if len(parts) > 1:
+        for c in parts:
+            if _vetoes1(c) or not re.search(r"\b(?:my|i|me|our|we)\b", c, re.I):
+                continue
+            for src, rx in _SRC_WORDS.items():
+                if src in out and re.search(rf"\b(?:{rx})\b", c, re.I):
+                    out.discard(src)
+    return out
+
+
 def not_our_papers(q):
     """"my neighbor's furnace is making a noise": someone else's thing, and no ask for a file or rules (0.75.2)."""
     from .pages import elsewhere
@@ -647,6 +847,37 @@ def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=Fa
         have = {h["id"] for h in hits}
         hits = hits + [dict(h, hop=True) for h in store.recall("forecast weather", limit=4, touch=False)
                        if (h.get("shelf") or "").startswith("home") and h["id"] not in have and re.match(r"(?:forecast|weather)\b", h.get("title") or "", re.I)]
+    from .calendars import asked_days as _days
+    days = set()
+    # only a day said outright ("last Tuesday", "on Dec 3", "tomorrow"), never "next", "soon", "in 2 weeks" or a
+    # range ("Monday to Friday"); red-team round 4
+    if re.search(r"\b(?:today|tonight|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+                 r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2})\b", question or "", re.I) and \
+            not re.search(r"\b(?:to|through|thru|until|till|between|and|every|each|weekdays?|after next|next|soon|"
+                          r"upcoming|coming up)\b|\w+days\b|-", re.sub(r"\b(?:what|how|when)\b", "", question or ""),
+                          re.I):
+        try:
+            days = set(_days(question, datetime.fromtimestamp(store.clock()).date()) or ())
+        except Exception:  # noqa: BLE001
+            days = set()
+    if days:
+        # "what was on my calendar last Tuesday?": calendar notes from other days don't answer it, even with
+        # "Tuesday" in their title (0.75.2)
+        qw_ = set(words(question)) - set(WEEKDAYS)
+
+        def _other_day(h):
+            st = (h.get("meta") or {}).get("start")
+            if h.get("source") != "calendar" or not st:
+                return False
+            if qw_ & (set(words(h.get("title") or "")) - set(WEEKDAYS) - {"calendar"}):
+                return False            # "is my haircut on Tuesday?": the haircut is asked about by name
+            try:
+                return datetime.fromisoformat(st).date() not in days
+            except ValueError:
+                return False
+        hits = [h for h in hits if not _other_day(h)]
+    if "tasks" in vetoes(question):     # "my sister's TickTick": not your tasks (0.75.2)
+        hits = [h for h in hits if not (h.get("shelf") or "").startswith("ticktick")]
     from .pages import elsewhere, _away_title
     away = elsewhere(question)
     if away:      # only that thing: "my coworker's thermostat, and is our garage closed?" keeps the garage
@@ -800,7 +1031,7 @@ def lookup(store, question, k=8, shelf=None, kind=None, include_old=False, touch
     for a plain question, the always-shown profile and the worked-out lines as the first two items (id 0), so a model
     that only reads search results still gets "the drill is in the red toolbox, in the shed"."""
     from . import privacy
-    question = corrected(question)
+    question = normalized(corrected(question))
     hits = find(store, question, k, shelf, touch, kind, include_old)
     kind_bulk = privacy.bulk(question) if extras else None
     if kind_bulk == "dump":
@@ -1401,7 +1632,7 @@ class Mind:
         return out, extra
 
     async def context_for(self, store, question, k=8, shelf=None, model=None, expand=False, voice=False):
-        question = corrected(question)
+        question = normalized(corrected(question))
         hits, _ = await self.search(store, question, k, shelf, model, expand)
         hits = log_first(store, question, hits)      # by date again: meaning and rerank sort by words
         procs = [p for p in store.recall(question, kind="procedure", limit=2, touch=False) if p["score"] > 0.5]
@@ -1421,7 +1652,7 @@ class Mind:
         fit = getattr(self, "fitness", None)
         if fit and store is self.store:
             from .fitness import FIT_Q
-            if FIT_Q.search(fq or ""):
+            if FIT_Q.search(fq or "") and "fitness" not in vetoes(fq):
                 try:
                     fl = fit.context_lines(fq)
                 except Exception:  # noqa: BLE001
@@ -1434,7 +1665,9 @@ class Mind:
             from .pantry import pantry_asked, pantry_refs, recipe_vs_pantry
             pl = ""
             from .knowledge import nutrition_q as _nq
-            if pantry_asked(fq, pt) or (pantry_refs(fq, pt) and (_nq(fq) or HAVE_Q.search(fq or ""))):
+            if "pantry" in vetoes(fq):
+                pass
+            elif pantry_asked(fq, pt) or (pantry_refs(fq, pt) and (_nq(fq) or HAVE_Q.search(fq or ""))):
                 try:
                     pl = pt.lines()
                 except Exception:  # noqa: BLE001
@@ -1518,7 +1751,7 @@ class Mind:
             if days:
                 ctx = flag_instructions(days) + "\n\n" + (ctx or "")
         tt = getattr(self, "ticktick", None)
-        if tt and store is self.store and tt.connected:
+        if tt and store is self.store and tt.connected and "tasks" not in vetoes(fq):
             tl = tt.lines_for(question)
             if tl:
                 ctx = flag_instructions(tl) + "\n\n" + (ctx or "")
@@ -1553,7 +1786,7 @@ class Mind:
             if dl:
                 ctx = (ctx + "\n\n" if ctx else "") + flag_instructions(dl)
         pg = getattr(self, "pages", None)
-        if pg is not None and store is self.store and not _bulk_q:
+        if pg is not None and store is self.store and not _bulk_q and "pages" not in vetoes(fq):
             from .pages import HIDDEN as _HID
             hid = {}
             _HID.set(hid)
@@ -1595,7 +1828,12 @@ class Mind:
                 guesses, fake = await self._guess(gm, question, voice, hyde=bool(getattr(kn, "hyde", False))
                                                   and not voice, every=bool(getattr(kn, "wiki_guess_all", False)),
                                                   personal=personal) if gm else ([], None)
-                ref = await asyncio.to_thread(kn.reference_lines, fq, guesses, fake,
+                try:
+                    rq = place_query(store, fq, hits) if store is self.store else fq
+                except Exception as e:  # noqa: BLE001
+                    log.warning("place hop: %s", e)
+                    rq = fq
+                ref = await asyncio.to_thread(kn.reference_lines, rq, guesses, fake,
                                               "framed" if personal else False, food_extra)
             except Exception:  # noqa: BLE001
                 ref = ""
