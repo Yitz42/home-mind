@@ -401,8 +401,9 @@ def build_context(store, question, hits, lists=True, list_max=None):
                                                      "ask in the Home Assistant app or the Home Mind panel)"])
     fixed = store.fix_typos(question)
     ctx = context_lines(about_names(fixed, hits), question, now)
-    missing = [n for n in names_in(fixed)
-               if not any(n in words(h.get("title", "") + " " + h.get("body", "")) for h in hits)]
+    # a lone capital ("vitamin D", "plan B") isn't a name to look for (0.75.2)
+    missing = [n for n in names_in(fixed) if len(n) > 1 and
+               not any(n in words(h.get("title", "") + " " + h.get("body", "")) for h in hits)]
     if missing:
         gone = getattr(store, "_gone", set())
         ctx = (f"NOTHING in memory mentions {', '.join(n.capitalize() for n in missing)}"
@@ -677,7 +678,11 @@ def lookup(store, question, k=8, shelf=None, kind=None, include_old=False, touch
                              "created": now, "updated": now, "score": 50.0})
         except Exception as e:  # noqa: BLE001
             log.warning("lookup documents: %s", e)
-    return extra + hits
+    out = extra + hits
+    for h in out:          # Claude and Jeeves read these too: an instruction inside a note is flagged (0.75.2)
+        if h.get("body"):
+            h["body"] = flag_instructions(h["body"])
+    return out
 
 
 WHEN_WORDS = re.compile(r"\b(?:(?:\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|few|several) (?:days?|weeks?|"
@@ -890,6 +895,39 @@ WORLD_TAG = "REFERENCE DATA (common sense, places and words"   # worldkb.BLOCK_T
 GUIDES_TAG = "REFERENCE (survival and emergency guides"         # guides.BLOCK_TAG
 LIBRARY_TAG = "REFERENCE (travel guide, nearby places and books"  # library.BLOCK_TAG
 FOOD_TAG = "NUTRITION (USDA FoodData Central"                      # knowledge.food_block
+USE_UP_Q = re.compile(r"\b(?:expir\w*|soonest|use up|going bad|go bad|goes bad|about to spoil|before it spoils|"
+                      r"use first)\b", re.I)
+
+
+def pt_recipes_using_soonest(pantry, pages, n=3):
+    """Live recipe lines for the recipes whose ingredients include the pantry's soonest-expiring food (0.75.2)."""
+    from .pantry import _stems
+    items = [i for i in pantry.items() if i.get("days_left") is not None]
+    items.sort(key=lambda i: i["days_left"])
+    soon = items[:4]
+    if not soon:
+        return []
+    out = []
+    for r in pages.recipes.list() if hasattr(pages.recipes, "list") else []:
+        ing = " ".join(x if isinstance(x, str) else str(x.get("name") or "") for x in r.get("ingredients") or [])
+        used = [i["name"] for i in soon if _stems(i["name"]) & _stems(ing) - {"cup", "bag", "can"}]
+        if used:
+            ln = pages.line("recipe", str(r["id"]))
+            if ln:
+                out.append(f"{ln} (uses {', '.join(used)})")
+        if len(out) >= n:
+            break
+    return out
+
+
+def VIEWER_NOW():
+    from .speakers import VIEWER
+    return VIEWER.get()
+
+
+# a question about having what something needs: "do I have everything for the soup?", "what's missing to make it?"
+HAVE_Q = re.compile(r"\b(?:do (?:i|we) have|have (?:i|we) got|missing|enough|everything|all the|short on|need to buy|"
+                    r"need for|what else|left to buy)\b", re.I)
 PAGE_TAGS = ("FROM YOUR PAGES (", "FROM YOUR DOCUMENTS")   # pages.py, docs.py
 LOW_MATCH = ("LOW MATCH: the notes below share few words with the question and may be about something else. If none "
              "of them plainly answers it, say you don't know.")
@@ -1204,6 +1242,9 @@ class Mind:
         hits = log_first(store, question, hits)      # by date again: meaning and rerank sort by words
         procs = [p for p in store.recall(question, kind="procedure", limit=2, touch=False) if p["score"] > 0.5]
         ctx, _, hits = guarded_context(store, question, hits, voice)
+        # the question with its typos repaired, for every source's gate, not only the notes ("how many calorie in
+        # the lazagna in my freezer"); names keep their own repair (0.75.2)
+        fq = store.fix_typos(question or "") if store is self.store else question
         home = getattr(self, "home", None)
         if home and store is self.store and home.catalog:
             live = home.now_lines(question)
@@ -1211,27 +1252,48 @@ class Mind:
             if hist:
                 live = (live + "\n\n" if live else "") + hist
             if live:
-                ctx = live + "\n\nMEMORY NOTES:\n" + (ctx or "(none)")
+                ctx = flag_instructions(live) + "\n\nMEMORY NOTES:\n" + (ctx or "(none)")
         fit = getattr(self, "fitness", None)
         if fit and store is self.store:
             from .fitness import FIT_Q
-            if FIT_Q.search(question or ""):
+            if FIT_Q.search(fq or ""):
                 try:
-                    fl = fit.context_lines(question)
+                    fl = fit.context_lines(fq)
                 except Exception:  # noqa: BLE001
                     fl = ""
                 if fl:
-                    ctx = fl + "\n\n" + (ctx or "")
+                    ctx = flag_instructions(fl) + "\n\n" + (ctx or "")
         pt = getattr(self, "pantry", None)
+        food_extra = []
         if pt and store is self.store:
-            from .pantry import pantry_asked
-            if pantry_asked(question, pt):
+            from .pantry import pantry_asked, pantry_refs, recipe_vs_pantry
+            pl = ""
+            from .knowledge import nutrition_q as _nq
+            if pantry_asked(fq, pt) or (pantry_refs(fq, pt) and (_nq(fq) or HAVE_Q.search(fq or ""))):
                 try:
                     pl = pt.lines()
                 except Exception:  # noqa: BLE001
                     pl = ""
-                if pl:
-                    ctx = pl + "\n\n" + (ctx or "")
+            try:            # second hops: the pantry item a nutrition question means; a recipe against the pantry
+                food_extra = pantry_refs(fq, pt)
+                pg1 = getattr(self, "pages", None)
+                if pg1 is not None and pg1.recipes is not None and USE_UP_Q.search(fq or ""):
+                    # "what can I cook with what expires soonest?": the recipes that use the soonest-going food
+                    rl = pt_recipes_using_soonest(pt, pg1)
+                    if rl:
+                        pl = (pl or pt.lines()) + "\nRECIPES USING WHAT GOES SOONEST:\n" + "\n".join(rl)
+                pg0 = getattr(self, "pages", None)
+                if pg0 is not None and HAVE_Q.search(fq or ""):
+                    for typ, ref, _ in pg0.search(fq, 3):
+                        if typ == "recipe" and pg0.recipes is not None:
+                            rv = recipe_vs_pantry(pg0.recipes.get(int(ref)), pt)
+                            if rv:
+                                pl = (pl + "\n" if pl else pt.lines() + "\n") + rv
+                            break
+            except Exception as e:  # noqa: BLE001
+                log.warning("pantry hops: %s", e)
+            if pl:
+                ctx = flag_instructions(pl) + "\n\n" + (ctx or "")
         mg = getattr(self, "memgraph", None)
         if mg is not None and store is self.store:
             from . import privacy as _priv
@@ -1295,6 +1357,10 @@ class Mind:
             except Exception as e:  # noqa: BLE001
                 log.warning("pages: %s", e)
                 rl, personal = "", False
+            if getattr(pg, "last_hidden", 0) and VIEWER_NOW() in ("",):
+                rl = (rl + "\n" if rl else "") + ("WITHHELD: some medicine, tracker or health records match this "
+                                                  "question but are private; say you can only share them with "
+                                                  "someone you recognise, don't say there are none.")
             if rl:
                 ctx = flag_instructions(rl) + "\n\n" + (ctx or "")
                 holder = PERSONAL_CTX.get()
@@ -1324,8 +1390,8 @@ class Mind:
                 guesses, fake = await self._guess(gm, question, voice, hyde=bool(getattr(kn, "hyde", False))
                                                   and not voice, every=bool(getattr(kn, "wiki_guess_all", False)),
                                                   personal=personal) if gm else ([], None)
-                ref = await asyncio.to_thread(kn.reference_lines, question, guesses, fake,
-                                              "framed" if personal else False)
+                ref = await asyncio.to_thread(kn.reference_lines, fq, guesses, fake,
+                                              "framed" if personal else False, food_extra)
             except Exception:  # noqa: BLE001
                 ref = ""
             if ref:

@@ -84,8 +84,8 @@ SCHEDULE_WORDS = {
     "bedtime": "bedtime bed night evening",
     "daily": "daily every day",
 }
-SLOT_WORDS = {"breakfast": "breakfast morning", "lunch": "lunch midday", "dinner": "dinner supper evening",
-              "snack": "snack", "any": "breakfast lunch dinner supper"}
+SLOT_WORDS = {"breakfast": "breakfast morning", "lunch": "lunch midday", "dinner": "dinner supper evening tonight",
+              "snack": "snack", "any": "breakfast lunch dinner supper tonight"}
 GENERIC = set("what which who when where why how is are was were do does did have has had i me my mine we our you "
               "your the a an of to in on at for and or it its this that there any some today now please tell "
               "show give get can could should would will much many play turn off out need want put go going come "
@@ -96,7 +96,12 @@ NO_TITLE = {"take", "took", "taken", "make", "made", "do", "did"}  # verbs: "Tak
 TAKE_MED = re.compile(r"\b(?:take|took|taken|taking)\b(?!\s+(?:out|off|down|up|over|apart|back|care|place|turns|"
                       r"the (?:trash|garbage|recycling|dog|car|bus|train|kids)|a (?:walk|nap|shower|bath|break|"
                       r"picture|photo|look|seat|call|day)))", re.I)
-ABOUT_ME = re.compile(r"\b(?:i|i'm|im|i've|i'd|me|my|mine|myself)\b", re.I)
+ABOUT_ME = re.compile(r"\b(?:i|i'm|im|i've|i'd|me|mine|myself)\b|\bmy\b(?!\s+(?:friend|friends|mom|mother|dad|father|"
+                      r"brother|sister|wife|husband|partner|son|daughter|kid|kids|boss|coworker|roommate|neighbor|"
+                      r"grandma|grandpa|cousin|aunt|uncle|doctor|teacher|dog|cat)\b)", re.I)
+OTHER_PERSON = re.compile(r"\bmy\s+(?:friend|friends|mom|mother|dad|father|brother|sister|wife|husband|partner|son|"
+                          r"daughter|kid|kids|boss|coworker|roommate|neighbor|grandma|grandpa|cousin|aunt|uncle)\b"
+                          r"(?:\s+\w+){0,3}\s+(?:takes|take|is taking|uses|has|had)\b", re.I)
 
 
 def _type_stems():
@@ -121,6 +126,7 @@ class Pages:
         self.store = store
         self.meds = self.maintenance = self.tracking = self.recipes = self.known_issues = self.symptoms = None
         self._fp, self._synced = None, 0.0
+        self.last_hidden = 0
         self._ml_names, self._ml_max = set(), 0
         with store.lock:
             store.db.executescript(SCHEMA)
@@ -267,12 +273,20 @@ class Pages:
         if not TYPE_STEMS:
             TYPE_STEMS.update(_type_stems())
         qs = {w: stem(w) for w in qw}
+        title_df = {}
+        for (t,) in self.store.db.execute("SELECT title FROM pages"):
+            for x in {stem(w) for w in re.findall(r"[a-z0-9]+", (t or "").lower())}:
+                title_df[x] = title_df.get(x, 0) + 1
         sched = {stem(w) for w in SCHED_ONLY}
         no_title = {stem(w) for w in NO_TITLE}
         out = []
+        self.last_hidden = 0
         for r in rows:
             meta = json.loads(r["meta"] or "{}")
             if not visible(meta):
+                if r["type"] in HEALTH and any(stem(w) in (r["title"] or "").lower() or w in (r["keys"] or "")
+                                               for w in qw):
+                    self.last_hidden += 1      # a private match held back: the answer is told, not left to guess
                 continue
 
             def toks(text):
@@ -284,14 +298,16 @@ class Pages:
             kind = [w for w in k_hit if qs[w] in TYPE_STEMS.get(r["type"], ())]
             if r["type"] in ("med", "medlog") and TAKE_MED.search(q):
                 kind.append("take")
-            if r["type"] in HEALTH and not ABOUT_ME.search(q):
+            if r["type"] in HEALTH and (not ABOUT_ME.search(q) or OTHER_PERSON.search(q)):
                 continue                       # "how much does the cat weigh": not the person's own weight tracker
             strong = [w for w in k_hit if qs[w] not in sched]
             b_hit = [w for w, x in qs.items() if x in body] if (t_hit or k_hit) else []
             hit = set(t_hit) | set(k_hit) | set(b_hit)
             # the item's name, a word for its kind ("supplements", "upkeep", "take"), or two of the question's words
             # one of them a key that isn't only a time of day ("good night" isn't about the melatonin)
-            if t_hit or kind or (strong and len(hit) >= 2):
+            # a title word shared by several items ("filter": Furnace filter, Dishwasher filter) isn't enough alone
+            distinct = [w for w in t_hit if title_df.get(qs[w], 0) <= 1]
+            if distinct or kind or (strong and len(hit) >= 2):
                 out.append((-(len(t_hit) * 2 + len(kind) + len(hit)), r["rank"], r["type"], r["ref"], r["title"],
                             meta))
         out.sort(key=lambda x: x[:2])
@@ -362,20 +378,42 @@ class Pages:
 
     def block(self, question, k=4, health=True, now=None):
         """(text, personal) for a question: the live lines of the documents it's about, under one heading."""
-        groups, n, personal = {}, 0, False
-        for typ, ref, _, meta in self.search(question, k + 2, with_meta=True):
+        # every group the question touches gets lines, dealt in turn (a three-part question lost its upkeep part to
+        # three medicines), and upkeep comes soonest-due first (0.75.2)
+        cand = {}
+        for typ, ref, _, meta in self.search(question, k * 3, with_meta=True):
             if not health and (typ in HEALTH or meta.get("scope") == "personal"):
                 continue                       # a cloud lookup with private_to_cloud "never": nothing personal
-            ln = self.line(typ, ref, now)
-            g = groups.setdefault(GROUP[typ], [])
-            if ln and ln not in g:
-                g.append(ln)
-                n += 1
-                personal = personal or typ in HEALTH
-            if n >= k:
+            cand.setdefault(GROUP[typ], []).append((typ, ref))
+        if "Upkeep" in cand and self.maintenance is not None:
+            try:
+                due = {str(x["id"]): (x["days_left"] if x["days_left"] is not None else 9e9)
+                       for x in self.maintenance.list(now=now)["items"]}
+                cand["Upkeep"].sort(key=lambda tr: due.get(tr[1], 9e9))
+            except Exception:  # noqa: BLE001
+                pass
+        groups, n, personal, more = {}, 0, False, {}
+        while n < k * 2 and any(cand.values()):
+            for label in GROUP_ORDER:
+                if not cand.get(label):
+                    continue
+                typ, ref = cand[label].pop(0)
+                ln = self.line(typ, ref, now)
+                g = groups.setdefault(label, [])
+                if ln and ln not in g and len(g) < k:
+                    g.append(ln)
+                    n += 1
+                    personal = personal or typ in HEALTH
+            if n >= k and len(groups) >= len([x for x in GROUP_ORDER if x in cand]):
                 break
+        for label, rest in cand.items():
+            if rest:
+                more[label] = len(rest)
         if not n:
             return "", False
+        for label, m in more.items():
+            if groups.get(label):
+                groups[label].append(f"(+{m} more {label.lower()} not shown)")
         body = "\n".join(f"{label}:\n" + "\n".join(groups[label]) for label in GROUP_ORDER if groups.get(label))
         return (BLOCK_TAG + "live from the Recipes, Body and House pages, the person's own records; not medical "
                 "advice):\n" + body), personal

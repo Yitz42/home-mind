@@ -1023,12 +1023,31 @@ AMOUNT_ASK = re.compile(
     rf"|\b(?:does|do|did)\b.{{1,60}}\b(?:have|contain|got)\b|^\s*{NUTRIENT}\b|\b{NUTRIENT}\s*[?.!]*\s*$", re.I)
 
 
-def nutrition_q(question):
-    """A question asking how much of a nutrient a food has, not about what the person ate: "which fat is best for
-    frying chicken?" names a nutrient but asks no amount (cycle 3)."""
-    q = question or ""
+CLAUSE_SPLIT = re.compile(r"[?;]+|\.\s+|,?\s+(?:and|but|also|plus|then)\s+(?=(?:what|how|when|where|who|which|why|"
+                          r"is|are|do|does|did|can|could|should|would|will|has|have|i|my)\b)|,\s+(?=(?:what|how|when|"
+                          r"where|who|which|why)\b)", re.I)
+
+
+def clauses(question):
+    """The parts of a multi-part question: "how many calories in a cup of lentil soup and what did I eat today?" ->
+    two. A gate that reads the whole question let one part switch off another part's source (0.75.2)."""
+    parts = [c.strip(" ,.") for c in CLAUSE_SPLIT.split(question or "") if c and c.strip(" ,.")]
+    return parts or [question or ""]
+
+
+def _nutrition_clause(q):
     return bool(FOOD_Q.search(q)) and bool(AMOUNT_ASK.search(q)) and not CODEISH.search(q) and \
         not INTAKE_Q.search(q)
+
+
+def nutrition_q(question):
+    """A question (or one part of it) asking how much of a nutrient a food has, not about what the person ate:
+    "which fat is best for frying chicken?" names a nutrient but asks no amount (cycle 3)."""
+    return any(_nutrition_clause(c) for c in clauses(question))
+
+
+def nutrition_clauses(question):
+    return [c for c in clauses(question) if _nutrition_clause(c)]
 
 
 def _qty_before(toks, i):
@@ -1486,7 +1505,7 @@ class Knowledge:
             top = max((d["rank"] for d in good), default=None)
             if top is not None and any(_COOKED.search(d["name"]) and d["rank"] >= top - 3 for d in good):
                 for d in good:
-                    if _RAW.search(d["name"]):
+                    if _RAW.search(d["name"]) and not _COOKED.search(d["name"]):
                         d["rank"] -= 3
         out.sort(key=lambda d: -d["rank"])
         seen, uniq = set(), []
@@ -1583,7 +1602,7 @@ class Knowledge:
                 uniq.append(sp)
         return uniq[:3]
 
-    def food_lines(self, question, limit=2):
+    def food_lines(self, question, limit=2, extra=()):
         """Nutrition questions ("protein in 100 g of cooked chicken breast", "calories in two eggs", "which has more
         protein, chicken or eggs?"): for each food named, the best USDA FoodData matches per 100 g, per label serving
         and per common portion, and the amount asked worked out when there is one. Cooked rows come before raw ones
@@ -1591,10 +1610,27 @@ class Knowledge:
         if not self.food_ready() or not nutrition_q(question):
             return []
         try:
-            spans = self.food_spans(question)
+            spans = []
+            for c in nutrition_clauses(question):
+                spans += [sp for sp in self.food_spans(c) if sp[0] not in {x[0] for x in spans}]
         except Exception as e:  # noqa: BLE001
             log.warning("food spans: %s", e)
             return []
+        # a second hop: what the pantry says "the lasagna in my freezer" is (Stouffer's Meat Lovers Lasagna), given
+        # by the brain; it replaces the bare word it names, keeping the amount asked (0.75.2)
+        for name in extra or ():
+            low = re.sub(r"[^a-z0-9 ]+", " ", re.sub(r"(?<=[a-z])'s\b", "", name.lower())).strip()
+            try:
+                found = [n for n in self.food(low, limit=2)
+                         if _covers(n, [w for w in low.split() if len(w) > 2][-3:])]
+            except Exception:  # noqa: BLE001
+                found = []
+            if not found:
+                continue                   # the pantry's name isn't in USDA: keep the question's own food
+            hit = [sp for sp in spans if any(w in low for w in sp[0].split() if len(w) > 2)]
+            amt, unit = (hit[0][1], hit[0][2]) if hit else (None, None)
+            spans = [sp for sp in spans if sp not in hit]
+            spans.insert(0, (low, amt, unit, None))
         if not spans:
             return []
         out = []
@@ -1628,7 +1664,7 @@ class Knowledge:
                     if k:
                         parts.append(f"{x['text']} ({x['g']:g} g): "
                                      + _nut_text({c: round(v * k, 1) for c, v in n["per_100g"].items()}))
-                rw = _RAW.search(n["name"])
+                rw = None if _COOKED.search(n["name"]) else _RAW.search(n["name"])   # "mature seeds, cooked"
                 state = f" ({'dry' if rw and rw.group(0).lower() in ('dry', 'dried', 'mature seeds') else 'raw'} weight)" \
                     if rw else " (cooked weight)" if _COOKED.search(n["name"]) else ""
                 line = f"- {n['name']}{state} [{src}]: " + "; ".join(parts)
@@ -2633,9 +2669,18 @@ class Knowledge:
         """Travel (Wikivoyage), nearby places (OpenStreetMap Maryland, from home) and books (Project Gutenberg), from
         library.py. "Nearest pharmacy to me" says "me" but asks about the world. Never for codes, passwords and the
         like."""
-        if not self.library.ready() or (not personal_ok and CODEISH.search(question or "")):
+        if not self.library.ready():
             return []
-        return self.library.lines(question)
+        out = []
+        for c in clauses(question):        # "nearest pharmacy to my dentist appointment?" isn't asking for a code
+            if (personal_ok or not CODEISH.search(c) or self.library_local_q(c)) and c:
+                out += [x for x in self.library.lines(c) if x not in out]
+        return out[:4]
+
+    @staticmethod
+    def library_local_q(c):
+        from .library import local_wanted
+        return local_wanted(c)
 
     def data_ready(self):
         return self.science.ready() or self.world.ready() or self.guides.ready() or self.library.ready()
@@ -2659,12 +2704,12 @@ class Knowledge:
         return {"snapshot": getattr(self, "wiki_date", ""), "passages": ps or [], **({"data": data} if data else {}),
                 **({} if ps or data else {"note": "nothing on topic; try other words, like an article title"})}
 
-    def reference_lines(self, question, guesses=(), hyde=None, personal_ok=False):
+    def reference_lines(self, question, guesses=(), hyde=None, personal_ok=False, food_extra=()):
         from .science import block
         from .worldkb import block as world_block
         from .guides import block as guides_block
         from .library import block as library_block
-        fl = self.food_lines(question)
+        fl = self.food_lines(question, extra=food_extra)
         parts = [food_block(fl), block(self.science_lines(question)), world_block(self.world_lines(question)),
                  guides_block(self.guide_passages(question)), library_block(self.library_lines(question))]
         ps = self.passages(question, guesses=guesses, hyde=hyde, personal_ok=personal_ok)

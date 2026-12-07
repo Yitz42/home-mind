@@ -29,6 +29,25 @@ _ENGLISH = None
 REAL_WORD_ZIPF = 3.2       # at least this common, a word isn't a typo: "teh" (3.0) and "recieve" (2.8) still are
 NAME_ZIPF = 4.0            # below this, a word one letter from a stored name is that name ("cathy" -> Kathy)
 SUFFIXES = ("s", "es", "ed", "d", "ing", "er", "ers", "ly", "y")
+def _common_words():
+    return {w for w, z in english_words().items() if z >= 5.6 and len(w) >= 3}
+
+
+class _Lazy(set):
+    def __iter__(self):
+        if not len(self):
+            self.update(_common_words())
+        return super().__iter__()
+
+
+COMMON_WORDS = _Lazy()
+SHORTHAND = {"hav": "have", "enuf": "enough", "enuff": "enough", "u": "you", "ur": "your", "wat": "what",
+             "wut": "what", "pls": "please", "plz": "please", "tmrw": "tomorrow", "tmr": "tomorrow", "tmrow":
+             "tomorrow", "tonite": "tonight", "nite": "night", "thx": "thanks", "bc": "because", "cuz": "because",
+             "abt": "about", "rn": "right now", "gonna": "going to", "wanna": "want to", "gotta": "have to",
+             "dunno": "don't know", "lemme": "let me", "gimme": "give me", "kinda": "kind of", "sorta": "sort of"}
+CONTRACTIONS = set("whens whats wheres whos hows thats its dont cant wont didnt doesnt isnt arent wasnt werent "
+                   "im ive youre theyre theres shouldnt couldnt wouldnt hasnt havent lets".split())
 
 
 def english_words():
@@ -1216,14 +1235,24 @@ class Store:
     def vocab(self):
         """Every word stored (cached until an item is added): for repairing typos in questions."""
         n = self.db.execute("SELECT MAX(id) FROM items").fetchone()[0] or 0
+        extra = []
+        for src in [getattr(self, "extra_vocab", None)] + list(getattr(self, "vocab_sources", [])):
+            try:
+                extra += list(src()) if callable(src) else []
+            except Exception:  # noqa: BLE001
+                pass
+        n = (n, hash(tuple(sorted(set(extra)))))        # pantry, page and knowledge words change too (0.75.2)
         if getattr(self, "_vocab_n", None) != n:
             v, caps = {}, set()
-            for r in self.db.execute("SELECT title, body, tags FROM items WHERE status IN ('active','faded')"):
-                for w in set(words(" ".join(r))):
+            for r in self.db.execute("SELECT title, body, tags, source FROM items WHERE status IN ('active','faded')"):
+                for w in set(words(" ".join(r[:3]))):
                     v[w] = v.get(w, 0) + 1
+                if r[3] in REFERENCE_SOURCES:
+                    continue        # the built-in study notes' sentence starts and authors ("Up", "Beans", "Aune")
+                    #                 aren't names: "whens trash day" became "beans trash day" (0.75.2)
                 caps.update(w.lower().split("'")[0] for w in re.findall(r"\b[A-Z][a-z]+(?:'s)?", r[0] + " " + r[1]))
-            for w in (self.extra_vocab() if callable(getattr(self, "extra_vocab", None)) else ()):
-                v[w] = v.get(w, 0) + 1          # page words: recipes, medicines, upkeep (pages.py, 0.75.0)
+            for w in extra:
+                v[w] = v.get(w, 0) + 1          # page, pantry and knowledge words (0.75.0, 0.75.2)
             self._vocab, self._vocab_n = v, n
             self._caps = {w: v[w] for w in caps if w in v and w not in STOP and w not in CALENDAR}
             # names that only appear in forgotten notes: a question naming one is about that (forgotten) thing,
@@ -1237,7 +1266,8 @@ class Store:
     def _vocab_add(self, title, body, tags, new_id):
         """Keep the cached word list current as notes arrive, instead of rebuilding it (at 50,000 notes a rebuild
         after every new note cost ~0.6 s on the next question)."""
-        if getattr(self, "_vocab", None) is None or self._vocab_n != new_id - 1:
+        vn = getattr(self, "_vocab_n", None)
+        if getattr(self, "_vocab", None) is None or not isinstance(vn, tuple) or vn[0] != new_id - 1:
             return
         for w in set(words(" ".join([title, body, tags]))):
             self._vocab[w] = self._vocab.get(w, 0) + 1
@@ -1245,7 +1275,7 @@ class Store:
             lw = w.lower().split("'")[0]
             if lw in self._vocab and lw not in STOP and lw not in CALENDAR:
                 self._caps[lw] = self._vocab[lw]
-        self._vocab_n = new_id
+        self._vocab_n = (new_id, vn[1])
 
     def _index_entries(self, r):
         """What one note adds to index(): its ("word", "name") pairs in order, and its group entries."""
@@ -1465,6 +1495,21 @@ class Store:
 
     def _fix_typos(self, query):
         vocab = self.vocab()
+        # speech splits long words ("ibu profen", "fur nace filter"): two neighbours that together are a stored
+        # word, and apart aren't both real words, are joined first (0.75.2)
+        real = english_words()
+
+        parts = re.split(r"(\s+)", query)
+        i = 0
+        while i + 2 < len(parts):
+            a, sp, b = parts[i], parts[i + 1], parts[i + 2]
+            ab = (a + b).lower()
+            if sp == " " and a.isalpha() and b.isalpha() and len(ab) >= 6 and ab in vocab and \
+                    not (real.get(a.lower(), 0) >= 4.5 and real.get(b.lower(), 0) >= 4.5):
+                parts[i:i + 3] = [a + b]
+                continue
+            i += 2
+        query = "".join(parts)
         names = names_in(query)      # capitalized words that don't start a sentence
 
         real_words = english_words()
@@ -1492,6 +1537,13 @@ class Store:
                         for c in caps if abs(len(c) - len(lw)) <= 1)):
                     return w
                 is_name = True
+            if lw in CONTRACTIONS:
+                return w        # "whens", "whats": an apostrophe dropped, not a typo
+            if lw in SHORTHAND:
+                return SHORTHAND[lw]      # texting and speech shortcuts: "hav", "enuf", "tmrw" (0.75.2)
+            if not is_name and any(len(v) >= 4 and (v.startswith(lw) or (lw.startswith(v) and lw[len(v):] in
+                                                                            SUFFIXES)) for v in vocab):
+                return w        # the start or an ending of a stored word: checked before sound-alike names
             if not is_name and zipf < NAME_ZIPF and self.FIX_SOUNDS and lw.rstrip("s") not in vocab:
                 # "where is cathys bike" by speech: a word that isn't English but sounds like a stored name is it
                 keys = sound_key(lw[:-1] if lw.endswith("s") and len(lw) > 4 else lw)
@@ -1509,6 +1561,10 @@ class Store:
             if is_name and not self._caps:
                 return w        # no names stored: a name isn't "repaired" into a word ("Omar" -> "simmer")
             pool = self._caps if is_name else vocab   # a name is repaired to a stored name
+            if not is_name and len(lw) <= 5 and zipf == 0:
+                # a short non-word ("hav", "wat") can be a typo of a very common word the notes never use (0.75.2)
+                pool = dict(pool)
+                pool.update({c: 1 for c in COMMON_WORDS if abs(len(c) - len(lw)) <= 1 and c[0] == lw[0]})
 
             def by_sound():
                 keys = sound_key(lw)

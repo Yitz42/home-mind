@@ -463,6 +463,7 @@ class App:
         self.recipes = Recipes(self.mind.store, self.pantry, self.knowledge)
         try:      # 0.75.0: medicines taken and weigh-ins become the household's own, not any voice's
             n = self.mind.store.make_personal(("body/meds", "body/weight"), "personal_body_notes_v1")
+            n += self.mind.store.make_personal(("body/workouts",), "personal_workouts_v1")
             if n:
                 log.info("made %s medicine and weigh-in notes personal", n)
         except Exception as e:  # noqa: BLE001
@@ -471,6 +472,9 @@ class App:
         self.mind.maintenance = self.maintenance = Maintenance(self.mind.store)
         from .pages import Pages                 # the pages, findable like notes (0.75.0)
         self.mind.pages = self.pages = Pages(self.mind.store)
+        # pantry names and the words for nutrients and kinds of places are typo-repair targets too (0.75.2)
+        from .pantry import pantry_words
+        self.mind.store.vocab_sources = [lambda: pantry_words(self.pantry)]
         self.pages.recipes, self.pages.meds, self.pages.maintenance = self.recipes, self.meds, self.maintenance
         self.pages.tracking, self.pages.known_issues, self.pages.symptoms = \
             self.tracking, self.known_issues, self.symptoms
