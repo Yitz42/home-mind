@@ -19,6 +19,8 @@ own people when no one is named), never shown to an unknown voice, flagged perso
 unless the person is alone, and left out of cloud lookups with private_to_cloud "never".
 """
 import json
+import contextvars as _cv
+HIDDEN = _cv.ContextVar("pages_hidden", default=None)   # {'n': private matches held back}
 import logging
 import re
 import sqlite3
@@ -95,7 +97,9 @@ NO_TITLE = {"take", "took", "taken", "make", "made", "do", "did"}  # verbs: "Tak
 # "did I take my vitamin D", "what do I take at night": taking a medicine; "take out the trash", "take a walk": not
 TAKE_MED = re.compile(r"\b(?:take|took|taken|taking)\b(?!\s+(?:out|off|down|up|over|apart|back|care|place|turns|"
                       r"the (?:trash|garbage|recycling|dog|car|bus|train|kids)|a (?:walk|nap|shower|bath|break|"
-                      r"picture|photo|look|seat|call|day)))", re.I)
+                      r"picture|photo|look|seat|call|day)|me\b|us\b|him\b|her\b|them\b|it\b|an? (?:umbrella|jacket|coat|bag|"
+                      r"sweater|taxi|uber|cab|ride|test|class|exam|course)|the (?:umbrella|stairs|elevator|highway|"
+                      r"test|exam|class)))", re.I)
 ABOUT_ME = re.compile(r"\b(?:i|i'm|im|i've|i'd|me|mine|myself)\b|\bmy\b(?!\s+(?:friend|friends|mom|mother|dad|father|"
                       r"brother|sister|wife|husband|partner|son|daughter|kid|kids|boss|coworker|roommate|neighbor|"
                       r"grandma|grandpa|cousin|aunt|uncle|doctor|teacher|dog|cat)\b)", re.I)
@@ -115,6 +119,39 @@ def _drug_words(name):
     return " ".join(f"{k} {names}" for k, names in DRUG_WORDS.items() if any(n in low for n in names.split()))
 
 
+# a thing somewhere else or someone else's: "the printer at work", "my coworker's thermostat" - not this home's
+# devices or upkeep. Only when the place or owner is attached to the thing itself: "I'm at work, is the garage door
+# open?" and "my mom's coming, is the door locked?" are about home (0.75.2)
+HOME_THING = (r"(?:thermostat|printer|furnace|heater|heat|ac|air conditioner|fridge|freezer|tv|router|wifi|light|lights|"
+              r"lamp|door|garage|garage door|stove|oven|washer|dryer|dishwasher|computer|sink|toilet|water heater|"
+              r"alarm|lock|camera|doorbell|vacuum|fan|plants?|filter|coffee maker|microwave)")
+_ROLE_POS = (r"(?:co-?worker|colleague|boss|friend|neighbou?r|mom|dad|mother|father|sister|brother|grandma|grandpa|"
+             r"aunt|uncle|cousin|roommate|landlord|parents)(?:'s|s'|')")
+_AWAY = (r"(?:work|the office|school|the gym|my (?:office|job|work|school)|(?:my |the )?" + _ROLE_POS +
+         r"(?: (?:place|house|apartment))?|(?:my )?parents'? (?:place|house))")
+ELSEWHERE = [
+    re.compile(rf"\b{_ROLE_POS}\s+(?:\w+\s+)?({HOME_THING})\b", re.I),
+    re.compile(rf"\b({HOME_THING})\s+(?:at|in|from)\s+{_AWAY}", re.I),
+    re.compile(rf"\b(?:office|work|school|gym)\s+({HOME_THING})\b", re.I),
+]
+AT_HOME = re.compile(r"\b(?:at home|my house|our house|my place|our place|here at|in the house)\b", re.I)
+
+
+def elsewhere(q):
+    """The home things a question puts somewhere else ({"printer"} for "the printer at work is jammed"), else set()."""
+    q = q or ""
+    out = set()
+    for rx in ELSEWHERE:
+        for m in rx.finditer(q):
+            out.add(m.group(1).lower().split()[-1].rstrip("s") if m.group(1).lower() not in ("ac",) else "ac")
+    return set() if AT_HOME.search(q) else out
+
+
+def _away_title(title, away):
+    t = (title or "").lower()
+    return any(re.search(rf"\b{re.escape(a)}s?\b", t) for a in away)
+
+
 def _owner(owner, personal):
     if not personal:
         return {"scope": "household"}
@@ -126,7 +163,6 @@ class Pages:
         self.store = store
         self.meds = self.maintenance = self.tracking = self.recipes = self.known_issues = self.symptoms = None
         self._fp, self._synced = None, 0.0
-        self.last_hidden = 0
         self._ml_names, self._ml_max = set(), 0
         with store.lock:
             store.db.executescript(SCHEMA)
@@ -184,8 +220,9 @@ class Pages:
                     sus = "; ".join(s["what"] for s in it.get("suspects") or [])
                     title = (ISSUES.get(name) or {}).get("name") or name
                     out.append(("issue", f"{owner}:{name}", title, f"{words}. suspected: {sus}",
-                                "suspect suspects suspected cause causes causing trigger triggers makes worse why",
-                                _owner(None if owner == "_" else owner, True)))
+                                "suspect suspects suspected cause causes causing trigger triggers makes worse why "
+                                + words,
+                                dict(_owner(None if owner == "_" else owner, True), trig=words)))
         return out
 
     def _fingerprint(self):
@@ -279,14 +316,12 @@ class Pages:
                 title_df[x] = title_df.get(x, 0) + 1
         sched = {stem(w) for w in SCHED_ONLY}
         no_title = {stem(w) for w in NO_TITLE}
-        out = []
-        self.last_hidden = 0
+        out, shared, any_distinct, hidden = [], [], False, 0
+        away = elsewhere(q)
         for r in rows:
             meta = json.loads(r["meta"] or "{}")
-            if not visible(meta):
-                if r["type"] in HEALTH and any(stem(w) in (r["title"] or "").lower() or w in (r["keys"] or "")
-                                               for w in qw):
-                    self.last_hidden += 1      # a private match held back: the answer is told, not left to guess
+            shown = visible(meta)
+            if away and r["type"] == "upkeep" and _away_title(r["title"], away):
                 continue
 
             def toks(text):
@@ -298,6 +333,11 @@ class Pages:
             kind = [w for w in k_hit if qs[w] in TYPE_STEMS.get(r["type"], ())]
             if r["type"] in ("med", "medlog") and TAKE_MED.search(q):
                 kind.append("take")
+            if r["type"] == "issue" and meta.get("trig") and {qs[w] for w in qs} & toks(meta["trig"]) and \
+                    re.search(r"\b(?:i'?m|i am|i feel|i've been|i was|my (?:head|brain|mind)|me)\b", q, re.I) and \
+                    not re.search(r"\b(?:outside|road|roads|drive|driving|windshield|mirror|window|weather|"
+                                  r"visibility|code|lens|glasses)\b", q, re.I):
+                kind.append("trig")        # "I'm foggy today": the symptom itself names its suspected causes (0.75.2)
             if r["type"] in HEALTH and (not ABOUT_ME.search(q) or OTHER_PERSON.search(q)):
                 continue                       # "how much does the cat weigh": not the person's own weight tracker
             strong = [w for w in k_hit if qs[w] not in sched]
@@ -307,9 +347,25 @@ class Pages:
             # one of them a key that isn't only a time of day ("good night" isn't about the melatonin)
             # a title word shared by several items ("filter": Furnace filter, Dishwasher filter) isn't enough alone
             distinct = [w for w in t_hit if title_df.get(qs[w], 0) <= 1]
-            if distinct or kind or (strong and len(hit) >= 2):
-                out.append((-(len(t_hit) * 2 + len(kind) + len(hit)), r["rank"], r["type"], r["ref"], r["title"],
-                            meta))
+            row = (-(len(t_hit) * 2 + len(kind) + len(hit)), r["rank"], r["type"], r["ref"], r["title"], meta)
+            accepted = distinct or kind or (strong and len(hit) >= 2)
+            if not shown:
+                # a private record that passes the same test, by whole words: the answer is told, not left to guess
+                # ("good night" or "oil" isn't a match for the melatonin or the fish oil) (0.75.2)
+                if accepted and r["type"] in HEALTH:
+                    hidden += 1
+                continue
+            if accepted:
+                out.append(row)
+                any_distinct = any_distinct or bool(distinct)
+            elif t_hit and any(re.search(rf"\b(?:the|a|an|my|our|which|each|both|all|every)\s+{re.escape(w)}\b|"
+                                         rf"\b{re.escape(w)}s\b", q, re.I) for w in t_hit):
+                shared.append(row)       # the noun, not the verb ("I need to filter my emails")       # "filter": the Furnace filter and the Dishwasher filter both
+        if shared and not any_distinct:
+            out += shared
+        holder = HIDDEN.get()
+        if holder is not None:
+            holder["n"] = holder.get("n", 0) + hidden
         out.sort(key=lambda x: x[:2])
         if with_meta:
             return [(t, ref, title, meta) for _, _, t, ref, title, meta in out[:k]]

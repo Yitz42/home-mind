@@ -75,7 +75,22 @@ def about_names(question, hits):
     names = names_in(question)
     if not names:
         return hits
-    has = [h for h in hits if names <= set(words(" ".join([h.get("title", ""), h.get("body", "")])))]
+    # a question with several parts or names isn't only about one name: "what time is dinner with Dana, and did I
+    # leave the kitchen light on?" needs the light; "is the peanut allergy Dana's or Eli's?" needs both (0.75.2)
+    from .knowledge import clauses as _cl
+    filler = {"thanks", "thank", "you", "hey", "quick", "question", "please", "ok", "okay", "so", "um", "hi", "hello",
+              "coming", "here", "over", "visiting"}
+    real = [c for c in _cl(question)
+            if len([w for w in words(c) if w not in filler and w not in names and len(w) > 2]) >= 2]
+    if len(real) > 1:
+        # still drop a person's own note when it's someone not asked about ("Mark" for a Dana question)
+        person = lambda h: re.fullmatch(r"[A-Z][a-z]+(?: [A-Z][a-z]+)?", (h.get("title") or "").strip()) and \
+            not re.fullmatch(structure.ROLE, (h.get("title") or "").strip().lower())
+        return [h for h in hits if h.get("hop") or h.get("kind") != "fact" or not person(h)
+                or set(words(h.get("title") or "")) & names]
+    need_all = not re.search(r"\b(?:or|and|vs|versus|either|both)\b", question, re.I)
+    test = (lambda ws: names <= ws) if need_all else (lambda ws: bool(names & ws))
+    has = [h for h in hits if test(set(words(" ".join([h.get("title", ""), h.get("body", "")]))))]
     if not has:
         return hits
     # only facts are dropped: a note or idea may be what was meant even if it doesn't repeat the name
@@ -564,7 +579,74 @@ def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=Fa
         # "Where does my partner work?": the who-is-who note is always shown anyway; the note about Dana answers
         alias = lambda h: bool((h.get("meta") or {}).get("alias"))
         hits = [h for h in hits if not alias(h)] + [h for h in hits if alias(h)]
+    hits = entity_hop(store, question, hits, shelf=shelf, kind=kind)
+    from .pages import elsewhere, _away_title
+    away = elsewhere(question)
+    if away:      # only that thing: "my coworker's thermostat, and is our garage closed?" keeps the garage
+        hits = [h for h in hits if not ((h.get("shelf") or "").startswith("home/devices")
+                                        and _away_title(h.get("title"), away))]
     return log_first(store, question, then_first(hits, at[0]) if at else hits)
+
+
+REL_WORDS = structure.ROLE
+
+
+def entity_hop(store, question, hits, max_new=3, shelf=None, kind=None):
+    """One step along a relation the question names: "what is Dana's son allergic to?" -> the note "Eli is Dana's
+    son" (or "Dana's son is Eli", "Dana has a son, Eli") -> Eli's notes. Only when the question has a name with a
+    role word ("X's son", "her boss"), not a chain ("Dana's son's friend"); at most two linked names and three notes,
+    found by recall (so privacy rules apply) (0.75.2)."""
+    q = store.fix_typos(question or "")
+    seeds = names_in(q) | {m.group(1).lower() for m in re.finditer(r"\b([A-Z][a-z]+)'s\b", q)}
+    if not seeds:
+        return hits
+    roles = set()
+    for sd in seeds:
+        for m in re.finditer(rf"\b(?:{re.escape(sd)}'s|her|his|their)\s+{REL_WORDS}\b(?!'s)", q, re.I):
+            roles.add(m.group(1).lower())
+    if not roles:
+        return hits
+    pool = list(hits) + [h for h in store.recall(" ".join(sorted(seeds | roles)), limit=6, touch=False)
+                         if h["id"] not in {x["id"] for x in hits}]
+    linked = {}
+    for h in pool:
+        text = (h.get("title") or "") + ". " + (h.get("body") or "")
+        for sd in seeds:
+            S = rf"(?i:{re.escape(sd)})"
+            for role in roles:
+                R = rf"(?i:{role})"
+                for rx in (rf"\b([A-Z][a-z]+) is {S}'s {R}\b",
+                           rf"\b{S}'s {R}(?:'s name)?(?: is|,| named)? ([A-Z][a-z]+)\b",
+                           rf"\b{S} has an? {R},? (?:named |called )?([A-Z][a-z]+)\b"):
+                    for m in re.finditer(rx, text):
+                        n = m.group(1).lower()
+                        if n not in seeds and n not in STOP_NAMES:
+                            linked.setdefault(n, (sd, role, h))
+    if not linked:
+        return hits
+    out, have, added = list(hits), {h["id"] for h in hits}, 0
+    for n, (sd, role, via) in list(linked.items())[:2]:
+        if via["id"] not in have:
+            out.append(dict(via, hop=True))
+            have.add(via["id"])
+        rest = " ".join(w for w in words(q) if w not in seeds and w != role)
+        for x in store.recall(f"{n} {rest}", shelf=shelf, kind=kind, limit=3, touch=False):
+            # the linked name heads the note (its title or first clause), not a passing mention
+            first = (words(re.split(r"[.;]", x.get("body") or "")[0]) or [""])[0]
+            if added >= max_new or (n not in set(words(x.get("title") or "")) and first != n):
+                continue
+            tag = {"hop": True, "hop_via": f"{n.capitalize()} is {sd.capitalize()}'s {role}"}
+            if x["id"] in have:          # already found: mark it, so the one-name filter keeps it
+                out = [dict(h, **tag) if h["id"] == x["id"] else h for h in out]
+            else:
+                out.append(dict(x, **tag))
+                have.add(x["id"])
+                added += 1
+    via_ids = {v[2]["id"] for v in linked.values()}
+    return [dict(h, hop=True) if h["id"] in via_ids else h for h in out]
+
+
+STOP_NAMES = {"he", "she", "they", "the", "his", "her", "and", "but", "who", "is", "my", "our"}
 
 
 LOG_MEALS = re.compile(r"\b(?:eat|ate|eaten|meals?|breakfast|lunch|dinner|snacks?)\b", re.I)
@@ -596,12 +678,25 @@ def log_first(store, question, hits, limit=4):
     eat last" is the newest meal logged, "brain fog yesterday" is the check-ins of yesterday. Those entries go first,
     newest first; a meal "logged" as a question ("Ate: What should I eat now?") is skipped. Other hits keep their order
     after them. A question naming no time, or no log, is left as it is."""
+    from .knowledge import clauses as _cl
+    parts = _cl(question)
+    if len(parts) > 1:
+        # "I'm foggy today, did I eat late last night?": each part its own log and its own time, the later part's
+        # entries after the earlier part's (0.75.2)
+        out = hits
+        for c in reversed(parts):
+            if _log_kind(c):
+                out = log_first(store, c, out, limit)
+        return out
     kind = _log_kind(question)
     if not kind:
         return hits
     now = store.clock()
     at = asked_time(question, now)
     span = None if at else asked_range(question, now)
+    if not at and re.search(r"\blast night\b", question, re.I):
+        d0 = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        span = (d0 - 7 * 3600, d0 + 5 * 3600)        # yesterday 5 pm to 5 am today
     if not (at or span or LOG_LAST.search(question)):
         return hits
     from .day import today as day_of
@@ -646,7 +741,7 @@ def lookup(store, question, k=8, shelf=None, kind=None, include_old=False, touch
         hits = [dict(h, body=privacy.mask_all(h.get("body") or ""), title=privacy.mask_all(h.get("title") or ""))
                 for h in hits]
     if shelf or kind or not extras:
-        return hits
+        return [dict(h, body=flag_instructions(h["body"])) if h.get("body") else h for h in hits]
     now = store.clock()
     extra = []
     worked = structure.derived_lines(store, store.fix_typos(question), hits, now)
@@ -1277,7 +1372,9 @@ class Mind:
             try:            # second hops: the pantry item a nutrition question means; a recipe against the pantry
                 food_extra = pantry_refs(fq, pt)
                 pg1 = getattr(self, "pages", None)
-                if pg1 is not None and pg1.recipes is not None and USE_UP_Q.search(fq or ""):
+                if pg1 is not None and pg1.recipes is not None and USE_UP_Q.search(fq or "") and \
+                        re.search(r"\b(?:food|eat|cook|make|recipes?|meals?|dinner|lunch|breakfast|fridge|freezer|"
+                                  r"pantry|groceries|leftovers?|ingredients?)\b", fq or "", re.I):
                     # "what can I cook with what expires soonest?": the recipes that use the soonest-going food
                     rl = pt_recipes_using_soonest(pt, pg1)
                     if rl:
@@ -1352,15 +1449,18 @@ class Mind:
                 ctx = (ctx + "\n\n" if ctx else "") + flag_instructions(dl)
         pg = getattr(self, "pages", None)
         if pg is not None and store is self.store and not _bulk_q:
+            from .pages import HIDDEN as _HID
+            hid = {}
+            _HID.set(hid)
             try:                                  # recipes, medicines, upkeep, trackers, suspected causes (pages.py)
                 rl, personal = await asyncio.to_thread(pg.block, question)
             except Exception as e:  # noqa: BLE001
                 log.warning("pages: %s", e)
                 rl, personal = "", False
-            if getattr(pg, "last_hidden", 0) and VIEWER_NOW() in ("",):
-                rl = (rl + "\n" if rl else "") + ("WITHHELD: some medicine, tracker or health records match this "
-                                                  "question but are private; say you can only share them with "
-                                                  "someone you recognise, don't say there are none.")
+            if hid.get("n") and VIEWER_NOW() in ("",):
+                rl = (rl + "\n" if rl else "") + ("WITHHELD: health records are only shared with someone you "
+                                                  "recognise; if this is about them, say so rather than that there "
+                                                  "are none.")
             if rl:
                 ctx = flag_instructions(rl) + "\n\n" + (ctx or "")
                 holder = PERSONAL_CTX.get()

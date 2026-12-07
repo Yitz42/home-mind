@@ -41,11 +41,9 @@ class _Lazy(set):
 
 
 COMMON_WORDS = _Lazy()
-SHORTHAND = {"hav": "have", "enuf": "enough", "enuff": "enough", "u": "you", "ur": "your", "wat": "what",
-             "wut": "what", "pls": "please", "plz": "please", "tmrw": "tomorrow", "tmr": "tomorrow", "tmrow":
-             "tomorrow", "tonite": "tonight", "nite": "night", "thx": "thanks", "bc": "because", "cuz": "because",
-             "abt": "about", "rn": "right now", "gonna": "going to", "wanna": "want to", "gotta": "have to",
-             "dunno": "don't know", "lemme": "let me", "gimme": "give me", "kinda": "kind of", "sorta": "sort of"}
+SHORTHAND = {"hav": "have", "enuf": "enough", "enuff": "enough", "wut": "what", "plz": "please", "tmrw":
+             "tomorrow", "tmr": "tomorrow", "tmrow": "tomorrow", "tonite": "tonight", "nite": "night", "thx": "thanks"}
+# short forms that are also acronyms ("BC", "RN", "UR") or common words ("wat", "abt") are left alone
 CONTRACTIONS = set("whens whats wheres whos hows thats its dont cant wont didnt doesnt isnt arent wasnt werent "
                    "im ive youre theyre theres shouldnt couldnt wouldnt hasnt havent lets".split())
 
@@ -1482,7 +1480,8 @@ class Store:
             return self._fix_typos(query)
         # one question repairs its words four or five times (search, context, checks): the same answer until a note
         # changes, without reading the word list, the index and the search keys again
-        key = (self._gen, self.FIX_SOUNDS, self.STRICT_THING, self.REAL_NAME is not None, self.REAL_PLACE is not None)
+        self.vocab()     # pantry words are part of the vocabulary: a new pantry item changes the repairs
+        key = (self._gen, getattr(self, "_vocab_n", None), self.FIX_SOUNDS, self.STRICT_THING, self.REAL_NAME is not None, self.REAL_PLACE is not None)
         memo = self._fix_memo
         if memo is None or memo[0] != key:
             memo = self._fix_memo = (key, {})
@@ -1504,8 +1503,10 @@ class Store:
         while i + 2 < len(parts):
             a, sp, b = parts[i], parts[i + 1], parts[i + 2]
             ab = (a + b).lower()
+            isword = lambda x: x.lower() in STOP or x.lower() in TYPO_KEEP or real.get(x.lower(), 0) >= REAL_WORD_ZIPF
+            # only when a part isn't a word: "a typical" isn't "atypical", "the rapist" isn't "therapist"
             if sp == " " and a.isalpha() and b.isalpha() and len(ab) >= 6 and ab in vocab and \
-                    not (real.get(a.lower(), 0) >= 4.5 and real.get(b.lower(), 0) >= 4.5):
+                    not (isword(a) and isword(b)):
                 parts[i:i + 3] = [a + b]
                 continue
             i += 2
@@ -1522,6 +1523,8 @@ class Store:
             # was "repaired" to "had"), "oven" to "open", "hose" to "home". Names are still repaired ("Cathy" ->
             # "Kathy"): they're the capitalised words, checked against the stored names below. Short non-words are
             # repaired too ("kye" -> "key").
+            if lw in SHORTHAND and w == w.lower() and lw not in vocab:
+                return SHORTHAND[lw]      # texting and speech shortcuts: "hav", "enuf", "tmrw" (0.75.2)
             if lw in STOP or lw in TYPO_KEEP or len(lw) < 3 or lw in vocab or not lw.isalpha() or \
                     lw in getattr(self, "_gone", ()):
                 return w
@@ -1539,8 +1542,6 @@ class Store:
                 is_name = True
             if lw in CONTRACTIONS:
                 return w        # "whens", "whats": an apostrophe dropped, not a typo
-            if lw in SHORTHAND:
-                return SHORTHAND[lw]      # texting and speech shortcuts: "hav", "enuf", "tmrw" (0.75.2)
             if not is_name and any(len(v) >= 4 and (v.startswith(lw) or (lw.startswith(v) and lw[len(v):] in
                                                                             SUFFIXES)) for v in vocab):
                 return w        # the start or an ending of a stored word: checked before sound-alike names
@@ -1561,7 +1562,8 @@ class Store:
             if is_name and not self._caps:
                 return w        # no names stored: a name isn't "repaired" into a word ("Omar" -> "simmer")
             pool = self._caps if is_name else vocab   # a name is repaired to a stored name
-            if not is_name and len(lw) <= 5 and zipf == 0:
+            if not is_name and len(lw) <= 5 and zipf == 0 and not any(
+                    set(sound_key(lw) or ()) & set(sound_key(c) or ()) for c in (getattr(self, "_caps", {}) or {})):
                 # a short non-word ("hav", "wat") can be a typo of a very common word the notes never use (0.75.2)
                 pool = dict(pool)
                 pool.update({c: 1 for c in COMMON_WORDS if abs(len(c) - len(lw)) <= 1 and c[0] == lw[0]})

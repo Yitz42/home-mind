@@ -1023,8 +1023,9 @@ AMOUNT_ASK = re.compile(
     rf"|\b(?:does|do|did)\b.{{1,60}}\b(?:have|contain|got)\b|^\s*{NUTRIENT}\b|\b{NUTRIENT}\s*[?.!]*\s*$", re.I)
 
 
-CLAUSE_SPLIT = re.compile(r"[?;]+|\.\s+|,?\s+(?:and|but|also|plus|then)\s+(?=(?:what|how|when|where|who|which|why|"
-                          r"is|are|do|does|did|can|could|should|would|will|has|have|i|my)\b)|,\s+(?=(?:what|how|when|"
+CLAUSE_SPLIT = re.compile(r"[?;]+|(?<!\boz)(?<!\btbsp)(?<!\btsp)(?<!\blb)(?<!\blbs)(?<!\bapprox)(?<!\bmg)(?<!\bml)(?<!\bkg)(?<!\bSt)(?<!\bDr)"
+                          r"(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\bvs)(?<!\bpkg)(?<!\bcup)(?<!\bqt)(?<!\bpt)(?<!\bg)\.\s+|,?\s+(?:and|but|also|plus|then)\s+(?=(?:what|how|when|where|who|which|why|"
+                          r"is|are|do|does|did|can|could|should|would|will|has|have|i|my)\b)|,\s+(?=(?:did|do|does|is|are|was|were|can|should|have|has)\s+(?:i|we|my|the|it|there)\b)|,\s+(?=(?:what|how|when|"
                           r"where|who|which|why)\b)", re.I)
 
 
@@ -1035,7 +1036,28 @@ def clauses(question):
     return parts or [question or ""]
 
 
+NOT_FOOD_THING = re.compile(r"\b(?!(?:my|the|a|an|your|our|this|that|per|from|in|on|of)\b)[a-z]+\s+"
+                            r"(?:watch|watches|timer|cooker|filters?|maker|machine|app)\b(?<!coffee maker)|"
+                            r"\bburn(?:ed|t|ing|s)?\b", re.I)
+
+
+# "how much protein was in the chicken I had for lunch": a food the person ate, asked about by amount - USDA gives
+# the estimate for that food, the meal log says when (0.75.2)
+MEAL_FOOD = re.compile(r"\b(?:in|of)\s+(?:the|that|those|my|this)\s+((?:\d+\s+)?[a-z]+(?:\s+[a-z]+)?)\s+(?:i|we)\s+"
+                       r"(?:had|ate|eaten|logged)\b", re.I)
+
+
+def _meal_cut(q):
+    m = MEAL_FOOD.search(q or "")
+    if not m or re.fullmatch(r"(?:\d+\s+)?(?:meal|meals|lunch|dinner|breakfast|food|snack|snacks|stuff)", m.group(1), re.I):
+        return q                     # "the meal I had for lunch": the meal log answers, not USDA "meal"
+    return q[:m.end(1)]
+
+
 def _nutrition_clause(q):
+    if NOT_FOOD_THING.search(q):       # "calories did my apple watch say I burned" (0.75.2)
+        return False
+    q = _meal_cut(q)
     return bool(FOOD_Q.search(q)) and bool(AMOUNT_ASK.search(q)) and not CODEISH.search(q) and \
         not INTAKE_Q.search(q)
 
@@ -1047,7 +1069,20 @@ def nutrition_q(question):
 
 
 def nutrition_clauses(question):
-    return [c for c in clauses(question) if _nutrition_clause(c)]
+    """The nutrition parts, and the follow-ups after one ("calories in an egg, what about a cup of rice?", "protein
+    in eggs? and in spinach?"): a follow-up asks the same amount of another food unless it's about the person's
+    own eating or code."""
+    out, on = [], False
+    for c in clauses(question):
+        if _nutrition_clause(c):
+            out.append(_meal_cut(c))
+            on = True
+        elif on and not INTAKE_Q.search(c) and not CODEISH.search(c) and (FOOD_Q.search(c) or re.match(
+                r"(?:what about|how about|and|or|in|how (?:many|much)|same for|vs|versus)\b", c, re.I)):
+            out.append(c)
+        else:
+            on = False
+    return out
 
 
 def _qty_before(toks, i):
@@ -2673,7 +2708,8 @@ class Knowledge:
             return []
         out = []
         for c in clauses(question):        # "nearest pharmacy to my dentist appointment?" isn't asking for a code
-            if (personal_ok or not CODEISH.search(c) or self.library_local_q(c)) and c:
+            secret = re.search(r"\b(?:code|password|pin|combo|combination|locker|wifi|wi-fi|login|account)\b", c, re.I)
+            if (personal_ok or not CODEISH.search(c) or (self.library_local_q(c) and not secret)) and c:
                 out += [x for x in self.library.lines(c) if x not in out]
         return out[:4]
 
