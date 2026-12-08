@@ -1495,7 +1495,8 @@ class Store:
             return self._fix_typos(query)
         # one question repairs its words four or five times (search, context, checks): the same answer until a note
         # changes, without reading the word list, the index and the search keys again
-        self.vocab()     # pantry words are part of the vocabulary: a new pantry item changes the repairs
+        # pantry words are part of the vocabulary: a new pantry item changes the repairs (the version is the one the
+        # last vocab() saw; recall() refreshes it every question)
         key = (self._gen, getattr(self, "_vocab_n", None), self.FIX_SOUNDS, self.STRICT_THING, self.REAL_NAME is not None, self.REAL_PLACE is not None)
         memo = self._fix_memo
         if memo is None or memo[0] != key:

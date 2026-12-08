@@ -98,7 +98,7 @@ def _expand_query(store, q):
     """Words the notes may use instead (0.75.2): "haircut" said, "hair cut" written; "not taking anymore" is what
     was stopped; and the user's own "when I say the bike I mean my road bike"."""
     add = []
-    vocab = store.vocab()
+    vocab = getattr(store, "_vocab", None) or store.vocab()
     from .store import english_words
     real = english_words()
     for w in set(re.findall(r"[a-z]{6,}", q.lower())):
@@ -1146,7 +1146,6 @@ def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=Fa
             except ValueError:
                 return False
         hits = [h for h in hits if not _other_day(h)]
-    store.vocab()
     if not_mine(store, question) and (_DREAM.search(question or "") or _FICTION.search(question or "")):
         return [h for h in hits if h.get("universal")]     # a dream or a show: nothing of yours
     if HYPOTHETICAL.search(question or ""):
@@ -1156,8 +1155,7 @@ def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=Fa
         m0 = re.match(r"\s*([A-Z][a-z]+)\b", question or "")
         m0 = m0 if m0 and m0.group(1).lower() not in _NOT_NAME0 else None
         from .store import english_words as _ew
-        store.vocab()
-        known = getattr(store, "_caps", {}) or {}
+        known = getattr(store, "_caps", None) or (store.vocab() and getattr(store, "_caps", {})) or {}
         who = names_in(question) | ({m0.group(1).lower()} if m0 and (m0.group(1).lower() in known or
                                                                      _ew().get(m0.group(1).lower(), 0) < 3.5) else set())
         fq_ = store.fix_typos(question or "")

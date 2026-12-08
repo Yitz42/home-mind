@@ -347,6 +347,7 @@ check("short forms that are acronyms stay", s5.fix_typos("is the rn on duty") ==
 s5.watching = True
 before = s5.fix_typos("how much rosmary is left")
 s5.vocab_sources = [lambda: ["rosemary"]]
+s5.vocab()          # every question's recall refreshes the vocabulary first
 check("typo memo follows the pantry words", "rosemary" in s5.fix_typos("how much rosmary is left"), before)
 from homemind.knowledge import nutrition_clauses  # noqa: E402
 check("'3 oz. of chicken' stays one clause", len(clauses("how many calories in 3 oz. of chicken breast")) == 1)
