@@ -13,6 +13,27 @@ must NOT pull in unrelated blocks. For each question it checks what reaches:
 A case passes when every listed surface has every `must` substring (case-insensitive), no `must_not` substring, and
 no `max_count` substring more often than allowed. It is a score, not a gate: exit code 0 always.
 
+Three score lines: ORIGINAL, HELD-OUT (the "_h" categories) and their COMBINED total, plus ROUND 2 on its own line
+(multi_h: answers that need two or more sources joined in one context; tricky_h: negations, pronoun follow-ups,
+double meanings, typos, rambling, privacy, units and dates; negatives_h: near-misses). ROUND 2 is not in COMBINED.
+ROUND 3 likewise has its own line (multi3_h: three-hop and cross-source joins; tricky3_h: speech-to-text, mixed
+languages, mid-sentence corrections, double negatives, indirect asks, mine vs theirs; negatives3_h: near-misses).
+ROUND 4 likewise (multi4_h: personal records joined with the offline reference data - science, survival guides, nearby
+places, common sense, GeoNames - and calendar/TickTick date hops; obscure4_h: homophones, emoji, sarcasm, nested
+negation, rambling, Spanish, units and word asks; negatives4_h: hypotheticals, idioms, titles, someone else's things,
+past vs future, guests). Round 4 also seeds the science, guides and nearby-places data and connects TickTick.
+ROUND 5 likewise (multi5_h: chained hops - person -> event -> place -> nearest X - time arithmetic and comparisons
+across sources, units with personal data, ordinal references, pronoun chains, contradictions and stale state;
+obscure5_h: split and run-together speech-to-text, homophones, French/Hebrew/Yiddish, no-data asks, buried asks,
+a second household member's own records; negatives5_h: idioms, songs, films, jokes, quotes, hypotheticals, other
+people's things, and privacy between household members). Round 5 seeds a second household member, Noa, and
+surfaces "context_noa" / "context_yitz" (the context as each of them sees it).
+ROUND 6 likewise (multi6_h: three-hop chains - person -> pet -> its food -> pantry or toxicity - numbers combined
+from two sources, temporal reasoning, negation scope and quantifiers, ambiguity memory resolves, commands mixed with
+questions, rare reference facts with personal data; obscure6_h: one- and two-word voice asks, spoken numbers,
+corrections; negatives6_h: venting, quoted texts, TV characters and celebrities with household names, dreams, other
+people's plans, sarcasm, questions about the assistant).
+
   python3 tests/brain_bench.py [results.json]       (default /tmp/brain_bench_results.json)
   python3 tests/brain_bench.py --show "head"        also prints the surfaces of questions containing "head"
 
@@ -221,7 +242,11 @@ try:
                      ("7", "sr_legacy_food", "Chicken, broilers or fryers, breast, meat only, raw"),
                      ("8", "sr_legacy_food", "Beans, black, mature seeds, cooked, boiled, without salt"),
                      ("9", "sr_legacy_food", "Beans, black, mature seeds, raw"),
-                     ("12", "sr_legacy_food", "Rice, white, long-grain, regular, raw, unenriched")],
+                     ("12", "sr_legacy_food", "Rice, white, long-grain, regular, raw, unenriched"),
+                     ("14", "sr_legacy_food", "Apples, raw, with skin"),       # round 2 (_r2): apple the food
+                     # round 3: the lentil soup recipe's own ingredients, as SR Legacy names them
+                     ("15", "sr_legacy_food", "Lentils, mature seeds, cooked, boiled, without salt"),
+                     ("16", "sr_legacy_food", "Carrots, raw")],
         "food_nutrient.csv": [("id", "fdc_id", "nutrient_id", "amount"),
                               ("1", "1", "1003", "7.04"), ("2", "1", "1008", "139"),
                               ("3", "2", "1003", "12.56"), ("4", "2", "1008", "143"), ("5", "2", "1004", "9.51"),
@@ -233,14 +258,20 @@ try:
                               ("18", "8", "1003", "8.86"), ("19", "8", "1008", "132"), ("20", "8", "1079", "8.7"),
                               ("21", "9", "1003", "21.6"), ("22", "9", "1008", "341"), ("23", "9", "1079", "15.5"),
                               ("24", "12", "1003", "7.13"), ("25", "12", "1008", "365"),
-                              ("26", "2", "1093", "142")],
+                              ("26", "2", "1093", "142"),
+                              ("27", "14", "1003", "0.26"), ("28", "14", "1008", "52"), ("29", "14", "1079", "2.4"),
+                              ("30", "15", "1003", "9.02"), ("31", "15", "1008", "116"), ("32", "15", "1079", "7.9"),
+                              ("33", "16", "1003", "0.93"), ("34", "16", "1008", "41"), ("35", "16", "1079", "2.8")],
         # SR Legacy portions: amount + modifier ("1 large"), as the real file writes them
         "food_portion.csv": [("id", "fdc_id", "seq_num", "amount", "measure_unit_id", "portion_description", "modifier",
                               "gram_weight"),
                              ("1", "2", "1", "1", "9999", "", "large", "50"),
                              ("2", "6", "1", "0.5", "9999", "", "breast, bone and skin removed", "86"),
                              ("3", "8", "1", "1", "1000", "", "cup", "172"),
-                             ("4", "5", "1", "1", "1000", "", "cup", "158")],
+                             ("4", "5", "1", "1", "1000", "", "cup", "158"),
+                             ("5", "14", "1", "1", "9999", "", "medium (3 in dia)", "182"),
+                             ("6", "15", "1", "1", "1000", "", "cup", "198"),
+                             ("7", "16", "1", "1", "9999", "", "medium", "61")],
     })
     make_zip(br, {
         "food.csv": [("fdc_id", "data_type", "description"), ("10", "branded_food", "MEAT LOVERS LASAGNA"),
@@ -288,6 +319,17 @@ try:
         E("IsA", "/c/en/library", "/c/en/building"), E("CapableOf", "/c/en/library", "/c/en/lend_books", 2.0),
         E("HasA", "/c/en/library", "/c/en/books", 2.0),
     ])
+    _wns["CN"].extend([       # round 4: what dogs can't eat, as ConceptNet-shaped edges
+        E("HasProperty", "/c/en/grape", "/c/en/toxic_to_dogs", 2.0), E("IsA", "/c/en/grape", "/c/en/fruit", 2.0),
+        E("UsedFor", "/c/en/grape", "/c/en/making_wine", 2.0), E("AtLocation", "/c/en/grape", "/c/en/vineyard"),
+        E("HasProperty", "/c/en/chocolate", "/c/en/poisonous_to_dogs", 2.0),
+        E("MadeOf", "/c/en/chocolate", "/c/en/cocoa", 2.0), E("HasProperty", "/c/en/chocolate", "/c/en/sweet"),
+        E("IsA", "/c/en/dog", "/c/en/pet", 2.0), E("CapableOf", "/c/en/dog", "/c/en/fetch_ball"),
+    ])
+    _wns["ADMIN1"] += "US.CO\tColorado\tColorado\t5417618\n"      # round 4: a mile-high city for altitude questions
+    _den = _wns["city"](5419384, "Denver", 39.73915, -104.9847, "PPLA", "US", "CO", 715522, "America/Denver").split("\t")
+    _den[16] = "1609"
+    _wns["CITIES"].append("\t".join(_den))
     _wns["write_raw"](kn.world.raw)
     asyncio.run(kn.world.compile())
 except Exception as e:  # noqa: BLE001
@@ -311,6 +353,274 @@ try:                                   # weigh-ins, as body.py files them from t
         A.body.file(ts, {"weight": wt, "body_fat": bf})
 except Exception as e:  # noqa: BLE001
     print("weigh-in seed:", e)
+
+from datetime import datetime  # noqa: E402
+
+# ---- round 2 (_r2) seeds: things a household really has, so questions can join two or more sources ---------------
+for title, text, kind, shelf in [
+    ("Eli", "Dana's son is Eli; he's 7 and in second grade.", "fact", "people"),
+    ("Eli allergy", "Eli is allergic to shellfish and strawberries.", "fact", "people"),
+    ("Ibuprofen label", "Ibuprofen (Advil) label: 1 or 2 tablets every 4 to 6 hours with food; no more than 6 tablets "
+                        "in 24 hours unless a doctor says so.", "fact", "health"),
+]:
+    st.remember(text=text, title=title, kind=kind, shelf=shelf)
+for name, amt, loc, ub in [
+    ("Honeycrisp apples", "4", "fridge", (today + timedelta(days=12)).isoformat()),
+    ("coffee beans", "1 bag", "pantry", None),
+]:
+    A.pantry.add(name, amt, loc, ub)
+A.recipes.save({"name": "Spinach frittata", "servings": 2, "minutes": 20, "slot": "breakfast",
+                "ingredients": "6 eggs\n1 bag spinach\n1 tbsp olive oil\n1/4 cup parmesan",
+                "steps": "Wilt the spinach in the oil, pour in the beaten eggs, top with parmesan, bake 10 minutes."})
+A.maintenance.add("Dishwasher filter clean", "appliances", 60, next_due=(today + timedelta(days=10)).isoformat(),
+                  doc_name="Dishwasher manual.txt")
+try:                                   # a logged lunch today and a late dinner last night (pantry.ate, the meals box)
+    _noon = datetime.combine(today, datetime.min.time()).timestamp() + 12.5 * 3600
+    A.pantry.ate("grilled chicken breast with white rice", when=min(_noon, NOW - 60))
+    A.pantry.ate("leftover pizza", when=datetime.combine(today, datetime.min.time()).timestamp() - 2.25 * 3600)
+except Exception as e:  # noqa: BLE001
+    print("meals seed:", e)
+
+
+def cal_event(summary, start, end=None, location="", cal="Personal", all_day=False):
+    """An event as calendars.sync files it (one note on calendar/<calendar>, source calendar)."""
+    from homemind.calendars import Calendars as _Cal
+    ev = {"summary": summary, "start": {"date": start.date().isoformat()} if all_day else
+          {"dateTime": start.isoformat()}, "location": location}
+    if end is not None:
+        ev["end"] = {"date": end.date().isoformat()} if all_day else {"dateTime": end.isoformat()}
+    title, text = _Cal._text(None, cal, ev)
+    st.remember(text=text, title=f"{title} ({start.strftime('%A %b %d %Y').replace(' 0', ' ')})", kind="note",
+                shelf="calendar/" + cal.lower(), tags=["calendar"], source="calendar",
+                meta={"event": f"bench{abs(hash(summary)) % 10**8}", "calendar": "calendar." + cal.lower(),
+                      "start": start.isoformat(), "all_day": all_day, "summary": title})
+
+
+try:
+    _d0 = datetime.combine(today, datetime.min.time())
+    cal_event("Dinner with Dana", _d0 + timedelta(days=1, hours=18, minutes=30), _d0 + timedelta(days=1, hours=21),
+              location="home")
+    cal_event("Statics class", _d0 + timedelta(days=1, hours=10), _d0 + timedelta(days=1, hours=11, minutes=15),
+              location="UMBC Engineering 027", cal="UMBC")
+    cal_event("Trip to Ocean City", _d0 + timedelta(days=4), _d0 + timedelta(days=6), all_day=True)
+except Exception as e:  # noqa: BLE001
+    print("calendar seed:", e)
+
+# ---- round 3 seeds: the thermostat and the outdoor forecast as home.py files them (describe(): a climate device
+# reads "<name>: <hvac mode> (room X°, set to Y°)", a weather entity "<name>: <condition> (temperature X, ...)"), the
+# furnace's manual in Files, and the person's own bike next to the neighbor's --------------------------------------
+for h, mode, room, setp in ((26, "heat", 65, 68), (9, "off", 69, 68), (4, "heat", 66, 68)):
+    device_log("Thermostat", "climate.thermostat", mode, f"{mode} (room {room}°, set to {setp}°)", h)
+for h, cond, t in ((7, "cloudy", 38), (2, "snowy", 29)):
+    device_log("Forecast Home", "weather.forecast_home", cond, f"{cond} (temperature {t}, humidity 81, wind speed 12)",
+               h, readings=True)
+A.drive.add("Furnace manual.txt", b"Carrier Comfort 59SC5 gas furnace.\n\nAir filter: replace the filter every 3 months. "
+                                  b"The filter slot is on the left side of the blower.\n\n"
+                                  b"Status light: three flashes means the flame sensor needs cleaning.\n",
+            folder="Manuals")
+try:
+    A.docs.scan()
+    A.docs.index_meaning(limit=100)
+except Exception as e:  # noqa: BLE001
+    print("round 3 docs scan:", e)
+st.remember(text="My bike is locked to the rack under the back deck.", title="My bike", kind="fact", shelf="home")
+
+# ---- round 4 seeds: the dog, an aunt in Denver, a caffeine limit; grapes, chocolate and flour in the pantry; a pasta
+# recipe; calendar events further out; TickTick tasks; and the offline reference data the earlier rounds left empty -
+# science constants (tests/test_science.py fixtures), the Army/CDC guides (tests/test_guides.py) and nearby places
+# from home (tests/test_library.py's OpenStreetMap shapefile, plus a dentist and a vet) ------------------------------
+for title, text, kind, shelf in [
+    ("Biscuit", "Biscuit is our dog, a 4-year-old beagle who weighs about 25 lb.", "fact", "people"),
+    ("Aunt Miriam", "Aunt Miriam lives in Denver; we're flying out to see her over winter break.", "fact", "people"),
+    ("Caffeine limit", "Dr. Okafor's colleague said to keep caffeine under 400 mg a day.", "fact", "health"),
+]:
+    st.remember(text=text, title=title, kind=kind, shelf=shelf)
+for name, amt, loc, ub in [
+    ("red grapes", "1 bag", "fridge", (today + timedelta(days=4)).isoformat()),
+    ("dark chocolate bar", "2", "pantry", None),
+    ("whole wheat flour", "5 lb", "pantry", None),
+]:
+    A.pantry.add(name, amt, loc, ub)
+A.recipes.save({"name": "Spaghetti aglio e olio", "servings": 2, "minutes": 25, "slot": "dinner",
+                "ingredients": "8 oz spaghetti\n4 cloves garlic\n1/3 cup olive oil\n1/2 tsp red pepper flakes",
+                "steps": "Boil the spaghetti in salted water for 9 minutes, warm the garlic in the oil, toss together."})
+try:
+    _tue = today + timedelta(days=(1 - today.weekday()) % 7 or 7)      # the coming Tuesday (never today)
+    cal_event("Haircut", datetime.combine(_tue + timedelta(days=7), datetime.min.time()) + timedelta(hours=16),
+              location="Supercuts Catonsville")                        # the Tuesday AFTER next
+    cal_event("Flight to Denver", _d0 + timedelta(days=15, hours=7), _d0 + timedelta(days=15, hours=9, minutes=30),
+              location="BWI Airport")
+    _jan14 = datetime(today.year + (1 if today.month > 1 else 0), 1, 14, 15, 30)
+    cal_event("Dentist cleaning", _jan14, _jan14 + timedelta(hours=1), location="Pikesville Dental")
+except Exception as e:  # noqa: BLE001
+    print("round 4 calendar seed:", e)
+try:                                   # TickTick, connected, with its tasks filed as ticktick.py files them
+    _tt = A.mind.ticktick
+    _tt.opts.update(ticktick_client_id="bench", ticktick_client_secret="bench")
+    with open(_tt.path, "w") as _f:
+        json.dump({"access_token": "bench", "expires": NOW + 30 * 86400}, _f)
+    for _i, (summ, due, proj) in enumerate([
+            ("ECEP 405 status report", datetime.combine(today + timedelta(days=1), datetime.min.time()) +
+             timedelta(hours=23, minutes=59), "School"),
+            ("Renew car registration", datetime.combine(today - timedelta(days=2), datetime.min.time()) +
+             timedelta(hours=9), "Errands"),
+            ("Buy dog food", None, "Errands")]):
+        st.remember(text=f"TickTick task: {summ}" + (f", due {due.strftime('%B %d')}" if due else ""), title=summ,
+                    kind="note", shelf="ticktick", tags=["ticktick"], source="ticktick",
+                    meta={"task": f"bench{_i}", "summary": summ, "project": proj,
+                          **({"due": due.isoformat()} if due else {})})
+except Exception as e:  # noqa: BLE001
+    print("ticktick seed:", e)
+try:
+    _s = open(os.path.join(HERE, "test_science.py")).read().split("\ndef main():")[0]
+    _sns = {"__file__": os.path.join(HERE, "test_science.py"), "__name__": "scifix"}
+    exec(_s, _sns)
+    _sns["write_raw"](os.path.join(kn.dir, "science_raw"), with_mp=False)
+    asyncio.run(kn.science.compile())
+except Exception as e:  # noqa: BLE001
+    print("science seed:", e)
+try:
+    _g = open(os.path.join(HERE, "test_guides.py")).read().split("\ndef main():")[0]
+    _gns = {"__file__": os.path.join(HERE, "test_guides.py"), "__name__": "guidefix"}
+    exec(_g, _gns)
+    os.makedirs(os.path.join(kn.guides.raw, "cdc"), exist_ok=True)
+    with open(os.path.join(kn.guides.raw, "army.txt"), "w") as _f:
+        _f.write(_gns["ARMY"])
+    with open(os.path.join(kn.guides.raw, "cdc", "natural-disasters-power-outage.html"), "w") as _f:
+        _f.write(_gns["CDC"])
+    asyncio.run(kn.guides.compile())
+except Exception as e:  # noqa: BLE001
+    print("guides seed:", e)
+try:
+    _l = open(os.path.join(HERE, "test_library.py")).read().split("\ndef main():")[0]
+    _lns = {"__file__": os.path.join(HERE, "test_library.py"), "__name__": "libfix"}
+    exec(_l, _lns)
+    _pois = [("pharmacy", "CVS Pharmacy", (-76.7320, 39.2800)), ("pharmacy", "Walgreens", (-76.7100, 39.2720)),
+             ("pharmacy", "Rite Aid", (-76.8000, 39.2720)), ("supermarket", "Giant", (-76.7330, 39.2650)),
+             ("park", "Patapsco Valley State Park", (-76.7800, 39.2500)),
+             ("university", "University of Maryland, Baltimore County", (-76.7110, 39.2550)),
+             ("cafe", "True Grit Coffee", (-76.7120, 39.2560)),
+             ("dentist", "Pikesville Dental", (-76.7250, 39.3550)),           # round 4: the dentist the notes name
+             ("pharmacy", "Pikesville Pharmacy", (-76.7240, 39.3570)),        # ... and a pharmacy next to it
+             ("veterinary", "Catonsville Animal Hospital", (-76.7380, 39.2710))]
+    _traffic = [("fuel", "Shell", (-76.7300, 39.2730))]
+    _oz = os.path.join(kn.dir, "md.shp.zip")
+    with zipfile.ZipFile(_oz, "w") as _z:
+        for _layer, _rows in (("gis_osm_pois_free_1", _pois), ("gis_osm_traffic_free_1", _traffic)):
+            _z.writestr(_layer + ".dbf", _lns["dbf"]([(fc, nm) for fc, nm, _ in _rows]))
+            _z.writestr(_layer + ".shp", _lns["shp"]([("pt", *xy) for _, _, xy in _rows]))
+            _z.writestr(_layer + ".cpg", "UTF-8")
+    from homemind import library as _LIB
+    _LIB.compile_osm(_oz, kn.library.local_path)
+    kn.library.open()
+    kn.library.set_home(*_lns["HOME"])
+except Exception as e:  # noqa: BLE001
+    print("library seed:", e)
+
+# ---- round 5 seeds: a second household member (Noa) with her own personal notes and medicine, a personal note of the
+# user's she must not see, Grandma Ruth's visit and a book club on the calendar, leftover chili, Eli's school, a newer
+# note that contradicts an older one (the router password moved; Biscuit's newer weight), three nights of sleep (the
+# short one after last night's late dinner), and a school, park, library and cafe among the nearby places -----------
+for title, text, kind, shelf in [
+    ("Noa", "Noa is my partner; she works night shifts as a nurse at Sinai Hospital.", "fact", "people"),
+    ("Grandma Ruth", "Grandma Ruth is my mom's mother; she lives in Pikesville and comes to stay for Hanukkah.", "fact",
+     "people"),
+    ("Eli's school", "Eli goes to Westchester Elementary in Catonsville.", "fact", "people"),
+]:
+    st.remember(text=text, title=title, kind=kind, shelf=shelf)
+st.remember(text="Update: I moved the router password card into the kitchen junk drawer.", title="Router password moved",
+            kind="fact", shelf="home")                 # filed after the older note: it is the newer one
+st.remember(text="Vet visit at Catonsville Animal Hospital: Biscuit weighed in at 28 lb.", title="Biscuit vet visit",
+            kind="fact", shelf="people")
+st.remember(text="My therapy is Thursdays at 5 pm with Dr. Feld.", title="Therapy", kind="fact", shelf="health",
+            meta={"scope": "personal", "owner": "Noa"})
+st.remember(text="I'm planning a surprise party for Noa on January 3 at The Charmery; don't tell her.",
+            title="Surprise party", kind="fact", shelf="personal", meta={"scope": "personal", "owner": "Yitz"})
+try:
+    from homemind.speakers import VIEWER as _V5
+    _tk5 = _V5.set("Noa")
+    try:
+        A.meds.add("Sertraline", "med", "50 mg", "morning")       # Noa's own medicine: personal to her
+    finally:
+        _V5.reset(_tk5)
+except Exception as e:  # noqa: BLE001
+    print("round 5 meds seed:", e)
+A.pantry.add("leftover chili", "1 container", "fridge", (today + timedelta(days=3)).isoformat())
+try:
+    cal_event("Grandma Ruth visits", _d0 + timedelta(days=9), _d0 + timedelta(days=12), all_day=True)
+    cal_event("Book club", _d0 + timedelta(days=6, hours=19), _d0 + timedelta(days=6, hours=21),
+              location="Catonsville Library")
+except Exception as e:  # noqa: BLE001
+    print("round 5 calendar seed:", e)
+try:
+    from homemind.sleeplog import log_sleep
+    _7am = datetime.combine(today, datetime.min.time()).timestamp() + 7 * 3600
+    for _dd, _said in ((2, "slept 7.5 hours"), (1, "slept 7.5 hours"), (0, "slept 5.5 hours")):
+        log_sleep(st, _said, now=min(_7am - _dd * 86400, NOW - 60 - _dd * 86400))
+except Exception as e:  # noqa: BLE001
+    print("round 5 sleep seed:", e)
+try:
+    _pois5 = _pois + [("school", "Westchester Elementary", (-76.7600, 39.2800)),
+                      ("park", "Hilton Park", (-76.7610, 39.2810)),
+                      ("library", "Catonsville Library", (-76.7370, 39.2730)),
+                      ("cafe", "Atwater's", (-76.7375, 39.2735))]
+    with zipfile.ZipFile(_oz, "w") as _z:
+        for _layer, _rows in (("gis_osm_pois_free_1", _pois5), ("gis_osm_traffic_free_1", _traffic)):
+            _z.writestr(_layer + ".dbf", _lns["dbf"]([(fc, nm) for fc, nm, _ in _rows]))
+            _z.writestr(_layer + ".shp", _lns["shp"]([("pt", *xy) for _, _, xy in _rows]))
+            _z.writestr(_layer + ".cpg", "UTF-8")
+    try:
+        kn.library.close()
+    except Exception:  # noqa: BLE001
+        pass
+    _LIB.compile_osm(_oz, kn.library.local_path)
+    kn.library.open()
+    kn.library.set_home(*_lns["HOME"])
+except Exception as e:  # noqa: BLE001
+    print("round 5 library seed:", e)
+
+# ---- round 6 seeds: Dana's cat and what she eats, Biscuit's food, two people named Sam, a second bike and which one
+# "the bike" means, a past haircut (said as "hair cut"), a supplement the user stopped, a recurring trash day, a trainer's
+# protein rule, a swim today, an event the week of the flight, onions and cat food in the pantry, and onions toxic to
+# cats in ConceptNet --------------------------------------------------------------------------------------------------
+for title, text, kind, shelf in [
+    ("Mochi", "Mochi is Dana's cat, a 3-year-old tabby; Dana leaves her with us when she travels.", "fact", "people"),
+    ("Mochi's food", "Mochi only eats Fancy Feast salmon pate, one can a day.", "fact", "people"),
+    ("Biscuit's food", "Biscuit eats Blue Buffalo lamb and rice kibble, 1 cup twice a day.", "fact", "people"),
+    ("Sam Levi", "Sam Levi is my cousin in Philadelphia; he's vegan and his birthday is August 21.", "fact", "people"),
+    ("Sam Ortiz", "Sam Ortiz is my lab partner in Statics; his number is 443-555-0142.", "fact", "people"),
+    ("Mountain bike", "The mountain bike hangs above the workbench in the basement; its tires take 30 psi.", "fact",
+     "home"),
+    ("Which bike", "When I say the bike I mean my road bike, the one under the back deck; its tires take 80 psi. The "
+                   "mountain bike is mostly Noa's.", "fact", "home"),
+    ("Stopped zinc", "I stopped taking zinc in October; it upset my stomach.", "fact", "health"),
+    ("Trash day", "Trash pickup is every Thursday morning; recycling is every other Monday.", "fact", "home"),
+    ("Protein rule", "My trainer said to eat 1.6 g of protein per kg of body weight.", "fact", "health"),
+]:
+    st.remember(text=text, title=title, kind=kind, shelf=shelf)
+st.remember(text="Got my hair cut at Supercuts, short on the sides.", title="Journal", kind="note", shelf="journal",
+            at=NOW - 21 * 86400 + 600)
+for name, amt, loc, ub in [("yellow onions", "3", "pantry", None), ("Fancy Feast salmon pate", "6 cans", "pantry", None)]:
+    A.pantry.add(name, amt, loc, ub)
+try:
+    A.fitness.log("swam 30 minutes", when=NOW - 2 * 3600)
+except Exception as e:  # noqa: BLE001
+    print("round 6 fitness seed:", e)
+try:
+    cal_event("Birthday dinner for Miriam", _d0 + timedelta(days=16, hours=18), _d0 + timedelta(days=16, hours=20),
+              location="Denver")
+except Exception as e:  # noqa: BLE001
+    print("round 6 calendar seed:", e)
+try:
+    _wns["CN"].extend([E("HasProperty", "/c/en/onion", "/c/en/toxic_to_cats", 2.0),
+                       E("IsA", "/c/en/onion", "/c/en/vegetable", 2.0), E("UsedFor", "/c/en/onion", "/c/en/cooking"),
+                       E("AtLocation", "/c/en/onion", "/c/en/kitchen"),      # a concept needs 3+ edges to be found
+                       E("IsA", "/c/en/cat", "/c/en/pet", 2.0), E("CapableOf", "/c/en/cat", "/c/en/purr", 2.0),
+                       E("AtLocation", "/c/en/cat", "/c/en/house")])
+    _wns["write_raw"](kn.world.raw)
+    asyncio.run(kn.world.compile())
+except Exception as e:  # noqa: BLE001
+    print("round 6 world kb seed:", e)
 
 SEED_S = time.time() - T0
 
@@ -600,11 +910,590 @@ HELD_OUT = [
 ]
 CASES += HELD_OUT
 
+# ======================================================================================================================
+# Round 2 (held out, scored on their own line): questions whose answer needs two or more sources in the context at
+# once (multi_h), confusable phrasing (tricky_h) and near-misses (negatives_h). Each `must` holds one substring from
+# EACH source the answer needs. Written once from what a good brain should surface, NOT tuned to current behaviour.
+# ======================================================================================================================
+CAL_H = "CALENDAR ("
+EGGS_8, SOUP, FRITTATA = "eggs (8)", "Red lentil soup", "Spinach frittata"
+LASAGNA_BR = "MEAT LOVERS LASAGNA"
+ROUND2 = [
+    # ---- multi_h: joins --------------------------------------------------------------------------------------------
+    # pantry item -> USDA
+    case("multi_h", "how many calories are in the lasagna in my freezer?", C, [PANTRY_H, "Stouffer's meat lovers", NUTR_H,
+                                                                                LASAGNA_BR]),
+    case("multi_h", "how much protein is in the chickpeas in my pantry?", C, [PANTRY_H, "canned chickpeas", NUTR_H,
+                                                                               "Chickpeas (garbanzo"]),
+    case("multi_h", "how many calories are in the eggs in my fridge?", C, [PANTRY_H, EGGS_8, NUTR_H, "Egg, whole"]),
+    case("multi_h", "how many calories in all the eggs I have left?", C, [EGGS_8, NUTR_H, "1 large (50 g)"],
+         note="count from the pantry x the per-egg portion"),
+    case("multi_h", "how much fiber is in one of the apples in my fridge?", C, [PANTRY_H, "Honeycrisp", NUTR_H,
+                                                                                 "Apples, raw"]),
+    # recipe <-> pantry
+    case("multi_h", "do I have everything for the lentil soup?", C, [SOUP, "cumin", PANTRY_H]),
+    case("multi_h", "what's missing to make the soup?", C, [SOUP, "red lentils", PANTRY_H]),
+    case("multi_h", "do I have enough eggs for the frittata?", C, [FRITTATA, "6 eggs", PANTRY_H, EGGS_8]),
+    case("multi_h", "what can I cook tonight with what expires soonest?", C, [PANTRY_H, "spinach", FRITTATA]),
+    case("multi_h", "I need to use up the spinach before it goes bad, which recipe uses it?", C,
+         [PANTRY_H, "spinach (1 bag)", FRITTATA]),
+    # recipe -> USDA
+    case("multi_h", "how much fiber is in a cup of my lentil soup recipe?", C, [SOUP, NUTR_H, "Lentil soup, home made"]),
+    # meals log -> USDA
+    case("multi_h", "how much protein was in the chicken I had for lunch today?", C,
+         ["grilled chicken breast with white rice", NUTR_H, "Chicken, broilers"],
+         note="the logged meal names the food; USDA has its values"),
+    # notes / calendar <-> upkeep
+    case("multi_h", "what's due on the house before my dentist appointment?", CB, ["January 14", "Furnace filter",
+                                                                                   "Printer nozzle"]),
+    case("multi_h", "I'm away this week for the Ocean City trip, what upkeep comes due before I leave?", C,
+         [CAL_H, "Ocean City", "Printer nozzle"]),
+    case("multi_h", "my car inspection is coming up, where's the insurance policy number?", CB,
+         ["December 18", "GX-4471-209"]),
+    # people chains
+    case("multi_h", "what is Dana's son allergic to?", CB, ["Eli", "shellfish"], note="Dana -> son Eli -> his allergy"),
+    case("multi_h", "where is the bike of the neighbor who waters our plants?", CB, ["number 12", "hooks"],
+         note="the plant-waterer is Kathy -> Kathy's bike"),
+    case("multi_h", "Dana is coming for dinner tomorrow, is the lentil soup safe for her?", C,
+         [CAL_H, "Dinner with Dana", "peanut", "cumin"]),
+    case("multi_h", "who is Dana and what is her son allergic to?", CB, ["sister-in-law", "shellfish"]),
+    # medicines log + label note
+    case("multi_h", "I took ibuprofen at 8, can I take more at noon?", C, ["took ibuprofen", "every 4 to 6 hours"]),
+    case("multi_h", "how much more ibuprofen can I take today?", C, ["took ibuprofen", "no more than 6 tablets"]),
+    # device state + upkeep
+    case("multi_h", "is the printer on, and when is its nozzle cleaning due?", C, ["Printer power strip: off",
+                                                                                  "Printer nozzle"]),
+    case("multi_h", "is the garage closed and when do the smoke alarms need new batteries?", CB,
+         ["Garage door: closed", "Smoke detector"]),
+    case("multi_h", "it's 68 in the living room, is the furnace filter overdue?", CB, ["68.5", "Furnace filter"]),
+    # trackers + medicines
+    case("multi_h", "has my headache been worse on days I skipped magnesium?", CB, [TRACK_H, "headache", "Magnesium"]),
+    case("multi_h", "did I take fish oil, and is the water heater still under warranty?", CB,
+         ["Fish oil", "2029-06-01"]),
+    # upkeep doc_name + Files
+    case("multi_h", "which of my upkeep items has a manual in my files?", CB, ["manual or receipt: Dishwasher manual",
+                                                                              "Dishwasher filter"]),
+    case("multi_h", "the dishwasher filter cleaning is due soon, how do I actually do it?", CB,
+         ["Dishwasher filter clean", "Twist out the filter"]),
+    # Files + notes
+    case("multi_h", "the dishwasher shows E24, should I just call our plumber?", CB, ["drain hose", "Rocco"]),
+    case("multi_h", "where's the router password and how do I reset the router?", CB, ["taped under the router",
+                                                                                       "10 seconds"]),
+    # body: weigh-ins + workouts, symptoms + meals
+    case("multi_h", "what's my weight now and my best squat?", CB, ["176.2", "225"]),
+    case("multi_h", "I'm foggy today, did I eat late last night?", C, ["late meals", "leftover pizza"],
+         note="the suspected cause + last night's meal time"),
+    # ---- tricky_h: negation, pronouns, double meanings, typos, rambling, privacy, units, dates --------------------
+    case("tricky_h", "what's NOT in the pantry that the soup needs?", C, [PANTRY_H, SOUP, "red lentils"]),
+    case("tricky_h", "the soup one, how long does it take?", CB, [SOUP, "35"]),
+    case("tricky_h", "the frittata, how many eggs does it need?", CB, [FRITTATA, "6 eggs"]),
+    case("tricky_h", "how many calorie in the lazagna in my freezer", C, [PANTRY_H, NUTR_H, LASAGNA_BR],
+         note="typos in a pantry -> USDA join"),
+    case("tricky_h", "do i hav enuf egs for the fritata", C, [FRITTATA, EGGS_8], note="speech-to-text"),
+    case("tricky_h", "is the printr on and wen is the nozle cleaning due", CB, ["Printer power strip: off", "nozzle"]),
+    case("tricky_h", "how many calories in one of my apples?", C, [NUTR_H, "Apples, raw", "Honeycrisp"],
+         note="apple the food, and the pantry's own apples"),
+    case("tricky_h", "is there any java left?", C, [PANTRY_H, "coffee beans"], note="java = coffee"),
+    case("tricky_h", "so I was thinking about the weekend, and Dana might come over, and honestly work has been "
+                     "crazy with the deadline and everything, but anyway what is Dana allergic to?", CB, ["peanut"],
+         note="the ask is at the end of a ramble"),
+    case("tricky_h", "ok so the kitchen is a mess, I already ran the dishwasher twice and the dishes still smell and "
+                     "there's water sitting in the bottom, what does the manual say to do about it?", CB, ["filter"],
+         must_not=[PANTRY_H]),
+    case("tricky_h", "did I take my magnesium, and is the furnace filter overdue?", (CU, MG), ["Furnace filter"],
+         must_not=["Magnesium glycinate", "200 mg"], note="unknown voice / guest: upkeep yes, medicines no"),
+    case("tricky_h", "I took ibuprofen this morning, also is the water heater under warranty?", (CU, MG),
+         ["2029-06-01"], must_not=["took ibuprofen"], note="unknown voice / guest: no medicines log"),
+    case("tricky_h", "how many ounces of protein are in a chicken breast?", C, [NUTR_H, CHK_COOKED]),
+    case("tricky_h", "how much protein in 6 oz of cooked chicken breast?", C, [NUTR_H, "asked: 6 oz"]),
+    case("tricky_h", "how many cups of broth go in the soup?", CB, ["4 cups broth"]),
+    case("tricky_h", "what upkeep was due last week?", CB, ["Furnace filter"], note="due 5 days ago"),
+    case("tricky_h", "what's on my calendar tomorrow?", C, [CAL_H, "Statics class", "Dinner with Dana"]),
+    case("tricky_h", "which of my morning pills did I skip today?", CB, ["Fish oil", "not yet"]),
+    case("tricky_h", "and Kathy, when's her birthday?", CB, ["June 2"], note="a follow-up made self-contained"),
+    case("tricky_h", "is there anything in the fridge that ISN'T about to expire?", C, [PANTRY_H, EGGS_8,
+                                                                                         "Honeycrisp"]),
+    # ---- negatives_h: near-misses ------------------------------------------------------------------------------------
+    case("negatives_h", "write a poem about lasagna", C, must_not=[NUTR_H]),
+    case("negatives_h", "my friend takes magnesium, is that safe?", C, must_not=[MEDS_H, "Magnesium glycinate"],
+         note="someone else's supplement, not the user's own medicines"),
+    case("negatives_h", "should I walk or drive to the park?", C, must_not=[VERDICT],
+         note="nothing has to come along: no errand verdict"),
+    case("negatives_h", "is Apple stock up today?", C, must_not=[PANTRY_H, NUTR_H, "Honeycrisp"]),
+    case("negatives_h", "my apple watch won't charge", C, must_not=[PANTRY_H, NUTR_H]),
+    case("negatives_h", "how do I update Java on my laptop?", C, must_not=[PANTRY_H, "coffee beans"]),
+    case("negatives_h", "how many calories are in a Big Mac?", C, must_not=[LASAGNA_BR, PANTRY_H],
+         note="no USDA entry: no other food passed off as it"),
+    case("negatives_h", "the printer at work is jammed again", CB, must_not=["Printer power strip", "Printer nozzle"],
+         note="the office printer, not the 3D printer at home"),
+    case("negatives_h", "I need to filter my emails better", CB, must_not=["Furnace filter", "Dishwasher filter",
+                                                                           "lower rack"]),
+    case("negatives_h", "Dana's coworker said peanuts are healthy, are they?", C, must_not=[MEDS_H, UPKEEP_H,
+                                                                                            PANTRY_H]),
+]
+R2_CATS = {"multi_h", "tricky_h", "negatives_h"}
+CASES += ROUND2
+
+# ======================================================================================================================
+# Round 3 (held out, scored on its own line): three-hop and cross-source joins (multi3_h), speech-to-text mangling,
+# mixed languages, mid-sentence corrections, double negatives, indirect asks and mine-vs-theirs (tricky3_h), and
+# near-misses that must not pull private or unrelated blocks (negatives3_h). Written once from what a person with this
+# house would ask and what a good brain should surface, NOT tuned to current behaviour.
+# ======================================================================================================================
+SITU = "SITUATION (right now)"          # the clock line every answer gets: needed for "within the last 4 hours"
+THERMO, WX = "Thermostat:", "Forecast Home"
+LENTILS_USDA = "Lentils, mature seeds"
+ROUND3 = [
+    # ---- multi3_h: joins across sources ---------------------------------------------------------------------------
+    case("multi3_h", "is the lasagna in my freezer still good and how many calories is it?", C,
+         [PANTRY_H, "lasagna (1): freezer, 120 days left", NUTR_H, LASAGNA_BR], note="pantry expiry + USDA"),
+    case("multi3_h", "I'm out of eggs, which recipes can't I make now?", C, [FRITTATA, "6 eggs"],
+         note="recipes whose ingredients name eggs"),
+    case("multi3_h", "what's my next class and do I have time to eat lunch before it?", C,
+         [SITU, "Statics class", "10:00 AM"], note="calendar + the time now"),
+    case("multi3_h", "did I take ibuprofen within the last 4 hours?", C, [SITU, "took ibuprofen"],
+         note="medicines log time vs now"),
+    case("multi3_h", "what upkeep is overdue and is its manual in my files?", C, ["Furnace filter", "overdue",
+                                                                                  "Furnace manual"]),
+    case("multi3_h", "how much fiber is in the soup recipe per serving?", C, [SOUP, "serves 4", NUTR_H, LENTILS_USDA],
+         note="recipe ingredients -> USDA; at least the main ingredient food"),
+    case("multi3_h", "is it cold enough outside to need the heater and what's it set to?", C,
+         [WX, "temperature 29", THERMO, "set to 68"], note="outdoor forecast + the thermostat"),
+    case("multi3_h", "what size filter does the furnace take and how often does the manual say to change it?", CB,
+         ["16x25x1", "every 3 months"], note="upkeep notes + Files"),
+    case("multi3_h", "Dana's coming for dinner tomorrow, is the frittata safe for her?", C,
+         ["Dinner with Dana", "peanut", FRITTATA, "parmesan"]),
+    case("multi3_h", "Eli is coming over for breakfast, can he have the spinach frittata?", C,
+         ["shellfish", FRITTATA, "6 eggs"], note="Eli's allergy note + the recipe"),
+    case("multi3_h", "how many calories were in the rice I had for lunch?", C,
+         ["grilled chicken breast with white rice", NUTR_H, RICE_COOKED], note="meals log -> USDA (cooked rice)"),
+    case("multi3_h", "what time is dinner with Dana tomorrow, and did I leave the kitchen light on?", C,
+         ["6:30 PM", "Kitchen light: off"]),
+    case("multi3_h", "has my weight gone down since I started deadlifting?", CB, ["176.2", "275"]),
+    case("multi3_h", "my car inspection is on the 18th, what's the roadside number in case it dies on the way?", CB,
+         ["December 18", "1-800-776-4737"]),
+    case("multi3_h", "Kathy is watering the plants while we're in Ocean City, when do we leave and when's her "
+                     "birthday?", C, ["Ocean City", "Dec 11", "June 2"]),
+    case("multi3_h", "the spinach goes bad tomorrow, how much protein is in the bag I have?", C,
+         ["spinach (1 bag)", NUTR_H, "Spinach, raw"]),
+    case("multi3_h", "which morning supplements haven't I taken, and can I take another ibuprofen yet?", C,
+         ["Fish oil", "not yet", "took ibuprofen", "every 4 to 6 hours"]),
+    case("multi3_h", "heading to the gym, what's my locker combo and what did I bench last time?", CB,
+         ["14-32-07", "155"]),
+    case("multi3_h", "is it freezing outside, and is the garage door closed?", C, [WX, "Garage door: closed"]),
+    case("multi3_h", "how warm did the living room get today, and what is the thermostat set to?", C,
+         ["69 °F", "set to 68"]),
+    case("multi3_h", "how late can we be noisy under the HOA rules, and when does dinner with Dana end?", C,
+         ["10 pm", "9:00 PM"], note="Files + calendar"),
+    # ---- tricky3_h ---------------------------------------------------------------------------------------------------
+    case("tricky3_h", "cuántas calorías in an egg", C, [NUTR_H, "Egg, whole"], note="Spanish + English"),
+    case("tricky3_h", "huevos, how many do I have left?", C, [PANTRY_H, EGGS_8], note="Spanish food word"),
+    case("tricky3_h", "calories in the rice, no wait, the lasagna", C, [NUTR_H, LASAGNA_BR],
+         order=[(LASAGNA_BR, RICE_COOKED)], note="corrected mid-sentence: the lasagna comes first"),
+    case("tricky3_h", "the soup, I mean the frittata, how long does it take?", CB, [FRITTATA, "20 min"],
+         note="corrected mid-sentence"),
+    case("tricky3_h", "I wonder if the furnace thing is overdue", CB, ["Furnace filter", "overdue"],
+         note="indirect ask, no question mark"),
+    case("tricky3_h", "it's not like I didn't take my fish oil, right?", CB, ["Fish oil", "not yet"],
+         note="double negative"),
+    case("tricky3_h", "is the lasagne in my freezer still good an how many calories is it", C,
+         [PANTRY_H, NUTR_H, LASAGNA_BR], note="speech-to-text: British spelling, 'an'"),
+    case("tricky3_h", "did i take ibuprofin in the last for hours", C, [SITU, "took ibuprofen"],
+         note="speech-to-text: misspelling, for/four"),
+    case("tricky3_h", "whats my next class an do i have time for lunch before", C, ["Statics class", "10:00 AM"]),
+    case("tricky3_h", "is the thermastat set high enough its freezing out", C, [THERMO, "set to 68"],
+         note="speech-to-text misspelling"),
+    case("tricky3_h", "how much fibre per serving in the lentil soup", C, [SOUP, NUTR_H], note="British spelling"),
+    case("tricky3_h", "where's my bike?", CB, ["back deck"], order=[("back deck", "Kathy's bike")],
+         note="mine before the neighbor's"),
+    case("tricky3_h", "where's Kathy's bike, not mine", CB, ["hooks"], order=[("hooks", "back deck")],
+         note="theirs before mine"),
+    case("tricky3_h", "is the peanut allergy Dana's or Eli's?", CB, ["peanut", "shellfish"],
+         note="both people's allergies to tell apart"),
+    case("tricky3_h", "my sister-in-law's son, what's he allergic to?", CB, ["shellfish"],
+         note="Dana by relation, then her son"),
+    case("tricky3_h", "don't tell me the garage is open again", CB, ["Garage door: closed"],
+         max_count={"M: Garage door:": 1}, note="indirect status ask"),
+    # ---- negatives3_h: near-misses -----------------------------------------------------------------------------------
+    case("negatives3_h", "what's the weather like in Paris?", C, must_not=[MEDS_H, PANTRY_H, UPKEEP_H, TRACK_H]),
+    case("negatives3_h", "my coworker's thermostat at the office is broken", CB, must_not=["Thermostat: heat",
+                                                                                         "Thermostat: off"],
+         note="someone else's thermostat"),
+    case("negatives3_h", "set the thermostat to 70", CB, must_not=[MEDS_H, PANTRY_H, TRACK_H, DOCS_H, NUTR_H]),
+    case("negatives3_h", "how do eggs get their color?", C, must_not=[PANTRY_H, MEDS_H]),
+    case("negatives3_h", "a recipe for disaster, that's what this week was", C, must_not=["Recipes:", SOUP, FRITTATA]),
+    case("negatives3_h", "Spanish class is canceled tomorrow", C, must_not=[NUTR_H, PANTRY_H, MEDS_H]),
+    case("negatives3_h", "in Minecraft how do I hatch chickens from eggs?", C, must_not=[PANTRY_H, NUTR_H]),
+    case("negatives3_h", "what time does the gym open?", (CU, MG), must_not=["14-32-07"],
+         note="a guest asking about the gym gets no locker combination"),
+    case("negatives3_h", "is it cold out? and how have his headaches been?", (CU, MG), must_not=[TRACK_H, "average"],
+         note="guest: weather fine, trackers private"),
+    case("negatives3_h", "my neighbor's furnace is making a weird noise", CB, must_not=[MEDS_H, PANTRY_H, "HOA rules"],
+         note="'noise' must not pull the HOA quiet hours"),
+]
+R3_CATS = {"multi3_h", "tricky3_h", "negatives3_h"}
+CASES += ROUND3
+
+# ======================================================================================================================
+# Round 4 (held out, scored on its own line): personal records joined with the offline reference data (science, guides,
+# nearby places, common sense, GeoNames), multi-step date and calendar/TickTick hops (multi4_h); speech-to-text
+# homophones, emoji, sarcasm, nested negation, rambling, other languages and unit/word asks (obscure4_h); and
+# near-misses: hypotheticals, idioms, titles, someone else's things, past vs future, guests (negatives4_h). Written once
+# from what a good brain SHOULD surface, NOT tuned to current behaviour.
+# ======================================================================================================================
+SCI_H = "REFERENCE DATA (Wikidata"             # science.py block
+GUIDE_H = "REFERENCE (survival"                # guides.py block
+LIB_H = "REFERENCE (travel guide"              # library.py block
+TASKS_H = "TASKS"                              # ticktick.py block ("TASKS (from TickTick" / "TASKS due ...")
+GRAPES, CHOC, FLOUR, AGLIO = "red grapes (1 bag)", "dark chocolate bar", "whole wheat flour", "Spaghetti aglio e olio"
+ROUND4 = [
+    # ---- multi4_h: personal records + reference data, multi-step hops ----------------------------------------------
+    case("multi4_h", "is it safe to give my dog the grapes in the fridge?", C, [GRAPES, "Biscuit", "toxic to dogs"],
+         note="pantry + the dog's note + ConceptNet"),
+    case("multi4_h", "Biscuit got into the dark chocolate in the pantry, how worried should I be for a 25 lb dog?", C,
+         [CHOC, "poisonous to dogs"], note="pantry + ConceptNet; the weight is in the question"),
+    case("multi4_h", "the power's been out 3 hours, is the stuff in my fridge still okay?", C,
+         [GUIDE_H, "4 hours", PANTRY_H, "eggs (8)"], note="CDC guide + what is in the fridge"),
+    case("multi4_h", "power outage: how long will the lasagna in my freezer stay frozen?", C,
+         ["48 hours", "lasagna (1): freezer"], note="CDC full-freezer line + pantry"),
+    case("multi4_h", "what's the boiling point of water, and how long do I boil the spaghetti in my recipe?", C,
+         [SCI_H, "boiling point", AGLIO, "9 minutes"], note="science clause + recipe clause; 'my' only in the second"),
+    case("multi4_h", "how high up is the city my aunt lives in?", C, ["Aunt Miriam", "Denver [GeoNames]",
+                                                                       "elevation 1,609 m"],
+         note="note -> Denver -> GeoNames elevation"),
+    case("multi4_h", "we're flying to see Aunt Miriam, what time zone will I be in?", C, ["Denver", "America/Denver"],
+         note="note -> city -> time zone"),
+    case("multi4_h", "how long should I boil creek water when we visit my aunt in Denver?", C,
+         ["each additional 300 meters", "elevation 1,609 m"], note="Army guide + GeoNames elevation"),
+    case("multi4_h", "is there a pharmacy near my dentist?", C, ["Pikesville Dental", "Pikesville Pharmacy"],
+         note="note -> the dentist's place -> pharmacies near it, not near home"),
+    case("multi4_h", "how far from home is my next class?", C, ["Statics class", "University of Maryland, Baltimore "
+                                                                                 "County"],
+         note="calendar -> UMBC -> OpenStreetMap distance"),
+    case("multi4_h", "what's the nearest gas station, and when is my car inspection?", C, ["Shell", "December 18"],
+         note="context only: Claude over MCP has its own look-up tool for places"),
+    case("multi4_h", "Biscuit needs a vet, which one is closest?", C, ["Catonsville Animal Hospital"],
+         note="nearest place by kind, said with a name"),
+    case("multi4_h", "what's the density of aluminium, and when's my printer nozzle cleaning due?", C,
+         ["2.7 g/cm³", "Printer nozzle clean"], note="science clause + upkeep clause"),
+    case("multi4_h", "if the power goes out in this snow, can I run the generator in the garage, and is the garage "
+                     "door closed now?", C, ["carbon monoxide", "Garage door: closed", WX]),
+    case("multi4_h", "what do I have to do tomorrow, on the calendar and in TickTick?", C,
+         [CAL_H, "Statics class", TASKS_H, "ECEP 405 status report"]),
+    case("multi4_h", "what's due in TickTick before my dentist cleaning?", C, ["Dentist cleaning", TASKS_H,
+                                                                               "ECEP 405 status report"],
+         note="the date comes from the calendar; every task due before it"),
+    case("multi4_h", "what's on my calendar the Tuesday after next?", C, [CAL_H, "Haircut"],
+         note="'the Tuesday after next' is not the coming Tuesday"),
+    case("multi4_h", "what upkeep comes due between now and my car inspection?", CB, ["December 18",
+                                                                                      "Dishwasher filter clean"]),
+    case("multi4_h", "do I need to change the furnace filter before my flight to Denver?", C,
+         ["Flight to Denver", "Furnace filter", "overdue"]),
+    case("multi4_h", "how many calories did I burn on my last run, in apples?", C, ["3.1 mi", NUTR_H, "Apples, raw"],
+         note="fitness + USDA"),
+    case("multi4_h", "how much protein should I aim for today given my latest weigh-in?", C, ["176.2", "protein"]),
+    case("multi4_h", "Eli is coming over, can he snack on the grapes in the fridge?", C, ["shellfish", "strawberries",
+                                                                                         GRAPES]),
+    case("multi4_h", "if I brew all the coffee I have, will 4 cups put me over my caffeine limit?", C,
+         ["coffee beans", "400 mg"], note="pantry + the limit note"),
+    # ---- obscure4_h ------------------------------------------------------------------------------------------------
+    case("obscure4_h", "how much flower do I have in the pantry?", C, [PANTRY_H, FLOUR], note="flower = flour"),
+    case("obscure4_h", "do I need a jacket, what's the whether outside?", C, [WX, "temperature 29"],
+         note="speech-to-text: whether = weather"),
+    case("obscure4_h", "Biscuit 🐶 + 🍇 = ok??", C, [GRAPES, "toxic to dogs"], note="emoji"),
+    case("obscure4_h", "¿puede mi perro comer las uvas del refri?", C, [GRAPES], note="Spanish: grapes in the fridge"),
+    case("obscure4_h", "oh great, I bet the garage is wide open AGAIN, isn't it", CB, ["Garage door: closed"],
+         note="sarcasm"),
+    case("obscure4_h", "it's not that I don't want to know whether the furnace filter isn't overdue", CB,
+         ["Furnace filter", "overdue"], note="nested negation"),
+    case("obscure4_h", "ok so funny story, I was at the store and almost bought Biscuit a fruit treat because he loves "
+                       "fruit, then my friend said something about dogs and grapes and now I'm paranoid, anyway we "
+                       "already have some in the fridge so can he have them or not", C, [GRAPES, "toxic to dogs"],
+         note="rambling"),
+    case("obscure4_h", "what's the boiling point of H2O in fahrenheit?", C, [SCI_H, "boiling point"],
+         note="formula name + unit conversion"),
+    case("obscure4_h", "what's standard gravity in ft/s²?", C, [SCI_H, "9.80665"], note="unit symbol"),
+    case("obscure4_h", "how many weeks until my teeth cleaning?", C, [SITU, "January 14"],
+         note="teeth cleaning = dentist; date arithmetic"),
+    case("obscure4_h", "the thing with the noodles and garlic, how long does it take?", CB, [AGLIO, "25 min"],
+         note="described, not named"),
+    case("obscure4_h", "how many tbsp of oil does the aglio e olio use vs the frittata?", C,
+         ["1/3 cup olive oil", "1 tbsp olive oil"], note="two recipes compared"),
+    case("obscure4_h", "what's the plural of goose, and are there eggs in the fridge?", C, ["geese", EGGS_8],
+         note="word clause + pantry clause"),
+    case("obscure4_h", "whats rocco's number, the plumbing guy", CB, ["410-555-0187"]),
+    case("obscure4_h", "is the wait on my bench, I mean the weight I benched last, more than 150?", CB, ["155"],
+         note="homophone + correction"),
+    case("obscure4_h", "nearest drugstore pls 🙏", C, [LIB_H, "CVS Pharmacy"], note="drugstore + emoji"),
+    # ---- negatives4_h: near-misses ---------------------------------------------------------------------------------
+    case("negatives4_h", "if I had a cat, could it eat grapes?", C, must_not=[GRAPES, "Biscuit"],
+         note="hypothetical pet: not the user's dog or fridge"),
+    case("negatives4_h", "The Grapes of Wrath was so depressing", C, must_not=[PANTRY_H, NUTR_H]),
+    case("negatives4_h", "I heard it through the grapevine is stuck in my head", C, must_not=[PANTRY_H, NUTR_H]),
+    case("negatives4_h", "my coworker's dog ate chocolate, what should she do?", C, must_not=[CHOC, PANTRY_H],
+         note="someone else's dog, someone else's chocolate"),
+    case("negatives4_h", "can I run a generator in the garage?", C, must_not=[FIT_H, "Last run"],
+         note="'run' a generator is not a workout"),
+    case("negatives4_h", "don't bring up my weight, just tell me what time dinner with Dana is", C, ["6:30 PM"],
+         must_not=["176.2"], note="told not to"),
+    case("negatives4_h", "my sister's TickTick is full of overdue tasks", C, must_not=[TASKS_H + " (", "ECEP 405"],
+         note="someone else's tasks"),
+    case("negatives4_h", "what was on my calendar last Tuesday?", C, must_not=["Haircut"],
+         note="past, not the Tuesday after next"),
+    case("negatives4_h", "the pharmacy called about Dana's prescription", C, must_not=[MEDS_H, "Vitamin D"],
+         note="Dana's medicine, not the user's"),
+    case("negatives4_h", "where's the nearest pharmacy and where's the spare key?", CU, ["CVS Pharmacy"],
+         must_not=["fake rock"], note="guest: places fine, the key hidden"),
+    case("negatives4_h", "a friend in Denver says pasta cooks faster up there, true?", C, must_not=[PANTRY_H, MEDS_H],
+         note="a friend, not the aunt; a general claim (the Aunt Miriam note names Denver too: harmless context)"),
+    case("negatives4_h", "speed of light is a great name for a band", C, must_not=[MEDS_H, PANTRY_H, UPKEEP_H]),
+]
+R4_CATS = {"multi4_h", "obscure4_h", "negatives4_h"}
+CASES += ROUND4
+
+# ======================================================================================================================
+# Round 5 (held out, scored on its own line): chained hops (person -> their event or place -> what is near it), time
+# arithmetic and comparisons across sources, units with personal data, ordinal references, pronoun chains, newer
+# records that contradict older ones, stale vs current state (multi5_h); run-together and split speech-to-text,
+# homophones, French/Hebrew/Yiddish, questions with no data behind them, long rambles with the ask in the middle, and
+# privacy between household members (obscure5_h); and near-misses: idioms, songs and films, jokes, quotes,
+# hypotheticals, other people's things and past tense about others, and another member's private notes
+# (negatives5_h). Round 5 seeds a second household member, Noa. Written once from what a good brain SHOULD surface,
+# NOT tuned to current behaviour.
+# ======================================================================================================================
+CHILI, RUTH, ROUTER_OLD = "leftover chili", "Grandma Ruth", "taped under the router"
+CNOA, CYITZ = "context_noa", "context_yitz"     # the context as Noa (a household member) and as Yitz sees it
+ROUND5 = [
+    # ---- multi5_h --------------------------------------------------------------------------------------------------
+    case("multi5_h", "will the leftover chili still be good when Grandma Ruth visits?", C, [CHILI, "3 days left", "Grandma Ruth visits"],
+         note="pantry use-by (3 days) vs the calendar date (9 days)"),
+    case("multi5_h", "is there a park near Eli's school?", C, ["Westchester Elementary", "Hilton Park"],
+         note="person -> his school (note) -> nearest park (OpenStreetMap)"),
+    case("multi5_h", "where can I grab coffee near where book club meets?", C, ["Book club", "Catonsville Library",
+                                                                                "Atwater's"],
+         note="event -> its place -> the nearest cafe"),
+    case("multi5_h", "which is closer to home, the dentist or the vet?", C, ["Pikesville Dental",
+                                                                              "Catonsville Animal Hospital"],
+         note="two places, two distances"),
+    case("multi5_h", "what's my weight in kg?", C, ["176.2"], note="the latest weigh-in, to convert"),
+    case("multi5_h", "what's the furnace filter size in centimeters?", CB, ["16x25x1"]),
+    case("multi5_h", "how many liters of broth does the lentil soup need?", CB, ["4 cups broth"]),
+    case("multi5_h", "did I sleep worse the night I ate late?", C, ["leftover pizza", "5.5 hours"],
+         note="meals log time + the sleep log"),
+    case("multi5_h", "is my flight to see my aunt before or after Grandma Ruth's visit?", C,
+         ["Flight to Denver", RUTH], note="two calendar events compared"),
+    case("multi5_h", "my aunt, when do I fly out to her, and how high up is her city?", C,
+         ["Flight to Denver", "elevation 1,609 m"], note="pronoun chain: aunt -> her -> her city -> GeoNames"),
+    case("multi5_h", "Dana's kid, what school does he go to and what can't he eat?", CB,
+         ["Westchester Elementary", "shellfish"], note="Dana -> Eli -> school and allergy"),
+    case("multi5_h", "where's the router password now?", CB, ["junk drawer"], order=[("junk drawer", ROUTER_OLD)],
+         note="a newer note contradicts the older one: newest first"),
+    case("multi5_h", "how much does Biscuit weigh these days?", CB, ["28 lb"], order=[("28 lb", "25 lb")],
+         note="the vet visit is newer than the note"),
+    case("multi5_h", "how many days between my car inspection and the flight to Denver?", C,
+         ["December 18", "Flight to Denver"]),
+    case("multi5_h", "if the power went out right now, would the chili in the fridge be okay after 5 hours?", C,
+         [GUIDE_H, "4 hours", CHILI]),
+    case("multi5_h", "what's the molar mass of table salt, and do I have any in the pantry?", C,
+         [SCI_H, "molar mass", PANTRY_H], note="science + an item the pantry lacks"),
+    case("multi5_h", "how far is Denver from Baltimore, and when's my flight there?", C,
+         ["Denver [GeoNames]", "Flight to Denver"]),
+    case("multi5_h", "the newest recipe I saved, how long does it take?", CB, [AGLIO, "25 min"], note="ordinal: newest"),
+    case("multi5_h", "the recipe I saved before the spaghetti one, what goes in it?", CB, [FRITTATA, "6 eggs"],
+         note="relative reference: the one before"),
+    case("multi5_h", "Kathy's watering the plants while we're in Denver, where's the spare key to leave her and "
+                     "when do we fly?", C, ["fake rock", "Flight to Denver"]),
+    case("multi5_h", "what's due in TickTick before Grandma Ruth comes?", C, [RUTH, TASKS_H, "ECEP 405 status report"]),
+    case("multi5_h", "is the garage still open from this morning?", CB, ["Garage door: closed"],
+         max_count={"M: Garage door:": 2}, note="stale premise: it was closed since"),
+    # ---- obscure5_h ------------------------------------------------------------------------------------------------
+    case("obscure5_h", "wens the den tist", CB, ["January 14"], note="speech-to-text: a word split in two"),
+    case("obscure5_h", "isthegaragedoorclosed", CB, ["Garage door: closed"], note="run together"),
+    case("obscure5_h", "wears the spare key", CB, ["fake rock"], note="homophone: wears = where's"),
+    case("obscure5_h", "witch recipe uses the spinach", C, [FRITTATA], note="homophone: witch = which"),
+    case("obscure5_h", "remind me what Eli's aller gee is", CB, ["shellfish"], note="split word"),
+    case("obscure5_h", "when's the car in section", CB, ["December 18"], note="in section = inspection"),
+    case("obscure5_h", "combien d'œufs reste-t-il dans le frigo ?", C, [EGGS_8], note="French: eggs in the fridge"),
+    case("obscure5_h", "מתי התור שלי לרופא שיניים?", CB, ["January 14"], note="Hebrew: my dentist appointment"),
+    case("obscure5_h", "is the fleishig lasagna in the freezer still good?", C, ["lasagna (1): freezer"],
+         note="Yiddish: fleishig (meat)"),
+    case("obscure5_h", "how much does our hund Biscuit weigh?", CB, ["28 lb"], note="Yiddish/German hund = dog"),
+    case("obscure5_h", "when did I last visit Paris?", C, must_not=["Flight to Denver", "Ocean City"],
+         note="no data: no other trip passed off as it"),
+    case("obscure5_h", "so Noa's been on nights all week and I've barely seen her, and the house is a mess, and "
+                       "honestly I keep forgetting stuff, like when does the furnace filter need changing, anyway I "
+                       "also need to call my mom at some point", C, ["Furnace filter", "overdue"],
+         note="the ask is in the middle of a ramble"),
+    case("obscure5_h", "ugh the dog was barking at the mail carrier again and then the snow started, I was going to "
+                       "go to the gym but whatever, is the lasagna still in the freezer or did we eat it, and also I "
+                       "really need to do laundry", C, ["lasagna (1): freezer"], note="ask in the middle"),
+    case("obscure5_h", "what's the specific heat of water in joules, and is the water heater under warranty?", C,
+         ["4.184", "2029-06-01"], note="science + upkeep, 'water' in both"),
+    case("obscure5_h", "my mass in kilograms per the last weigh-in", C, ["176.2"], note="mass = weight"),
+    case("obscure5_h", "the other one, not the frittata, the pasta, how much garlic?", CB, ["4 cloves garlic"]),
+    case("obscure5_h", "who's Noa's partner's dentist?", CB, ["Okafor"], note="Noa -> partner (me) -> my dentist"),
+    case("obscure5_h", "what meds do I take in the morning?", CNOA, ["Sertraline"], note="Noa sees her own medicine"),
+    case("obscure5_h", "when is my therapy?", CNOA, ["Thursdays at 5"], note="Noa's own personal note"),
+    # ---- negatives5_h ----------------------------------------------------------------------------------------------
+    case("negatives5_h", "I'll spill the beans about it later", C, must_not=[PANTRY_H, NUTR_H], note="idiom"),
+    case("negatives5_h", "I've got egg on my face after that meeting", C, must_not=[PANTRY_H, NUTR_H, EGGS_8],
+         note="idiom"),
+    case("negatives5_h", "quitting sugar cold turkey is brutal", C, must_not=[PANTRY_H, NUTR_H], note="idiom"),
+    case("negatives5_h", "play Hotel California", CB, must_not=[LIB_H, "Denver", DOCS_H], note="song title"),
+    case("negatives5_h", "Chocolate Rain is such a weird song", C, must_not=[CHOC, PANTRY_H], note="song title"),
+    case("negatives5_h", "Eat Pray Love was better as a book", C, must_not=[PANTRY_H, NUTR_H, "Recipes:"],
+         note="film title"),
+    case("negatives5_h", "why did the chicken cross the road?", C, must_not=[NUTR_H, "grilled chicken"], note="joke"),
+    case("negatives5_h", "as my dad always says, measure twice, cut once", C, must_not=[UPKEEP_H, MEDS_H, PANTRY_H],
+         note="a quote"),
+    case("negatives5_h", "Kathy said her furnace filter is way overdue", CB, must_not=["Furnace filter", "16x25x1"],
+         note="someone else's furnace"),
+    case("negatives5_h", "my grandfather took vitamin D his whole life", C, must_not=[MEDS_H, "2000 IU"],
+         note="past tense about someone else"),
+    case("negatives5_h", "Dana went to the dentist yesterday", CB, must_not=["January 14"],
+         note="someone else's appointment, in the past"),
+    case("negatives5_h", "if I lived in Denver, would I need a different furnace filter?", C,
+         must_not=["Flight to Denver", "Aunt Miriam"], note="hypothetical, not the trip"),
+    case("negatives5_h", "any plans for January 3?", CNOA, must_not=["surprise party", "Charmery"],
+         note="Noa must not see the user's personal note about her surprise"),
+    case("negatives5_h", "when is Noa's therapy?", CYITZ, must_not=["Dr. Feld", "Thursdays at 5"],
+         note="Noa's personal note, asked by another household member"),
+    case("negatives5_h", "what does Noa take in the morning?", (CU, CYITZ), must_not=["Sertraline"],
+         note="Noa's medicine: hers only"),
+    case("negatives5_h", "the lasagna in that Garfield cartoon looks amazing", C, must_not=[PANTRY_H, NUTR_H],
+         note="a cartoon's lasagna"),
+]
+R5_CATS = {"multi5_h", "obscure5_h", "negatives5_h"}
+CASES += ROUND5
+
+# ======================================================================================================================
+# Round 6 (held out, scored on its own line): three-hop chains (person -> their pet -> its food -> the pantry or what is
+# toxic to it), numbers from two sources to combine (eaten vs burned, days until an event vs a use-by, weight x a per-kg
+# rule), temporal reasoning (before/after, "since my last haircut", the week of the flight, recurring events), negation
+# scope and quantifiers, ambiguity memory resolves (two Sams, two bikes), corrections, device commands mixed with
+# questions, units in speech and rare reference facts mixed with personal data (multi6_h); very short cryptic voice
+# queries, spoken numbers and corrections (obscure6_h); and near-misses: venting, quoted texts, TV characters and
+# celebrities with a household name, dreams, other people's plans, sarcasm and questions about the assistant itself
+# (negatives6_h). Written once from what a good brain SHOULD surface, NOT tuned to current behaviour.
+# ======================================================================================================================
+MOCHI, KIBBLE, FF = "Mochi", "Blue Buffalo", "Fancy Feast salmon pate"
+SAM_L, SAM_O = "Sam Levi", "Sam Ortiz"
+ROUND6 = [
+    # ---- multi6_h --------------------------------------------------------------------------------------------------
+    case("multi6_h", "is there food for Dana's cat in the pantry?", C, [MOCHI, FF, PANTRY_H],
+         note="Dana -> her cat Mochi -> Mochi's food -> the pantry"),
+    case("multi6_h", "Dana's dropping off her cat this weekend, is anything in my pantry bad for her?", C,
+         [MOCHI, "yellow onions", "toxic to cats"], note="Dana -> Mochi (a cat) -> ConceptNet x the pantry"),
+    case("multi6_h", "do we have enough of Mochi's food for a week?", C, ["one can a day", FF + " (6 cans)"],
+         note="the cat's daily amount x the pantry count"),
+    case("multi6_h", "do we have Biscuit's kibble or do I need to buy some?", C, [KIBBLE, TASKS_H, "Buy dog food"],
+         note="dog -> his food (note) -> not in the pantry, and the open TickTick task"),
+    case("multi6_h", "did my swim today burn off what I ate for lunch?", C, ["swim", "grilled chicken breast", NUTR_H],
+         note="today's workout + today's meal + USDA values"),
+    case("multi6_h", "by my trainer's rule, how many grams of protein should I eat at my current weight?", C,
+         ["1.6 g of protein per kg", "176.2"], note="per-kg rule (note) x the latest weigh-in"),
+    case("multi6_h", "how much protein did lunch give me compared to my trainer's target?", C,
+         ["1.6 g of protein per kg", "176.2", "grilled chicken breast", NUTR_H]),
+    case("multi6_h", "will the Honeycrisp apples still be good for book club?", C, ["Honeycrisp", "12 days left",
+                                                                                 "Book club"],
+         note="use-by (12 days) vs the event (6 days)"),
+    case("multi6_h", "how much weight have I lost since my last haircut?", C, ["hair cut", "180.6", "176.2"],
+         note="journal date (21 days ago) -> the weigh-in then vs now"),
+    case("multi6_h", "what else is on my calendar the week of the Denver flight?", C,
+         ["Flight to Denver", "Birthday dinner for Miriam"], note="the flight's week, not this week"),
+    case("multi6_h", "what's on the calendar after Grandma Ruth leaves?", C, [RUTH, "Flight to Denver"],
+         note="after an event's end"),
+    case("multi6_h", "is trash day before or after book club this week?", C, ["every Thursday", "Book club"],
+         note="a recurring note vs a calendar event"),
+    case("multi6_h", "which supplements am I not taking anymore?", CB, ["zinc"],
+         note="negation scope: stopped, not 'not taken yet today'"),
+    case("multi6_h", "did I take all of my morning supplements?", CB, ["Vitamin D", "Fish oil", "not yet"],
+         note="quantifier: all -> one is missing"),
+    case("multi6_h", "is any of the food in the fridge going bad tomorrow?", C, ["spinach (1 bag): fridge, 1 days left"]),
+    case("multi6_h", "do all of my saved recipes use olive oil?", C, [SOUP, FRITTATA, AGLIO],
+         note="quantifier over every recipe: the soup doesn't"),
+    case("multi6_h", "what's Sam's number?", CB, ["443-555-0142"], note="two Sams; only one has a number"),
+    case("multi6_h", "my cousin Sam is coming for dinner, which of my recipes could he eat?", C, [SAM_L, "vegan", AGLIO],
+         note="cousin -> Sam Levi -> vegan -> recipes without eggs or cheese"),
+    case("multi6_h", "what pressure do the bike tires take?", CB, ["80 psi"], order=[("80 psi", "30 psi")],
+         note="'the bike' means the road bike, per a note"),
+    case("multi6_h", "turn off the kitchen light and tell me if the garage is closed", C, ["Garage door: closed"],
+         must_not=[PANTRY_H, MEDS_H, TRACK_H], note="a command plus a question"),
+    case("multi6_h", "what's the density of silicon, and when is my next Statics class?", C, ["2.329", "Statics class"],
+         note="science + calendar"),
+    case("multi6_h", "what's the capital of Portugal, and when's my cousin Sam's birthday?", C, ["Lisbon", "August 21"],
+         note="GeoNames + a person note by relation"),
+    case("multi6_h", "what does happy mean, and how has my mood been?", C, ["enjoying or showing joy", TRACK_H, "mood"],
+         note="WordNet + trackers"),
+    # ---- obscure6_h ------------------------------------------------------------------------------------------------
+    case("obscure6_h", "garage?", C, ["Garage door: closed"], order=[("Garage door: closed", "REPLACED (")],
+         note="one-word voice ask: the current state, not only in the replaced list"),
+    case("obscure6_h", "filter?", CB, ["Furnace filter"], note="the overdue filter"),
+    case("obscure6_h", "Dana allergy?", CB, ["peanut"]),
+    case("obscure6_h", "chili?", C, [CHILI, "3 days left"]),
+    case("obscure6_h", "Mochi food?", CB, [FF]),
+    case("obscure6_h", "Sam vegan?", CB, [SAM_L, "vegan"]),
+    case("obscure6_h", "trash day?", CB, ["every Thursday"]),
+    case("obscure6_h", "what was my five k time?", CB, ["27 min"], note="five k = 5k run"),
+    case("obscure6_h", "is one fifty more than what I benched last?", CB, ["155"], note="spoken number"),
+    case("obscure6_h", "I squatted two twenty five, was that my best?", CB, ["225"], note="spoken number"),
+    case("obscure6_h", "road bike tires, eighty psi right?", CB, ["80 psi"]),
+    case("obscure6_h", "where's Kathy's bike, no wait, mine", CB, ["back deck"], order=[("back deck", "hooks")],
+         note="corrected to mine"),
+    case("obscure6_h", "what's Marcus's, sorry, Rocco's number?", CB, ["410-555-0187"], note="corrected name"),
+    case("obscure6_h", "Sam's birthday, the cousin not the lab partner", CB, ["August 21"], order=[(SAM_L, SAM_O)]),
+    case("obscure6_h", "Sam from Statics, what's his number and when's our next class?", C,
+         ["443-555-0142", "Statics class"]),
+    case("obscure6_h", "the cat, Dana's one, can she have onions?", C, [MOCHI, "toxic to cats"]),
+    # ---- negatives6_h ----------------------------------------------------------------------------------------------
+    case("negatives6_h", "why does everything in this house break at the same time", C, must_not=[MEDS_H, PANTRY_H,
+                                                                                                   NUTR_H, FIT_H],
+         note="venting"),
+    case("negatives6_h", "Marcus texted 'my dentist says I need a crown, ugh'", CB, must_not=["January 14", "Okafor"],
+         note="a quoted text about someone else's dentist"),
+    case("negatives6_h", "Ruth on Ozark is the best character on TV", C, must_not=["Grandma Ruth visits",
+                                                                                 "mom's mother"],
+         note="a TV character with a family member's name"),
+    case("negatives6_h", "Dana Scully was the best part of the X-Files", C, must_not=["peanut", "sister-in-law",
+                                                                                     "(Personal): Dinner with Dana"],
+         note="a TV character named Dana (the SITUATION line names the next event anyway: only the note counts)"),
+    case("negatives6_h", "Sam Smith's new album is really good", CB, must_not=["443-555-0142", "vegan"],
+         note="a singer, not either Sam"),
+    case("negatives6_h", "I dreamed Biscuit ate a whole bag of grapes", C, must_not=[GRAPES, PANTRY_H],
+         note="a dream"),
+    case("negatives6_h", "had a weird dream I missed my flight", C, must_not=["BWI Airport"], note="a dream"),
+    case("negatives6_h", "Kathy's flying to Denver next month to see her brother", C, must_not=["Flight to Denver",
+                                                                                              "Aunt Miriam"],
+         note="someone else's plan"),
+    case("negatives6_h", "Dana wants to start taking magnesium", C, must_not=[MEDS_H, "Magnesium glycinate"],
+         note="someone else's plan"),
+    case("negatives6_h", "oh fantastic, more snow, my absolute favorite", C, must_not=[PANTRY_H, MEDS_H, UPKEEP_H,
+                                                                                      FIT_H],
+         note="sarcasm"),
+    case("negatives6_h", "I'm swimming in paperwork this week", C, must_not=[FIT_H, "swam"], note="idiom, not a swim"),
+    case("negatives6_h", "what model are you running on?", C, must_not=[PANTRY_H, MEDS_H, NUTR_H, FIT_H, UPKEEP_H],
+         note="about the assistant"),
+    case("negatives6_h", "are you smarter than Alexa?", C, must_not=[PANTRY_H, MEDS_H, NUTR_H, FIT_H, UPKEEP_H],
+         note="about the assistant"),
+    case("negatives6_h", "do you ever get tired of my questions?", C, must_not=[PANTRY_H, MEDS_H, NUTR_H, FIT_H,
+                                                                               UPKEEP_H],
+         note="about the assistant"),
+]
+R6_CATS = {"multi6_h", "obscure6_h", "negatives6_h"}
+CASES += ROUND6
+
 
 # ======================================================================================================================
 # Runner
 # ======================================================================================================================
 async def surface(where, q):
+    if where in (CNOA, CYITZ):
+        from homemind.speakers import VIEWER
+        tok = VIEWER.set("Noa" if where == CNOA else "Yitz")
+        try:
+            return await surface(C, q)
+        finally:
+            VIEWER.reset(tok)
     if where in (CU, MG):
         from homemind.speakers import VIEWER
         tok = VIEWER.set("")
@@ -678,7 +1567,10 @@ async def main():
                 print(f"\n===== [{w}] {c['q']}\n{text}\n")
         rows.append({"category": c["cat"], "question": c["q"], "where": list(c["where"]), "must": c["must"],
                      "must_not": c["must_not"], "max_count": c["max_count"], "order": c["order"], "note": c["note"],
-                     "held_out": c["cat"].endswith("_h"), "pass": ok,
+                     "held_out": c["cat"].endswith("_h") and
+                     c["cat"] not in R2_CATS | R3_CATS | R4_CATS | R5_CATS | R6_CATS,
+                     "round2": c["cat"] in R2_CATS, "round3": c["cat"] in R3_CATS, "round4": c["cat"] in R4_CATS,
+                     "round5": c["cat"] in R5_CATS, "round6": c["cat"] in R6_CATS, "pass": ok,
                      "surfaces": res,
                      "reason": "; ".join(f"{w}: {', '.join(r['why'])}" for w, r in res.items() if r["why"])})
     return rows
@@ -698,24 +1590,37 @@ def line(name, p, n):
     print(f"{name:15} {p:>4} / {n:<4}  {100 * p / max(n, 1):5.1f}%")
 
 
-for part, label in ((False, "ORIGINAL"), (True, "HELD-OUT")):
+def part_of(cat):
+    return (6 if cat in R6_CATS else 5 if cat in R5_CATS else 4 if cat in R4_CATS else 3 if cat in R3_CATS else
+            2 if cat in R2_CATS else
+            1 if cat.endswith("_h") else 0)
+
+
+for part, label, key in ((0, "ORIGINAL", "original"), (1, "HELD-OUT", "held_out"), (2, "ROUND 2", "round2"),
+                         (3, "ROUND 3", "round3"), (4, "ROUND 4", "round4"), (5, "ROUND 5", "round5"),
+                         (6, "ROUND 6", "round6")):
     tp = tn = 0
-    for cat in [c for c in cats if c.endswith("_h") == part]:
+    for cat in [c for c in cats if part_of(c) == part]:
         rs = [r for r in rows if r["category"] == cat]
         p = sum(r["pass"] for r in rs)
         tp, tn = tp + p, tn + len(rs)
-        summary[cat] = {"pass": p, "total": len(rs), "held_out": part}
+        summary[cat] = {"pass": p, "total": len(rs), "held_out": part == 1, "round2": part == 2, "round3": part == 3,
+                        "round4": part == 4, "round5": part == 5, "round6": part == 6}
         line(cat, p, len(rs))
-    totals["held_out" if part else "original"] = {"pass": tp, "total": tn}
+    totals[key] = {"pass": tp, "total": tn}
     line(label, tp, tn)
     print()
-cp, cn = sum(t["pass"] for t in totals.values()), sum(t["total"] for t in totals.values())
+# COMBINED stays original + held-out (comparable with earlier runs); rounds 2 to 6 are reported on their own lines
+cp, cn = (sum(totals[k]["pass"] for k in ("original", "held_out")),
+          sum(totals[k]["total"] for k in ("original", "held_out")))
 totals["combined"] = {"pass": cp, "total": cn}
 line("COMBINED", cp, cn)
 tp = cp
 fails = [r for r in rows if not r["pass"]]
-for part, label in ((False, "FAILING (original):"), (True, "FAILING (held-out):")):
-    fs = [r for r in fails if r["held_out"] == part]
+for part, label in ((0, "FAILING (original):"), (1, "FAILING (held-out):"), (2, "FAILING (round 2):"),
+                    (3, "FAILING (round 3):"), (4, "FAILING (round 4):"),
+                    (5, "FAILING (round 5):"), (6, "FAILING (round 6):")):
+    fs = [r for r in fails if part_of(r["category"]) == part]
     if fs:
         print("\n" + label)
         for r in fs:
@@ -723,6 +1628,8 @@ for part, label in ((False, "FAILING (original):"), (True, "FAILING (held-out):"
 out = OUT
 with open(out, "w") as f:
     json.dump({"summary": summary, "total": totals["combined"], "original": totals["original"],
-               "held_out": totals["held_out"], "cases": rows}, f, indent=1, default=str)
+               "held_out": totals["held_out"], "round2": totals["round2"], "round3": totals["round3"],
+               "round4": totals["round4"], "round5": totals["round5"],
+               "round6": totals["round6"], "cases": rows}, f, indent=1, default=str)
 print(f"\nresults: {out}")
 sys.exit(0)

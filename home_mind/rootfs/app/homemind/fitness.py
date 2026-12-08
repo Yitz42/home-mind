@@ -452,8 +452,10 @@ class Fitness:
         from .speakers import VIEWER
         m_out = dict(meta or {}, workout=entries, at=now)
         who = VIEWER.get()
-        if who and "owner" not in m_out and m_out.get("scope") != "household":
-            m_out.update(scope="personal", owner=who)
+        if "owner" not in m_out and m_out.get("scope") != "household":
+            # a workout is health data: its person's, or (no one named) the household's own people, never an unknown
+            # voice's (0.75.2; before, a workout logged from the panel was open to anyone)
+            m_out.update(scope="personal", owner=who or "*")
         r = self.store.remember(text=f"Workout {datetime.fromtimestamp(now):%a %b %d}: {words}.",
                                 title=f"Workout: {words}"[:100], kind="note", shelf="body/workouts",
                                 tags=["workout"] + sorted({e["exercise"].split()[0] for e in entries})[:5],
@@ -1449,8 +1451,8 @@ class Fitness:
         from .speakers import VIEWER
         m = {"weigh_in": ts, "series": "weigh-in", "weight": round(lb, 1), **(meta or {})}
         who = VIEWER.get()
-        if who and "owner" not in m:
-            m.update(scope="personal", owner=who)
+        if "owner" not in m:
+            m.update(scope="personal", owner=who or "*")
         out = self.store.remember(text=note, title=note.split(": my ")[0] + f": {lb:.1f} lb",
                                   kind="fact", shelf="body/weight", tags=["weight", "scale", "body"],
                                   source="api", meta=m, at=now)

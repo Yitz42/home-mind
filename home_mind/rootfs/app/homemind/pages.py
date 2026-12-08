@@ -19,6 +19,8 @@ own people when no one is named), never shown to an unknown voice, flagged perso
 unless the person is alone, and left out of cloud lookups with private_to_cloud "never".
 """
 import json
+import contextvars as _cv
+HIDDEN = _cv.ContextVar("pages_hidden", default=None)   # {'n': private matches held back}
 import logging
 import re
 import sqlite3
@@ -84,8 +86,8 @@ SCHEDULE_WORDS = {
     "bedtime": "bedtime bed night evening",
     "daily": "daily every day",
 }
-SLOT_WORDS = {"breakfast": "breakfast morning", "lunch": "lunch midday", "dinner": "dinner supper evening",
-              "snack": "snack", "any": "breakfast lunch dinner supper"}
+SLOT_WORDS = {"breakfast": "breakfast morning", "lunch": "lunch midday", "dinner": "dinner supper evening tonight",
+              "snack": "snack", "any": "breakfast lunch dinner supper tonight"}
 GENERIC = set("what which who when where why how is are was were do does did have has had i me my mine we our you "
               "your the a an of to in on at for and or it its this that there any some today now please tell "
               "show give get can could should would will much many play turn off out need want put go going come "
@@ -95,8 +97,16 @@ NO_TITLE = {"take", "took", "taken", "make", "made", "do", "did"}  # verbs: "Tak
 # "did I take my vitamin D", "what do I take at night": taking a medicine; "take out the trash", "take a walk": not
 TAKE_MED = re.compile(r"\b(?:take|took|taken|taking)\b(?!\s+(?:out|off|down|up|over|apart|back|care|place|turns|"
                       r"the (?:trash|garbage|recycling|dog|car|bus|train|kids)|a (?:walk|nap|shower|bath|break|"
-                      r"picture|photo|look|seat|call|day)))", re.I)
-ABOUT_ME = re.compile(r"\b(?:i|i'm|im|i've|i'd|me|my|mine|myself)\b", re.I)
+                      r"picture|photo|look|seat|call|day)|me\b|us\b|him\b|her\b|them\b|it\b|an? (?:umbrella|jacket|coat|bag|"
+                      r"sweater|taxi|uber|cab|ride|test|class|exam|course)|the (?:umbrella|stairs|elevator|highway|"
+                      r"test|exam|class)))", re.I)
+ABOUT_ME = re.compile(r"\b(?:i|i'm|im|i've|i'd|me|mine|myself)\b|\bmy\b(?!\s+(?:friend|friends|mom|mother|dad|father|"
+                      r"brother|sister|wife|husband|partner|son|daughter|kid|kids|boss|coworker|roommate|neighbor|"
+                      r"grandma|grandpa|grandmother|grandfather|great-\w+|late|cousin|aunt|uncle|doctor|teacher|dog|cat)\b)", re.I)
+OTHER_PERSON = re.compile(r"\bmy\s+(?:friend|friends|mom|mother|dad|father|brother|sister|wife|husband|partner|son|"
+                          r"daughter|kid|kids|boss|coworker|roommate|neighbor|grandma|grandpa|grandmother|grandfather|great-\w+|"
+                          r"late \w+|cousin|aunt|uncle)\b"
+                          r"(?:\s+\w+){0,3}\s+(?:takes|take|took|is taking|was taking|was on|uses|used|has|had)\b", re.I)
 
 
 def _type_stems():
@@ -108,6 +118,93 @@ def _drug_words(name):
     """The group words and the other names of the same medicine ("advil" for an ibuprofen dose)."""
     low = (name or "").lower()
     return " ".join(f"{k} {names}" for k, names in DRUG_WORDS.items() if any(n in low for n in names.split()))
+
+
+# a thing somewhere else or someone else's: "the printer at work", "my coworker's thermostat" - not this home's
+# devices or upkeep. Only when the place or owner is attached to the thing itself: "I'm at work, is the garage door
+# open?" and "my mom's coming, is the door locked?" are about home (0.75.2)
+HOME_THING = (r"(?:thermostat|printer|furnace|heater|heat|ac|air conditioner|fridge|freezer|tv|router|wifi|light|lights|"
+              r"lamp|door|garage|garage door|stove|oven|washer|dryer|dishwasher|computer|sink|toilet|water heater|"
+              r"alarm|lock|camera|doorbell|vacuum|fan|plants?|filter|coffee maker|microwave)")
+_ROLE_POS = (r"(?:co-?worker|colleague|boss|friend|neighbou?r|mom|dad|mother|father|sister|brother|grandma|grandpa|"
+             r"aunt|uncle|cousin|roommate|landlord|parents)(?:'s|s'|')")
+_AWAY = (r"(?:work|the office|school|the gym|my (?:office|job|work|school)|(?:my |the )?" + _ROLE_POS +
+         r"(?: (?:place|house|apartment))?|(?:my )?parents'? (?:place|house))")
+ELSEWHERE = [
+    re.compile(rf"\b(?:[A-Z][a-z]+|(?i:my|our) \w+) (?:said|says|told me|mentioned|thinks|thought|claims|complained)\b"
+               rf"[^.?!]*?\b(?:her|his|their) (?:\w+ )?((?i:{HOME_THING[3:-1]}))\b"),
+    re.compile(rf"\b{_ROLE_POS}\s+(?:\w+\s+)?({HOME_THING})\b", re.I),
+    re.compile(rf"\b({HOME_THING})\s+(?:at|in|from)\s+{_AWAY}", re.I),
+    re.compile(rf"\b(?:office|work|school|gym)\s+({HOME_THING})\b", re.I),
+]
+AT_HOME = re.compile(r"\b(?:at home|my house|our house|my place|our place|here at|in the house)\b", re.I)
+
+
+# food words in a figure of speech: "a recipe for disaster", "food for thought" (0.75.2)
+IDIOMS = re.compile(r"\brecipe for (?:disaster|success|failure|trouble|chaos)\b|\bfood for thought\b|"
+                    r"\bspill(?:ed)? the beans\b|\bbig cheese\b|\bon eggshells\b|\bbring(?:s)? home the bacon\b|"
+                    r"\bcool as a cucumber\b|\bapple of my eye\b|\bwalk in the park\b|\bcouch potato\b|"
+                    r"\b(?:that's|it's|is|was) (?:a )?piece of cake\b|\b(?:that's|it's) bananas\b|\btough cookie\b|"
+                    r"\bsour grapes\b|\bcherry on top\b|\bnot my cup of tea\b", re.I)
+_FOOD_ASK = re.compile(r"\b(?:calories?|protein|carbs?|fat|fiber|sugar|nutrition|recipes? (?:for|with)\s+\w+\s+(?:and|with)|"
+                       r"fridge|freezer|pantry|bake|baking|cook|cooking|eat|ate|ingredients?)\b", re.I)
+
+
+_PLAIN_ING = set("water salt pepper olive boil boiling heat minutes serve stir cook cooked bake sugar flour butter "
+                 "milk".split())
+_DISH_CUE = re.compile(r"\b(?:cook|make|making|recipe|dish|meal|dinner|lunch|breakfast|how long does it take|thing "
+                       r"with|the one with|eat|serves?|ingredients?)\b", re.I)
+
+
+JOKES = re.compile(r"\bwhy did the chicken cross the road\b|\bknock,? knock\b|\ban apple a day\b|"
+                   r"\bwalks into a bar\b", re.I)
+_WORK = r"(?:book|movie|film|song|album|novel|series|musical|episode|podcast|cartoon|comic|tv show|sitcom)"
+_RUN = r"((?:[A-Z][a-z']+)(?: (?:[A-Z][a-z']+|of|the|and|a|in|on)){0,6}(?: [A-Z][a-z']+)?)"
+_TITLES = [
+    re.compile(r"[\"“]([^\"”]{2,60})[\"”]"),                                    # "quoted"
+    re.compile(rf"\b(?i:the|a|that|this) (?i:{_WORK}) {_RUN}"),                    # the book Eat Pray Love
+    re.compile(rf"(?:^|(?<=[\s,]))(?!(?:I|My|The|A)\b){_RUN} (?:(?:was|is) (?:\w+ ){{0,3}}(?:as an?|than the) "
+               rf"(?i:{_WORK})|(?i:by) [A-Z][a-z]+)\b"),                         # Eat Pray Love was better as a book
+]
+
+
+def no_titles(q):
+    """'Eat Pray Love was better as a book': a title is a name, not words to act on (0.75.2). Only a quoted title
+    or one the question frames as a book, film or song; "Play The Kitchen Light Scene" is left alone."""
+    q = q or ""
+    q = JOKES.sub(" ", q)
+    for rx in _TITLES:
+        q = rx.sub(lambda m: m.group(0).replace(m.group(1), " "), q)
+    return re.sub(r"\s{2,}", " ", q)
+
+
+def no_idioms(q):
+    """The question without figures of speech made of food words, unless it asks about food anyway."""
+    q = no_titles(q or "")
+    if _FOOD_ASK.search(IDIOMS.sub(" ", q)):
+        return q
+    return IDIOMS.sub(" ", q)
+
+
+HOUSEHOLD = set()       # names of people who live here (filled by mind from "Noa is my partner"-style notes)
+
+
+def elsewhere(q):
+    """The home things a question puts somewhere else ({"printer"} for "the printer at work is jammed"), else set()."""
+    q = q or ""
+    out = set()
+    for i, rx in enumerate(ELSEWHERE):
+        for m in rx.finditer(q):
+            if i == 0 and (re.search(r"\b(?:ours|our|mine|we|us|is it|are they)\b", q[m.end():], re.I) or
+                           m.group(0).split()[0].lower() in HOUSEHOLD):
+                continue    # "Dana said her garage door is broken, is ours closed?"; Noa lives here (red-team r5)
+            out.add(m.group(1).lower().split()[-1].rstrip("s") if m.group(1).lower() not in ("ac",) else "ac")
+    return set() if AT_HOME.search(q) else out
+
+
+def _away_title(title, away):
+    t = (title or "").lower()
+    return any(re.search(rf"\b{re.escape(a)}s?\b", t) for a in away)
 
 
 def _owner(owner, personal):
@@ -178,8 +275,9 @@ class Pages:
                     sus = "; ".join(s["what"] for s in it.get("suspects") or [])
                     title = (ISSUES.get(name) or {}).get("name") or name
                     out.append(("issue", f"{owner}:{name}", title, f"{words}. suspected: {sus}",
-                                "suspect suspects suspected cause causes causing trigger triggers makes worse why",
-                                _owner(None if owner == "_" else owner, True)))
+                                "suspect suspects suspected cause causes causing trigger triggers makes worse why "
+                                + words,
+                                dict(_owner(None if owner == "_" else owner, True), trig=words)))
         return out
 
     def _fingerprint(self):
@@ -252,10 +350,16 @@ class Pages:
             self.sync()
         except Exception as e:  # noqa: BLE001
             log.warning("pages sync: %s", e)
-        q = self.store.fix_typos(question or "")
+        q = no_idioms(self.store.fix_typos(question or ""))
         qw = [w for w in dict.fromkeys(re.findall(r"[a-z0-9]+", q.lower())) if len(w) > 1 and w not in GENERIC]
         if not qw:
             return []
+        # what people call a dish by: "noodles" for the spaghetti, "pasta" for the penne (0.75.2)
+        for a, bs in (("noodle", ("pasta", "spaghetti")), ("noodles", ("pasta", "spaghetti")),
+                      ("pasta", ("spaghetti", "penne", "noodles", "macaroni")), ("stew", ("soup", "chili")),
+                      ("eggs", ("frittata", "omelet")), ("shake", ("smoothie",))):
+            if a in qw:
+                qw = list(qw) + [b for b in bs if b not in qw]
         fts = " OR ".join(f'"{w}"*' for w in qw)
         try:
             rows = self.store.db.execute(
@@ -267,12 +371,18 @@ class Pages:
         if not TYPE_STEMS:
             TYPE_STEMS.update(_type_stems())
         qs = {w: stem(w) for w in qw}
+        title_df = {}
+        for (t,) in self.store.db.execute("SELECT title FROM pages"):
+            for x in {stem(w) for w in re.findall(r"[a-z0-9]+", (t or "").lower())}:
+                title_df[x] = title_df.get(x, 0) + 1
         sched = {stem(w) for w in SCHED_ONLY}
         no_title = {stem(w) for w in NO_TITLE}
-        out = []
+        out, shared, any_distinct, hidden, shared_all = [], [], False, 0, []
+        away = elsewhere(q)
         for r in rows:
             meta = json.loads(r["meta"] or "{}")
-            if not visible(meta):
+            shown = visible(meta)
+            if away and r["type"] == "upkeep" and _away_title(r["title"], away):
                 continue
 
             def toks(text):
@@ -284,17 +394,66 @@ class Pages:
             kind = [w for w in k_hit if qs[w] in TYPE_STEMS.get(r["type"], ())]
             if r["type"] in ("med", "medlog") and TAKE_MED.search(q):
                 kind.append("take")
-            if r["type"] in HEALTH and not ABOUT_ME.search(q):
+            if r["type"] == "issue" and meta.get("trig") and {qs[w] for w in qs} & toks(meta["trig"]) and \
+                    re.search(r"\b(?:i'?m|i am|i feel|i've been|i was|my (?:head|brain|mind)|me)\b", q, re.I) and \
+                    not re.search(r"\b(?:outside|road|roads|drive|driving|windshield|mirror|window|weather|"
+                                  r"visibility|code|lens|glasses)\b", q, re.I):
+                kind.append("trig")        # "I'm foggy today": the symptom itself names its suspected causes (0.75.2)
+            if r["type"] in HEALTH and (not ABOUT_ME.search(q) or OTHER_PERSON.search(q)):
                 continue                       # "how much does the cat weigh": not the person's own weight tracker
             strong = [w for w in k_hit if qs[w] not in sched]
             b_hit = [w for w, x in qs.items() if x in body] if (t_hit or k_hit) else []
             hit = set(t_hit) | set(k_hit) | set(b_hit)
             # the item's name, a word for its kind ("supplements", "upkeep", "take"), or two of the question's words
             # one of them a key that isn't only a time of day ("good night" isn't about the melatonin)
-            if t_hit or kind or (strong and len(hit) >= 2):
-                out.append((-(len(t_hit) * 2 + len(kind) + len(hit)), r["rank"], r["type"], r["ref"], r["title"],
-                            meta))
+            # a title word shared by several items ("filter": Furnace filter, Dishwasher filter) isn't enough alone
+            distinct = [w for w in t_hit if title_df.get(qs[w], 0) <= 1]
+            row = (-(len(t_hit) * 2 + len(kind) + len(hit)), r["rank"], r["type"], r["ref"], r["title"], meta)
+            ing = [w for w, x in qs.items() if x in body and len(x) >= 4 and w not in _PLAIN_ING] \
+                if r["type"] == "recipe" and _DISH_CUE.search(q) else []
+            # "the thing with the noodles and garlic": two of its ingredients name a recipe (0.75.2)
+            accepted = distinct or kind or (strong and len(hit) >= 2) or len(ing) >= 2
+            if not shown:
+                # a private record that passes the same test, by whole words: the answer is told, not left to guess
+                # ("good night" or "oil" isn't a match for the melatonin or the fish oil) (0.75.2)
+                if accepted and r["type"] in HEALTH:
+                    hidden += 1
+                continue
+            if accepted:
+                out.append(row)
+                any_distinct = any_distinct or bool(distinct)
+            if t_hit:
+                shared_all.append(row)
+            if accepted:
+                pass
+            elif t_hit and any(re.search(rf"\b(?:the|a|an|my|our|which|each|both|all|every)\s+{re.escape(w)}\b|"
+                                         rf"\b{re.escape(w)}s\b", q, re.I) for w in t_hit):
+                shared.append(row)       # the noun, not the verb ("I need to filter my emails")       # "filter": the Furnace filter and the Dishwasher filter both
+        if shared and not any_distinct:
+            out += shared
+        if not out and len(qw) <= 2:
+            # "filter?": a bare name asks after every item with it in the title (0.75.2)
+            out = [x for x in shared_all]
+        holder = HIDDEN.get()
+        if holder is not None:
+            holder["n"] = holder.get("n", 0) + hidden
         out.sort(key=lambda x: x[:2])
+        od = re.search(r"\b(newest|latest|most recent|last|recently|oldest|first)\b[^?.]{0,25}\b(recipes?|medicines?|"
+                       r"meds?|upkeep|trackers?)\b|\b(recipes?|medicines?|meds?) (?:i|we) (?:just |most recently |last )?"
+                       r"(saved|added|made)\b", q, re.I)
+        if od:
+            # "the newest recipe I saved": by when it was added, newest first ("oldest", "first": oldest) (0.75.2)
+            old_first = bool(od.group(1)) and od.group(1).lower() in ("oldest", "first")
+            kind_ = (od.group(2) or od.group(3) or "").lower()[:3]
+            typ = {"rec": "recipe", "med": "med", "upk": "upkeep", "tra": "tracker"}.get(kind_)
+
+            def _n(x):
+                try:
+                    return int(str(x[3]).split(":")[-1])
+                except ValueError:
+                    return 0
+            sel = sorted((x for x in out if x[2] == typ), key=_n, reverse=not old_first)
+            out = sel + [x for x in out if x[2] != typ]
         if with_meta:
             return [(t, ref, title, meta) for _, _, t, ref, title, meta in out[:k]]
         return [(t, ref, title) for _, _, t, ref, title, meta in out[:k]]
@@ -362,20 +521,42 @@ class Pages:
 
     def block(self, question, k=4, health=True, now=None):
         """(text, personal) for a question: the live lines of the documents it's about, under one heading."""
-        groups, n, personal = {}, 0, False
-        for typ, ref, _, meta in self.search(question, k + 2, with_meta=True):
+        # every group the question touches gets lines, dealt in turn (a three-part question lost its upkeep part to
+        # three medicines), and upkeep comes soonest-due first (0.75.2)
+        cand = {}
+        for typ, ref, _, meta in self.search(question, k * 3, with_meta=True):
             if not health and (typ in HEALTH or meta.get("scope") == "personal"):
                 continue                       # a cloud lookup with private_to_cloud "never": nothing personal
-            ln = self.line(typ, ref, now)
-            g = groups.setdefault(GROUP[typ], [])
-            if ln and ln not in g:
-                g.append(ln)
-                n += 1
-                personal = personal or typ in HEALTH
-            if n >= k:
+            cand.setdefault(GROUP[typ], []).append((typ, ref))
+        if "Upkeep" in cand and self.maintenance is not None:
+            try:
+                due = {str(x["id"]): (x["days_left"] if x["days_left"] is not None else 9e9)
+                       for x in self.maintenance.list(now=now)["items"]}
+                cand["Upkeep"].sort(key=lambda tr: due.get(tr[1], 9e9))
+            except Exception:  # noqa: BLE001
+                pass
+        groups, n, personal, more = {}, 0, False, {}
+        while n < k * 2 and any(cand.values()):
+            for label in GROUP_ORDER:
+                if not cand.get(label):
+                    continue
+                typ, ref = cand[label].pop(0)
+                ln = self.line(typ, ref, now)
+                g = groups.setdefault(label, [])
+                if ln and ln not in g and len(g) < k:
+                    g.append(ln)
+                    n += 1
+                    personal = personal or typ in HEALTH
+            if n >= k and len(groups) >= len([x for x in GROUP_ORDER if x in cand]):
                 break
+        for label, rest in cand.items():
+            if rest:
+                more[label] = len(rest)
         if not n:
             return "", False
+        for label, m in more.items():
+            if groups.get(label):
+                groups[label].append(f"(+{m} more {label.lower()} not shown)")
         body = "\n".join(f"{label}:\n" + "\n".join(groups[label]) for label in GROUP_ORDER if groups.get(label))
         return (BLOCK_TAG + "live from the Recipes, Body and House pages, the person's own records; not medical "
                 "advice):\n" + body), personal

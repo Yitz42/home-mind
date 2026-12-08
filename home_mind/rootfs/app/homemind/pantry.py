@@ -2344,19 +2344,161 @@ PANTRY_Q = re.compile(
 # "do I have", "have any", "any left": only when the rest names something in the pantry - "do I have the printer
 # manual?" isn't about food (0.75.0)
 PANTRY_MAYBE_Q = re.compile(r"\b(?:do (?:i|we) have|have any|have (?:some|enough)|any left|left in|got any|"
-                            r"(?:are|is) there any|we out of|run out of|ran out of)\b", re.I)
+                            r"(?:are|is) there(?: any)?|we out of|run out of|ran out of|(?:i|we) have left|have left|"
+                            r"missing|enough|everything for|all the|we got|still (?:be )?(?:good|ok|okay|fine|safe|edible)|go(?:ne|es)? (?:off|bad)|"
+                            r"(?:last|keep|be good) (?:until|till|through|for))\b", re.I)
 _PQ_STOP = set("have any some enough left there out the and for with from that this what which how much many "
                "still got are is our my your".split())
+
+
+# a food word that names a thing: "apple watch", "egg timer", "rice cooker", "coffee filters" (0.75.2)
+NOT_FOOD_NEXT = set("watch watches timer timers cooker cookers filter filters battery batteries charger case cable "
+                    "maker makers machine machines lid lids cover app pod pods tv phone grinder press mill".split())
+NOT_FOOD_PLACE = re.compile(r"\b(?:in|on|for|of) (?:my|the|our) (?:car|truck|van|engine|bike|motorcycle|mower|"
+                            r"lawnmower|printer|generator|boat)\b", re.I)
+
+
+# slang and Spanish food words said to a bilingual voice: "any java left?", "huevos, how many?" (0.75.2)
+FOOD_SYNONYMS = {"java": "coffee", "joe": "coffee", "huevo": "egg", "leche": "milk", "queso": "cheese",
+                 "pollo": "chicken", "arroz": "rice", "manzana": "apple", "frijole": "bean", "frijol": "bean",
+                 "pan": "bread", "mantequilla": "butter", "carne": "beef", "pescado": "fish", "papa": "potato",
+                 "cebolla": "onion", "tomate": "tomato", "fresa": "strawberry", "platano": "banana",
+                 "azucar": "sugar", "harina": "flour", "aceite": "oil", "jugo": "juice"}
+
+
+def _food_words(text):
+    """The question's word stems that can name food: a word followed by a thing-noun ("apple watch") is left out."""
+    toks = re.findall(r"[a-z]+", (text or "").lower())
+    tech = bool(set(toks) & {"installed", "install", "version", "laptop", "computer", "code", "program", "app",
+                             "near", "nearest", "closest", "open", "shop", "shops", "store", "cafes", "script"})
+    out = set()
+    for i, w in enumerate(toks):
+        if len(w) < 3 or (i + 1 < len(toks) and toks[i + 1] in NOT_FOOD_NEXT):
+            continue
+        st = w[:-1] if w.endswith("s") and len(w) > 3 else w
+        if st in FOOD_SYNONYMS and not tech and not (st in ("pan", "joe", "papa") and not re.search(
+                r"\b(?:left|eat|more)\b", " ".join(toks))):
+            st = FOOD_SYNONYMS[st]
+        out.add(st)
+    return out
+
+
+PREP_WORDS = set("fresh chopped diced minced sliced ground dried optional beaten rinsed peeled grated shredded "
+                 "finely roughly thinly large medium small whole boneless skinless cooked raw softened melted "
+                 "divided packed to taste".split())
+
+
+def _head(name):
+    ws = [w[:-1] if w.endswith("s") and len(w) > 3 else w for w in re.findall(r"[a-z]{3,}", (name or "").lower())]
+    return ws[-1] if ws else ""
+
+
+def _stems(text):
+    return {w[:-1] if w.endswith("s") and len(w) > 3 else w for w in re.findall(r"[a-z]{3,}", (text or "").lower())}
+
+
+PANTRY_PLACES = {"freezer": "freezer", "fridge": "fridge", "refrigerator": "fridge", "pantry": "pantry",
+                 "cupboard": "pantry", "cabinet": "pantry"}
+GENERIC_FOOD = set("dinner dinners meal meals thing things stuff food item items frozen leftover leftovers snack "
+                   "snacks one ones".split())
+
+
+def pantry_refs(question, pantry, n=2):
+    """The pantry items a question points at, for a second hop (0.75.2): "the lasagna in my freezer" -> Stouffer's
+    Meat Lovers Lasagna; "the frozen dinner in my freezer" -> what's in the freezer; "one of my apples" -> the
+    apples. A word of an item's name, or a place it's kept (with a word like "dinner" or "stuff")."""
+    if pantry is None:
+        return []
+    try:
+        items = pantry.items()
+    except Exception:  # noqa: BLE001
+        return []
+    q = (question or "").lower()
+    if NOT_FOOD_PLACE.search(q):
+        return []
+    qs = _food_words(q) - _PQ_STOP - {"how", "many", "calorie", "calory", "protein", "fat", "carb", "sugar", "fiber"}
+    place = next((v for k, v in PANTRY_PLACES.items() if re.search(rf"\b{k}\b", q)), None)
+    mine = place or re.search(r"\b(?:my|our|i have|we have|i've got|we've got|i bought|i have left)\b", q)
+    if not mine:
+        return []                      # "calories in a cup of cooked rice" is about rice, not the jasmine rice here
+    pool = [i for i in items if not place or (i.get("location") or "").lower().startswith(place)]
+    named = [i for i in pool if qs & _stems(i["name"])]
+    if named:
+        return [i["name"] for i in named[:n]]
+    if place and qs & GENERIC_FOOD:
+        return [i["name"] for i in pool[:n]]
+    return []
+
+
+def pantry_words(pantry):
+    try:
+        return [w for i in pantry.items() for w in re.findall(r"[a-z]{3,}", (i["name"] or "").lower())]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def ingredient_core(ing):
+    """"2 cups red lentils, rinsed" -> "red lentils": the food, without amount, unit or prep."""
+    text = ing if isinstance(ing, str) else " ".join(str(ing.get(f) or "") for f in ("name",))
+    core = re.sub(r"^[\d\s/.½¼¾-]*(?:(?:cups?|tbsp|tsp|tablespoons?|teaspoons?|oz|ounces?|lbs?|pounds?|g|grams?|"
+                  r"cans?|cloves?|pinch|dash|bags?|large|medium|small|whole)\s+)*(?:of\s+)?", "", text.lower()).strip()
+    core = re.split(r"[,(]", core)[0].strip()
+    return " ".join(w for w in core.split() if w not in PREP_WORDS)
+
+
+def recipe_vs_pantry(recipe, pantry):
+    """'- <recipe> against the pantry: have ...; not in the pantry: ...' for "do I have everything for the soup?"."""
+    try:
+        have_names = [i["name"] for i in pantry.items()]
+    except Exception:  # noqa: BLE001
+        return ""
+    have, missing = [], []
+    for ing in recipe.get("ingredients") or []:
+        text = ing if isinstance(ing, str) else str(ing.get("name") or "")
+        core = re.sub(r"^[\d\s/.½¼¾-]*(?:(?:cups?|tbsp|tsp|tablespoons?|teaspoons?|oz|ounces?|lbs?|pounds?|g|grams?|"
+                      r"cans?|cloves?|pinch|dash|large|medium|small|whole)\s+)*(?:of\s+)?", "", text.lower()).strip()
+        core = re.split(r"[,(]", core)[0].strip()       # "1 onion, finely chopped", "3 cloves garlic (minced)"
+        core = " ".join(w for w in core.split() if w not in PREP_WORDS)
+        ws = _stems(core)
+        hd = _head(core)
+        # the ingredient's head noun is the item's, and their other words don't clash: "chicken broth" isn't the
+        # chicken nuggets or the beef broth, "sour cream" isn't the ice cream; "oil" is the olive oil (0.75.2)
+
+        def fits(h):
+            if not hd or _head(h) != hd:
+                return False
+            mi, mh = ws - {hd}, _stems(h) - {hd}
+            return not (mi and mh) or bool(mi & mh)
+        match = next((h for h in have_names if fits(h) and ws - {hd} and ws & _stems(h) - {hd}), None) or \
+            next((h for h in have_names if fits(h)), None)
+        (have if match else missing).append(f"{core} ({match})" if match else core)
+    if not have and not missing:
+        return ""
+    return (f"- {recipe['name']} against the pantry: have: {', '.join(have) or 'none of it'}; "
+            f"not in the pantry: {', '.join(missing) or 'nothing'} (by name; check amounts)")
 
 
 def pantry_asked(question, pantry=None):
     """True when a question is about the food at home: food words, or "do I have X" with X in the pantry."""
     q = question or ""
-    if PANTRY_Q.search(q):
+    m = PANTRY_Q.search(q)
+    if m and not (re.match(r"expir", m.group(0), re.I) and not PANTRY_Q.search(q[m.end():]) and not PANTRY_Q.search(
+            q[:m.start()]) and re.search(r"\b(?:insurance|passport|licen[cs]e|membership|card|subscription|warranty|"
+                                         r"registration|lease|visa|permit|domain|certificate|password|trial)\b", q, re.I)):
         return True
-    if not pantry or not PANTRY_MAYBE_Q.search(q):
+    cw = [w for w in re.findall(r"[a-z]{3,}", q.lower()) if w not in _PQ_STOP and w not in ("the", "any", "our", "my")]
+    if pantry and 1 <= len(cw) <= 2:
+        # "chili?", "eggs?": a pantry food's own name, alone (not "is it dark?", "Red Sox?") (0.75.2)
+        try:
+            heads = {_head(i["name"]) for i in pantry.items()} | {(i["name"] or "").lower() for i in pantry.items()}
+        except Exception:  # noqa: BLE001
+            heads = set()
+        st = [w[:-1] if w.endswith("s") and len(w) > 3 else w for w in cw]
+        if all(len(w) >= 4 for w in st) and (" ".join(st) in heads or (len(st) == 1 and st[0] in heads)):
+            return True
+    if not pantry or not PANTRY_MAYBE_Q.search(q) or NOT_FOOD_PLACE.search(q):
         return False
-    words = {w.rstrip("s") for w in re.findall(r"[a-z]{3,}", q.lower()) if w not in _PQ_STOP}
+    words = {w.rstrip("s") for w in _food_words(q) if w not in _PQ_STOP}
     words -= {"you", "the", "we", "do", "i"}
     if not words:
         return False

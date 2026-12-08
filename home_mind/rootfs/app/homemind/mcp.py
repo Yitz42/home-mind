@@ -271,6 +271,10 @@ class MCP:
                                           cloud_never=getattr(app.mind, "PRIVATE_CLOUD", "") == "never")
             if scope == "admin":        # the owner's own client (main token on the LAN, or a person's admin link)
                 return res
+            from .speakers import VIEWER as _V
+            if _V.get() == "":          # a guest link nobody is signed in on: no code, even asked by name (0.75.2)
+                return [dict(h, body=sec.mask_all(h.get("body") or ""), title=sec.mask_all(h.get("title") or ""))
+                        for h in res]
             return [dict(h, body=sec.mask(h.get("body") or "", qq, words, names_in),
                          title=sec.mask(h.get("title") or "", qq, words, names_in)) for h in res]
         if name == "mind_get":

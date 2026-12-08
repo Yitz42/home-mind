@@ -37,7 +37,9 @@ PRIORITY = {5: "high", 3: "medium", 1: "low"}
 
 TASK_ASK = re.compile(
     r"\b(tasks?|to-?dos?|to do list|due|overdue|deadlines?|homework|assignments?|ticktick|tick tick|"
-    r"what (?:do|should) i (?:have|need) to do|what(?:'s| is) left|on my plate)\b", re.I)
+    r"what (?:do|should) i (?:have|need) to do|what(?:'s| is) left|on my plate|"
+    r"(?:i|we) (?:need|have|got|am supposed|are supposed) to (?:buy|get|pick up|order)\b(?! to)|"
+    r"on (?:my|the) (?:shopping |grocery )?list|reminders|remind me\b(?! of))\b", re.I)
 
 
 def _fmt_day(d):

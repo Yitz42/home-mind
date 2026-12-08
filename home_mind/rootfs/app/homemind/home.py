@@ -23,6 +23,28 @@ import json
 import logging
 import math
 import re
+
+_OUTSIDE = re.compile(r"\b(?:outside|outdoors?|out there|forecast|weather|freezing out|cold out|hot out|warm out|"
+                      r"(?:need|bring|wear) (?:a |my )?(?:jacket|coat|umbrella|sweater|gloves|hat|boots)|"
+                      r"snow(?:ing|y)?|rain(?:ing|y)?|storm(?:ing|y|s)?|shovel|wind ?chill|icy roads?|"
+                      r"(?:high|low) (?:today|tonight|tomorrow)|how (?:cold|hot|warm) (?:will|is) it|"
+                      r"is it (?:freezing|cold|hot|warm|nice)(?! in))\b", re.I)
+_NOT_OUTSIDE = re.compile(r"\b(?:in|at|for) (?!the\b|my\b|our\b|home\b)(?-i:[A-Z][a-z]+)|\brain ?check\b|\bsnow ?white\b|"
+                          r"\bsnowy owls?\b|\bsnow(?:board|man|men|ball|flake)|\boutside (?:of|the scope)\b|\bweather (?:app|station battery|channel)\b|"
+                          r"\bforecast (?:for|of) (?:the|my|our) (?!week|weekend|day|night)|"
+                          r"\b(?:dog|cat|kids?|car|package|trash|bins?) (?:is |are )?(?:still )?outside\b|"
+                          r"\b(?:brain ?storm|storm drain|purple rain)\b", re.I)
+
+
+class _OutsideQ:
+    """"is it freezing outside?", "do I need a jacket?", "should I shovel?": the outdoor weather here; not "is it
+    raining in Seattle?", "a rain check", "is the dog outside?" (0.75.2)."""
+    def search(self, q):
+        q = q or ""
+        return _OUTSIDE.search(q) if not _NOT_OUTSIDE.search(q) else None
+
+
+OUTSIDE_Q = _OutsideQ()
 import time
 from datetime import datetime
 
@@ -449,6 +471,10 @@ class Home:
             hit = qw & nw
             if hit:
                 scored.append((len(hit) / len(nw | hit), eid))
+        if OUTSIDE_Q.search(question or ""):
+            # "is it cold outside?", "do I need a jacket?": the weather entity, which no question names (0.75.2)
+            got = {e for _, e in scored}
+            scored += [(0.9, e) for e in self.catalog if e.startswith("weather.") and e not in got]
         scored.sort(reverse=True)
         return [e for _, e in scored[:limit]]
 

@@ -54,6 +54,10 @@ def asked_days(question, today):
         mon = today + timedelta(days=7 - today.weekday())
         out += [mon + timedelta(days=i) for i in range(7)]
     for i, wd in enumerate(WEEKDAYS):
+        if re.search(rf"\b{wd} after next\b|\ba week from (?:this |next )?{wd}\b", q):
+            # "the Tuesday after next", "a week from Tuesday": a week past the next one
+            out.append(today + timedelta(days=((i - today.weekday()) % 7 or 7) + 7))
+            continue
         m = re.search(rf"\b(last|next|this|on)?\s*{wd}\b", q)
         if m:
             ahead = (i - today.weekday()) % 7
@@ -71,6 +75,11 @@ def asked_days(question, today):
             out.append(d)
         except ValueError:
             pass
+    m = re.search(r"\bin (\d+|a|one|two|three|four|five|six) (days?|weeks?)\b", q)
+    if m:                                                  # "in 3 weeks", "in two days" (0.75.2)
+        n = {"a": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}.get(m.group(1)) or int(m.group(1))
+        n = min(n, 3650)
+        out.append(today + timedelta(days=n * (7 if m.group(2).startswith("week") else 1)))
     if re.search(r"\b(next|upcoming|coming up|schedule|soon)\b", q) and not out:
         out = [today + timedelta(days=i) for i in range(3)]
     seen, days = set(), []

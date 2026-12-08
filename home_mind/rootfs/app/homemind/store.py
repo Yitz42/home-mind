@@ -29,6 +29,23 @@ _ENGLISH = None
 REAL_WORD_ZIPF = 3.2       # at least this common, a word isn't a typo: "teh" (3.0) and "recieve" (2.8) still are
 NAME_ZIPF = 4.0            # below this, a word one letter from a stored name is that name ("cathy" -> Kathy)
 SUFFIXES = ("s", "es", "ed", "d", "ing", "er", "ers", "ly", "y")
+def _common_words():
+    return {w for w, z in english_words().items() if z >= 5.6 and len(w) >= 3}
+
+
+class _Lazy(set):
+    def __iter__(self):
+        if not len(self):
+            self.update(_common_words())
+        return super().__iter__()
+
+
+COMMON_WORDS = _Lazy()
+SHORTHAND = {"hav": "have", "enuf": "enough", "enuff": "enough", "wut": "what", "plz": "please", "tmrw":
+             "tomorrow", "tmr": "tomorrow", "tmrow": "tomorrow", "tonite": "tonight", "nite": "night", "thx": "thanks"}
+# short forms that are also acronyms ("BC", "RN", "UR") or common words ("wat", "abt") are left alone
+CONTRACTIONS = set("whens whats wheres whos hows thats its dont cant wont didnt doesnt isnt arent wasnt werent "
+                   "im ive youre theyre theres shouldnt couldnt wouldnt hasnt havent lets".split())
 
 
 def english_words():
@@ -175,6 +192,8 @@ def names_in(text):
         toks = re.findall(r"[A-Za-z0-9][A-Za-z0-9']*", sent)
         for t in toks[1:]:
             if t[0].isupper() and t.lower() not in STOP and t.lower().split("'")[0] not in CALENDAR:
+                if len(t) >= 2 and t.isupper() and english_words().get(t.lower(), 0) >= 4.0:
+                    continue        # "open AGAIN", "NOT now": shouted for emphasis, not a name (0.75.2)
                 out.add(t.lower().split("'")[0])
     return out
 
@@ -402,6 +421,19 @@ class LockedDB:
 
     def __getattr__(self, name):
         return getattr(self._c, name)
+
+
+def _subject(title):
+    """What a note is about, as far as its title says: a device state ("Garage door: closed"), someone's thing
+    ("Kathy's bike"), or nothing in particular."""
+    t = (title or "").strip()
+    m = re.match(r"([\w' ]{2,40}): \w[\w ]{0,20}$", t)
+    if m:
+        return ("state", m.group(1).lower())
+    m = re.match(r"([A-Z][a-z]+)(?:'s|s') ", t)
+    if m:
+        return ("owner", m.group(1).lower())
+    return ("", "")
 
 
 class Store:
@@ -1216,14 +1248,24 @@ class Store:
     def vocab(self):
         """Every word stored (cached until an item is added): for repairing typos in questions."""
         n = self.db.execute("SELECT MAX(id) FROM items").fetchone()[0] or 0
+        extra = []
+        for src in [getattr(self, "extra_vocab", None)] + list(getattr(self, "vocab_sources", [])):
+            try:
+                extra += list(src()) if callable(src) else []
+            except Exception:  # noqa: BLE001
+                pass
+        n = (n, hash(tuple(sorted(set(extra)))))        # pantry, page and knowledge words change too (0.75.2)
         if getattr(self, "_vocab_n", None) != n:
             v, caps = {}, set()
-            for r in self.db.execute("SELECT title, body, tags FROM items WHERE status IN ('active','faded')"):
-                for w in set(words(" ".join(r))):
+            for r in self.db.execute("SELECT title, body, tags, source FROM items WHERE status IN ('active','faded')"):
+                for w in set(words(" ".join(r[:3]))):
                     v[w] = v.get(w, 0) + 1
+                if r[3] in REFERENCE_SOURCES:
+                    continue        # the built-in study notes' sentence starts and authors ("Up", "Beans", "Aune")
+                    #                 aren't names: "whens trash day" became "beans trash day" (0.75.2)
                 caps.update(w.lower().split("'")[0] for w in re.findall(r"\b[A-Z][a-z]+(?:'s)?", r[0] + " " + r[1]))
-            for w in (self.extra_vocab() if callable(getattr(self, "extra_vocab", None)) else ()):
-                v[w] = v.get(w, 0) + 1          # page words: recipes, medicines, upkeep (pages.py, 0.75.0)
+            for w in extra:
+                v[w] = v.get(w, 0) + 1          # page, pantry and knowledge words (0.75.0, 0.75.2)
             self._vocab, self._vocab_n = v, n
             self._caps = {w: v[w] for w in caps if w in v and w not in STOP and w not in CALENDAR}
             # names that only appear in forgotten notes: a question naming one is about that (forgotten) thing,
@@ -1237,7 +1279,8 @@ class Store:
     def _vocab_add(self, title, body, tags, new_id):
         """Keep the cached word list current as notes arrive, instead of rebuilding it (at 50,000 notes a rebuild
         after every new note cost ~0.6 s on the next question)."""
-        if getattr(self, "_vocab", None) is None or self._vocab_n != new_id - 1:
+        vn = getattr(self, "_vocab_n", None)
+        if getattr(self, "_vocab", None) is None or not isinstance(vn, tuple) or vn[0] != new_id - 1:
             return
         for w in set(words(" ".join([title, body, tags]))):
             self._vocab[w] = self._vocab.get(w, 0) + 1
@@ -1245,7 +1288,7 @@ class Store:
             lw = w.lower().split("'")[0]
             if lw in self._vocab and lw not in STOP and lw not in CALENDAR:
                 self._caps[lw] = self._vocab[lw]
-        self._vocab_n = new_id
+        self._vocab_n = (new_id, vn[1])
 
     def _index_entries(self, r):
         """What one note adds to index(): its ("word", "name") pairs in order, and its group entries."""
@@ -1452,7 +1495,9 @@ class Store:
             return self._fix_typos(query)
         # one question repairs its words four or five times (search, context, checks): the same answer until a note
         # changes, without reading the word list, the index and the search keys again
-        key = (self._gen, self.FIX_SOUNDS, self.STRICT_THING, self.REAL_NAME is not None, self.REAL_PLACE is not None)
+        # pantry words are part of the vocabulary: a new pantry item changes the repairs (the version is the one the
+        # last vocab() saw; recall() refreshes it every question)
+        key = (self._gen, getattr(self, "_vocab_n", None), self.FIX_SOUNDS, self.STRICT_THING, self.REAL_NAME is not None, self.REAL_PLACE is not None)
         memo = self._fix_memo
         if memo is None or memo[0] != key:
             memo = self._fix_memo = (key, {})
@@ -1463,8 +1508,52 @@ class Store:
             memo[1][query] = out
         return memo[1][query]
 
+    def _split_run(self, tok, vocab, real):
+        """"isthegaragedoorclosed" -> "is the garage door closed": words run together by speech-to-text, split into
+        stored or common words, fewest pieces first (0.75.2). None when no clean split."""
+        t = tok.lower()
+        n = len(t)
+        ok = lambda w: (len(w) >= 2 or w in ("a", "i")) and (
+            (w in vocab and len(w) >= 3) or w in STOP or w in CONTRACTIONS or real.get(w, 0) >= (3.0 if len(w) > 5 else 4.0 if len(w) > 3 else 5.5))
+        best = [None] * (n + 1)
+        best[0] = (0, 0.0, [])
+        for i in range(1, n + 1):
+            for j in range(max(0, i - 20), i):
+                w = t[j:i]
+                if best[j] is None or not ok(w):
+                    continue
+                cand = (best[j][0] + 1, best[j][1] - real.get(w, 4.0), best[j][2] + [w])
+                if best[i] is None or cand[:2] < best[i][:2]:
+                    best[i] = cand
+        if best[n] is None or best[n][0] < 2 or best[n][0] > n / 3.5 or \
+                sum(len(w) <= 2 for w in best[n][2]) * 3 > best[n][0]:
+            return None          # "at or vast at in" isn't "atorvastatin" (red-team round 5)
+        return " ".join(best[n][2])
+
     def _fix_typos(self, query):
         vocab = self.vocab()
+        real0 = english_words()
+        # 0.75.2: one long token that is no word at all is words run together ("isthegaragedoorclosed")
+        query = re.sub(r"(?<![#@./:\w])[a-z]{9,40}(?![\w./:@])", lambda m: m.group(0) if m.group(0) in vocab or
+                       real0.get(m.group(0), 0) > 0 else (self._split_run(m.group(0), vocab, real0) or m.group(0)),
+                       query)
+        # speech splits long words ("ibu profen", "fur nace filter"): two neighbours that together are a stored
+        # word, and apart aren't both real words, are joined first (0.75.2)
+        real = english_words()
+
+        parts = re.split(r"(\s+)", query)
+        i = 0
+        while i + 2 < len(parts):
+            a, sp, b = parts[i], parts[i + 1], parts[i + 2]
+            ab = (a + b).lower()
+            isword = lambda x: x.lower() in STOP or x.lower() in TYPO_KEEP or real.get(x.lower(), 0) >= REAL_WORD_ZIPF
+            # only when a part isn't a word: "a typical" isn't "atypical", "the rapist" isn't "therapist"
+            if sp == " " and a.isalpha() and b.isalpha() and len(ab) >= 6 and ab in vocab and \
+                    not (isword(a) and isword(b)):
+                parts[i:i + 3] = [a + b]
+                continue
+            i += 2
+        query = "".join(parts)
         names = names_in(query)      # capitalized words that don't start a sentence
 
         real_words = english_words()
@@ -1477,6 +1566,8 @@ class Store:
             # was "repaired" to "had"), "oven" to "open", "hose" to "home". Names are still repaired ("Cathy" ->
             # "Kathy"): they're the capitalised words, checked against the stored names below. Short non-words are
             # repaired too ("kye" -> "key").
+            if lw in SHORTHAND and w == w.lower() and lw not in vocab:
+                return SHORTHAND[lw]      # texting and speech shortcuts: "hav", "enuf", "tmrw" (0.75.2)
             if lw in STOP or lw in TYPO_KEEP or len(lw) < 3 or lw in vocab or not lw.isalpha() or \
                     lw in getattr(self, "_gone", ()):
                 return w
@@ -1492,6 +1583,11 @@ class Store:
                         for c in caps if abs(len(c) - len(lw)) <= 1)):
                     return w
                 is_name = True
+            if lw in CONTRACTIONS:
+                return w        # "whens", "whats": an apostrophe dropped, not a typo
+            if not is_name and any(len(v) >= 4 and (v.startswith(lw) or (lw.startswith(v) and lw[len(v):] in
+                                                                            SUFFIXES)) for v in vocab):
+                return w        # the start or an ending of a stored word: checked before sound-alike names
             if not is_name and zipf < NAME_ZIPF and self.FIX_SOUNDS and lw.rstrip("s") not in vocab:
                 # "where is cathys bike" by speech: a word that isn't English but sounds like a stored name is it
                 keys = sound_key(lw[:-1] if lw.endswith("s") and len(lw) > 4 else lw)
@@ -1509,6 +1605,11 @@ class Store:
             if is_name and not self._caps:
                 return w        # no names stored: a name isn't "repaired" into a word ("Omar" -> "simmer")
             pool = self._caps if is_name else vocab   # a name is repaired to a stored name
+            if not is_name and len(lw) <= 5 and zipf == 0 and not any(
+                    set(sound_key(lw) or ()) & set(sound_key(c) or ()) for c in (getattr(self, "_caps", {}) or {})):
+                # a short non-word ("hav", "wat") can be a typo of a very common word the notes never use (0.75.2)
+                pool = dict(pool)
+                pool.update({c: 1 for c in COMMON_WORDS if abs(len(c) - len(lw)) <= 1 and c[0] == lw[0]})
 
             def by_sound():
                 keys = sound_key(lw)
@@ -1891,10 +1992,19 @@ class Store:
                 # a guess never replaces, and is never replaced by, what was stated: it stands aside, marked
                 self._guess.add(r["id"])
                 continue
+            subj = _subject(r["title"])
             if ref is None:
                 ref, ref_speaker, ref_thing = m, speaker(r["title"] + " " + r["body"]) or _said_by(r), thing
+                ref_subj = subj
                 group.append(row)
                 continue
+            own = subj if subj[0] == "owner" else ref_subj if ref_subj[0] == "owner" else None
+            other = (r["title"] + " " + r["body"]) if own is ref_subj else (group[0][2]["title"] + " " +
+                                                                           group[0][2]["body"])
+            if subj != ref_subj and (subj[0] == "state" or ref_subj[0] == "state" or
+                                     (subj[0] == "owner" and ref_subj[0] == "owner") or
+                                     (own and own[1] not in other.lower())):
+                continue     # "Garage door: closed" isn't a version of "Kathy's bike" (0.75.2)
             if (thing and ref_thing and thing == ref_thing) or \
                     len(m & ref) / max(len(m), len(ref)) >= self.CLUSTER_OVERLAP:
                 sp = speaker(r["title"] + " " + r["body"]) or _said_by(r)

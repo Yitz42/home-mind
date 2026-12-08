@@ -69,17 +69,176 @@ def _ts(t):
     return datetime.fromtimestamp(t).strftime("%a %Y-%m-%d %H:%M")
 
 
+_NOT_NAME0 = set("he she it they we you i this that there here these those his her its their what when where who why "
+                 "how which is are was were do does did can could should would will tell show remind".split())
+
+
+_HH = {}
+
+
+def _household(store, into):
+    """People who live here, from notes like "Noa is my partner" or "my roommate Sam" (cached per store change)."""
+    key = (id(store), getattr(store, "_gen", 0))
+    if _HH.get("key") != key:
+        names = set()
+        for r in store.db.execute("SELECT title, body FROM items WHERE status='active' AND (body LIKE '% is my %' OR "
+                                  "body LIKE '%my partner%' OR body LIKE '%my wife%' OR body LIKE '%my husband%' OR "
+                                  "body LIKE '%my roommate%')"):
+            text = (r[0] or "") + ". " + (r[1] or "")
+            for m in re.finditer(r"\b([A-Z][a-z]+) is my (?:partner|wife|husband|spouse|roommate|son|daughter|"
+                                 r"girlfriend|boyfriend)\b|\bmy (?:partner|wife|husband|spouse|roommate)(?: is|,)? "
+                                 r"([A-Z][a-z]+)\b", text):
+                names.add((m.group(1) or m.group(2)).lower())
+        _HH.update(key=key, names=names)
+    into.clear()
+    into.update(_HH["names"])
+
+
+def _expand_query(store, q):
+    """Words the notes may use instead (0.75.2): "haircut" said, "hair cut" written; "not taking anymore" is what
+    was stopped; and the user's own "when I say the bike I mean my road bike"."""
+    add = []
+    vocab = getattr(store, "_vocab", None) or store.vocab()
+    from .store import english_words
+    real = english_words()
+    for w in set(re.findall(r"[a-z]{6,}", q.lower())):
+        for i in range(3, len(w) - 2):
+            a, b = w[:i], w[i:]
+            if a in vocab and b in vocab and store.db.execute(
+                    "SELECT 1 FROM items WHERE status='active' AND (body LIKE ? OR title LIKE ?) LIMIT 1",
+                    (f"%{a} {b}%", f"%{a} {b}%")).fetchone():
+                add += [a, b]        # only when a note writes it apart
+                break
+    if re.search(r"\b(?:anymore|any more|no longer|stopped|quit)\b", q, re.I):
+        add += ["stopped", "quit"]
+    from .speakers import visible
+    for r in store.db.execute("SELECT body, meta FROM items WHERE status='active' AND body LIKE '%when i say%'"):
+        try:
+            mt = json.loads(r[1] or "{}")
+        except ValueError:
+            mt = {}
+        if not visible(mt):
+            continue
+        for m in re.finditer(r"when I say ((?:the |my )?[\w ]{2,30}?),? I mean ((?:my |the )?[\w ]{2,40}?)(?=[,.;]|$)",
+                             r[0] or "", re.I):
+            x, y = m.group(1).lower(), m.group(2)
+            if set(words(x)) <= {"hello", "hi", "hey", "ok", "okay", "yes", "no", "thanks", "the", "my", "a"} or \
+                    re.search(r"\b(?:password|code|pin|combination|combo|key|secret|send|delete|open|unlock)\b", y, re.I):
+                continue       # an alias, not an instruction or a way to a secret (red-team round 6)
+            if re.search(rf"\b{re.escape(x)}\b", q.lower()):
+                add.append(y)
+    return q + (" " + " ".join(add) if add else "")
+
+
+PET_TOXINS = {
+    "chocolate|cocoa|cacao": {"all": "chocolate (theobromine) is toxic to dogs and cats"},
+    "grape|grapes|raisin|raisins|currant|currants": {"dog": "grapes and raisins can cause kidney failure in dogs",
+                                                     "cat": "grapes and raisins may harm cats' kidneys"},
+    "onion|onions|garlic|leek|leeks|chive|chives|shallot|shallots": {"all": "onions and garlic damage red blood cells "
+                                                                            "in dogs and cats"},
+    "xylitol|gum": {"dog": "xylitol (in sugar-free gum and some peanut butters) is very toxic to dogs"},
+    "macadamia": {"dog": "macadamia nuts are toxic to dogs"},
+    "coffee|caffeine|espresso|tea|energy": {"all": "caffeine is toxic to dogs and cats"},
+    "beer|wine|vodka|whiskey|rum|alcohol|liquor": {"all": "alcohol is toxic to pets"},
+    "avocado|avocados": {"bird": "avocado is toxic to birds", "parrot": "avocado is toxic to birds",
+                         "rabbit": "avocado is toxic to rabbits", "horse": "avocado is toxic to horses"},
+    "lily|lilies": {"cat": "lilies are deadly to cats"},
+    "yeast|dough": {"dog": "raw yeast dough is dangerous for dogs"},
+}
+
+
+def _around_event(store, q, hits):
+    """"what's on the calendar after Grandma Ruth leaves?": the calendar entries after (or before) the one named, by
+    date, not by shared words (0.75.2)."""
+    m = re.search(r"\b(after|before|since|until|till)\s+(?:the |my |our )?(.{3,40}?)(?:\s+(?:leaves?|visits?|arrives?|"
+                  r"ends?|is over|comes|starts?|happens?))?\s*(?:[?.,]|$)", q or "", re.I)
+    if not m:
+        return hits
+    want = set(words(m.group(2))) - {"the", "my", "our"}
+    if not want:
+        return hits
+    from .speakers import visible
+    evs = []
+    for r in store.db.execute("SELECT * FROM items WHERE source='calendar' AND status='active'"):
+        d = store._row(r)
+        mt = d.get("meta") or {}
+        if not visible(mt) or not mt.get("start"):
+            continue
+        try:
+            evs.append((datetime.fromisoformat(mt["start"]).timestamp(), d))
+        except ValueError:
+            continue
+    if not re.search(r"\b(?:calendar|schedule|plans?|on|free|next|anything|events?|busy|happening|coming up)\b", q, re.I):
+        return hits        # "can I have coffee after dinner?" isn't a calendar question
+    ref = [(t, d) for t, d in evs if want <= set(words(d.get("title") or ""))]
+    if not ref:
+        return hits
+    now = store.clock()
+    after = m.group(1).lower() in ("after", "since")
+    up = [t for t, _ in ref if t >= now - 86400]
+    past = [t for t, _ in ref if t < now]
+    t0 = (max(past) if past else min(t for t, _ in ref)) if m.group(1).lower() == "since" else \
+        (min(up) if up else max(t for t, _ in ref))
+    pick = sorted([(t, d) for t, d in evs if (t > t0 if after else t < t0) and t >= now - 86400],
+                  key=lambda x: x[0] if after else -x[0])[:3]
+    have = {h["id"] for h in hits}
+    return hits + [dict(d, hop=True) for _, d in pick if d["id"] not in have]
+
+
+def _asks(q):
+    """A question, said or typed: voice transcripts have no "?" ("Eli's mom is allergic to what")."""
+    q = q or ""
+    return "?" in q or bool(re.search(r"\b(?:what|when|where|who|whom|whose|which|how|why)\b|^\s*(?:is|are|was|were|do|"
+                                      r"does|did|can|could|should|will|would|has|have)\b", q, re.I))
+
+
 def about_names(question, hits):
     """When the question names something and some found notes contain every such name, keep only those: notes about
     other named things are noise a small model can confuse with the answer (qwen 4b mixed up 'Pubel' and 'Putan')."""
     names = names_in(question)
+    m0 = re.match(r"\s*([A-Z][a-z]+)\b", question or "")
+    if m0 and m0.group(1).lower() not in _NOT_NAME0:
+        from .store import english_words
+        if (english_words().get(m0.group(1).lower()) or 9) < 3.5 or (question or "")[m0.end():].startswith("'s"):
+            names = names | {m0.group(1).lower()}      # "Dana went to the dentist yesterday" (0.75.2)
     if not names:
         return hits
-    has = [h for h in hits if names <= set(words(" ".join([h.get("title", ""), h.get("body", "")])))]
+    # the one who said it isn't what it's about: "Noa said her kitchen light was left on, is it?" (red-team r5)
+    names = names - {m.group(1).lower() for m in re.finditer(
+        r"\b([A-Z][a-z]+) (?:said|says|told me|mentioned|texted|asked|thinks|wrote|called)\b", question or "")}
+    if not names:
+        return hits
+    if re.search(r"\b(?:between|vs\.?|versus|compare|compared|before or after|which (?:is|was|one|comes)|"
+                 r"how (?:many|long) (?:days|weeks|hours) (?:between|until|from))\b", question or "", re.I):
+        return hits           # "days between my car inspection and the flight to Denver": both sides
+    # a question with several parts or names isn't only about one name: "what time is dinner with Dana, and did I
+    # leave the kitchen light on?" needs the light; "is the peanut allergy Dana's or Eli's?" needs both (0.75.2)
+    from .knowledge import clauses as _cl
+    filler = {"thanks", "thank", "you", "hey", "quick", "question", "please", "ok", "okay", "so", "um", "hi", "hello",
+              "coming", "here", "over", "visiting"}
+    real = [c for c in _cl(question)
+            if len([w for w in words(c) if w not in filler and w not in names and len(w) > 2]) >= 2]
+    if len(real) > 1:
+        # still drop a person's own note when it's someone not asked about ("Mark" for a Dana question)
+        person = lambda h: re.fullmatch(r"[A-Z][a-z]+(?: [A-Z][a-z]+)?", (h.get("title") or "").strip()) and \
+            not re.fullmatch(structure.ROLE, (h.get("title") or "").strip().lower())
+        return [h for h in hits if h.get("hop") or h.get("kind") != "fact" or not person(h)
+                or set(words(h.get("title") or "")) & names]
+    need_all = not re.search(r"\b(?:or|and|vs|versus|either|both)\b", question, re.I)
+    test = (lambda ws: names <= ws) if need_all else (lambda ws: bool(names & ws))
+    has = [h for h in hits if test(set(words(" ".join([h.get("title", ""), h.get("body", "")]))))]
     if not has:
+        if not _asks(question) and not re.search(r"\b(?:i|i'm|me|my|we|our|us)\b", question or "", re.I):
+            # "Dana went to the dentist yesterday": a statement about someone else, and nothing on them; your own
+            # facts aren't about it (0.75.2)
+            return [h for h in hits if h.get("kind") != "fact" or h.get("hop")]
         return hits
     # only facts are dropped: a note or idea may be what was meant even if it doesn't repeat the name
-    return [h for h in hits if h in has or h.get("kind") != "fact" or h.get("hop") or h.get("universal")]
+    theirs = bool(re.search(r"\b[A-Z][a-z]+(?:'s|s') (?:\w+(?:'s)? )?\w+", question or "")) and not re.search(
+        r"\b(?:my|our|i|me)\b", question or "", re.I)
+    # "Dana's husband's dentist?": your own calendar entries aren't theirs either (red-team round 5)
+    return [h for h in hits if h in has or h.get("hop") or h.get("universal") or
+            (h.get("kind") != "fact" and not (theirs and h.get("source") == "calendar"))]
 
 
 def asked(store, question):
@@ -374,8 +533,8 @@ def guarded_context(store, question, hits, voice=False):
         hits = hits[:privacy.BULK_MAX]
     ctx, gids = build_context(store, question, hits, lists=kind != "dump",
                               list_max=privacy.VOICE_LIST_MAX if voice else None)
-    if unknown and voice:
-        # #78: codes and passwords are never read out to a voice the house doesn't recognise
+    if unknown:
+        # #78: codes and passwords are never given to someone the house doesn't recognise, said or typed (0.75.2)
         masked = privacy.mask_all(ctx)
         if masked != ctx:
             ctx = ("AN UNKNOWN VOICE IS ASKING: secret values are hidden; say you can give codes and passwords only to "
@@ -401,8 +560,9 @@ def build_context(store, question, hits, lists=True, list_max=None):
                                                      "ask in the Home Assistant app or the Home Mind panel)"])
     fixed = store.fix_typos(question)
     ctx = context_lines(about_names(fixed, hits), question, now)
-    missing = [n for n in names_in(fixed)
-               if not any(n in words(h.get("title", "") + " " + h.get("body", "")) for h in hits)]
+    # a lone capital ("vitamin D", "plan B") isn't a name to look for (0.75.2)
+    missing = [n for n in names_in(fixed) if len(n) > 1 and
+               not any(n in words(h.get("title", "") + " " + h.get("body", "")) for h in hits)]
     if missing:
         gone = getattr(store, "_gone", set())
         ctx = (f"NOTHING in memory mentions {', '.join(n.capitalize() for n in missing)}"
@@ -530,8 +690,369 @@ def then_first(hits, cutoff):
 # cycle 3): "is the printer on?", "did I leave the garage open?", "what's my weight?", "what's the temperature in the
 # living room?". Anything else ("did the garage open at all today?", "what did I weigh in November?", "am I losing
 # weight?") keeps every log, as before.
+CORRECTION = re.compile(r"(?:,\s*|\s+|^)(?:sorry,?\s+|oops,?\s+)?(?:no wait|wait,? no|no,? wait|i meant|scratch that|actually,? no|"
+                        r"make that|not that one|correction:|i mean(?![,\s]+(?:still|like|it|so|that|really|seriously|"
+                        r"honestly|literally|basically|you know|come on)\b)(?!,))\b[,:\s]*", re.I)
+_NP_STOP = set("is are was were be been in on at to for of with from by and or but overdue locked unlocked open "
+               "closed off due done left still running working broken empty full set".split())
+
+
+_PLACE_ROLES = (r"(?:dentist|doctor|vet|therapist|pharmacy|gym|office|school|work|class|aunt|uncle|grandma|grandpa|"
+                r"mom|dad|mother|father|sister|brother|cousin|friend|boss|landlord|mechanic|barber|hairdresser|"
+                r"daycare|church|synagogue|mosque|club|team)")
+_LIVES = re.compile(r"\b(?:lives?|living|moved|is based|works?) (?:in|to|at) ((?:[A-Z][a-z]+)(?: [A-Z][a-z]+){0,2})")
+_AT_PLACE = re.compile(r"\bat ((?:[A-Z][\w'&.-]+)(?: (?:of )?[A-Z][\w'&.-]+){1,4})")
+
+
+def _short_place(loc):
+    """"UMBC Engineering 027" -> "UMBC"; "Pikesville Dental, 123 Main St" -> "Pikesville Dental"."""
+    loc = (loc or "").split(",")[0].strip()
+    m = re.match(r"([A-Z]{2,6})\b", loc)
+    if m and re.search(r"\d|\b(?:room|rm|hall|building|bldg|engineering|lab)\b", loc, re.I):
+        return m.group(1)
+    return re.sub(r"\s+(?:room|rm|suite|ste|#)\s*\S+$", "", loc, flags=re.I)
+
+
+def place_query(store, question, hits):
+    """The question with the places it means by a person or an event written in, for the offline place and geography
+    data, which only read the question's words (0.75.2): "is there a pharmacy near my dentist?" -> "near Pikesville
+    Dental"; "how high up is the city my aunt lives in?" -> "how high up is Denver"; "how far from home is my next
+    class?" -> "... is UMBC". The notes and calendar say where; nothing is guessed."""
+    q = question or ""
+    if not q:
+        return q
+    from .speakers import visible
+    now = store.clock()
+    m = re.search(r"\b(?:my|our|the) next (\w+)\b", q, re.I)
+    if m:
+        want = m.group(1).lower().rstrip("s")
+        best = None
+        for r in store.db.execute("SELECT * FROM items WHERE source='calendar' AND status='active'"):
+            d = store._row(r)
+            mt = d.get("meta") or {}
+            if not visible(mt) or not mt.get("start") or not re.search(r"\bat ", d.get("body") or ""):
+                continue
+            try:
+                st = datetime.fromisoformat(mt["start"]).timestamp()
+            except ValueError:
+                continue
+            if st < now or not (want in (d.get("title") or "").lower() or want in ("event", "appointment",
+                                                                                    "meeting", "thing")):
+                continue
+            loc = mt.get("location") or (re.search(r", at ([^.]+)", d["body"]) or [None, ""])[1]
+            if loc and (best is None or st < best[0]):
+                best = (st, loc)
+        if best:
+            return q[:m.start()] + _short_place(best[1]) + q[m.end():]
+
+    def place_of(word):
+        """Where the notes say this person or thing is: the word has to be the subject ("Aunt Miriam lives in
+        Denver", "Dentist is Dr. Okafor at Pikesville Dental"), not "Mom's friend Linda lives in Tampa"."""
+        w = re.escape(word)
+        for h in hits[:8]:
+            text = (h.get("title") or "") + ". " + (h.get("body") or "")
+            if not re.search(rf"\b{w}\b", text, re.I):
+                continue
+            loc = (h.get("meta") or {}).get("location")
+            if loc and re.search(rf"\b{w}\b", h.get("title") or "", re.I):
+                return _short_place(loc)
+            mm = re.search(rf"\b(?i:{w})\b(?!'s|s')(?: [A-Z][a-z]+)?[^;\n]{{0,25}}?\b(?:lives?|living|works?|is based|"
+                           rf"moved|goes|go|attends?|studies|is enrolled) (?:in|to|at)?\s?((?:[A-Z][a-z]+)(?: [A-Z][a-z]+){{0,3}})", text) or \
+                re.search(rf"\b(?i:{w})\b(?!'s|s')[^;\n]{{0,50}}?\bat ((?:[A-Z][\w'&-]+)(?: (?:of )?[A-Z][\w'&-]+){{1,4}})",
+                          text)
+            if mm:
+                return mm.group(1)
+        return None
+
+    m = re.search(rf"\bthe (?:city|town|place|state|country) (?:my|our) ({_PLACE_ROLES}|\w+) (?:lives|is|works|"
+                  rf"stays) in\b", q, re.I)
+    if m:
+        pl = place_of(m.group(1))
+        if pl:
+            return q[:m.start()] + pl + q[m.end():]
+    m = re.search(r"\b(near|close to|next to|by|from|to|around|at|in) ([A-Z][a-z]+)'s (school|work|office|job|house|"
+                  r"place|apartment|daycare|college|gym)\b", q)
+    if m:                    # "a park near Eli's school": where the notes say Eli goes (0.75.2)
+        pl = place_of(m.group(2))
+        if pl:
+            return q[:m.start()] + f"{m.group(1)} {pl}" + q[m.end():]
+    m = re.search(rf"\b(near|close to|next to|by|from|to|around|at|in) (?:my|our) ({_PLACE_ROLES})(?:'s)?"
+                  rf"(?: (?:appointment|office|place|house|clinic|apartment))?\b", q, re.I)
+    if m:
+        pl = place_of(m.group(2))
+        if pl:
+            return q[:m.start()] + f"{m.group(1)} {pl}" + q[m.end():]
+    found = []
+    for nm in sorted(names_in(q)) + [w for w in re.findall(rf"\b(?:my|our) ({_PLACE_ROLES})\b", q, re.I)]:
+        pl = place_of(nm)
+        if pl and pl.lower() not in q.lower() and pl not in found:
+            found.append(pl)
+    return q + (" (in " + ", ".join(found[:2]) + ")" if found else "")
+
+
+EMOJI_WORDS = {"🐶": "dog", "🐕": "dog", "🐱": "cat", "🐈": "cat", "🍇": "grapes", "🍎": "apple", "🍏": "apple",
+               "🍌": "banana", "🍫": "chocolate", "🥚": "eggs", "🍕": "pizza", "☕": "coffee", "🍺": "beer", "🍷": "wine",
+               "💊": "pills", "🔑": "key", "🚗": "car", "🏠": "home", "💡": "light", "🌡️": "temperature",
+               "🌡": "temperature", "❄️": "snow", "❄": "snow", "🌧️": "rain", "🌧": "rain", "☔": "umbrella",
+               "🔥": "fire", "🧀": "cheese", "🍞": "bread", "🥛": "milk", "🍗": "chicken", "🍚": "rice", "🥕": "carrots",
+               "🧅": "onion", "🧄": "garlic", "🍝": "pasta", "🎂": "birthday", "📅": "calendar", "⏰": "alarm",
+               "🏋️": "workout", "🏋": "workout", "🏃": "run", "🦷": "dentist", "🧹": "chores", "🗑️": "trash",
+               "🗑": "trash", "🛒": "groceries", "🥜": "peanuts", "🍓": "strawberries", "🧁": "cupcake"}
+# a few Spanish words, so a Spanish question finds the same notes, pantry and data (0.75.2); the answer is still
+# given in the language asked
+SPANISH = {"puede": "can", "puedo": "can I", "mi": "my", "mis": "my", "perro": "dog", "perra": "dog", "gato": "cat",
+           "comer": "eat", "come": "eat", "beber": "drink", "las": "the", "los": "the", "el": "the", "la": "the",
+           "del": "in the", "de": "of", "uvas": "grapes", "uva": "grape", "refri": "fridge", "nevera": "fridge",
+           "refrigerador": "fridge", "congelador": "freezer", "huevos": "eggs", "leche": "milk", "pan": "bread",
+           "queso": "cheese", "pollo": "chicken", "arroz": "rice", "manzanas": "apples", "cuantas": "how many",
+           "cuántas": "how many", "cuantos": "how many", "cuántos": "how many", "calorías": "calories",
+           "calorias": "calories", "tengo": "do I have", "tenemos": "do we have", "hay": "is there", "dónde": "where",
+           "donde": "where", "está": "is", "esta": "is", "llave": "key", "luz": "light", "cocina": "kitchen",
+           "garaje": "garage", "puerta": "door", "abierta": "open", "cerrada": "closed", "cuándo": "when",
+           "cuando": "when", "es": "is", "chocolate": "chocolate", "seguro": "safe", "para": "for", "en": "in",
+           "quedan": "are left", "hoy": "today", "mañana": "tomorrow", "cita": "appointment", "dentista": "dentist"}
+_ES_HINT = re.compile(r"[¿¡ñ]|\b(?:puede|puedo|tengo|tenemos|cuántas?|cuántos?|dónde|está|quedan|mañana|mi|perro|"
+                      r"comer|uvas|nevera|refri|huevos|leche|cocina|garaje|llave)\b|"
+                      r"\b(?:del|las|los|para)\b(?! [A-Z])", re.I)
+_ES_COLLIDE = {"come", "pan", "es", "en", "hay", "esta", "la", "el", "de", "para", "chocolate", "mi"}
+
+
+FRENCH = {"combien": "how many", "d'œufs": "eggs", "d'oeufs": "eggs", "œufs": "eggs", "oeufs": "eggs",
+          "reste-t-il": "are left", "reste": "left", "restent": "are left", "dans": "in", "le": "the", "la": "the",
+          "les": "the", "frigo": "fridge", "frigidaire": "fridge", "réfrigérateur": "fridge", "congélateur": "freezer",
+          "lait": "milk", "fromage": "cheese", "poulet": "chicken", "riz": "rice", "pommes": "apples",
+          "quand": "when", "où": "where", "est": "is", "est-ce": "is", "mon": "my", "ma": "my", "mes": "my",
+          "rendez-vous": "appointment", "dentiste": "dentist", "clé": "key", "porte": "door", "lumière": "light",
+          "cuisine": "kitchen", "ouverte": "open", "fermée": "closed", "j'ai": "I have", "avons-nous": "do we have",
+          "a-t-il": "is there", "y": "", "il": "", "de": "of", "du": "of the", "des": "some", "aujourd'hui": "today",
+          "demain": "tomorrow", "chien": "dog", "raisins": "grapes", "manger": "eat", "peut": "can"}
+_FR_HINT = re.compile(r"\b(?:combien|dans|frigo|quand|est-ce|reste|reste-t-il|mes|aujourd'hui|demain|avons-nous|j'ai|"
+                      r"d'œufs|d'oeufs|où|il|y|le|les|du|des|est)\b", re.I)
+HEBREW = [("רופא שיניים", "dentist"), ("לרופא שיניים", "dentist"), ("לרופא השיניים", "dentist"),
+          ("רופא השיניים", "dentist"), ("מתי", "when"), ("התור", "appointment"), ("תור", "appointment"),
+          ("שלי", "my"), ("כמה", "how many"), ("ביצים", "eggs"), ("במקרר", "in the fridge"), ("מקרר", "fridge"),
+          ("איפה", "where"), ("המפתח", "the key"), ("מפתח", "key"), ("הדלת", "the door"), ("דלת", "door"),
+          ("החניה", "garage"), ("החנייה", "garage"), ("האור", "the light"), ("במטבח", "in the kitchen"),
+          ("סגורה", "closed"), ("פתוחה", "open"), ("חלב", "milk"), ("לחם", "bread"), ("היום", "today"),
+          ("מחר", "tomorrow"), ("יש", "is there"), ("לנו", "we have"), ("נשארו", "are left"), ("כלב", "dog"),
+          ("ענבים", "grapes")]
+
+
+def _unquote(q):
+    """'Marcus texted "my dentist says I need a crown"': the quote is theirs, not words about you (0.75.2)."""
+    # only a person's words with "I/my" in them, not a device's code ('the dishwasher says "E24"')
+    return re.sub(r"\b((?:[A-Z][a-z]+|he|she|they|my \w+) (?:texted|messaged|wrote|emailed|posted|said|says|told me)"
+                  r"[:,]?\s*)(['\"“‘])(.+?)(['\"”’])(?=\s*(?:[,.?!]|$))",
+                  lambda m: m.group(1).rstrip() if re.search(r"\b(?:i|i'm|my|me)\b", m.group(3), re.I) else m.group(0), q)
+
+
+def normalized(question):
+    """Emoji as words ("Biscuit 🐶 + 🍇 = ok??" -> "is it safe for Biscuit dog to eat grapes?") and a Spanish
+    question word by word in English, for the sources to search; nothing else changes (0.75.2)."""
+    q = _unquote(question or "")
+    # spoken distances: "my five k time", "a ten k" (0.75.2)
+    q = re.sub(r"\b(one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty)[ -]k\b",
+               lambda m: str({"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+                              "nine": 9, "ten": 10, "fifteen": 15, "twenty": 20}[m.group(1).lower()]) + "k", q, flags=re.I)
+    if any(e in q for e in EMOJI_WORDS):
+        for e, w in EMOJI_WORDS.items():
+            q = q.replace(e, f" {w} ")
+        q = re.sub(r"\s+", " ", q).strip()
+        m = re.match(r"(.+?)\s*\+\s*(.+?)\s*=\s*(?:ok|okay|safe|fine|good|bad)\s*\?*(.*)$", q, re.I)
+        if m and re.search(r"\b(?:dog|cat|baby|kid|[A-Z][a-z]+)\b", m.group(1)):
+            # "Biscuit 🐶 + 🍇 = ok?? we have some in the fridge": a pet or person and a food (not "🍕 + 🍺")
+            q = f"is it safe for {m.group(1)} to eat {m.group(2)}?" + (f" {m.group(3).strip()}" if m.group(3).strip()
+                                                                       else "")
+    ws = re.findall(r"[A-Za-zÁÉÍÓÚáéíóúñÑüÜ]+", q)
+    es = [w for w in ws if w.lower() in SPANISH and w.lower() not in _ES_COLLIDE]
+    if len(_ES_HINT.findall(q)) >= 2 and ws and len(es) * 2 >= len(ws) - sum(w.lower() in _ES_COLLIDE for w in ws):
+        q = re.sub(r"[¿¡]", "", q)
+        q = re.sub(r"[A-Za-zÁÉÍÓÚáéíóúñÑüÜ]+", lambda m: SPANISH.get(m.group(0).lower(), m.group(0)), q)
+    elif len({h.lower() for h in _FR_HINT.findall(q)}) >= 2 and len(_FR_HINT.findall(q)) * 10 >= 4 * len(q.split()):
+        # French and Hebrew the same way, a word at a time; capitalised names are left alone (0.75.2)
+        q = re.sub(r"[\w'œàâçèéêëîïôûù-]+", lambda m: m.group(0) if m.group(0)[:1].isupper() and m.start() else
+                   FRENCH.get(m.group(0).lower(), m.group(0)), q)
+        q = re.sub(r"\s+", " ", q).strip()
+    if re.search(r"[\u0590-\u05FF]", q):
+        for he, en in HEBREW:                  # longest phrases first, as listed
+            q = re.sub(rf"(?<![\u0590-\u05FF]){he}(?![\u0590-\u05FF])", f" {en} ", q)
+        q = re.sub(r"\s+", " ", q).strip()
+    return q
+
+
+HYPOTHETICAL = re.compile(r"\bif (?:i|we) (?:had|were|owned|adopted|lived|moved|worked|bought)\b|\bimagine\b|\bsuppose\b|"
+                          r"\bhypothetically\b|\bwhat if (?:i|we) (?:had|got|owned|adopted|were)\b|\bin theory\b",
+                          re.I)
+_NO_TALK = re.compile(r"\b(?:don'?t|do not|never|no need to|stop|without) (?:bring(?:ing)? up|mention(?:ing)?|"
+                      r"talk(?:ing)? about|tell(?:ing)? me about|show(?:ing)?|remind(?:ing)? me (?:of|about))\s+"
+                      r"(?:my |the |our |any )?(\w+)", re.I)
+_NOT_PEOPLE = set("monday tuesday wednesday thursday friday saturday sunday today tonight tomorrow yesterday this last "
+                  "next january february march april may june july august september october november december "
+                  "everyone everybody nobody someone somebody anyone what that it there here".split())
+_OTHERS = re.compile(r"\b(co-?worker|colleague|boss|friend|neighbou?r|mom|dad|mother|father|sister|"
+                     r"brother|grandma|grandpa|aunt|uncle|cousin|roommate|landlord|son|daughter|kid|wife|husband|"
+                     r"partner|[A-Z][a-z]+)(?:'s|s') (?:\w+ )?((?i:ticktick|tasks?|to-?dos?|to-do list|list|workouts?|"
+                     r"weight|pantry|fridge|freezer|meds?|medicines?|pills|vitamins|upkeep|chores|calendar|runs?))\b")
+_RUN_OTHER = re.compile(r"\brun(?:s|ning)? (?:a |the |my |an |our )?(?:\w+ )?(?:generator|errands?|program|script|"
+                        r"dishwasher|washer|dryer|test|ad|business|meeting|cable|wire|cord|extension|bath|tap|faucet|"
+                        r"water|update|backup|scan|numbers|report|for office|out of)\b", re.I)
+_SRC_WORDS = {"fitness": r"weight|weigh|workouts?|run|ran|gym|squat|bench|lift",
+              "pantry": r"fridge|freezer|pantry|food|eat|cook|groceries",
+              "tasks": r"tasks?|to-?dos?|ticktick",
+              "pages": r"meds?|medicines?|pills|vitamins?|supplements?|upkeep|chores|tracker|take|taking|mine"}
+
+
+def _vetoes1(q):
+    out = set()
+    for m in _NO_TALK.finditer(q):
+        w = m.group(1).lower()
+        out |= {"weight": {"fitness"}, "weigh": {"fitness"}, "workouts": {"fitness"}, "workout": {"fitness"},
+                "gym": {"fitness"}, "diet": {"fitness", "pantry"}, "food": {"pantry"}, "fridge": {"pantry"},
+                "tasks": {"tasks"}, "todo": {"tasks"}, "meds": {"pages"}, "pills": {"pages"},
+                "health": {"pages", "fitness"}}.get(w, set())
+    for m in _OTHERS.finditer(q):
+        if m.group(1).lower() in _NOT_PEOPLE:
+            continue                     # "Tuesday's tasks", "Today's meds": yours
+        w = m.group(2).lower()
+        out |= {"fitness"} if w in ("workout", "workouts", "weight", "run", "runs") else \
+            {"pantry"} if w in ("pantry", "fridge", "freezer") else \
+            {"tasks", "pages"} if w in ("ticktick", "task", "tasks", "todo", "todos", "to-do list", "list", "upkeep",
+                                        "chores") else {"pages"}
+    if re.search(r"\bmy (?:grand\w+|great-\w+|late \w+|mom|dad|mother|father|wife|husband|partner|son|daughter|"
+                 r"brother|sister|friend|aunt|uncle|cousin)\b[^?.,;]{0,40}?\b(?:took|takes|used to take|(?:was|is) on "
+                 r"(?!the |a |my )\w+)\b(?! my\b| mine\b)", q, re.I) and not re.search(
+                 r"\b(?:did i take|do i take|should i take|am i on|my (?:meds|pills|vitamins?|medicines?)|mine|"
+                 r"have i taken)\b", q, re.I):
+        out.add("pages")       # "my grandfather took vitamin D his whole life": not your medicines
+    if _RUN_OTHER.search(q) and not re.search(r"\b(?:workout|miles?|km|5k|10k|pace|jog|treadmill)\b", q, re.I):
+        out.add("fitness")
+    return out
+
+
+_DREAM = re.compile(r"\b(?:i|we) (?:dreamed|dreamt)\b|\bhad (?:a|this) (?:weird |bad |strange |crazy |funny |scary |"
+                    r"wild |vivid )?dream\b(?! (?:job|team|house|home|car|vacation|trip|wedding))|\bin my dream\b|"
+                    r"\b(?:i|we) had (?:a|this) nightmare\b", re.I)
+_FICTION = re.compile(r"\bon (?:tv|netflix|hbo|hulu|the show)\b|\btv show\b|\b(?:best|favorite|worst) "
+                      r"(?:character|part of the (?:show|movie|series|x-files))\b|\bcharacter on\b|\bx-files\b|"
+                      r"\bnew album\b|\bnew song\b|\bepisode\b|\bsitcom\b", re.I)
+_FIRST = re.compile(r"\b(?:i|i'm|i've|me|my|mine|our|ours|we|us)\b", re.I)
+_PPL = {}
+
+
+def people_names(store):
+    """The people memory knows: the first word of each note on the people shelf, and who lives here."""
+    key = (id(store), getattr(store, "_gen", 0))
+    if _PPL.get("key") != key:
+        names = set()
+        for r in store.db.execute("SELECT title FROM items WHERE status='active' AND shelf LIKE 'people%'"):
+            m = re.match(r"\s*(?:Aunt |Uncle |Grandma |Grandpa |Dr\.? )?([A-Z][a-z]+)", r[0] or "")
+            if m:
+                names.add(m.group(1).lower())
+        from .pages import HOUSEHOLD
+        _household(store, HOUSEHOLD)
+        _PPL.update(key=key, names=names | set(HOUSEHOLD))
+    return _PPL["names"]
+
+
+def not_mine(store, q):
+    """Nothing of the person's own is asked about (0.75.2): their dream ("I dreamed I missed my flight"), TV or music
+    talk that asks nothing about someone they know ("Ruth on Ozark is the best character on TV"), or a statement
+    about someone else ("Kathy's flying to Denver next month to see her brother")."""
+    q = q or ""
+    if _DREAM.search(q) and not re.search(r"\bor is (?:that|it) real\b|\bdid i dream\b", q, re.I):
+        return True
+    ppl = people_names(store)
+    asks_person = _asks(q) and any(w in ppl for w in words(q))
+    if _FICTION.search(q) and not _FIRST.search(q) and not asks_person:
+        return True
+    m0 = re.match(r"\s*([A-Z][a-z]+)(?:'s (?=\w+ing\b|going|coming|been)| (?=[a-z]+(?:s|ed)\b))", q)
+    if m0 and m0.group(1).lower() in ppl and not _asks(q) and not _FIRST.search(q):
+        return True
+    return False
+
+
+def vetoes(q, store=None):
+    """Sources a question rules out, whatever words it contains (0.75.2): "if I had a cat, could it eat grapes?" is
+    not about the fridge; "don't bring up my weight" keeps the weigh-ins out; "my sister's TickTick" isn't yours;
+    "run a generator" isn't a workout. A part that asks for your own ("did I take my meds and what are Dana's?")
+    keeps that source."""
+    q = q or ""
+    out = set()
+    if store is not None and not_mine(store, q):
+        out |= {"pantry", "fitness", "tasks", "pages", "calendar", "docs"}
+    if HYPOTHETICAL.search(q) and not re.search(r"\b(?:do|did) (?:i|we) have\b", q, re.I):
+        out |= {"pantry", "fitness", "tasks", "pages"}
+    from .knowledge import clauses as _cl
+    parts = _cl(q)
+    out |= set().union(*[_vetoes1(c) for c in parts]) if parts else set()
+    if len(parts) > 1:
+        for c in parts:
+            if _vetoes1(c) or not re.search(r"\b(?:my|i|me|our|we)\b", c, re.I):
+                continue
+            for src, rx in _SRC_WORDS.items():
+                if src in out and re.search(rf"\b(?:{rx})\b", c, re.I):
+                    out.discard(src)
+    return out
+
+
+def not_our_papers(q):
+    """"my neighbor's furnace is making a noise": someone else's thing, and no ask for a file or rules (0.75.2)."""
+    from .pages import elsewhere
+    return bool(elsewhere(q)) and not re.search(r"\b(?:files?|manuals?|documents?|docs?|pdf|rules?|policy|policies|"
+                                                r"lease|contract|warranty|hoa|says?)\b", q or "", re.I)
+
+
+def corrected(question):
+    """A question the speaker corrects mid-way, rewritten only when the intent is clear (0.75.2):
+    "calories in the rice, no wait, the lasagna" -> "calories in the lasagna"; "is the door locked? I mean the back
+    door" -> "is the back door locked?"; "is the furnace filter overdue, I mean the dishwasher one" -> "is the
+    dishwasher filter overdue"; "calories in 2 eggs, no wait, 3" -> "calories in 3 eggs"; a full new question replaces
+    the part before it. Anything else ("add eggs, no wait, milk", "never mind") is left as it was."""
+    q = question or ""
+    ms = list(CORRECTION.finditer(q))
+    if not ms:
+        return q
+    m = ms[-1]
+    head, tail = q[:m.start()].strip(" ,"), q[m.end():].strip(" ,?.!")
+    end = "?" if q.rstrip().endswith("?") or head.endswith("?") else ""
+    head = head.rstrip("?.! ")
+    if not head or not tail or re.fullmatch(r"(?:never ?mind|forget it|nothing|sorry)", tail, re.I):
+        return q
+    if re.match(r"(?:what|how|when|where|who|which|why|is|are|do|does|did|can|could|should|will|turn|set|tell)\b",
+                tail, re.I):
+        from .knowledge import clauses as _cl
+        parts = _cl(head)
+        return (", ".join(parts[:-1]) + ", " if len(parts) > 1 else "") + tail + end
+    if re.fullmatch(r"(?:mine|my one|ours|our one|my own)", tail, re.I):
+        own = "our" if tail.lower().startswith("our") else "my"
+        ps = list(re.finditer(r"\b[A-Z][a-z]+'s\b|\b(?:his|her|their)\b", head))
+        if ps:      # "where's Kathy's bike, no wait, mine" -> "where's my bike" (0.75.2)
+            return head[:ps[-1].start()] + own + head[ps[-1].end():] + end
+        return q
+    if re.fullmatch(r"\d+(?:\.\d+)?", tail):
+        nums = list(re.finditer(r"\b\d+(?:\.\d+)?\b", head))
+        return head[:nums[-1].start()] + tail + head[nums[-1].end():] + end if nums else q
+    dets = list(re.finditer(r"\b(?:the|a|an|my|our|that|this)\b", head, re.I))
+    tm = re.match(r"(?:the|a|an|my|our|that|this)\s+(.+)$", tail, re.I)
+    if not dets or not tm:
+        return q
+    d = dets[-1]
+    rest = head[d.end():].split()
+    n = 0
+    while n < len(rest) and rest[n].lower().strip(",?") not in _NP_STOP:
+        n += 1
+    phrase, after = rest[:n], rest[n:]
+    new = tm.group(1).split()
+    if new and new[-1].lower() == "one" and len(phrase) >= 2:       # "the dishwasher one": keep "filter"
+        new = new[:-1] + phrase[len(new) - 1:] if len(new) - 1 < len(phrase) else new[:-1] + phrase[-1:]
+    if not phrase:
+        return q
+    return (head[:d.end()] + " " + " ".join(new + after)).strip() + end
+
+
 NOW_STATE_Q = re.compile(
     r"^\s*(?:(?:hey|ok|okay|so|and)[,\s]+)?(?:is|are|isn'?t|aren'?t)\b"
+    r"|^\s*(?:please\s+)?(?:don'?t|do not) tell me (?:that )?(?:the|my|our|i|we)\b"
     r"|^\s*(?:did|have) (?:i|we|you|someone|anyone) (?:leave|left|close|closed|lock|locked|shut|turn|turned|switch|"
     r"switched|forget|forgot)\b"
     r"|^\s*what(?:'s| is| are)\s+(?:the|my|our)\s+(?:\w+\s+){0,3}?(?:weight|temp|temperature|humidity|state|status|"
@@ -539,7 +1060,7 @@ NOW_STATE_Q = re.compile(
     r"|^\s*how (?:hot|cold|warm|cool|humid|dry|bright|full|charged|high|low) (?:is|are)\b"
     r"|\b(?:right now|currently|at the moment)\b", re.I)
 _PAST_IN_NOW = re.compile(r"\b(?:yesterday|ago|last (?:night|week|month|time)|overnight|earlier|today|ever|at all|"
-                          r"since|history|how (?:often|long|many times)|when did|trend|changed?)\b", re.I)
+                          r"since|history|how (?:often|long|many times)|when did|trend|changed?|was|were|all (?:night|day))\b", re.I)
 
 
 def wants_now(question, dated=False):
@@ -556,14 +1077,206 @@ def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=Fa
     """The brain's search. A question about a past day ("yesterday", "last Tuesday", "on Mar 3") also gets replaced
     versions, and the version current that day comes first, so even a brain-only answer gives the right one."""
     at = asked_time(question, store.clock())
+    from .pages import no_titles
+    from .pages import JOKES
+    nt = no_titles(question)
+    if JOKES.search(question or "") and len(words(nt)) < 2:
+        return []           # only a joke: nothing of the person's is asked about (0.75.2)
+    if len(words(nt)) >= 2:
+        question = nt
     q2 = structure.expand_aliases(store, question)
+    q2 = _expand_query(store, q2)
+    if re.search(r"\b(?:fly|flying|flew)\b", q2, re.I) and not re.search(
+            r"\bflight\b|\ba fly\b|\bfly (?:paper|swatter|trap|strip)s?\b|\bthe flies\b", q2, re.I) and re.search(
+            r"\b(?:to|out|back|home|when|where|tomorrow|next|week|month)\b", q2, re.I):
+        q2 += " flight"                  # "when do I fly out?": the calendar says "Flight to Denver" (0.75.2)
     hits = store.recall(q2, shelf=shelf, kind=kind, limit=k, include_old=bool(at) or include_old, touch=touch,
                         one_per_series=not wants_history(question, bool(at)))
     if q2 != question and not re.search(r"\bwho(?:'s| is| are)\b", question, re.I):
         # "Where does my partner work?": the who-is-who note is always shown anyway; the note about Dana answers
         alias = lambda h: bool((h.get("meta") or {}).get("alias"))
         hits = [h for h in hits if not alias(h)] + [h for h in hits if alias(h)]
+    hits = entity_hop(store, question, hits, shelf=shelf, kind=kind)
+    if not shelf and re.search(r"\b(?:my|our) (?:aunt|uncle|grandma|grandpa|mom|dad|mother|father|sister|brother|cousin|"
+                               r"friend)\b|\b(?:her|his|their) (?:city|town|place|house)\b", question or "", re.I):
+        # "my aunt, when do I fly out to her?": the place the notes give her (Denver) finds the flight (0.75.2)
+        try:
+            pq = place_query(store, question, hits)
+        except Exception:  # noqa: BLE001
+            pq = question
+        if pq != question:
+            have = {h["id"] for h in hits}
+            hits = hits + [dict(x, hop=True) for x in store.recall(pq, limit=4, touch=False) if x["id"] not in have]
+    from .home import OUTSIDE_Q, _NOT_OUTSIDE
+    if _NOT_OUTSIDE.search(question or ""):
+        # "weather in Paris?", "the weather app crashed": this home's forecast would be passed off as the answer
+        hits = [h for h in hits if not ((h.get("shelf") or "").startswith("home")
+                                        and re.match(r"(?:forecast|weather)\b", h.get("title") or "", re.I))]
+    if not shelf and OUTSIDE_Q.search(question or "") and not any(
+            re.match(r"(?:forecast|weather)\b", h.get("title") or "", re.I) for h in hits):
+        have = {h["id"] for h in hits}
+        hits = hits + [dict(h, hop=True) for h in store.recall("forecast weather", limit=4, touch=False)
+                       if (h.get("shelf") or "").startswith("home") and h["id"] not in have and re.match(r"(?:forecast|weather)\b", h.get("title") or "", re.I)]
+    from .calendars import asked_days as _days
+    days = set()
+    # only a day said outright ("last Tuesday", "on Dec 3", "tomorrow"), never "next", "soon", "in 2 weeks" or a
+    # range ("Monday to Friday"); red-team round 4
+    if re.search(r"\b(?:today|tonight|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+                 r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2})\b", question or "", re.I) and \
+            not re.search(r"\b(?:to|through|thru|until|till|between|and|every|each|weekdays?|after next|next|soon|"
+                          r"upcoming|coming up)\b|\w+days\b|-", re.sub(r"\b(?:what|how|when)\b", "", question or ""),
+                          re.I):
+        try:
+            days = set(_days(question, datetime.fromtimestamp(store.clock()).date()) or ())
+        except Exception:  # noqa: BLE001
+            days = set()
+    if days:
+        # "what was on my calendar last Tuesday?": calendar notes from other days don't answer it, even with
+        # "Tuesday" in their title (0.75.2)
+        qw_ = set(words(question)) - set(WEEKDAYS)
+
+        def _other_day(h):
+            st = (h.get("meta") or {}).get("start")
+            if h.get("source") != "calendar" or not st:
+                return False
+            if qw_ & (set(words(h.get("title") or "")) - set(WEEKDAYS) - {"calendar"}):
+                return False            # "is my haircut on Tuesday?": the haircut is asked about by name
+            try:
+                return datetime.fromisoformat(st).date() not in days
+            except ValueError:
+                return False
+        hits = [h for h in hits if not _other_day(h)]
+    if not_mine(store, question) and (_DREAM.search(question or "") or _FICTION.search(question or "")):
+        return [h for h in hits if h.get("universal")]     # a dream or a show: nothing of yours
+    if HYPOTHETICAL.search(question or ""):
+        # "if I lived in Denver, ...": a what-if; the aunt there and the flight aren't what it asks
+        hits = [h for h in hits if (h.get("shelf") or "") not in ("people",) and h.get("source") != "calendar"]
+    if not _asks(question) and not re.search(r"\b(?:i|i'm|me|my|we|our|us)\b", question or "", re.I):
+        m0 = re.match(r"\s*([A-Z][a-z]+)\b", question or "")
+        m0 = m0 if m0 and m0.group(1).lower() not in _NOT_NAME0 else None
+        from .store import english_words as _ew
+        known = getattr(store, "_caps", None) or (store.vocab() and getattr(store, "_caps", {})) or {}
+        who = names_in(question) | ({m0.group(1).lower()} if m0 and (m0.group(1).lower() in known or
+                                                                     _ew().get(m0.group(1).lower(), 0) < 3.5) else set())
+        fq_ = store.fix_typos(question or "")
+        who = (who & names_in(fq_)) | ({m0.group(1).lower()} & who if m0 else set())
+        if who and m0 and m0.group(1).lower() in who:
+            who = {m0.group(1).lower()}         # the one the statement is about, not "Denver" in it
+            # "Dana went to the dentist yesterday": a statement about someone else; only what memory has on them
+            # (your own dentist appointment isn't it) (0.75.2)
+            hits = [h for h in hits if h.get("hop") or
+                    who & set(words((h.get("title") or "") + " " + (h.get("body") or "")))]
+    if "pages" in vetoes(question):     # "my grandfather took vitamin D": not your medicine log (0.75.2)
+        hits = [h for h in hits if not (h.get("shelf") or "").startswith("body/meds")]
+    hits = _around_event(store, question, hits)
+    if "tasks" in vetoes(question):     # "my sister's TickTick": not your tasks (0.75.2)
+        hits = [h for h in hits if not (h.get("shelf") or "").startswith("ticktick")]
+    from .pages import elsewhere, _away_title, HOUSEHOLD
+    _household(store, HOUSEHOLD)
+    away = elsewhere(question)
+    if away:      # only that thing: "my coworker's thermostat, and is our garage closed?" keeps the garage
+        hits = [h for h in hits if not ((h.get("shelf") or "").startswith("home/devices")
+                                        and _away_title(h.get("title"), away))]
     return log_first(store, question, then_first(hits, at[0]) if at else hits)
+
+
+REL_WORDS = structure.ROLE
+
+
+def entity_hop(store, question, hits, max_new=3, shelf=None, kind=None):
+    """One step along a relation the question names: "what is Dana's son allergic to?" -> the note "Eli is Dana's
+    son" (or "Dana's son is Eli", "Dana has a son, Eli") -> Eli's notes. Only when the question has a name with a
+    role word ("X's son", "her boss"), not a chain ("Dana's son's friend"); at most two linked names and three notes,
+    found by recall (so privacy rules apply) (0.75.2)."""
+    q = store.fix_typos(question or "")
+    seeds = names_in(q) | {m.group(1).lower() for m in re.finditer(r"\b([A-Z][a-z]+)'s\b", q)}
+    if not seeds:
+        return hits
+    # "Noa's partner's dentist" when Noa is your partner: your dentist (0.75.2)
+    m = re.search(r"\b([A-Z][a-z]+)'s (partner|wife|husband|spouse|girlfriend|boyfriend|fianc[eé]e?)'s (\w+(?: \w+)?)", q)
+    from .pages import HOUSEHOLD
+    _household(store, HOUSEHOLD)
+    if m and m.group(1).lower() in HOUSEHOLD and re.search(rf"\b{m.group(1)} is (?:my|our) {m.group(2)}\b|\bmy "
+                                                           rf"{m.group(2)}(?: is|,)? {m.group(1)}\b|\b{m.group(1)} is (?:my|"
+                                                           rf"our) (?:partner|wife|husband|spouse)\b", " ".join(
+            (h.get("title") or "") + ". " + (h.get("body") or "") for h in hits) or "") or (
+            m and m.group(1).lower() in HOUSEHOLD and m.group(2) in ("partner", "spouse")):
+        tag = {"hop": True, "hop_via": f"{m.group(1)}'s {m.group(2)} is the user"}
+        y = m.group(3).split()[-1].lower()
+
+        def _mine(x):
+            # the thing itself, not someone else's ("Dana's husband Tom sees Dr. Weiss")
+            text = (x.get("title") or "") + ". " + (x.get("body") or "")
+            return y in set(words(x.get("title") or "") + words(re.split(r"[.;]", x.get("body") or "")[0])) and \
+                not re.search(r"\b[A-Z][a-z]+(?:'s|s')\s", text)
+        mine = [x for x in hits if _mine(x)] or \
+            [x for x in store.recall(f"my {m.group(3)}", shelf=shelf, kind=kind, limit=4, touch=False) if _mine(x)]
+        ids = {x["id"] for x in mine}
+        have = {h["id"] for h in hits}
+        return [dict(h, **tag) if h["id"] in ids else h for h in hits] + \
+            [dict(x, **tag) for x in mine if x["id"] not in have]
+    roles = set()
+    for sd in seeds:
+        for m in re.finditer(rf"\b(?:{re.escape(sd)}'s|her|his|their)\s+{REL_WORDS}\b(?!'s)", q, re.I):
+            roles.add(m.group(1).lower())
+    if not roles:
+        return hits
+    pool = list(hits) + [h for h in store.recall(" ".join(sorted(seeds | roles)), limit=6, touch=False)
+                         if h["id"] not in {x["id"] for x in hits}]
+    linked = {}
+    for h in pool:
+        text = (h.get("title") or "") + ". " + (h.get("body") or "")
+        for sd in seeds:
+            S = rf"(?i:{re.escape(sd)})"
+            for role in roles:
+                R = rf"(?i:{ROLE_ALSO.get(role, role)})"     # "Dana's kid" is her son or daughter
+                inv = INVERSE_ROLE.get(role)
+                if inv:     # "Eli's mom": the notes say "Dana's son is Eli" (red-team round 5)
+                    for rx in (rf"\b{S} is ([A-Z][a-z]+)'s (?i:{inv})\b", rf"\b([A-Z][a-z]+)'s (?i:{inv})(?: is|,)? {S}\b",
+                               rf"\b([A-Z][a-z]+) has an? (?i:{inv}),? (?:named |called )?{S}\b"):
+                        for m2 in re.finditer(rx, text):
+                            n = m2.group(1).lower()
+                            if n not in seeds and n not in STOP_NAMES:
+                                linked.setdefault(n, (sd, role, h))
+                for rx in (rf"\b([A-Z][a-z]+) is {S}'s {R}\b",
+                           rf"\b{S}'s {R}(?:'s name)?(?: is|,| named)? ([A-Z][a-z]+)\b",
+                           rf"\b{S} has an? {R},? (?:named |called )?([A-Z][a-z]+)\b"):
+                    for m in re.finditer(rx, text):
+                        n = m.group(1).lower()
+                        if n not in seeds and n not in STOP_NAMES:
+                            linked.setdefault(n, (sd, role, h))
+    if not linked:
+        return hits
+    out, have, added = list(hits), {h["id"] for h in hits}, 0
+    for n, (sd, role, via) in list(linked.items())[:2]:
+        if via["id"] not in have:
+            out.append(dict(via, hop=True))
+            have.add(via["id"])
+        rest = " ".join(w for w in words(q) if w not in seeds and w != role)
+        for x in store.recall(f"{n} {rest}", shelf=shelf, kind=kind, limit=3, touch=False):
+            # the linked name heads the note (its title or first clause), not a passing mention
+            first = (words(re.split(r"[.;]", x.get("body") or "")[0]) or [""])[0]
+            if added >= max_new or (n not in set(words(x.get("title") or "")) and first != n):
+                continue
+            tag = {"hop": True, "hop_via": f"{n.capitalize()} is {sd.capitalize()}'s {role}"}
+            if x["id"] in have:          # already found: mark it, so the one-name filter keeps it
+                out = [dict(h, **tag) if h["id"] == x["id"] else h for h in out]
+            else:
+                out.append(dict(x, **tag))
+                have.add(x["id"])
+                added += 1
+    via_ids = {v[2]["id"] for v in linked.values()}
+    return [dict(h, hop=True) if h["id"] in via_ids else h for h in out]
+
+
+ROLE_ALSO = {"kid": "kid|child|son|daughter", "child": "kid|child|son|daughter", "son": "son|kid|child",
+             "daughter": "daughter|kid|child", "partner": "partner|wife|husband|spouse|girlfriend|boyfriend",
+             "wife": "wife|partner|spouse", "husband": "husband|partner|spouse", "spouse": "spouse|wife|husband|partner",
+             "mom": "mom|mother", "mother": "mother|mom", "dad": "dad|father", "father": "father|dad"}
+INVERSE_ROLE = {"mom": "son|daughter|kid|child", "mother": "son|daughter|kid|child", "dad": "son|daughter|kid|child",
+                "father": "son|daughter|kid|child", "parent": "son|daughter|kid|child", "parents": "son|daughter|kid|child",
+                "son": "mom|mother|dad|father", "daughter": "mom|mother|dad|father"}
+STOP_NAMES = {"he", "she", "they", "the", "his", "her", "and", "but", "who", "is", "my", "our"}
 
 
 LOG_MEALS = re.compile(r"\b(?:eat|ate|eaten|meals?|breakfast|lunch|dinner|snacks?)\b", re.I)
@@ -595,12 +1308,25 @@ def log_first(store, question, hits, limit=4):
     eat last" is the newest meal logged, "brain fog yesterday" is the check-ins of yesterday. Those entries go first,
     newest first; a meal "logged" as a question ("Ate: What should I eat now?") is skipped. Other hits keep their order
     after them. A question naming no time, or no log, is left as it is."""
+    from .knowledge import clauses as _cl
+    parts = _cl(question)
+    if len(parts) > 1:
+        # "I'm foggy today, did I eat late last night?": each part its own log and its own time, the later part's
+        # entries after the earlier part's (0.75.2)
+        out = hits
+        for c in reversed(parts):
+            if _log_kind(c):
+                out = log_first(store, c, out, limit)
+        return out
     kind = _log_kind(question)
     if not kind:
         return hits
     now = store.clock()
     at = asked_time(question, now)
     span = None if at else asked_range(question, now)
+    if not at and re.search(r"\blast night\b", question, re.I):
+        d0 = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        span = (d0 - 7 * 3600, d0 + 5 * 3600)        # yesterday 5 pm to 5 am today
     if not (at or span or LOG_LAST.search(question)):
         return hits
     from .day import today as day_of
@@ -637,6 +1363,7 @@ def lookup(store, question, k=8, shelf=None, kind=None, include_old=False, touch
     for a plain question, the always-shown profile and the worked-out lines as the first two items (id 0), so a model
     that only reads search results still gets "the drill is in the red toolbox, in the shed"."""
     from . import privacy
+    question = normalized(corrected(question))
     hits = find(store, question, k, shelf, touch, kind, include_old)
     kind_bulk = privacy.bulk(question) if extras else None
     if kind_bulk == "dump":
@@ -645,7 +1372,7 @@ def lookup(store, question, k=8, shelf=None, kind=None, include_old=False, touch
         hits = [dict(h, body=privacy.mask_all(h.get("body") or ""), title=privacy.mask_all(h.get("title") or ""))
                 for h in hits]
     if shelf or kind or not extras:
-        return hits
+        return [dict(h, body=flag_instructions(h["body"])) if h.get("body") else h for h in hits]
     now = store.clock()
     extra = []
     worked = structure.derived_lines(store, store.fix_typos(question), hits, now)
@@ -667,7 +1394,7 @@ def lookup(store, question, k=8, shelf=None, kind=None, include_old=False, touch
         if rl:
             extra.append({"id": 0, "title": "From the Body and House pages", "body": rl, "shelf": "pages",
                           "kind": "note", "created": now, "updated": now, "score": 99.3})
-    if docs is not None and not kind_bulk and VIEWER.get() != "":     # a guest link gets no Files
+    if docs is not None and not kind_bulk and VIEWER.get() != "" and not not_our_papers(store.fix_typos(question)):
         # the Files: Claude and Jeeves see the manual's page too, not only the notes (0.75.0)
         try:
             for h in docs.find(question):
@@ -677,7 +1404,11 @@ def lookup(store, question, k=8, shelf=None, kind=None, include_old=False, touch
                              "created": now, "updated": now, "score": 50.0})
         except Exception as e:  # noqa: BLE001
             log.warning("lookup documents: %s", e)
-    return extra + hits
+    out = extra + hits
+    for h in out:          # Claude and Jeeves read these too: an instruction inside a note is flagged (0.75.2)
+        if h.get("body"):
+            h["body"] = flag_instructions(h["body"])
+    return out
 
 
 WHEN_WORDS = re.compile(r"\b(?:(?:\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|few|several) (?:days?|weeks?|"
@@ -890,6 +1621,39 @@ WORLD_TAG = "REFERENCE DATA (common sense, places and words"   # worldkb.BLOCK_T
 GUIDES_TAG = "REFERENCE (survival and emergency guides"         # guides.BLOCK_TAG
 LIBRARY_TAG = "REFERENCE (travel guide, nearby places and books"  # library.BLOCK_TAG
 FOOD_TAG = "NUTRITION (USDA FoodData Central"                      # knowledge.food_block
+USE_UP_Q = re.compile(r"\b(?:expir\w*|soonest|use up|going bad|go bad|goes bad|about to spoil|before it spoils|"
+                      r"use first)\b", re.I)
+
+
+def pt_recipes_using_soonest(pantry, pages, n=3):
+    """Live recipe lines for the recipes whose ingredients include the pantry's soonest-expiring food (0.75.2)."""
+    from .pantry import _stems
+    items = [i for i in pantry.items() if i.get("days_left") is not None]
+    items.sort(key=lambda i: i["days_left"])
+    soon = items[:4]
+    if not soon:
+        return []
+    out = []
+    for r in pages.recipes.list() if hasattr(pages.recipes, "list") else []:
+        ing = " ".join(x if isinstance(x, str) else str(x.get("name") or "") for x in r.get("ingredients") or [])
+        used = [i["name"] for i in soon if _stems(i["name"]) & _stems(ing) - {"cup", "bag", "can"}]
+        if used:
+            ln = pages.line("recipe", str(r["id"]))
+            if ln:
+                out.append(f"{ln} (uses {', '.join(used)})")
+        if len(out) >= n:
+            break
+    return out
+
+
+def VIEWER_NOW():
+    from .speakers import VIEWER
+    return VIEWER.get()
+
+
+# a question about having what something needs: "do I have everything for the soup?", "what's missing to make it?"
+HAVE_Q = re.compile(r"\b(?:do (?:i|we) have|have (?:i|we) got|missing|enough|everything|all the|short on|need to buy|"
+                    r"need for|what else|left to buy)\b", re.I)
 PAGE_TAGS = ("FROM YOUR PAGES (", "FROM YOUR DOCUMENTS")   # pages.py, docs.py
 LOW_MATCH = ("LOW MATCH: the notes below share few words with the question and may be about something else. If none "
              "of them plainly answers it, say you don't know.")
@@ -1200,10 +1964,15 @@ class Mind:
         return out, extra
 
     async def context_for(self, store, question, k=8, shelf=None, model=None, expand=False, voice=False):
+        question = normalized(corrected(question))
         hits, _ = await self.search(store, question, k, shelf, model, expand)
         hits = log_first(store, question, hits)      # by date again: meaning and rerank sort by words
         procs = [p for p in store.recall(question, kind="procedure", limit=2, touch=False) if p["score"] > 0.5]
         ctx, _, hits = guarded_context(store, question, hits, voice)
+        # the question with its typos repaired, for every source's gate, not only the notes ("how many calorie in
+        # the lazagna in my freezer"); names keep their own repair (0.75.2)
+        from .pages import no_idioms as _noid
+        fq = _noid(store.fix_typos(question or "") if store is self.store else question)
         home = getattr(self, "home", None)
         if home and store is self.store and home.catalog:
             live = home.now_lines(question)
@@ -1211,27 +1980,111 @@ class Mind:
             if hist:
                 live = (live + "\n\n" if live else "") + hist
             if live:
-                ctx = live + "\n\nMEMORY NOTES:\n" + (ctx or "(none)")
+                ctx = flag_instructions(live) + "\n\nMEMORY NOTES:\n" + (ctx or "(none)")
         fit = getattr(self, "fitness", None)
         if fit and store is self.store:
             from .fitness import FIT_Q
-            if FIT_Q.search(question or ""):
+            if FIT_Q.search(fq or "") and "fitness" not in vetoes(fq, store):
                 try:
-                    fl = fit.context_lines(question)
+                    fl = fit.context_lines(fq)
                 except Exception:  # noqa: BLE001
                     fl = ""
                 if fl:
-                    ctx = fl + "\n\n" + (ctx or "")
+                    ctx = flag_instructions(fl) + "\n\n" + (ctx or "")
         pt = getattr(self, "pantry", None)
+        food_extra = []
         if pt and store is self.store:
-            from .pantry import pantry_asked
-            if pantry_asked(question, pt):
+            from .pantry import pantry_asked, pantry_refs, recipe_vs_pantry
+            pl = ""
+            from .knowledge import nutrition_q as _nq
+            if "pantry" in vetoes(fq, store):
+                pass
+            elif pantry_asked(fq, pt) or (pantry_refs(fq, pt) and (_nq(fq) or HAVE_Q.search(fq or ""))):
                 try:
                     pl = pt.lines()
                 except Exception:  # noqa: BLE001
                     pl = ""
-                if pl:
-                    ctx = pl + "\n\n" + (ctx or "")
+            try:            # second hops: the pantry item a nutrition question means; a recipe against the pantry
+                food_extra = pantry_refs(fq, pt)
+                pg1 = getattr(self, "pages", None)
+                if pg1 is not None and pg1.recipes is not None and USE_UP_Q.search(fq or "") and \
+                        re.search(r"\b(?:food|eat|cook|make|recipes?|meals?|dinner|lunch|breakfast|fridge|freezer|"
+                                  r"pantry|groceries|leftovers?|ingredients?)\b", fq or "", re.I):
+                    # "what can I cook with what expires soonest?": the recipes that use the soonest-going food
+                    rl = pt_recipes_using_soonest(pt, pg1)
+                    if rl:
+                        pl = (pl or pt.lines()) + "\nRECIPES USING WHAT GOES SOONEST:\n" + "\n".join(rl)
+                pg0 = getattr(self, "pages", None)
+                if pg0 is not None and pg0.recipes is not None and _nq(fq) and \
+                        re.search(r"\b(?:recipes?|per serving|a serving|each serving)\b", fq or "", re.I):
+                    # "fiber in the soup recipe per serving": USDA for its ingredients; the recipe line has the
+                    # amounts and servings to add up and divide (0.75.2)
+                    from .pantry import ingredient_core, _head
+                    for typ, ref, rname in pg0.search(fq, 3):
+                        # the recipe the question names: every word of its name ("red lentil soup": "lentil soup"
+                        # or "the soup"), not any shared word ("my homemade chicken soup") (0.75.2)
+                        nw = set(words(rname)) - {"red", "green", "easy", "quick", "classic", "simple", "my", "best"}
+                        qw_ = set(words(fq))
+                        if typ == "recipe" and nw and (nw <= qw_ or (len(nw & qw_) == 1 and
+                                                                     re.search(rf"\b(?:the|my|this|that) {next(iter(nw & qw_))}\b",
+                                                                               fq, re.I))):
+                            for ing in (pg0.recipes.get(int(ref)).get("ingredients") or [])[:6]:
+                                core = ingredient_core(ing)
+                                for nm in dict.fromkeys([core, _head(core)]):
+                                    if nm and ("+", nm) not in food_extra:
+                                        food_extra.append(("+", nm))
+                            break
+                ms = re.search(r"\b(breakfast|lunch|dinner|snacks?|what (?:i|we) (?:ate|had)|today's meals|my meals)\b",
+                               fq or "", re.I)
+                from .speakers import VIEWER as _VW
+                if ms and _VW.get() != "" and re.search(r"\b(?:my|i|i've|we)\b", fq or "", re.I) and \
+                        re.search(r"\b(?:burn(?:ed)? off|compared?|target|goal|enough|more than|less than|vs|"
+                                    r"versus|make up for|cancel out)\b", fq or "", re.I) and \
+                        not re.search(r"\b(?:yesterday|last night|tomorrow)\b", fq or "", re.I):
+                    # "did my swim burn off what I ate for lunch?": today's logged foods for that meal, to USDA (0.75.2)
+                    try:
+                        slot = ms.group(1).lower()
+                        for ml in pt.meals_on(now=store.clock())["meals"]:
+                            hr = datetime.fromtimestamp(ml["at"]).hour
+                            sl = "breakfast" if hr < 11 else "lunch" if hr < 16 else "dinner"
+                            if slot in ("breakfast", "lunch", "dinner") and sl != slot:
+                                continue
+                            for food in re.split(r"\s*(?:,|;|\bwith\b|\band\b|\bplus\b)\s*", ml["text"]):
+                                food = food.strip(" .")
+                                if food and len(food) > 2 and ("meal", food) not in food_extra:
+                                    food_extra.append(("meal", food))
+                            if ml["text"] not in (pl or ""):
+                                pl = (pl + "\n" if pl else "") + f"MEAL LOGGED TODAY ({sl}): {ml['text']}"
+                    except Exception as e:  # noqa: BLE001
+                        log.warning("meal hop: %s", e)
+                an = re.search(r"\b(dog|cat|puppy|kitten|bird|parrot|rabbit|hamster|guinea pig|horse)s?\b", fq or "", re.I)
+                if an and pl and re.search(r"\b(?:bad|toxic|poison\w*|safe|ok|okay|dangerous|harmful|eat|ate|eaten|"
+                                           r"got into|allowed|give)\b", fq or "", re.I):
+                    # "is anything in my pantry bad for the dog?": every word of each pantry food against a list of
+                    # common pet toxins, plus what ConceptNet says; never "none" (0.75.2, red-team round 6)
+                    animal = {"puppy": "dog", "kitten": "cat"}.get(an.group(1).lower(), an.group(1).lower())
+                    flagged = []
+                    for it in pt.items():
+                        ws = set(re.findall(r"[a-z]+", (it["name"] or "").lower()))
+                        for tox, who in PET_TOXINS.items():
+                            if (ws & set(tox.split("|"))) and (animal in who or "all" in who):
+                                flagged.append(f"- {it['name']}: toxic to {animal}s "
+                                               f"({who[animal] if animal in who else who['all']})")
+                                break
+                    if flagged:
+                        pl += f"\nPANTRY FOODS that are dangerous for a {animal} (common pet-toxin list; call a vet " \
+                              f"or poison line if eaten):\n" + "\n".join(flagged[:12])
+                if pg0 is not None and HAVE_Q.search(fq or ""):
+                    for typ, ref, _ in pg0.search(fq, 3):
+                        if typ == "recipe" and pg0.recipes is not None:
+                            rv = recipe_vs_pantry(pg0.recipes.get(int(ref)), pt)
+                            if rv:
+                                pl = (pl + "\n" if pl else pt.lines() + "\n") + rv
+                            break
+            except Exception as e:  # noqa: BLE001
+                log.warning("pantry hops: %s", e)
+            if pl:
+                ctx = flag_instructions(pl) + "\n\n" + (ctx or "")
         mg = getattr(self, "memgraph", None)
         if mg is not None and store is self.store:
             from . import privacy as _priv
@@ -1251,7 +2104,7 @@ class Mind:
                 glinks = gres.get("links") or []
                 gtxt = gres.get("context") or ""
                 if glinks and gtxt:
-                    if viewer == "" and voice:
+                    if viewer == "":            # anyone unrecognised, typed or said (0.75.2)
                         gtxt = _priv.mask_all(gtxt)
                     holder = GRAPH_LINKS.get()
                     if holder is not None:
@@ -1265,12 +2118,12 @@ class Mind:
                     )
                     ctx = gblock + "\n\n" + (ctx or "")
         cal = getattr(self, "calendars", None)
-        if cal and store is self.store:
+        if cal and store is self.store and "calendar" not in vetoes(fq, store):
             days = cal.lines_for(question)
             if days:
                 ctx = flag_instructions(days) + "\n\n" + (ctx or "")
         tt = getattr(self, "ticktick", None)
-        if tt and store is self.store and tt.connected:
+        if tt and store is self.store and tt.connected and "tasks" not in vetoes(fq, store):
             tl = tt.lines_for(question)
             if tl:
                 ctx = flag_instructions(tl) + "\n\n" + (ctx or "")
@@ -1280,21 +2133,44 @@ class Mind:
         dc = getattr(self, "docs", None)
         if dc and store is self.store and not _bulk_q:
             try:                             # #50: manuals and other documents, after the notes (a thread: the
-                dl = await asyncio.to_thread(dc.lines, question)        # meaning search runs a model, 0.75.0)
+                if not_our_papers(fq) or "docs" in vetoes(fq, store):
+                    dl = ""      # "my neighbor's furnace is making a noise": not this home's papers (0.75.2)
+                else:
+                    dl = await asyncio.to_thread(dc.lines, question)    # meaning search runs a model, 0.75.0)
+                    # "what upkeep is overdue and is its manual in my files?": the Files for the item the upkeep
+                    # list names, soonest due first (0.75.2)
+                    pgx = getattr(self, "pages", None)
+                    if pgx is not None and pgx.maintenance is not None and re.search(
+                            r"\b(?:manuals?|files?|instructions?|guide|docs?|documents?)\b", fq or "", re.I) and \
+                            re.search(r"\b(?:upkeep|maintenance|chores?|overdue|its manual)\b", fq or "", re.I):
+                        due = sorted((x for x in pgx.maintenance.list()["items"]),
+                                     key=lambda x: x["days_left"] if x["days_left"] is not None else 9e9)[:2]
+                        for x in due:
+                            more = await asyncio.to_thread(dc.lines, f"{x['name']} manual")
+                            for ln in (more or "").splitlines():
+                                if ln.strip() and ln not in (dl or ""):
+                                    dl = (dl + "\n" if dl else "") + ln
             except Exception as e:  # noqa: BLE001
                 log.warning("documents: %s", e)
                 dl = ""
-            if dl and _unknown and voice:
+            if dl and _unknown:
                 dl = _pv.mask_all(dl)            # #78's rule for notes: no codes read out to an unknown voice
             if dl:
                 ctx = (ctx + "\n\n" if ctx else "") + flag_instructions(dl)
         pg = getattr(self, "pages", None)
-        if pg is not None and store is self.store and not _bulk_q:
+        if pg is not None and store is self.store and not _bulk_q and "pages" not in vetoes(fq, store):
+            from .pages import HIDDEN as _HID
+            hid = {}
+            _HID.set(hid)
             try:                                  # recipes, medicines, upkeep, trackers, suspected causes (pages.py)
                 rl, personal = await asyncio.to_thread(pg.block, question)
             except Exception as e:  # noqa: BLE001
                 log.warning("pages: %s", e)
                 rl, personal = "", False
+            if hid.get("n") and VIEWER_NOW() in ("",):
+                rl = (rl + "\n" if rl else "") + ("WITHHELD: health records are only shared with someone you "
+                                                  "recognise; if this is about them, say so rather than that there "
+                                                  "are none.")
             if rl:
                 ctx = flag_instructions(rl) + "\n\n" + (ctx or "")
                 holder = PERSONAL_CTX.get()
@@ -1324,8 +2200,13 @@ class Mind:
                 guesses, fake = await self._guess(gm, question, voice, hyde=bool(getattr(kn, "hyde", False))
                                                   and not voice, every=bool(getattr(kn, "wiki_guess_all", False)),
                                                   personal=personal) if gm else ([], None)
-                ref = await asyncio.to_thread(kn.reference_lines, question, guesses, fake,
-                                              "framed" if personal else False)
+                try:
+                    rq = place_query(store, fq, hits) if store is self.store else fq
+                except Exception as e:  # noqa: BLE001
+                    log.warning("place hop: %s", e)
+                    rq = fq
+                ref = await asyncio.to_thread(kn.reference_lines, rq, guesses, fake,
+                                              "framed" if personal else False, food_extra)
             except Exception:  # noqa: BLE001
                 ref = ""
             if ref:
@@ -2044,6 +2925,7 @@ class Mind:
             logged = await self._log_said(said, model, voice, deadline, conversation_id)
             if logged:
                 return logged
+            said = corrected(said)       # "where's the drill, no wait, the hammer": the shortcuts see the hammer
             la = getattr(self, "learned_answers", None)
             if la is not None:
                 from .speakers import VIEWER
