@@ -1494,8 +1494,35 @@ class Store:
             memo[1][query] = out
         return memo[1][query]
 
+    def _split_run(self, tok, vocab, real):
+        """"isthegaragedoorclosed" -> "is the garage door closed": words run together by speech-to-text, split into
+        stored or common words, fewest pieces first (0.75.2). None when no clean split."""
+        t = tok.lower()
+        n = len(t)
+        ok = lambda w: (len(w) >= 2 or w in ("a", "i")) and (
+            (w in vocab and len(w) >= 3) or w in STOP or w in CONTRACTIONS or real.get(w, 0) >= (3.0 if len(w) > 5 else 4.0 if len(w) > 3 else 5.5))
+        best = [None] * (n + 1)
+        best[0] = (0, 0.0, [])
+        for i in range(1, n + 1):
+            for j in range(max(0, i - 20), i):
+                w = t[j:i]
+                if best[j] is None or not ok(w):
+                    continue
+                cand = (best[j][0] + 1, best[j][1] - real.get(w, 4.0), best[j][2] + [w])
+                if best[i] is None or cand[:2] < best[i][:2]:
+                    best[i] = cand
+        if best[n] is None or best[n][0] < 2 or best[n][0] > n / 3.5 or \
+                sum(len(w) <= 2 for w in best[n][2]) * 3 > best[n][0]:
+            return None          # "at or vast at in" isn't "atorvastatin" (red-team round 5)
+        return " ".join(best[n][2])
+
     def _fix_typos(self, query):
         vocab = self.vocab()
+        real0 = english_words()
+        # 0.75.2: one long token that is no word at all is words run together ("isthegaragedoorclosed")
+        query = re.sub(r"(?<![#@./:\w])[a-z]{9,40}(?![\w./:@])", lambda m: m.group(0) if m.group(0) in vocab or
+                       real0.get(m.group(0), 0) > 0 else (self._split_run(m.group(0), vocab, real0) or m.group(0)),
+                       query)
         # speech splits long words ("ibu profen", "fur nace filter"): two neighbours that together are a stored
         # word, and apart aren't both real words, are joined first (0.75.2)
         real = english_words()

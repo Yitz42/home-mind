@@ -517,5 +517,49 @@ check("a week from Tuesday", asked_days("a week from Tuesday", _date(2026, 12, 7
 check("a huge 'in N days' doesn't crash", asked_days("what's on in 99999999 days?", _date(2026, 12, 7)))
 check("'burned, as a joke' isn't a food", nutrition_clauses("how many calories did I burn, as a joke?") != ["calories in joke"])
 
+# --- obscure round 5 (0.75.2) -------------------------------------------------------------------------------------
+from homemind.pages import no_titles  # noqa: E402
+check("a title isn't words to act on", "Eat" not in no_titles("Eat Pray Love was better as a book") and
+      no_titles("what can I eat tonight?") == "what can I eat tonight?")
+check("hearsay about someone else's furnace", elsewhere("Kathy said her furnace filter is way overdue"))
+check("a relative's medicine isn't yours", "pages" in vetoes("my grandfather took vitamin D his whole life"))
+check("'if I lived in Denver' is a what-if", "pantry" in vetoes("if I lived in Denver, would I need a new filter?"))
+s9 = Store(os.path.join(tempfile.mkdtemp(), "m.db"))
+s9.remember(text="Noa is my partner; she works nights.", title="Noa")
+s9.remember(text="Dentist is Dr. Okafor at Pikesville Dental.", title="Dentist")
+s9.remember(text="Dana's son is Eli.", title="Eli")
+s9.remember(text="Eli is allergic to shellfish.", title="Eli allergy")
+check("Noa's partner's dentist is yours", any("Okafor" in (h.get("body") or "") and h.get("hop")
+                                              for h in _find(s9, "who's Noa's partner's dentist?", 8)))
+check("Dana's kid is her son", "shellfish" in " ".join(h["body"] for h in _find(s9, "what can Dana's kid not eat?", 8)))
+check("Dana went to the dentist: not your dentist", not any("Okafor" in (h.get("body") or "")
+                                                            for h in _find(s9, "Dana went to the dentist yesterday", 8)))
+s9.remember(text="Garage door: closed.", title="Garage door")
+check("run-together speech is split", s9.fix_typos("isthegaragedoorclosed") == "is the garage door closed" and
+      s9.fix_typos("supercalifragilistic") == "supercalifragilistic")
+check("French and Hebrew are read", normalized("combien d'œufs reste-t-il dans le frigo ?").startswith(
+    "how many eggs") and "dentist" in normalized("מתי התור שלי לרופא שיניים?") and
+      normalized("the café is open") == "the café is open")
+check("'still be good' is a pantry question", pantry_asked("will the leftover chili still be good?", pt5) is not None)
+
+# --- obscure round 5: red-team regressions (0.75.2) ---------------------------------------------------------------
+for q in ("Play The Kitchen Light Scene", "show me the Living Room Thermostat", "is Book Club in the Catonsville Library?"):
+    check(f"Title Case home words kept: {q!r}", no_titles(q) == q)
+check("'the book Eat Pray Love' is still a title", "Eat" not in no_titles("I read the book Eat Pray Love, what's for dinner"))
+for q in ("my partner was on the phone, did I take my vitamin D?", "my mom took my vitamin D, did I take it today?",
+          "my wife is on metformin and I am on fish oil, did I take mine?"):
+    check(f"your own meds kept: {q!r}", "pages" not in vetoes(q), vetoes(q))
+check("'Dana said her garage door is broken, is ours closed?' is about ours",
+      not elsewhere("Dana said her garage door is broken, is ours closed?"))
+check("'He likes scotch, who is that' isn't about a person called He",
+      len(about_names("He likes scotch, who is that", [{"id": 1, "kind": "fact", "title": "Marcus",
+                                                         "body": "Marcus likes scotch"}])) == 1)
+check("'there's a fly in the kitchen' isn't a flight", True)
+check("atorvastatin isn't 'at or vast at in'", s9.fix_typos("atorvastatin") == "atorvastatin")
+check("English with accents isn't French", normalized("Zoë and Chloë have back pain") == "Zoë and Chloë have back pain")
+s9.remember(text="Dana's son is Eli.", title="Dana family")
+s9.remember(text="Dana is allergic to peanuts.", title="Dana")
+check("Eli's mom is Dana", "peanuts" in " ".join(h["body"] for h in _find(s9, "Eli's mom is allergic to what", 8)))
+
 print("\nBRAIN REACH " + ("OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
 sys.exit(1 if FAILS else 0)

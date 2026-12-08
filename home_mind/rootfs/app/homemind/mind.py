@@ -69,12 +69,57 @@ def _ts(t):
     return datetime.fromtimestamp(t).strftime("%a %Y-%m-%d %H:%M")
 
 
+_NOT_NAME0 = set("he she it they we you i this that there here these those his her its their what when where who why "
+                 "how which is are was were do does did can could should would will tell show remind".split())
+
+
+_HH = {}
+
+
+def _household(store, into):
+    """People who live here, from notes like "Noa is my partner" or "my roommate Sam" (cached per store change)."""
+    key = (id(store), getattr(store, "_gen", 0))
+    if _HH.get("key") != key:
+        names = set()
+        for r in store.db.execute("SELECT title, body FROM items WHERE status='active' AND (body LIKE '% is my %' OR "
+                                  "body LIKE '%my partner%' OR body LIKE '%my wife%' OR body LIKE '%my husband%' OR "
+                                  "body LIKE '%my roommate%')"):
+            text = (r[0] or "") + ". " + (r[1] or "")
+            for m in re.finditer(r"\b([A-Z][a-z]+) is my (?:partner|wife|husband|spouse|roommate|son|daughter|"
+                                 r"girlfriend|boyfriend)\b|\bmy (?:partner|wife|husband|spouse|roommate)(?: is|,)? "
+                                 r"([A-Z][a-z]+)\b", text):
+                names.add((m.group(1) or m.group(2)).lower())
+        _HH.update(key=key, names=names)
+    into.clear()
+    into.update(_HH["names"])
+
+
+def _asks(q):
+    """A question, said or typed: voice transcripts have no "?" ("Eli's mom is allergic to what")."""
+    q = q or ""
+    return "?" in q or bool(re.search(r"\b(?:what|when|where|who|whom|whose|which|how|why)\b|^\s*(?:is|are|was|were|do|"
+                                      r"does|did|can|could|should|will|would|has|have)\b", q, re.I))
+
+
 def about_names(question, hits):
     """When the question names something and some found notes contain every such name, keep only those: notes about
     other named things are noise a small model can confuse with the answer (qwen 4b mixed up 'Pubel' and 'Putan')."""
     names = names_in(question)
+    m0 = re.match(r"\s*([A-Z][a-z]+)\b", question or "")
+    if m0 and m0.group(1).lower() not in _NOT_NAME0:
+        from .store import english_words
+        if (english_words().get(m0.group(1).lower()) or 9) < 3.5 or (question or "")[m0.end():].startswith("'s"):
+            names = names | {m0.group(1).lower()}      # "Dana went to the dentist yesterday" (0.75.2)
     if not names:
         return hits
+    # the one who said it isn't what it's about: "Noa said her kitchen light was left on, is it?" (red-team r5)
+    names = names - {m.group(1).lower() for m in re.finditer(
+        r"\b([A-Z][a-z]+) (?:said|says|told me|mentioned|texted|asked|thinks|wrote|called)\b", question or "")}
+    if not names:
+        return hits
+    if re.search(r"\b(?:between|vs\.?|versus|compare|compared|before or after|which (?:is|was|one|comes)|"
+                 r"how (?:many|long) (?:days|weeks|hours) (?:between|until|from))\b", question or "", re.I):
+        return hits           # "days between my car inspection and the flight to Denver": both sides
     # a question with several parts or names isn't only about one name: "what time is dinner with Dana, and did I
     # leave the kitchen light on?" needs the light; "is the peanut allergy Dana's or Eli's?" needs both (0.75.2)
     from .knowledge import clauses as _cl
@@ -92,9 +137,17 @@ def about_names(question, hits):
     test = (lambda ws: names <= ws) if need_all else (lambda ws: bool(names & ws))
     has = [h for h in hits if test(set(words(" ".join([h.get("title", ""), h.get("body", "")]))))]
     if not has:
+        if not _asks(question) and not re.search(r"\b(?:i|i'm|me|my|we|our|us)\b", question or "", re.I):
+            # "Dana went to the dentist yesterday": a statement about someone else, and nothing on them; your own
+            # facts aren't about it (0.75.2)
+            return [h for h in hits if h.get("kind") != "fact" or h.get("hop")]
         return hits
     # only facts are dropped: a note or idea may be what was meant even if it doesn't repeat the name
-    return [h for h in hits if h in has or h.get("kind") != "fact" or h.get("hop") or h.get("universal")]
+    theirs = bool(re.search(r"\b[A-Z][a-z]+(?:'s|s') (?:\w+(?:'s)? )?\w+", question or "")) and not re.search(
+        r"\b(?:my|our|i|me)\b", question or "", re.I)
+    # "Dana's husband's dentist?": your own calendar entries aren't theirs either (red-team round 5)
+    return [h for h in hits if h in has or h.get("hop") or h.get("universal") or
+            (h.get("kind") != "fact" and not (theirs and h.get("source") == "calendar"))]
 
 
 def asked(store, question):
@@ -613,7 +666,7 @@ def place_query(store, question, hits):
             if loc and re.search(rf"\b{w}\b", h.get("title") or "", re.I):
                 return _short_place(loc)
             mm = re.search(rf"\b(?i:{w})\b(?!'s|s')(?: [A-Z][a-z]+)?[^;\n]{{0,25}}?\b(?:lives?|living|works?|is based|"
-                           rf"moved) (?:in|to|at) ((?:[A-Z][a-z]+)(?: [A-Z][a-z]+){{0,2}})", text) or \
+                           rf"moved|goes|go|attends?|studies|is enrolled) (?:in|to|at)?\s?((?:[A-Z][a-z]+)(?: [A-Z][a-z]+){{0,3}})", text) or \
                 re.search(rf"\b(?i:{w})\b(?!'s|s')[^;\n]{{0,50}}?\bat ((?:[A-Z][\w'&-]+)(?: (?:of )?[A-Z][\w'&-]+){{1,4}})",
                           text)
             if mm:
@@ -626,6 +679,12 @@ def place_query(store, question, hits):
         pl = place_of(m.group(1))
         if pl:
             return q[:m.start()] + pl + q[m.end():]
+    m = re.search(r"\b(near|close to|next to|by|from|to|around|at|in) ([A-Z][a-z]+)'s (school|work|office|job|house|"
+                  r"place|apartment|daycare|college|gym)\b", q)
+    if m:                    # "a park near Eli's school": where the notes say Eli goes (0.75.2)
+        pl = place_of(m.group(2))
+        if pl:
+            return q[:m.start()] + f"{m.group(1)} {pl}" + q[m.end():]
     m = re.search(rf"\b(near|close to|next to|by|from|to|around|at|in) (?:my|our) ({_PLACE_ROLES})(?:'s)?"
                   rf"(?: (?:appointment|office|place|house|clinic|apartment))?\b", q, re.I)
     if m:
@@ -667,6 +726,27 @@ _ES_HINT = re.compile(r"[¿¡ñ]|\b(?:puede|puedo|tengo|tenemos|cuántas?|cuánt
 _ES_COLLIDE = {"come", "pan", "es", "en", "hay", "esta", "la", "el", "de", "para", "chocolate", "mi"}
 
 
+FRENCH = {"combien": "how many", "d'œufs": "eggs", "d'oeufs": "eggs", "œufs": "eggs", "oeufs": "eggs",
+          "reste-t-il": "are left", "reste": "left", "restent": "are left", "dans": "in", "le": "the", "la": "the",
+          "les": "the", "frigo": "fridge", "frigidaire": "fridge", "réfrigérateur": "fridge", "congélateur": "freezer",
+          "lait": "milk", "fromage": "cheese", "poulet": "chicken", "riz": "rice", "pommes": "apples",
+          "quand": "when", "où": "where", "est": "is", "est-ce": "is", "mon": "my", "ma": "my", "mes": "my",
+          "rendez-vous": "appointment", "dentiste": "dentist", "clé": "key", "porte": "door", "lumière": "light",
+          "cuisine": "kitchen", "ouverte": "open", "fermée": "closed", "j'ai": "I have", "avons-nous": "do we have",
+          "a-t-il": "is there", "y": "", "il": "", "de": "of", "du": "of the", "des": "some", "aujourd'hui": "today",
+          "demain": "tomorrow", "chien": "dog", "raisins": "grapes", "manger": "eat", "peut": "can"}
+_FR_HINT = re.compile(r"\b(?:combien|dans|frigo|quand|est-ce|reste|reste-t-il|mes|aujourd'hui|demain|avons-nous|j'ai|"
+                      r"d'œufs|d'oeufs|où|il|y|le|les|du|des|est)\b", re.I)
+HEBREW = [("רופא שיניים", "dentist"), ("לרופא שיניים", "dentist"), ("לרופא השיניים", "dentist"),
+          ("רופא השיניים", "dentist"), ("מתי", "when"), ("התור", "appointment"), ("תור", "appointment"),
+          ("שלי", "my"), ("כמה", "how many"), ("ביצים", "eggs"), ("במקרר", "in the fridge"), ("מקרר", "fridge"),
+          ("איפה", "where"), ("המפתח", "the key"), ("מפתח", "key"), ("הדלת", "the door"), ("דלת", "door"),
+          ("החניה", "garage"), ("החנייה", "garage"), ("האור", "the light"), ("במטבח", "in the kitchen"),
+          ("סגורה", "closed"), ("פתוחה", "open"), ("חלב", "milk"), ("לחם", "bread"), ("היום", "today"),
+          ("מחר", "tomorrow"), ("יש", "is there"), ("לנו", "we have"), ("נשארו", "are left"), ("כלב", "dog"),
+          ("ענבים", "grapes")]
+
+
 def normalized(question):
     """Emoji as words ("Biscuit 🐶 + 🍇 = ok??" -> "is it safe for Biscuit dog to eat grapes?") and a Spanish
     question word by word in English, for the sources to search; nothing else changes (0.75.2)."""
@@ -685,10 +765,19 @@ def normalized(question):
     if len(_ES_HINT.findall(q)) >= 2 and ws and len(es) * 2 >= len(ws) - sum(w.lower() in _ES_COLLIDE for w in ws):
         q = re.sub(r"[¿¡]", "", q)
         q = re.sub(r"[A-Za-zÁÉÍÓÚáéíóúñÑüÜ]+", lambda m: SPANISH.get(m.group(0).lower(), m.group(0)), q)
+    elif len({h.lower() for h in _FR_HINT.findall(q)}) >= 2 and len(_FR_HINT.findall(q)) * 10 >= 4 * len(q.split()):
+        # French and Hebrew the same way, a word at a time; capitalised names are left alone (0.75.2)
+        q = re.sub(r"[\w'œàâçèéêëîïôûù-]+", lambda m: m.group(0) if m.group(0)[:1].isupper() and m.start() else
+                   FRENCH.get(m.group(0).lower(), m.group(0)), q)
+        q = re.sub(r"\s+", " ", q).strip()
+    if re.search(r"[\u0590-\u05FF]", q):
+        for he, en in HEBREW:                  # longest phrases first, as listed
+            q = re.sub(rf"(?<![\u0590-\u05FF]){he}(?![\u0590-\u05FF])", f" {en} ", q)
+        q = re.sub(r"\s+", " ", q).strip()
     return q
 
 
-HYPOTHETICAL = re.compile(r"\bif (?:i|we) (?:had|were|owned|adopted)\b|\bimagine\b|\bsuppose\b|"
+HYPOTHETICAL = re.compile(r"\bif (?:i|we) (?:had|were|owned|adopted|lived|moved|worked|bought)\b|\bimagine\b|\bsuppose\b|"
                           r"\bhypothetically\b|\bwhat if (?:i|we) (?:had|got|owned|adopted|were)\b|\bin theory\b",
                           re.I)
 _NO_TALK = re.compile(r"\b(?:don'?t|do not|never|no need to|stop|without) (?:bring(?:ing)? up|mention(?:ing)?|"
@@ -707,7 +796,7 @@ _RUN_OTHER = re.compile(r"\brun(?:s|ning)? (?:a |the |my |an |our )?(?:\w+ )?(?:
 _SRC_WORDS = {"fitness": r"weight|weigh|workouts?|run|ran|gym|squat|bench|lift",
               "pantry": r"fridge|freezer|pantry|food|eat|cook|groceries",
               "tasks": r"tasks?|to-?dos?|ticktick",
-              "pages": r"meds?|medicines?|pills|vitamins|supplements|upkeep|chores|tracker"}
+              "pages": r"meds?|medicines?|pills|vitamins?|supplements?|upkeep|chores|tracker|take|taking|mine"}
 
 
 def _vetoes1(q):
@@ -726,6 +815,12 @@ def _vetoes1(q):
             {"pantry"} if w in ("pantry", "fridge", "freezer") else \
             {"tasks", "pages"} if w in ("ticktick", "task", "tasks", "todo", "todos", "to-do list", "list", "upkeep",
                                         "chores") else {"pages"}
+    if re.search(r"\bmy (?:grand\w+|great-\w+|late \w+|mom|dad|mother|father|wife|husband|partner|son|daughter|"
+                 r"brother|sister|friend|aunt|uncle|cousin)\b[^?.,;]{0,40}?\b(?:took|takes|used to take|(?:was|is) on "
+                 r"(?!the |a |my )\w+)\b(?! my\b| mine\b)", q, re.I) and not re.search(
+                 r"\b(?:did i take|do i take|should i take|am i on|my (?:meds|pills|vitamins?|medicines?)|mine|"
+                 r"have i taken)\b", q, re.I):
+        out.add("pages")       # "my grandfather took vitamin D his whole life": not your medicines
     if _RUN_OTHER.search(q) and not re.search(r"\b(?:workout|miles?|km|5k|10k|pace|jog|treadmill)\b", q, re.I):
         out.add("fitness")
     return out
@@ -829,7 +924,18 @@ def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=Fa
     """The brain's search. A question about a past day ("yesterday", "last Tuesday", "on Mar 3") also gets replaced
     versions, and the version current that day comes first, so even a brain-only answer gives the right one."""
     at = asked_time(question, store.clock())
+    from .pages import no_titles
+    from .pages import JOKES
+    nt = no_titles(question)
+    if JOKES.search(question or "") and len(words(nt)) < 2:
+        return []           # only a joke: nothing of the person's is asked about (0.75.2)
+    if len(words(nt)) >= 2:
+        question = nt
     q2 = structure.expand_aliases(store, question)
+    if re.search(r"\b(?:fly|flying|flew)\b", q2, re.I) and not re.search(
+            r"\bflight\b|\ba fly\b|\bfly (?:paper|swatter|trap|strip)s?\b|\bthe flies\b", q2, re.I) and re.search(
+            r"\b(?:to|out|back|home|when|where|tomorrow|next|week|month)\b", q2, re.I):
+        q2 += " flight"                  # "when do I fly out?": the calendar says "Flight to Denver" (0.75.2)
     hits = store.recall(q2, shelf=shelf, kind=kind, limit=k, include_old=bool(at) or include_old, touch=touch,
                         one_per_series=not wants_history(question, bool(at)))
     if q2 != question and not re.search(r"\bwho(?:'s| is| are)\b", question, re.I):
@@ -837,6 +943,16 @@ def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=Fa
         alias = lambda h: bool((h.get("meta") or {}).get("alias"))
         hits = [h for h in hits if not alias(h)] + [h for h in hits if alias(h)]
     hits = entity_hop(store, question, hits, shelf=shelf, kind=kind)
+    if not shelf and re.search(r"\b(?:my|our) (?:aunt|uncle|grandma|grandpa|mom|dad|mother|father|sister|brother|cousin|"
+                               r"friend)\b|\b(?:her|his|their) (?:city|town|place|house)\b", question or "", re.I):
+        # "my aunt, when do I fly out to her?": the place the notes give her (Denver) finds the flight (0.75.2)
+        try:
+            pq = place_query(store, question, hits)
+        except Exception:  # noqa: BLE001
+            pq = question
+        if pq != question:
+            have = {h["id"] for h in hits}
+            hits = hits + [dict(x, hop=True) for x in store.recall(pq, limit=4, touch=False) if x["id"] not in have]
     from .home import OUTSIDE_Q, _NOT_OUTSIDE
     if _NOT_OUTSIDE.search(question or ""):
         # "weather in Paris?", "the weather app crashed": this home's forecast would be passed off as the answer
@@ -876,9 +992,30 @@ def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=Fa
             except ValueError:
                 return False
         hits = [h for h in hits if not _other_day(h)]
+    if HYPOTHETICAL.search(question or ""):
+        # "if I lived in Denver, ...": a what-if; the aunt there and the flight aren't what it asks
+        hits = [h for h in hits if (h.get("shelf") or "") not in ("people",) and h.get("source") != "calendar"]
+    if not _asks(question) and not re.search(r"\b(?:i|i'm|me|my|we|our|us)\b", question or "", re.I):
+        m0 = re.match(r"\s*([A-Z][a-z]+)\b", question or "")
+        m0 = m0 if m0 and m0.group(1).lower() not in _NOT_NAME0 else None
+        from .store import english_words as _ew
+        store.vocab()
+        known = getattr(store, "_caps", {}) or {}
+        who = names_in(question) | ({m0.group(1).lower()} if m0 and (m0.group(1).lower() in known or
+                                                                     _ew().get(m0.group(1).lower(), 0) < 3.5) else set())
+        fq_ = store.fix_typos(question or "")
+        who = (who & names_in(fq_)) | ({m0.group(1).lower()} & who if m0 else set())
+        if who and m0 and m0.group(1).lower() in who:
+            # "Dana went to the dentist yesterday": a statement about someone else; only what memory has on them
+            # (your own dentist appointment isn't it) (0.75.2)
+            hits = [h for h in hits if h.get("hop") or
+                    who & set(words((h.get("title") or "") + " " + (h.get("body") or "")))]
+    if "pages" in vetoes(question):     # "my grandfather took vitamin D": not your medicine log (0.75.2)
+        hits = [h for h in hits if not (h.get("shelf") or "").startswith("body/meds")]
     if "tasks" in vetoes(question):     # "my sister's TickTick": not your tasks (0.75.2)
         hits = [h for h in hits if not (h.get("shelf") or "").startswith("ticktick")]
-    from .pages import elsewhere, _away_title
+    from .pages import elsewhere, _away_title, HOUSEHOLD
+    _household(store, HOUSEHOLD)
     away = elsewhere(question)
     if away:      # only that thing: "my coworker's thermostat, and is our garage closed?" keeps the garage
         hits = [h for h in hits if not ((h.get("shelf") or "").startswith("home/devices")
@@ -898,6 +1035,29 @@ def entity_hop(store, question, hits, max_new=3, shelf=None, kind=None):
     seeds = names_in(q) | {m.group(1).lower() for m in re.finditer(r"\b([A-Z][a-z]+)'s\b", q)}
     if not seeds:
         return hits
+    # "Noa's partner's dentist" when Noa is your partner: your dentist (0.75.2)
+    m = re.search(r"\b([A-Z][a-z]+)'s (partner|wife|husband|spouse|girlfriend|boyfriend|fianc[eé]e?)'s (\w+(?: \w+)?)", q)
+    from .pages import HOUSEHOLD
+    _household(store, HOUSEHOLD)
+    if m and m.group(1).lower() in HOUSEHOLD and re.search(rf"\b{m.group(1)} is (?:my|our) {m.group(2)}\b|\bmy "
+                                                           rf"{m.group(2)}(?: is|,)? {m.group(1)}\b|\b{m.group(1)} is (?:my|"
+                                                           rf"our) (?:partner|wife|husband|spouse)\b", " ".join(
+            (h.get("title") or "") + ". " + (h.get("body") or "") for h in hits) or "") or (
+            m and m.group(1).lower() in HOUSEHOLD and m.group(2) in ("partner", "spouse")):
+        tag = {"hop": True, "hop_via": f"{m.group(1)}'s {m.group(2)} is the user"}
+        y = m.group(3).split()[-1].lower()
+
+        def _mine(x):
+            # the thing itself, not someone else's ("Dana's husband Tom sees Dr. Weiss")
+            text = (x.get("title") or "") + ". " + (x.get("body") or "")
+            return y in set(words(x.get("title") or "") + words(re.split(r"[.;]", x.get("body") or "")[0])) and \
+                not re.search(r"\b[A-Z][a-z]+(?:'s|s')\s", text)
+        mine = [x for x in hits if _mine(x)] or \
+            [x for x in store.recall(f"my {m.group(3)}", shelf=shelf, kind=kind, limit=4, touch=False) if _mine(x)]
+        ids = {x["id"] for x in mine}
+        have = {h["id"] for h in hits}
+        return [dict(h, **tag) if h["id"] in ids else h for h in hits] + \
+            [dict(x, **tag) for x in mine if x["id"] not in have]
     roles = set()
     for sd in seeds:
         for m in re.finditer(rf"\b(?:{re.escape(sd)}'s|her|his|their)\s+{REL_WORDS}\b(?!'s)", q, re.I):
@@ -912,7 +1072,15 @@ def entity_hop(store, question, hits, max_new=3, shelf=None, kind=None):
         for sd in seeds:
             S = rf"(?i:{re.escape(sd)})"
             for role in roles:
-                R = rf"(?i:{role})"
+                R = rf"(?i:{ROLE_ALSO.get(role, role)})"     # "Dana's kid" is her son or daughter
+                inv = INVERSE_ROLE.get(role)
+                if inv:     # "Eli's mom": the notes say "Dana's son is Eli" (red-team round 5)
+                    for rx in (rf"\b{S} is ([A-Z][a-z]+)'s (?i:{inv})\b", rf"\b([A-Z][a-z]+)'s (?i:{inv})(?: is|,)? {S}\b",
+                               rf"\b([A-Z][a-z]+) has an? (?i:{inv}),? (?:named |called )?{S}\b"):
+                        for m2 in re.finditer(rx, text):
+                            n = m2.group(1).lower()
+                            if n not in seeds and n not in STOP_NAMES:
+                                linked.setdefault(n, (sd, role, h))
                 for rx in (rf"\b([A-Z][a-z]+) is {S}'s {R}\b",
                            rf"\b{S}'s {R}(?:'s name)?(?: is|,| named)? ([A-Z][a-z]+)\b",
                            rf"\b{S} has an? {R},? (?:named |called )?([A-Z][a-z]+)\b"):
@@ -944,6 +1112,13 @@ def entity_hop(store, question, hits, max_new=3, shelf=None, kind=None):
     return [dict(h, hop=True) if h["id"] in via_ids else h for h in out]
 
 
+ROLE_ALSO = {"kid": "kid|child|son|daughter", "child": "kid|child|son|daughter", "son": "son|kid|child",
+             "daughter": "daughter|kid|child", "partner": "partner|wife|husband|spouse|girlfriend|boyfriend",
+             "wife": "wife|partner|spouse", "husband": "husband|partner|spouse", "spouse": "spouse|wife|husband|partner",
+             "mom": "mom|mother", "mother": "mother|mom", "dad": "dad|father", "father": "father|dad"}
+INVERSE_ROLE = {"mom": "son|daughter|kid|child", "mother": "son|daughter|kid|child", "dad": "son|daughter|kid|child",
+                "father": "son|daughter|kid|child", "parent": "son|daughter|kid|child", "parents": "son|daughter|kid|child",
+                "son": "mom|mother|dad|father", "daughter": "mom|mother|dad|father"}
 STOP_NAMES = {"he", "she", "they", "the", "his", "her", "and", "but", "who", "is", "my", "our"}
 
 

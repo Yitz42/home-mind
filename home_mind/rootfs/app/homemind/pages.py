@@ -102,10 +102,11 @@ TAKE_MED = re.compile(r"\b(?:take|took|taken|taking)\b(?!\s+(?:out|off|down|up|o
                       r"test|exam|class)))", re.I)
 ABOUT_ME = re.compile(r"\b(?:i|i'm|im|i've|i'd|me|mine|myself)\b|\bmy\b(?!\s+(?:friend|friends|mom|mother|dad|father|"
                       r"brother|sister|wife|husband|partner|son|daughter|kid|kids|boss|coworker|roommate|neighbor|"
-                      r"grandma|grandpa|cousin|aunt|uncle|doctor|teacher|dog|cat)\b)", re.I)
+                      r"grandma|grandpa|grandmother|grandfather|great-\w+|late|cousin|aunt|uncle|doctor|teacher|dog|cat)\b)", re.I)
 OTHER_PERSON = re.compile(r"\bmy\s+(?:friend|friends|mom|mother|dad|father|brother|sister|wife|husband|partner|son|"
-                          r"daughter|kid|kids|boss|coworker|roommate|neighbor|grandma|grandpa|cousin|aunt|uncle)\b"
-                          r"(?:\s+\w+){0,3}\s+(?:takes|take|is taking|uses|has|had)\b", re.I)
+                          r"daughter|kid|kids|boss|coworker|roommate|neighbor|grandma|grandpa|grandmother|grandfather|great-\w+|"
+                          r"late \w+|cousin|aunt|uncle)\b"
+                          r"(?:\s+\w+){0,3}\s+(?:takes|take|took|is taking|was taking|was on|uses|used|has|had)\b", re.I)
 
 
 def _type_stems():
@@ -130,6 +131,8 @@ _ROLE_POS = (r"(?:co-?worker|colleague|boss|friend|neighbou?r|mom|dad|mother|fat
 _AWAY = (r"(?:work|the office|school|the gym|my (?:office|job|work|school)|(?:my |the )?" + _ROLE_POS +
          r"(?: (?:place|house|apartment))?|(?:my )?parents'? (?:place|house))")
 ELSEWHERE = [
+    re.compile(rf"\b(?:[A-Z][a-z]+|(?i:my|our) \w+) (?:said|says|told me|mentioned|thinks|thought|claims|complained)\b"
+               rf"[^.?!]*?\b(?:her|his|their) (?:\w+ )?((?i:{HOME_THING[3:-1]}))\b"),
     re.compile(rf"\b{_ROLE_POS}\s+(?:\w+\s+)?({HOME_THING})\b", re.I),
     re.compile(rf"\b({HOME_THING})\s+(?:at|in|from)\s+{_AWAY}", re.I),
     re.compile(rf"\b(?:office|work|school|gym)\s+({HOME_THING})\b", re.I),
@@ -153,20 +156,48 @@ _DISH_CUE = re.compile(r"\b(?:cook|make|making|recipe|dish|meal|dinner|lunch|bre
                        r"with|the one with|eat|serves?|ingredients?)\b", re.I)
 
 
+JOKES = re.compile(r"\bwhy did the chicken cross the road\b|\bknock,? knock\b|\ban apple a day\b|"
+                   r"\bwalks into a bar\b", re.I)
+_WORK = r"(?:book|movie|film|song|album|novel|series|musical|episode|podcast|cartoon|comic|tv show|sitcom)"
+_RUN = r"((?:[A-Z][a-z']+)(?: (?:[A-Z][a-z']+|of|the|and|a|in|on)){0,6}(?: [A-Z][a-z']+)?)"
+_TITLES = [
+    re.compile(r"[\"“]([^\"”]{2,60})[\"”]"),                                    # "quoted"
+    re.compile(rf"\b(?i:the|a|that|this) (?i:{_WORK}) {_RUN}"),                    # the book Eat Pray Love
+    re.compile(rf"(?:^|(?<=[\s,]))(?!(?:I|My|The|A)\b){_RUN} (?:(?:was|is) (?:\w+ ){{0,3}}(?:as an?|than the) "
+               rf"(?i:{_WORK})|(?i:by) [A-Z][a-z]+)\b"),                         # Eat Pray Love was better as a book
+]
+
+
+def no_titles(q):
+    """'Eat Pray Love was better as a book': a title is a name, not words to act on (0.75.2). Only a quoted title
+    or one the question frames as a book, film or song; "Play The Kitchen Light Scene" is left alone."""
+    q = q or ""
+    q = JOKES.sub(" ", q)
+    for rx in _TITLES:
+        q = rx.sub(lambda m: m.group(0).replace(m.group(1), " "), q)
+    return re.sub(r"\s{2,}", " ", q)
+
+
 def no_idioms(q):
     """The question without figures of speech made of food words, unless it asks about food anyway."""
-    q = q or ""
+    q = no_titles(q or "")
     if _FOOD_ASK.search(IDIOMS.sub(" ", q)):
         return q
     return IDIOMS.sub(" ", q)
+
+
+HOUSEHOLD = set()       # names of people who live here (filled by mind from "Noa is my partner"-style notes)
 
 
 def elsewhere(q):
     """The home things a question puts somewhere else ({"printer"} for "the printer at work is jammed"), else set()."""
     q = q or ""
     out = set()
-    for rx in ELSEWHERE:
+    for i, rx in enumerate(ELSEWHERE):
         for m in rx.finditer(q):
+            if i == 0 and (re.search(r"\b(?:ours|our|mine|we|us|is it|are they)\b", q[m.end():], re.I) or
+                           m.group(0).split()[0].lower() in HOUSEHOLD):
+                continue    # "Dana said her garage door is broken, is ours closed?"; Noa lives here (red-team r5)
             out.add(m.group(1).lower().split()[-1].rstrip("s") if m.group(1).lower() not in ("ac",) else "ac")
     return set() if AT_HOME.search(q) else out
 
@@ -400,6 +431,22 @@ class Pages:
         if holder is not None:
             holder["n"] = holder.get("n", 0) + hidden
         out.sort(key=lambda x: x[:2])
+        od = re.search(r"\b(newest|latest|most recent|last|recently|oldest|first)\b[^?.]{0,25}\b(recipes?|medicines?|"
+                       r"meds?|upkeep|trackers?)\b|\b(recipes?|medicines?|meds?) (?:i|we) (?:just |most recently |last )?"
+                       r"(saved|added|made)\b", q, re.I)
+        if od:
+            # "the newest recipe I saved": by when it was added, newest first ("oldest", "first": oldest) (0.75.2)
+            old_first = bool(od.group(1)) and od.group(1).lower() in ("oldest", "first")
+            kind_ = (od.group(2) or od.group(3) or "").lower()[:3]
+            typ = {"rec": "recipe", "med": "med", "upk": "upkeep", "tra": "tracker"}.get(kind_)
+
+            def _n(x):
+                try:
+                    return int(str(x[3]).split(":")[-1])
+                except ValueError:
+                    return 0
+            sel = sorted((x for x in out if x[2] == typ), key=_n, reverse=not old_first)
+            out = sel + [x for x in out if x[2] != typ]
         if with_meta:
             return [(t, ref, title, meta) for _, _, t, ref, title, meta in out[:k]]
         return [(t, ref, title) for _, _, t, ref, title, meta in out[:k]]

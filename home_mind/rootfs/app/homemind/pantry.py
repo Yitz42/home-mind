@@ -2345,7 +2345,8 @@ PANTRY_Q = re.compile(
 # manual?" isn't about food (0.75.0)
 PANTRY_MAYBE_Q = re.compile(r"\b(?:do (?:i|we) have|have any|have (?:some|enough)|any left|left in|got any|"
                             r"(?:are|is) there(?: any)?|we out of|run out of|ran out of|(?:i|we) have left|have left|"
-                            r"missing|enough|everything for|all the|we got)\b", re.I)
+                            r"missing|enough|everything for|all the|we got|still (?:be )?(?:good|ok|okay|fine|safe|edible)|go(?:ne|es)? (?:off|bad)|"
+                            r"(?:last|keep|be good) (?:until|till|through|for))\b", re.I)
 _PQ_STOP = set("have any some enough left there out the and for with from that this what which how much many "
                "still got are is our my your".split())
 

@@ -107,7 +107,9 @@ EVERYDAY_Q = re.compile(r"\b(?:should (?:i|we)|how (?:do|can|would|should) (?:i|
                         r"what (?:happens|would happen)|which (?:one|is|do|should|weighs|part)|why (?:do|does|is|are|"
                         r"would|can't)|is it (?:ok|okay|safe|possible|better)|would (?:i|you|it)|"
                         r"can (?:he|she|it|they|my \w+|the \w+) (?:have|eat|drink|use|take)|"
-                        r"(?:is|are) (?:\w+ ){0,2}(?:safe|toxic|poisonous|bad) (?:for|to)|ok for (?:a |my )?\w+ to)\b",
+                        r"(?:is|are) (?:\w+ ){0,2}(?:safe|toxic|poisonous|bad) (?:for|to)|ok for (?:a |my )?\w+ to|"
+                        r"(?:dog|cat|puppy|kitten|baby|toddler|(?-i:(?!I\b)[A-Z][a-z]+)) (?:ate|got into|swallowed|licked|"
+                        r"chewed))\b",
                         re.I)
 WORD_CUE = re.compile(r"\b(?:define|definition|defintion|meaning|mean|means|synonyms?|antonyms?|opposite|plural|"
                       r"singular|past tense|past participle|present participle|participle|gerund|comparative|"
