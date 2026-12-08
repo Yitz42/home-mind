@@ -377,7 +377,7 @@ class Pages:
                 title_df[x] = title_df.get(x, 0) + 1
         sched = {stem(w) for w in SCHED_ONLY}
         no_title = {stem(w) for w in NO_TITLE}
-        out, shared, any_distinct, hidden = [], [], False, 0
+        out, shared, any_distinct, hidden, shared_all = [], [], False, 0, []
         away = elsewhere(q)
         for r in rows:
             meta = json.loads(r["meta"] or "{}")
@@ -422,11 +422,18 @@ class Pages:
             if accepted:
                 out.append(row)
                 any_distinct = any_distinct or bool(distinct)
+            if t_hit:
+                shared_all.append(row)
+            if accepted:
+                pass
             elif t_hit and any(re.search(rf"\b(?:the|a|an|my|our|which|each|both|all|every)\s+{re.escape(w)}\b|"
                                          rf"\b{re.escape(w)}s\b", q, re.I) for w in t_hit):
                 shared.append(row)       # the noun, not the verb ("I need to filter my emails")       # "filter": the Furnace filter and the Dishwasher filter both
         if shared and not any_distinct:
             out += shared
+        if not out and len(qw) <= 2:
+            # "filter?": a bare name asks after every item with it in the title (0.75.2)
+            out = [x for x in shared_all]
         holder = HIDDEN.get()
         if holder is not None:
             holder["n"] = holder.get("n", 0) + hidden

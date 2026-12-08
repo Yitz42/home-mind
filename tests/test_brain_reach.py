@@ -540,7 +540,8 @@ check("run-together speech is split", s9.fix_typos("isthegaragedoorclosed") == "
 check("French and Hebrew are read", normalized("combien d'œufs reste-t-il dans le frigo ?").startswith(
     "how many eggs") and "dentist" in normalized("מתי התור שלי לרופא שיניים?") and
       normalized("the café is open") == "the café is open")
-check("'still be good' is a pantry question", pantry_asked("will the leftover chili still be good?", pt5) is not None)
+pt5.add("leftover chili", location="fridge")
+check("'still be good' is a pantry question", bool(pantry_asked("will the leftover chili still be good?", pt5)))
 
 # --- obscure round 5: red-team regressions (0.75.2) ---------------------------------------------------------------
 for q in ("Play The Kitchen Light Scene", "show me the Living Room Thermostat", "is Book Club in the Catonsville Library?"):
@@ -560,6 +561,34 @@ check("English with accents isn't French", normalized("Zoë and Chloë have back
 s9.remember(text="Dana's son is Eli.", title="Dana family")
 s9.remember(text="Dana is allergic to peanuts.", title="Dana")
 check("Eli's mom is Dana", "peanuts" in " ".join(h["body"] for h in _find(s9, "Eli's mom is allergic to what", 8)))
+
+# --- obscure round 6 (0.75.2) -------------------------------------------------------------------------------------
+from homemind.mind import not_mine, _unquote  # noqa: E402
+s9.vocab()
+check("a dream / a TV character / a stranger's full name aren't yours",
+      not_mine(s9, "had a weird dream I missed my flight") and not_mine(s9, "Dana Scully was the best on TV") and
+      not not_mine(s9, "is Dana allergic to anything?"))
+check("a quoted text is the sender's", _unquote("Marcus texted 'my dentist says I need a crown'") == "Marcus texted")
+check("'Kathy's bike, no wait, mine' -> my bike", corrected("where's Kathy's bike, no wait, mine") == "where's my bike")
+check("'five k' -> 5k", normalized("what was my five k time?") == "what was my 5k time?")
+check("'chili?' asks after the chili", bool(pantry_asked("chili?", pt5)))
+from homemind.ticktick import TASK_ASK  # noqa: E402
+check("'do I need to buy some?' asks the task list", TASK_ASK.search("or do I need to buy some?"))
+
+# --- obscure round 6: red-team regressions (0.75.2) ---------------------------------------------------------------
+s9.remember(text="Dana is my sister-in-law.", title="Dana", shelf="people")
+for q in ("what time is the movie night with Dana?", "Book club reminder", "Kitchen light status",
+          "when did I go to Home Depot?", "I had a dream job interview yesterday, when's the follow-up?",
+          "did I dream that Dana is allergic to peanuts or is that real?"):
+    check(f"still yours: {q!r}", not not_mine(s9, q))
+check("a dream / a statement about someone else aren't", not_mine(s9, "had a weird dream I missed my flight") and
+      not_mine(s9, "Dana's flying to Denver next month to see her brother"))
+check("a device's code in quotes stays", "E24" in _unquote('the dishwasher says "E24", what does that mean?'))
+for q in ("is it dark?", "oil pressure?", "Red Sox?", "whole day?"):
+    check(f"not the pantry: {q!r}", not pantry_asked(q, pt5))
+for q in ("what time do I need to get to the airport?", "Biscuit reminds me of my old dog",
+          "I'm supposed to get 8 hours of sleep"):
+    check(f"not the task list: {q!r}", not TASK_ASK.search(q))
 
 print("\nBRAIN REACH " + ("OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
 sys.exit(1 if FAILS else 0)

@@ -2486,6 +2486,16 @@ def pantry_asked(question, pantry=None):
             q[:m.start()]) and re.search(r"\b(?:insurance|passport|licen[cs]e|membership|card|subscription|warranty|"
                                          r"registration|lease|visa|permit|domain|certificate|password|trial)\b", q, re.I)):
         return True
+    cw = [w for w in re.findall(r"[a-z]{3,}", q.lower()) if w not in _PQ_STOP and w not in ("the", "any", "our", "my")]
+    if pantry and 1 <= len(cw) <= 2:
+        # "chili?", "eggs?": a pantry food's own name, alone (not "is it dark?", "Red Sox?") (0.75.2)
+        try:
+            heads = {_head(i["name"]) for i in pantry.items()} | {(i["name"] or "").lower() for i in pantry.items()}
+        except Exception:  # noqa: BLE001
+            heads = set()
+        st = [w[:-1] if w.endswith("s") and len(w) > 3 else w for w in cw]
+        if all(len(w) >= 4 for w in st) and (" ".join(st) in heads or (len(st) == 1 and st[0] in heads)):
+            return True
     if not pantry or not PANTRY_MAYBE_Q.search(q) or NOT_FOOD_PLACE.search(q):
         return False
     words = {w.rstrip("s") for w in _food_words(q) if w not in _PQ_STOP}

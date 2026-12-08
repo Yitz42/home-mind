@@ -423,6 +423,19 @@ class LockedDB:
         return getattr(self._c, name)
 
 
+def _subject(title):
+    """What a note is about, as far as its title says: a device state ("Garage door: closed"), someone's thing
+    ("Kathy's bike"), or nothing in particular."""
+    t = (title or "").strip()
+    m = re.match(r"([\w' ]{2,40}): \w[\w ]{0,20}$", t)
+    if m:
+        return ("state", m.group(1).lower())
+    m = re.match(r"([A-Z][a-z]+)(?:'s|s') ", t)
+    if m:
+        return ("owner", m.group(1).lower())
+    return ("", "")
+
+
 class Store:
     def _shelf(self, shelf):
         """clean_shelf, but a shelf that already exists under its pre-0.32 name ("k-che" for "Küche") keeps that
@@ -1978,10 +1991,19 @@ class Store:
                 # a guess never replaces, and is never replaced by, what was stated: it stands aside, marked
                 self._guess.add(r["id"])
                 continue
+            subj = _subject(r["title"])
             if ref is None:
                 ref, ref_speaker, ref_thing = m, speaker(r["title"] + " " + r["body"]) or _said_by(r), thing
+                ref_subj = subj
                 group.append(row)
                 continue
+            own = subj if subj[0] == "owner" else ref_subj if ref_subj[0] == "owner" else None
+            other = (r["title"] + " " + r["body"]) if own is ref_subj else (group[0][2]["title"] + " " +
+                                                                           group[0][2]["body"])
+            if subj != ref_subj and (subj[0] == "state" or ref_subj[0] == "state" or
+                                     (subj[0] == "owner" and ref_subj[0] == "owner") or
+                                     (own and own[1] not in other.lower())):
+                continue     # "Garage door: closed" isn't a version of "Kathy's bike" (0.75.2)
             if (thing and ref_thing and thing == ref_thing) or \
                     len(m & ref) / max(len(m), len(ref)) >= self.CLUSTER_OVERLAP:
                 sp = speaker(r["title"] + " " + r["body"]) or _said_by(r)

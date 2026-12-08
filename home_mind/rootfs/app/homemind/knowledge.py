@@ -1655,7 +1655,8 @@ class Knowledge:
         protein, chicken or eggs?"): for each food named, the best USDA FoodData matches per 100 g, per label serving
         and per common portion, and the amount asked worked out when there is one. Cooked rows come before raw ones
         unless raw or dry is asked. Nothing for questions about what the person ate (0.75.0)."""
-        if not self.food_ready() or not nutrition_q(question):
+        meal = any(isinstance(e, tuple) and e[0] == "meal" for e in extra or ())
+        if not self.food_ready() or not (nutrition_q(question) or meal):
             return []
         try:
             spans = []
@@ -1668,7 +1669,7 @@ class Knowledge:
         # by the brain; it replaces the bare word it names, keeping the amount asked (0.75.2)
         add = []
         for name in extra or ():
-            also = isinstance(name, tuple)      # ("+", food): a recipe's ingredient, added after, never replacing
+            also = isinstance(name, tuple)      # ("+" or "meal", food): added after, never replacing
             name = name[1] if also else name
             low = re.sub(r"[^a-z0-9 ]+", " ", re.sub(r"(?<=[a-z])'s\b", "", name.lower())).strip()
             try:

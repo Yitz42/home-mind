@@ -1,8 +1,22 @@
 # Changelog
 
 ## 0.75.2
-Multi-step and tricky questions, three rounds of new test questions, each round attacked by a reviewer and fixed
-(`tests/brain_bench.py`: 109 new questions, 89 at the start, 109 at the end; the earlier 196 unchanged).
+Multi-step, tricky and obscure questions: six rounds of new test questions, each round's fixes attacked by a reviewer
+and fixed (`tests/brain_bench.py`: 270 new questions, 194 passing at the start of their rounds, 270 at the end; the
+earlier 196 unchanged).
+
+- **Places and people from your notes, for the offline data:** "a pharmacy near my dentist" (Pikesville Dental), "how
+  high up is the city my aunt lives in" (Denver), "how far is my next class" (UMBC), "a park near Eli's school";
+  "Eli's mom" (Dana), "Dana's kid" (her son), "Noa's partner's dentist" (yours).
+- **Questions that join sources:** a pet and the pantry ("is anything in my pantry bad for her cat?"), a logged meal and
+  USDA ("did my swim burn off lunch?"), the leftovers and the calendar ("still good when Grandma Ruth visits?"), the
+  calendar before or after an event, science or geography next to a personal part of the same question.
+- **How people actually ask:** one word ("filter?", "chili?"), run-together speech ("isthegaragedoorclosed"), emoji,
+  Spanish, French and Hebrew, "five k", "the Tuesday after next", "in 3 weeks", "the newest recipe I saved",
+  "when I say the bike I mean my road bike", "Kathy's bike, no wait, mine".
+- **Not about you:** titles and jokes, dreams, TV characters, someone's quoted text, hearsay about their things,
+  relatives' medicines, hypotheticals ("if I had a cat"), other people's TickTick, "run a generator".
+- **Privacy:** where a key is hidden is treated like a code; codes hidden from anyone unrecognised.
 
 - **Questions with several parts:** each part gets its own sources. "Calories in a cup of lentil soup and what did I eat
   today?" keeps USDA for the soup; "I'm foggy today, did I eat late last night?" gets the fog suspects and last night's
