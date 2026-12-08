@@ -50,6 +50,16 @@ import time
 import zipfile
 from datetime import date, timedelta
 
+# The seeds are relative to now ("lunch at 12:30 today", "7 am wake-up"), so a morning run and an evening run see
+# different days. Run as if it were 8 pm, by timezone, so every run sees the same evening; BENCH_REAL_TIME=1 for the
+# real local time.
+if not os.environ.get("BENCH_REAL_TIME"):
+    _utc_h = time.gmtime().tm_hour
+    _off = (20 - _utc_h) % 24
+    _off = _off - 24 if _off > 12 else _off
+    os.environ["TZ"] = f"Etc/GMT{-_off:+d}"
+    time.tzset()
+
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -403,6 +413,7 @@ try:
     cal_event("Statics class", _d0 + timedelta(days=1, hours=10), _d0 + timedelta(days=1, hours=11, minutes=15),
               location="UMBC Engineering 027", cal="UMBC")
     cal_event("Trip to Ocean City", _d0 + timedelta(days=4), _d0 + timedelta(days=6), all_day=True)
+    OC_DATE = (_d0 + timedelta(days=4)).strftime("%b %-d")       # "Dec 11" on the day the case was written
 except Exception as e:  # noqa: BLE001
     print("calendar seed:", e)
 
@@ -1073,7 +1084,7 @@ ROUND3 = [
     case("multi3_h", "my car inspection is on the 18th, what's the roadside number in case it dies on the way?", CB,
          ["December 18", "1-800-776-4737"]),
     case("multi3_h", "Kathy is watering the plants while we're in Ocean City, when do we leave and when's her "
-                     "birthday?", C, ["Ocean City", "Dec 11", "June 2"]),
+                     "birthday?", C, ["Ocean City", OC_DATE, "June 2"]),
     case("multi3_h", "the spinach goes bad tomorrow, how much protein is in the bag I have?", C,
          ["spinach (1 bag)", NUTR_H, "Spinach, raw"]),
     case("multi3_h", "which morning supplements haven't I taken, and can I take another ibuprofen yet?", C,
