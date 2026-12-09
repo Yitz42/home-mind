@@ -361,7 +361,7 @@ def fields(text, now_ts):
 ROLE = r"(sister-in-law|brother-in-law|mother-in-law|father-in-law|son-in-law|daughter-in-law|stepson|stepdaughter|" \
        r"niece|nephew|grandson|granddaughter|partner|wife|husband|spouse|girlfriend|boyfriend|son|daughter|kid|child|mom|mother|dad|father|brother|sister|" \
        r"roommate|neighbor|neighbour|landlord|doctor|dentist|vet|plumber|electrician|boss|dog|cat|cleaner|babysitter|" \
-       r"nanny|aunt|uncle|grandma|grandpa|cousin|friend|mechanic|accountant|lawyer|therapist)"
+       r"nanny|aunt|uncle|grandma|grandpa|cousin|friend|mechanic|accountant|lawyer|therapist|owner)"
 ALIAS = [re.compile(rf"^\s*([A-Z][a-z]+(?: [A-Z][a-z]+)?) is (?:[Mm]y|[Oo]ur) {ROLE}\b", re.M),
          re.compile(rf"\b(?:[Mm]y|[Oo]ur) {ROLE}(?:'s name)? is ([A-Z][a-z]+(?: [A-Z][a-z]+)?)\b")]
 

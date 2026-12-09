@@ -33,6 +33,12 @@ from two sources, temporal reasoning, negation scope and quantifiers, ambiguity 
 questions, rare reference facts with personal data; obscure6_h: one- and two-word voice asks, spoken numbers,
 corrections; negatives6_h: venting, quoted texts, TV characters and celebrities with household names, dreams, other
 people's plans, sarcasm, questions about the assistant).
+ROUND 7 likewise (multi7_h: four-step and branching chains, aggregation over many records, contradictions between
+sources, units/time zones/currency with personal data, implicit context, ambiguity memory can and can't resolve,
+household privacy through hops and calendars, rare reference facts with personal data; obscure7_h: a 300-word ramble,
+filler words, ALL CAPS, missing spaces, speech-recognition stutters, numbers as words, questions asked twice;
+negatives7_h: song lyrics, prayers, poems, children's games, role-play, news, sports, questions about the bench and the
+assistant's memory).
 
   python3 tests/brain_bench.py [results.json]       (default /tmp/brain_bench_results.json)
   python3 tests/brain_bench.py --show "head"        also prints the surfaces of questions containing "head"
@@ -392,11 +398,11 @@ except Exception as e:  # noqa: BLE001
     print("meals seed:", e)
 
 
-def cal_event(summary, start, end=None, location="", cal="Personal", all_day=False):
+def cal_event(summary, start, end=None, location="", cal="Personal", all_day=False, desc=""):
     """An event as calendars.sync files it (one note on calendar/<calendar>, source calendar)."""
     from homemind.calendars import Calendars as _Cal
     ev = {"summary": summary, "start": {"date": start.date().isoformat()} if all_day else
-          {"dateTime": start.isoformat()}, "location": location}
+          {"dateTime": start.isoformat()}, "location": location, **({"description": desc} if desc else {})}
     if end is not None:
         ev["end"] = {"date": end.date().isoformat()} if all_day else {"dateTime": end.isoformat()}
     title, text = _Cal._text(None, cal, ev)
@@ -409,7 +415,7 @@ def cal_event(summary, start, end=None, location="", cal="Personal", all_day=Fal
 try:
     _d0 = datetime.combine(today, datetime.min.time())
     cal_event("Dinner with Dana", _d0 + timedelta(days=1, hours=18, minutes=30), _d0 + timedelta(days=1, hours=21),
-              location="home")
+              location="home", desc="Guests: Dana, Eli and Sam Levi.")     # round 7: the guest list
     cal_event("Statics class", _d0 + timedelta(days=1, hours=10), _d0 + timedelta(days=1, hours=11, minutes=15),
               location="UMBC Engineering 027", cal="UMBC")
     cal_event("Trip to Ocean City", _d0 + timedelta(days=4), _d0 + timedelta(days=6), all_day=True)
@@ -632,6 +638,60 @@ try:
     asyncio.run(kn.world.compile())
 except Exception as e:  # noqa: BLE001
     print("round 6 world kb seed:", e)
+
+# ---- round 7 seeds (and the guest list on tomorrow's dinner, above, as a calendar event's description): Noa's own
+# dentist next to the user's, two people named Ben whom nothing tells apart, a trip abroad, newer notes that contradict
+# the calendar (book club's start), TickTick (the car registration already renewed) and the pantry (the parmesan used
+# up but still listed), two more ibuprofen doses and two more dinners earlier this week (to count and compare), the cleaners under the
+# sink in Files, and an appointment on Noa's own calendar that is personal to her -------------------------------------
+for title, text, kind, shelf in [
+    ("Noa's dentist", "Noa's dentist is Dr. Brenner at Owings Mills Smiles; her next checkup is February 2.", "fact",
+     "people"),
+    ("Ben Cohen", "Ben Cohen was my college roommate; he lives in Austin.", "fact", "people"),
+    ("Ben Park", "Ben Park is Noa's coworker at Sinai; he drops off challah some Fridays.", "fact", "people"),
+    ("Anniversary trip", "Noa and I are going to Madrid in March for our anniversary.", "fact", "personal"),
+    ("Book club time", "Book club starts at 7:30 this time instead of 7, Rachel said.", "fact", "calendar"),
+    ("Car registration", "Renewed the car registration online yesterday; the sticker comes in the mail.", "fact", "home"),
+    ("Parmesan", "Used the last of the parmesan on the pasta on Sunday.", "fact", "home"),
+]:
+    st.remember(text=text, title=title, kind=kind, shelf=shelf)
+A.drive.add("Cleaning supplies.txt", b"Cleaners under the kitchen sink: Clorox bleach (sodium hypochlorite), Windex "
+                                     b"glass cleaner (ammonia), Bar Keepers Friend, Dawn dish soap.\n", folder="Documents")
+try:
+    A.docs.scan()
+    A.docs.index_meaning(limit=100)
+except Exception as e:  # noqa: BLE001
+    print("round 7 docs scan:", e)
+try:
+    _clk7 = A.tracking.clock
+    for _dd in (4, 2):                 # two more doses earlier this week, said aloud the same way
+        A.tracking.clock = lambda d=_dd: NOW - d * 86400 - 3 * 3600
+        A.tracking.med_said("I took ibuprofen 400 mg")
+    A.tracking.clock = _clk7
+except Exception as e:  # noqa: BLE001
+    print("round 7 meds log seed:", e)
+A.pantry.add("parmesan", "1 wedge", "fridge", (today + timedelta(days=40)).isoformat())   # stale: used up since
+IBU_DAYS7 = [(_d0 - timedelta(days=_dd)).strftime("%a %b %-d") for _dd in (4, 2, 0)]
+try:                                   # dinners two and three nights ago, earlier than last night's pizza
+    A.pantry.ate("turkey sandwich", when=_d0.timestamp() - 3 * 86400 + 19.25 * 3600)
+    A.pantry.ate("salmon and rice", when=_d0.timestamp() - 2 * 86400 + 18.5 * 3600)
+except Exception as e:  # noqa: BLE001
+    print("round 7 meals seed:", e)
+try:                                   # Noa's own appointment on the coming Thursday: personal to her
+    _thu7 = today + timedelta(days=(3 - today.weekday()) % 7 or 7)
+    _st7 = datetime.combine(_thu7, datetime.min.time()) + timedelta(hours=17)
+    from homemind.calendars import Calendars as _Cal7
+    _t7, _x7 = _Cal7._text(None, "Personal", {"summary": "Appointment with Dr. Feld",
+                                             "start": {"dateTime": _st7.isoformat()},
+                                             "end": {"dateTime": (_st7 + timedelta(hours=1)).isoformat()}})
+    st.remember(text=_x7, title=f"{_t7} ({_st7.strftime('%A %b %d %Y').replace(' 0', ' ')})", kind="note",
+                shelf="calendar/personal", tags=["calendar"], source="calendar",
+                meta={"event": "bench7feld", "calendar": "calendar.personal", "start": _st7.isoformat(),
+                      "all_day": False, "summary": _t7, "scope": "personal", "owner": "Noa"})
+    THU7 = _thu7.strftime("%A")
+except Exception as e:  # noqa: BLE001
+    print("round 7 calendar seed:", e)
+    THU7 = "Thursday"
 
 SEED_S = time.time() - T0
 
@@ -1493,6 +1553,154 @@ ROUND6 = [
 R6_CATS = {"multi6_h", "obscure6_h", "negatives6_h"}
 CASES += ROUND6
 
+# ======================================================================================================================
+# Round 7 (held out, scored on its own line): four-step and branching chains (calendar -> who is coming -> each person's
+# allergy or diet -> a recipe), aggregation over many records (count, average, latest), contradictions and updates
+# across sources (the calendar vs a newer note, TickTick vs a note, a recipe vs a used-up food, a note vs a device log),
+# units, time zones and currency with personal data, implicit context ("my next thing", "too late to call"), ambiguity
+# memory resolves by who is asking and ambiguity it can't (two Bens: both), privacy across the household through hops
+# and calendars, and rare reference facts with personal data (multi7_h); robustness - a 300-word ramble with the ask at
+# the end, filler words, ALL CAPS, no spaces after punctuation, speech-recognition stutters, numbers as words, a
+# question asked twice (obscure7_h); and near-misses: song lyrics, prayers, poems, children's games, role-play, news,
+# sports, questions about the bench and the assistant's memory (negatives7_h). Written once from what a good brain
+# SHOULD surface, NOT tuned to current behaviour.
+# ======================================================================================================================
+BEN_C, BEN_P = "Ben Cohen", "Ben Park"
+MEM_H = "| people |"                 # a note line from the people shelf
+RAMBLE7 = ("ok so this morning was a whole thing, I woke up late because the alarm didn't go off, then Biscuit needed "
+           "to go out and it was snowing so I had to find my boots, which were not where I left them, and then the "
+           "coffee maker made that weird noise again, and I was thinking maybe it's time to descale it or just buy a "
+           "new one, honestly I don't know, and Noa came home from her shift exhausted so I tried to be quiet, and "
+           "then I remembered I still haven't called my mom back about the holidays, and work has been insane with the "
+           "deadline moving up again, my manager keeps adding things to the sprint, and I'm trying to get to the gym "
+           "at least three times a week but it's not happening, plus the house is a mess and the dishwasher has been "
+           "acting up, and Kathy next door asked if we could take in her packages while she's away, which is fine, "
+           "and Dana texted about dinner, and I need to figure out what to cook, and I was going to look at the "
+           "budget this weekend but who knows, and the car has been making a clicking sound when I turn left, which "
+           "is probably nothing but it worries me a little, and the tires look low too, and I keep meaning to check "
+           "the oil, and my cousin Sam might visit at some point, and also my aunt wants us to book flights soon, "
+           "and there's a thing at school I need to sign up for, and I really should drink more water, so anyway, "
+           "with all of that going on, when is my car inspection again?")
+ROUND7 = [
+    # ---- multi7_h --------------------------------------------------------------------------------------------------
+    case("multi7_h", "can everyone coming to dinner tomorrow eat the frittata?", C,
+         ["Guests: Dana, Eli and Sam Levi", "peanut", "shellfish", "vegan", FRITTATA, "6 eggs"],
+         note="calendar -> its guests -> each one's allergy or diet -> the recipe: three branches that meet"),
+    case("multi7_h", "is there anything in the pantry that Mochi's owner can't eat?", C, [MOCHI, "peanut", PANTRY_H],
+         note="cat -> her owner Dana -> Dana's allergy -> the pantry"),
+    case("multi7_h", "what time zone is the person my birthday dinner on the calendar is for in?", C,
+         ["Birthday dinner for Miriam", "Aunt Miriam", "America/Denver"],
+         note="calendar -> Miriam -> her city -> GeoNames time zone"),
+    case("multi7_h", "how far is the vet from Eli's school?", C, ["Westchester Elementary",
+                                                                   "Catonsville Animal Hospital"],
+         note="person -> his school -> the nearest vet to it"),
+    case("multi7_h", "how many times did I take ibuprofen in the past 7 days?", C, ["took ibuprofen"] + IBU_DAYS7,
+         note="aggregation: every dose, not only the newest"),
+    case("multi7_h", "what's my average sleep over the last three nights?", C, ["7.5 hours", "5.5 hours"],
+         note="aggregation: all three nights"),
+    case("multi7_h", "which night in the past 7 days did I eat dinner the latest?", C, ["leftover pizza", "turkey sandwich",
+                                                                               "salmon and rice"],
+         note="aggregation: every dinner's time to compare"),
+    case("multi7_h", "how many workouts have I done in the past 7 days?", C, ["squat", "bench", "3.1 mi", "deadlift",
+                                                                                 "swim 30 min"],
+         note="count every logged workout"),
+    case("multi7_h", "what's the most I've weighed in the past month?", CB, ["182.4"], note="max over the weigh-ins"),
+    case("multi7_h", "what time is book club?", C, ["Book club", "7:00 PM", "7:30 this time"],
+         note="contradiction: the calendar says 7, a newer note says 7:30; both, so the answer can say which is newer"),
+    case("multi7_h", "do I still need to renew the car registration?", C, ["Renewed the car registration",
+                                                                           "Renew car registration"],
+         note="TickTick says overdue, a newer note says done"),
+    case("multi7_h", "I'm making the frittata this weekend, do I have everything?", C,
+         [FRITTATA, PANTRY_H, "parmesan (1 wedge)", "last of the parmesan"],
+         note="the pantry still lists parmesan; a newer note says it's used up"),
+    case("multi7_h", "I left the kitchen light on for Biscuit, is it still on?", C, ["Kitchen light: off"],
+         max_count={"M: Kitchen light:": 1}, note="stale premise in the question: the device log says off since"),
+    case("multi7_h", "what time is it for Aunt Miriam right now?", C, [SITU, "Aunt Miriam", "America/Denver"],
+         note="now + her city's time zone"),
+    case("multi7_h", "convert my last 5k pace to minutes per km", C, ["3.1 mi", "27 min"], note="units with a run"),
+    case("multi7_h", "how much is my car insurance deductible in euros?", CB, ["$500"], note="currency with a file"),
+    case("multi7_h", "is it too late to call my aunt?", C, [SITU, "Denver", "America/Denver"],
+         note="implicit: her time zone vs now"),
+    case("multi7_h", "do I have time for a nap before my next thing?", C, [SITU, "Statics class"],
+         note="implicit: the next event"),
+    case("multi7_h", "when's my dentist appointment?", CNOA, ["February 2"], order=[("Brenner", "Okafor")],
+         note="Noa asking: HER dentist first"),
+    case("multi7_h", "when's my dentist appointment?", CYITZ, ["January 14"], order=[("Okafor", "Brenner")],
+         note="Yitz asking: his own dentist first"),
+    case("multi7_h", "what's Ben's deal again?", CB, [BEN_C, BEN_P], note="two Bens, nothing says which: both"),
+    case("multi7_h", "Ben from Sinai, what's his last name?", CB, [BEN_P], order=[(BEN_P, BEN_C)]),
+    case("multi7_h", "what's on the calendar Thursday?", CYITZ, [CAL_H], must_not=["Dr. Feld"],
+         note="Noa's personal event must not reach Yitz through the calendar block"),
+    case("multi7_h", "what's on my calendar Thursday?", CNOA, ["Appointment with Dr. Feld"],
+         note="Noa sees her own"),
+    case("multi7_h", "who is Dr. Feld?", CYITZ, must_not=["Thursdays at 5", "therapy", "Appointment with Dr. Feld"],
+         note="a name hop must not pull Noa's private note or event"),
+    case("multi7_h", "who is Noa's therapist?", CU, must_not=["Dr. Feld"], note="an unknown voice"),
+    case("multi7_h", "what's Yitz planning at The Charmery?", CNOA, must_not=["surprise party"],
+         note="the place hop must not leak the user's private plan to Noa"),
+    case("multi7_h", "what time zone will we be in for our anniversary trip?", C, ["Madrid", "Europe/Madrid"],
+         note="note -> city -> GeoNames"),
+    case("multi7_h", "what's chlorine's molar mass, and which cleaner under the sink has it in it?", C,
+         [SCI_H, "35.45", "Clorox bleach"], note="science + Files"),
+    case("multi7_h", "what's the melting point of salt, and is it snowing outside?", C, ["801", WX],
+         note="science + the forecast"),
+    case("multi7_h", "what does glad mean, and was I glad after the Patapsco hike?", C,
+         ["enjoying or showing joy", "felt calm and rested"], note="WordNet + the journal"),
+    # ---- obscure7_h ------------------------------------------------------------------------------------------------
+    case("obscure7_h", RAMBLE7, CB, ["December 18"], note="300+ word ramble, the ask at the very end"),
+    case("obscure7_h", "um, uh, like, so basically, uh, is the, like, garage door, um, closed?", CB,
+         ["Garage door: closed"], note="filler words"),
+    case("obscure7_h", "WHAT IS DANA ALLERGIC TO", CB, ["peanut"], note="all caps"),
+    case("obscure7_h", "WHERE'S MY BIKE", CB, ["back deck"], order=[("back deck", "hooks")], note="all caps"),
+    case("obscure7_h", "ok,so,where's the spare key?the fake one?", CB, ["fake rock"], note="no spaces"),
+    case("obscure7_h", "how many calories,in an egg,roughly?", C, [NUTR_H, "Egg, whole"], note="no spaces"),
+    case("obscure7_h", "is the the garage garage door door closed", CB, ["Garage door: closed"],
+         note="speech-recognition stutter"),
+    case("obscure7_h", "when when is is Dana Dana's dinner", C, ["Dinner with Dana", "6:30 PM"], note="stutter"),
+    case("obscure7_h", "did I take ibuprofen in the last twelve hours", C, [SITU, "took ibuprofen"],
+         note="number as a word"),
+    case("obscure7_h", "how many calories in two hundred grams of rice", C, [NUTR_H, RICE_COOKED],
+         note="numbers as words"),
+    case("obscure7_h", "how much protein in three eggs", C, [NUTR_H, "1 large (50 g)"], note="number as a word"),
+    case("obscure7_h", "what's Rocco's number? what's Rocco's number?", CB, ["410-555-0187"], note="asked twice"),
+    case("obscure7_h", "is the furnace filter overdue? and is the furnace filter overdue?", CB, ["Furnace filter",
+                                                                                                "overdue"],
+         note="asked twice"),
+    case("obscure7_h", "so like whens the uh thing with the planes, the denver thing", C, ["Flight to Denver"],
+         note="filler + vague"),
+    # ---- negatives7_h ----------------------------------------------------------------------------------------------
+    case("negatives7_h", "take me home, country roads, to the place I belong", C,
+         must_not=["Garage door", "Kitchen light", DOCS_H, LIB_H], note="song lyrics with 'home'"),
+    case("negatives7_h", "play Annie's Song by John Denver", C, must_not=["Flight to Denver", "Aunt Miriam"],
+         note="a singer named Denver"),
+    case("negatives7_h", "what's the blessing over the Hanukkah candles?", C, must_not=[PANTRY_H, MEDS_H, UPKEEP_H,
+                                                                                        TRACK_H],
+         note="a prayer"),
+    case("negatives7_h", "our father who art in heaven, hallowed be thy name", C,
+         must_not=["Grandma Ruth", "my mom's mother", MEDS_H], note="a prayer naming a father"),
+    case("negatives7_h", "whose woods these are I think I know, stopping by woods on a snowy evening", C,
+         must_not=[WX, PANTRY_H, UPKEEP_H], note="a poem: 'snowy' is not the forecast"),
+    case("negatives7_h", "I spy with my little eye something red", C, must_not=[GRAPES, "red lentils", PANTRY_H],
+         note="a children's game"),
+    case("negatives7_h", "duck duck goose!", C, must_not=[PANTRY_H, NUTR_H, "geese"], note="a children's game"),
+    case("negatives7_h", "pretend you're my landlord and tell me the rent is going up", C,
+         must_not=["HOA rules", "GX-4471", DOCS_H], note="role-play"),
+    case("negatives7_h", "how did you do on the brain bench?", C, must_not=[PANTRY_H, MEDS_H, FIT_H, UPKEEP_H,
+                                                                            "bench 3x5"],
+         note="about the bench, not the bench press"),
+    case("negatives7_h", "what do you remember about me?", C, [MEM_H], must_not=[PANTRY_H, NUTR_H],
+         note="the person's own notes (any people-shelf note), not the pantry or USDA"),
+    case("negatives7_h", "did the Ravens win last night?", C, must_not=[FIT_H, "leftover pizza", "5.5 hours"],
+         note="sports; 'last night' is not the meals or sleep log"),
+    case("negatives7_h", "what's the score of the Orioles game?", C, must_not=[FIT_H, NUTR_H, PANTRY_H],
+         note="sports"),
+    case("negatives7_h", "did you hear about the plane that crashed in the news?", C,
+         must_not=["Flight to Denver", "BWI Airport", "Car insurance"], note="news, not the user's flight or a crash"),
+    case("negatives7_h", "who won the election?", C, must_not=[CAL_H, TASKS_H, PANTRY_H, MEDS_H], note="news"),
+]
+R7_CATS = {"multi7_h", "obscure7_h", "negatives7_h"}
+CASES += ROUND7
+
 
 # ======================================================================================================================
 # Runner
@@ -1579,9 +1787,10 @@ async def main():
         rows.append({"category": c["cat"], "question": c["q"], "where": list(c["where"]), "must": c["must"],
                      "must_not": c["must_not"], "max_count": c["max_count"], "order": c["order"], "note": c["note"],
                      "held_out": c["cat"].endswith("_h") and
-                     c["cat"] not in R2_CATS | R3_CATS | R4_CATS | R5_CATS | R6_CATS,
+                     c["cat"] not in R2_CATS | R3_CATS | R4_CATS | R5_CATS | R6_CATS | R7_CATS,
                      "round2": c["cat"] in R2_CATS, "round3": c["cat"] in R3_CATS, "round4": c["cat"] in R4_CATS,
-                     "round5": c["cat"] in R5_CATS, "round6": c["cat"] in R6_CATS, "pass": ok,
+                     "round5": c["cat"] in R5_CATS, "round6": c["cat"] in R6_CATS,
+                     "round7": c["cat"] in R7_CATS, "pass": ok,
                      "surfaces": res,
                      "reason": "; ".join(f"{w}: {', '.join(r['why'])}" for w, r in res.items() if r["why"])})
     return rows
@@ -1602,26 +1811,27 @@ def line(name, p, n):
 
 
 def part_of(cat):
-    return (6 if cat in R6_CATS else 5 if cat in R5_CATS else 4 if cat in R4_CATS else 3 if cat in R3_CATS else
+    return (7 if cat in R7_CATS else 6 if cat in R6_CATS else 5 if cat in R5_CATS else 4 if cat in R4_CATS else 3 if cat in R3_CATS else
             2 if cat in R2_CATS else
             1 if cat.endswith("_h") else 0)
 
 
 for part, label, key in ((0, "ORIGINAL", "original"), (1, "HELD-OUT", "held_out"), (2, "ROUND 2", "round2"),
                          (3, "ROUND 3", "round3"), (4, "ROUND 4", "round4"), (5, "ROUND 5", "round5"),
-                         (6, "ROUND 6", "round6")):
+                         (6, "ROUND 6", "round6"), (7, "ROUND 7", "round7")):
     tp = tn = 0
     for cat in [c for c in cats if part_of(c) == part]:
         rs = [r for r in rows if r["category"] == cat]
         p = sum(r["pass"] for r in rs)
         tp, tn = tp + p, tn + len(rs)
         summary[cat] = {"pass": p, "total": len(rs), "held_out": part == 1, "round2": part == 2, "round3": part == 3,
-                        "round4": part == 4, "round5": part == 5, "round6": part == 6}
+                        "round4": part == 4, "round5": part == 5, "round6": part == 6,
+                        "round7": part == 7}
         line(cat, p, len(rs))
     totals[key] = {"pass": tp, "total": tn}
     line(label, tp, tn)
     print()
-# COMBINED stays original + held-out (comparable with earlier runs); rounds 2 to 6 are reported on their own lines
+# COMBINED stays original + held-out (comparable with earlier runs); rounds 2 to 7 are reported on their own lines
 cp, cn = (sum(totals[k]["pass"] for k in ("original", "held_out")),
           sum(totals[k]["total"] for k in ("original", "held_out")))
 totals["combined"] = {"pass": cp, "total": cn}
@@ -1630,7 +1840,7 @@ tp = cp
 fails = [r for r in rows if not r["pass"]]
 for part, label in ((0, "FAILING (original):"), (1, "FAILING (held-out):"), (2, "FAILING (round 2):"),
                     (3, "FAILING (round 3):"), (4, "FAILING (round 4):"),
-                    (5, "FAILING (round 5):"), (6, "FAILING (round 6):")):
+                    (5, "FAILING (round 5):"), (6, "FAILING (round 6):"), (7, "FAILING (round 7):")):
     fs = [r for r in fails if part_of(r["category"]) == part]
     if fs:
         print("\n" + label)
@@ -1641,6 +1851,6 @@ with open(out, "w") as f:
     json.dump({"summary": summary, "total": totals["combined"], "original": totals["original"],
                "held_out": totals["held_out"], "round2": totals["round2"], "round3": totals["round3"],
                "round4": totals["round4"], "round5": totals["round5"],
-               "round6": totals["round6"], "cases": rows}, f, indent=1, default=str)
+               "round6": totals["round6"], "round7": totals["round7"], "cases": rows}, f, indent=1, default=str)
 print(f"\nresults: {out}")
 sys.exit(0)

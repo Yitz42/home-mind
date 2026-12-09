@@ -261,7 +261,7 @@ LOCAL_CUE = re.compile(r"\b(?:nearest|closest|near (?:me|here|home|us|my|the hou
                        re.I)
 
 
-NEAR_PLACE = re.compile(r"\b(?:near|around|close to|next to|by|walking distance (?:of|from)) (?:the )?"
+NEAR_PLACE = re.compile(r"\b(?:near|around|close to|next to|by|walking distance (?:of|from)|(?<=\w )from) (?:the )?"
                         r"((?:[A-Z][\w'’&.-]*)(?:\s+(?:of\s+)?[A-Z][\w'’&.-]*){0,5})")
 
 

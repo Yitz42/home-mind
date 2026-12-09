@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.75.3
+Round 7 of the hard questions (59 new, 40 passing at the start, 59 at the end; every earlier round unchanged).
+
+- **Hops that reach the end:** "can everyone coming to dinner tomorrow eat the frittata?" follows the event's guest
+  list to each guest's allergies; "anything in the pantry Mochi's owner can't eat?" goes from the cat to Dana; "the time
+  zone of the person my birthday dinner is for" and "for our anniversary trip" find the place, and a city now wins
+  over a region of the same name; "do I have everything for the frittata?" notices "used the last of the parmesan".
+- **Totals and long talk:** "the most I've weighed in the past month" looks at every weigh-in; a long story is searched
+  for its question first.
+- **Whose "my":** Noa asking "my dentist" gets hers; "Sam Ortiz's bike vs mine" keeps yours; "Eli's mom's allergy".
+- **Not about you:** songs, poems, children's games and questions about the assistant itself; "what do you
+  remember about me?" lists what is remembered about you.
+- **Fix:** notes that only share a person's name, or a common verb, were shown as "partly updated by" each other
+  (Dentist by Grandma Ruth); they aren't versions of one fact.
+- **Bench:** runs as if it were 8 pm, so results don't depend on the time of day.
+
 ## 0.75.2
 Multi-step, tricky and obscure questions: six rounds of new test questions, each round's fixes attacked by a reviewer
 and fixed (`tests/brain_bench.py`: 270 new questions, 194 passing at the start of their rounds, 270 at the end; the

@@ -118,6 +118,8 @@ WORD_CUE = re.compile(r"\b(?:define|definition|defintion|meaning|mean|means|syno
 GEO_CUE = re.compile(r"\b(?:capital|capitals|border|borders|bordering|neighbou?r(?:s|ing)?|population|populous|people "
                      r"live|area|currency|money|language|languages|spoken|continent|country|countries|city|cities|"
                      r"town|state|province|located|where is|where's|time ?zone|elevation|altitude|how high up|above sea level|boil|boiling|bake|baking|high altitude|"
+                     r"what time is it (?:for|in|there)|local time|time (?:is it )?there|too late to call|too early to call|"
+                     r"(?:is|are) (?:she|he|they) (?:up|awake|asleep)|"
                      r"how far|distance|between|"
                      r"calling code|dialing code|phone code|domain)\b", re.I)
 
@@ -836,6 +838,12 @@ class Geo:
                 if not rows:
                     continue
                 kind, ref, pop = rows[0]
+                city = next((r for r in rows if r[0] == "place" and r[2] >= 100_000), None)
+                if kind == "region" and city and re.search(r"\btime ?zone|\blocal time|\bwhat time is it|\belevation|"
+                                                           r"\baltitude|\bhow (?:far|high)|\bdistance|\bweather",
+                                                           question or "", re.I):
+                    kind, ref, pop = city     # "the time zone in Madrid": the city, not the region of Madrid (round 7)
+                    rows = [city] + [r for r in rows if r is not city]
                 if kind == "place" and size == 1 and n not in caps and pop < 1_000_000:
                     continue             # "reading", "mobile", "nice": a town only when written with a capital
                 if kind == "region" and size == 1 and n not in caps:

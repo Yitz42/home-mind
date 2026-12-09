@@ -210,6 +210,12 @@ FORMULA_TOKEN = re.compile(r"(?<![\w])(?:[A-Z][a-z]?\d*|\(|\)\d*){2,}(?![\w])|(?
 CARD_ORDER = ["value", "defining formula", "density", "melting point", "boiling point", "specific heat capacity",
               "molar heat capacity", "thermal conductivity", "Young's modulus", "tensile strength", "molar mass",
               "atomic number", "chemical formula", "band gap", "in SI units"]
+# everyday names for a compound (round 7): "the melting point of salt" is sodium chloride's
+EVERYDAY_CHEM = [(r"\b(?:table |sea |rock )?salt\b(?! water)", "sodium chloride"),
+                 (r"\bbaking soda\b", "sodium bicarbonate"), (r"\bbleach\b(?! blond)", "sodium hypochlorite"),
+                 (r"\bvinegar\b", "acetic acid"), (r"\brust\b(?![- ]colou?red)", "iron oxide"), (r"\bchalk\b", "calcium carbonate"),
+                 (r"\bdry ice\b", "carbon dioxide"), (r"\brubbing alcohol\b", "isopropyl alcohol"),
+                 (r"\bsugar\b(?![- ]free)", "sucrose"), (r"\bammonia\b", "ammonia"), (r"\blye\b", "sodium hydroxide")]
 CONSTANT_ALIASES = {
     "speed of light in vacuum": ["speed of light", "light speed", "c"],
     "newtonian constant of gravitation": ["gravitational constant", "universal gravitational constant",
@@ -1096,7 +1102,8 @@ class ScienceDB:
     def lines(self, question, max_subjects=3, max_facts=8, chars=700):
         """The data for a question as reference lines (each '- label [source]: facts'), or []."""
         want = self.wanted(question)
-        subs = self.subjects(question)
+        extra = [chem for rx, chem in EVERYDAY_CHEM if re.search(rx, question or "", re.I)]
+        subs = self.subjects(question + (" (" + ", ".join(extra) + ")" if extra else ""))
         out, done = [], set()
         prop_words = {norm(p) for p in want}
 

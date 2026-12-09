@@ -1423,6 +1423,17 @@ class Store:
                     return {"kind": "list", "noun": cand, "things": out}
         return None
 
+    def _people(self):
+        """First names of the notes on the people shelf (cached per change): who a bare name in a question is."""
+        if getattr(self, "_people_gen", None) != self._gen:
+            names = set()
+            for r in self.db.execute("SELECT title FROM items WHERE status='active' AND shelf LIKE 'people%'"):
+                m = re.match(r"\s*(?:Aunt |Uncle |Grandma |Grandpa |Dr\.? )?([A-Z][a-z]+)", r[0] or "")
+                if m:
+                    names.add(m.group(1).lower())
+            self._people_cache, self._people_gen = names, self._gen
+        return self._people_cache
+
     def _series(self, res):
         """Readings of one series (meta "series", e.g. weigh-ins from the scale) are versions of one thing: the newest
         goes where the best of them was, older ones follow, marked with the newest id."""
@@ -2006,7 +2017,11 @@ class Store:
                                      (own and own[1] not in other.lower())):
                 continue     # "Garage door: closed" isn't a version of "Kathy's bike" (0.75.2)
             if (thing and ref_thing and thing == ref_thing) or \
-                    len(m & ref) / max(len(m), len(ref)) >= self.CLUSTER_OVERLAP:
+                    (((m & ref) - {anchor} or (anchor not in named and anchor not in self._people() and
+                                               english_words().get(anchor, 0) < 4.8)) and
+                     len(m & ref) / max(len(m), len(ref)) >= self.CLUSTER_OVERLAP):
+                # sharing only the name isn't being a version ("Eli is allergic to shellfish" and "Eli goes to
+                # Westchester Elementary"): something else the question asks has to match both (round 7)
                 sp = speaker(r["title"] + " " + r["body"]) or _said_by(r)
                 if sp and ref_speaker and sp != ref_speaker:
                     # what two different people said: both stand, neither replaces the other
