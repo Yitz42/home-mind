@@ -1,0 +1,85 @@
+"""The butler speaks in the answer itself: the answering model is told to answer first in Jeeves's manner and add
+at most one sentence that saves a step; with the persona off, the plain one-sentence instruction stays. Exits 1 on
+a failure."""
+import asyncio
+import os
+import sys
+import tempfile
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "home_mind", "rootfs", "app"))
+from homemind import mind as M  # noqa: E402
+from homemind.persona import Persona  # noqa: E402
+
+FAILS = []
+
+
+def check(name, ok, got=""):
+    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"  -> {str(got)[:300]}"))
+    if not ok:
+        FAILS.append(name)
+
+
+class Fake:
+    type, cfg = "fake", {}
+
+    def __init__(self):
+        self.sent = []
+
+    async def chat(self, system, messages, max_tokens=800, temperature=0.2, **k):
+        self.sent.append(system)
+        return {"text": "The drill is in the garage, on the top shelf.", "ms": 1, "tokens": 0}
+
+
+class Models:
+    def __init__(self, **ms):
+        self.models = ms
+
+    def get(self, n):
+        return self.models[n]
+
+
+async def main():
+    check("the one-sentence rule is in the answer prompt (it's what gets replaced)", M.ONE_SENTENCE in M.ANSWER_SYSTEM)
+    f = Fake()
+    m = M.Mind(tempfile.mkdtemp(), Models(f=f))
+    m.store.remember(text="The drill is in the garage on the top shelf.", kind="fact")
+
+    await m.ask("where's the drill?", "f", fallback=False)
+    plain = f.sent[-1]
+    check("no persona: the plain instruction", M.ONE_SENTENCE in plain and "butler" not in plain, plain)
+
+    p = Persona(m.store)
+    m.PERSONA = p
+    await m.ask("where's the drill?", "f", fallback=False)
+    s = f.sent[-1]
+    check("persona on: speaks as Jeeves", "Speak as Jeeves" in s, s)
+    check("... answer first, one useful extra at most", "Give the answer first" in s and "ONE short sentence" in s, s)
+    check("... no padding or offers of help", "let me know" in s and "offer further help" in s, s)
+    check("... a full sentence, not a bare value, still exact", M.BUTLER_SENTENCE in s and M.ONE_SENTENCE not in s, s)
+    check("... never jokes on health or safety", "never on health, safety or bad news" in s, s)
+
+    p.set({"name": "Alfred", "wit": "off"})
+    await m.ask("where's the drill?", "f", fallback=False)
+    s = f.sent[-1]
+    check("a renamed butler, wit off: no remark allowed", "Speak as Alfred" in s and "remark" not in s, s)
+
+    r = await m.ask("where's the drill?", "f", fallback=False)
+    check("a voiced answer is marked so", r.get("voiced") is True, r)
+    p.set({"wit": "normal"})
+    c, _ = p.style("Logged: 8 hours of sleep last night.", "pleased", key="x")
+    check("(unvoiced, the rules still add the closer)", c != "Logged: 8 hours of sleep last night.", c)
+    a, _ = p.style("Logged: 8 hours of sleep last night.", "pleased", key="x", voiced=True)
+    check("no rule closer on top of the model's own remark", a.endswith("last night."), a)
+    b, _ = p.style("Logged: squat 3x5 at 225 lb, a new best.", "proud", key="x", voiced=True)
+    check("... but congratulations on a new best still come", "congratulations" in b.lower(), b)
+
+    p.set({"enabled": False})
+    await m.ask("where's the drill?", "f", fallback=False)
+    s = f.sent[-1]
+    check("persona off: plain again", "Speak as" not in s and M.ONE_SENTENCE in s, s)
+
+
+asyncio.run(main())
+if FAILS:
+    print(f"\n{len(FAILS)} failed")
+    sys.exit(1)
+print("\nall butler voice checks passed")

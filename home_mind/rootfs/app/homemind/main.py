@@ -511,6 +511,7 @@ class App:
         from .health import Health
         self.mind.health = Health(self.patterns, getattr(self, "day", None), self.ha)   # "how's my health today?"
         self.persona = Persona(self.mind.store)
+        self.mind.PERSONA = self.persona        # the butler speaks in the answer itself
         for brief in (self.morning, self.evening):
             brief.persona, brief.tired, brief.people = self.persona, self.tired, self.people
         self.phrasebook = Phrasebook(self.mind.store)

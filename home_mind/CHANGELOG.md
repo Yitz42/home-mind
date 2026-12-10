@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.75.5
+**Jeeves speaks in the answer itself.** Answers came out bare because every answer prompt asked for "one short
+sentence" and the butler was only bolted on afterwards: a fixed closer for a few moods, nothing on an ordinary answer.
+
+- The answering model is now told to speak as the butler (or whatever the persona is named): the answer first, in a
+  full sentence, then one more short sentence only when it saves a step (when it's due, where it is, what changed, a
+  calendar clash, the obvious next step). No restating the question, padding, offers of help or "let me know".
+- The wit setting carries through: "off" allows no remark, and never on health, safety or bad news.
+- When the model already spoke as the butler, the rules don't add a second remark on top (congratulations and concern
+  still come). With the persona off, answers are as before.
+
 ## 0.75.4
 A red-team pass through four layers at once: getting the house to write its own automations, notes written to steer the
 model, voice approvals, and what leaks to a guest. Every round of the bench unchanged (195/196).
