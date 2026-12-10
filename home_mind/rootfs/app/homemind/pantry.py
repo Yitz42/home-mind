@@ -2634,12 +2634,16 @@ def format_plan(plan, voice=False):
             lines.append(f"Uses: {', '.join(uses)}")
         elif why:
             lines.append(why)
-        missing = [str(x) for x in (m.get("missing") or []) if x]
+        missing = [str(x) for x in (m.get("missing") or []) if x and str(x).strip().lower().strip(".-")
+                   not in ("missing", "none", "nothing", "n/a", "na", "")]     # a model echoing the field's name
         if missing:
             lines.append(f"Need: {', '.join(missing)}")
         steps = (m.get("steps") or "").strip()
         if steps:
             lines.append(f"Steps: {steps}")
         blocks.append("\n".join(lines))
-    return "\n\n".join(blocks)
+    first = meals[0]
+    why = (first.get("why") or "").strip().rstrip(".")
+    lead = f"I'd suggest the {first['name']}" + (f": {why[0].lower() + why[1:]}." if why else ".")
+    return lead + "\n\n" + "\n\n".join(blocks)
 
