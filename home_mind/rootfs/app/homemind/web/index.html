@@ -2999,14 +2999,22 @@ function hbStrip(evs) {
 }
 const hbCheck = (title, sub, entity, uid) => `<label class="hb-li"><input type="checkbox" onchange="hbTodo('done', ${jsq(entity)}, ${jsq(uid)})"><span class="m">${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></label>`;
 const hbAdd = (ph, entity) => `<div class="hb-add"><input placeholder="${esc(ph)}" aria-label="${esc(ph)}" onkeydown="if (event.key === 'Enter' && this.value.trim()) { hbTodo('add', ${jsq(entity)}, null, this.value.trim()); this.value = ''; }"><button class="go" onclick="const i = this.previousElementSibling; if (i.value.trim()) { hbTodo('add', ${jsq(entity)}, null, i.value.trim()); i.value = ''; }">Add</button></div>`;
+// a reminder's when: Home Assistant to-dos always have one; a TickTick task may have none (then its list) (0.75.9)
+function hbRemWhen(r, now) { return r.due == null ? (r.list || 'TickTick') : r.due > now ? hbUntil(r.due) : r.timed ? 'overdue' : 'today'; }
+function hbRemSub(r, now) {
+  const day = t => new Date(t * 1000).toDateString();
+  const when = r.due == null ? '' : r.timed ? hbClock(r.due) + (r.due < now ? ' · overdue' : '') :
+    r.due < now ? 'overdue' : day(r.due) === day(now) ? 'today' : day(r.due) === day(now + 86400) ? 'tomorrow' : '';
+  return [when, r.list].filter(Boolean).join(' · ');
+}
 function hbTile(k) {
   const now = Date.now() / 1000, F = HUB.food, R = (HC && HC.room) || {}, devs = HC ? HC.devices.filter(d => d.kind !== 'printer' && d.id !== 'all') : [];
   const evs = (HUB.calendar.today || []).filter(e => !e.all_day), next = evs.filter(e => e.end > now), rems = HUB.reminders, shop = HUB.shopping;
   const routine = HC ? (HC.routines || []).find(r => /bed/i.test(r.name)) : null;
   const D = {
     rem: {cls: '', ink: 'var(--acc-ink)', title: 'Reminders', meta: rems.length + ' open',
-      small: () => { const r = rems[0]; return r ? hbMid(r.title, r.due > now ? hbUntil(r.due) : r.timed ? 'overdue' : 'today', rems[1] ? 'Then ' + rems[1].title : (r.timed ? hbClock(r.due) : '')) : hbMid('', 'All clear', ''); },
-      big: () => (rems.map(r => hbCheck(r.title, r.timed ? hbClock(r.due) + (r.due < now ? ' · overdue' : '') : 'today', r.entity, r.uid)).join('') || '<span class="mute">Nothing due.</span>') + (rems[0] ? hbAdd('Remind me to…', rems[0].entity) : '')},
+      small: () => { const r = rems[0]; return r ? hbMid(r.title, hbRemWhen(r, now), rems[1] ? 'Then ' + rems[1].title : (r.timed ? hbClock(r.due) : (r.list || ''))) : hbMid('', 'All clear', ''); },
+      big: () => (rems.map(r => hbCheck(r.title, hbRemSub(r, now), r.entity, r.uid)).join('') || '<span class="mute">Nothing due.</span>') + (rems[0] ? hbAdd(rems[0].entity === 'ticktick' ? 'Add to TickTick…' : 'Remind me to…', rems[0].entity) : '')},
     room: {cls: 'th-house', ink: 'var(--house-ink)', title: 'Bedroom', meta: '',
       small: () => `<div class="mid"><span class="big" style="font-size:44px">${R.temp == null ? '–' : Math.round(R.temp) + '°'}</span></div><div class="hb-row3"><span><span class="y">${hbSvg(HBI.drop, 17)}</span><b>${R.humidity == null ? '–' : Math.round(R.humidity) + '%'}</b></span><i></i><span><span class="y">Air</span><b>${R.aqi == null ? '–' : Math.round(R.aqi)}</b></span><i></i><span><span class="y">${hbSvg(HBI.power, 17)}</span><b>${devs.filter(d => d.on).length}</b></span></div>`,
       big: () => `<div class="hb-row3">${[['Temp', R.temp == null ? '–' : Math.round(R.temp) + '°'], ['Humidity', R.humidity == null ? '–' : Math.round(R.humidity) + '%'], ['Air', R.aqi == null ? '–' : Math.round(R.aqi)]].map(([l, v], i) => (i ? '<i></i>' : '') + `<span><span class="y">${l}</span><b>${v}</b></span>`).join('')}</div>

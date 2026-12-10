@@ -375,7 +375,49 @@ async def build(A, now=None):
     if ha:
         out["reminders"] = await reminders(ha, now)
         out["shopping"] = await shopping(ha)
+    tt = getattr(A, "ticktick", None)
+    if tt is not None and getattr(tt, "connected", False):
+        try:
+            out["reminders"] = merge_tasks(out["reminders"], ticktick_reminders(tt, now), now)
+        except Exception:  # noqa: BLE001
+            pass
     return out
+
+
+def ticktick_reminders(tt, now):
+    """TickTick's open tasks for the Reminders tile: everything overdue or due within two days, soonest first; with
+    nothing due, the top few undated ones by priority, so the tile isn't empty while TickTick is full."""
+    out, undated = [], []
+    for d in tt.open_tasks():
+        m = d["meta"]
+        title = m.get("summary") or d["title"]
+        row = {"title": title, "uid": str(d["id"]), "entity": "ticktick", "list": m.get("project") or "TickTick"}
+        due = m.get("due")
+        if not due:
+            undated.append(dict(row, due=None, timed=False, priority=m.get("priority") or 0))
+            continue
+        try:
+            dt = datetime.fromisoformat(due)
+        except ValueError:
+            continue
+        if m.get("all_day"):
+            dt = dt.replace(hour=23, minute=59)
+        t = (dt.astimezone() if dt.tzinfo else dt).timestamp()
+        if t > now + 86400 * 2:
+            continue
+        out.append(dict(row, due=t, timed=not m.get("all_day")))
+    out.sort(key=lambda x: x["due"])
+    if not out:
+        undated.sort(key=lambda x: -x["priority"])
+        out = [{k: v for k, v in x.items() if k != "priority"} for x in undated[:3]]
+    return out
+
+
+def merge_tasks(ha_rows, tt_rows, now):
+    """Home Assistant's dated to-dos and TickTick's tasks in one list, dated soonest first, then undated; up to 10."""
+    rows = list(ha_rows) + list(tt_rows)
+    rows.sort(key=lambda x: (x.get("due") is None, x.get("due") or 0))
+    return rows[:10]
 
 
 __all__ = ["build", "factors_for", "needs", "place", "house", "calendar", "STAT_FACTORS"]

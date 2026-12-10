@@ -552,7 +552,7 @@ class App:
         self.control.load()
         # build the word list for typo/sound repair now, so the first question doesn't wait for it
         await asyncio.get_running_loop().run_in_executor(None, self.mind.store.vocab)
-        self.tasks = [asyncio.create_task(self.upkeep())]
+        self.tasks = [asyncio.create_task(self.upkeep()), asyncio.create_task(self.one_sidebar_item())]
         if self.telegram.on:
             self.tasks.append(asyncio.create_task(self.telegram.run_forever()))      # #52
         if self.ha.available:
@@ -561,6 +561,23 @@ class App:
             self.tasks.append(asyncio.create_task(self.warm.run_forever(
                 lambda: [self.modes.local_planner(), self.modes.local_chat()])))
         log.info("Home Mind %s up on port %s (bridge: %s)", VERSION, PORT, self.bridge)
+
+    async def one_sidebar_item(self, wait=90, tries=5):
+        """Home Mind once in the sidebar: the bridge adds its own Home Mind item (with Fitness, Food, House…), so the
+        add-on's built-in item goes; without the bridge it comes back, so there's always one. The page used to hide
+        the second item in each browser, which missed browsers that hadn't opened that page (0.75.9)."""
+        for i in range(tries):
+            await asyncio.sleep(wait if i == 0 else 60)
+            try:
+                bridged = bool(await self.ha.state("conversation.home_mind"))
+                now = await self.ha.own_panel(not bridged)
+                if now is not None:
+                    log.info("sidebar: bridge %s, Home Mind's own item %s", "on" if bridged else "off",
+                             "shown" if now else "hidden")
+                    return now
+            except Exception as e:  # noqa: BLE001
+                log.debug("sidebar: %s", e)
+        return None
 
     async def on_stop(self, _app):
         live = self.tasks + list(self._bg.values())
@@ -3498,6 +3515,28 @@ def build(app_state):
         screen's reminders and shopping list, kept in Home Assistant's to-do lists."""
         b = await read_body(q, op=str, entity=str, item=str, uid=str)
         ent = b.get("entity") or "todo.shopping_list"
+        if ent == "ticktick":       # a TickTick task on the Reminders tile: done goes back to TickTick
+            tt = A.ticktick
+            if not tt.connected:
+                return J({"error": "TickTick isn't connected (System › Overview › TickTick)"}, status=409)
+            op = b.get("op")
+            if op == "add":
+                item = (b.get("item") or "").strip()[:200]
+                if not item:
+                    raise ValueError("say what to add")
+                await tt.add(item)
+                await tt.sync()
+            elif op == "done":
+                try:
+                    d = A.mind.store.get(int(b.get("uid") or 0))
+                except (KeyError, ValueError, TypeError):
+                    d = None
+                if not d or d.get("source") != "ticktick" or d.get("status") != "active":
+                    return J({"error": "that task isn't open any more"}, status=404)
+                await tt.complete(d)
+            else:
+                raise ValueError("op is add or done for TickTick tasks")
+            return J({"ok": True, "op": op, "entity": ent})
         if not re.fullmatch(r"todo\.[a-z0-9_]+", ent):
             raise ValueError("entity is a todo.… list")
         if not (A.ha and A.ha.available):
