@@ -2619,7 +2619,8 @@ class App:
                 return res
             from . import frontends as FE
             from .mind import DONT_KNOW
-            failed = bool(res.get("error")) or bool(DONT_KNOW.search(res.get("answer") or ""))
+            failed = bool(res.get("error")) or bool(DONT_KNOW.search(res.get("answer") or "")) or \
+                (res.get("model") is None and bool(res.get("errors")))      # the models didn't answer: plain words
             unsure = bool(voice) and not who
             reg = FE.register(self.mind.store, name, getattr(self, "day", None), failed, unsure)
             if reg == "plain":

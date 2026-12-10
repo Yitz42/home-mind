@@ -143,6 +143,15 @@ def check(plain, styled, limit=2.0, strict=False):
         new = [n for n, c in b.items() if a[n] < c]
         if new:
             return False, f"a number was added: {', '.join(new)}"
+        src = re.search(r"\baccording to [A-Z][\w ]{2,40}|\b(?:USDA|Wikipedia|Wikivoyage|OpenStreetMap)\b", plain)
+        if src and src.group(0) not in styled:
+            return False, "the source went missing"
+        # the answer stays first: the first number of the plain answer's first sentence opens the rewrite too
+        first_p = re.split(r"(?<=[.!?])\s+", plain.strip())[0]
+        first_s = re.split(r"(?<=[.!?])\s+", styled.strip())[0]
+        n1 = NUM.search(first_p)
+        if n1 and n1.group(0) not in NUM.findall(first_s):
+            return False, "the answer moved out of first place"
     return True, ""
 
 

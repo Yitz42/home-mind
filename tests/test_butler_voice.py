@@ -148,6 +148,18 @@ async def main():
     check("streamed: an announced sentence is just said",
           clean_sentence("The next relevant fact you might need is that it opened in 1931.") == "It opened in 1931.")
     check("streamed: a bare pleasantry is dropped", clean_sentence("I trust this is useful.") == "")
+    # live, 0.75.10: the rewrite led with the extra and dropped the source
+    from homemind.persona import check as fc
+    plain = ("The Empire State Building is 1,453 feet tall including its pinnacle, according to Wikipedia. It is a "
+             "102-story skyscraper in Manhattan.")
+    check("a rewrite that drops 'according to Wikipedia' is refused", not fc(plain,
+          "1,453 feet to the pinnacle. A 102-story skyscraper in Manhattan.", strict=True)[0])
+    check("a rewrite that puts the extra first is refused", not fc(plain,
+          "A 102-story skyscraper in Manhattan, according to Wikipedia. It stands 1,453 feet.", strict=True)[0])
+    check("... the answer first, source kept: fine", fc(plain,
+          "1,453 feet to the pinnacle, according to Wikipedia. A 102-story skyscraper in Manhattan.", strict=True)[0])
+    check("the prompt rounds measurements, never codes, times or money", "Round a measurement" in s2 and
+          "never round a code" in s2, s2)
     check("the prompt forbids announcing the extra", "never announcing it" in s2, s2)
 
     p.set({"enabled": False})

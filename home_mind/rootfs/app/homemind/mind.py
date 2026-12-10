@@ -2039,6 +2039,15 @@ BUTLER_SENTENCE = ("Answer in a short, complete sentence (not a bare value) and 
                    "asked for.")
 
 
+_QWORDS = {"where", "what", "when", "which", "who", "whom", "whose", "why", "how", "tall", "big", "long", "many", "much",
+           "old", "far", "does", "did", "was", "were", "are", "the", "tell", "know"}
+
+
+def _about_user_q(q):
+    from .knowledge import about_user
+    return about_user(q)
+
+
 def butler_system(name="Jeeves", wit="normal", shots=""):
     """How the persona speaks inside the answer: the answer first, one useful extra only when it saves a step."""
     remark = {"off": "", "low": " A rare understated remark is allowed, never on health, safety or bad news.",
@@ -2051,7 +2060,9 @@ def butler_system(name="Jeeves", wit="normal", shots=""):
             "interesting detail. Say it plainly, as a butler would, never announcing it ('the next relevant fact', "
             "'you might need', 'it's worth noting', 'additionally'). Otherwise stop. Never restate the question, greet, pad, apologise "
             "at length, offer further help or say 'let me know', 'I trust' or 'I hope'; no exclamation marks, emoji "
-            "or slang. Use contractions (I'm, it's, you've, don't). Name a place, not its street address, unless "
+            "or slang. Use contractions (I'm, it's, you've, don't). Round a measurement the way a person would say it "
+            "(1,454 feet, not 1,453 feet 8+9/16 inches) unless they asked for it exact; never round a code, time, "
+            "date, dose or amount of money. Name a place, not its street address, unless "
             "they asked where it is; never say the same name or date twice; never guess how they feel. When you "
             "don't know, say so in a few plain words (\"Nothing on that, I'm afraid.\", \"No note of it.\") and "
             "what they could tell you." + remark +
@@ -3415,10 +3426,19 @@ class Mind:
             best = hits[0] if hits else None
             said = best_note(hits, voice) if hits else ""
             # Say plainly that the models are down; a note only when it clearly matches the question.
-            ans = ("My models aren't answering right now." if voice else
-                   "My models aren't answering right now, so I can't answer that. The computer that runs them "
-                   "may be asleep, off, or its Ollama stopped.") \
-                + (f" This note matches what you asked: {said}" if best and not weak else "")
+            slow = errors and all("Timeout" in e for e in errors)
+            # a note only when it clearly matches: two of the question's words, or a question about the person (live:
+            # "how tall is the Empire State Building?" got a history talk that shares only "Empire")
+            from .store import STOP as _STOP
+            qw = {w for w in words(question or "") if len(w) >= 3 and w not in _STOP and w not in _QWORDS}
+            shared = qw & set(words(f"{best.get('title', '')} {best.get('body', '')}")) if best else set()
+            close = bool(best) and not weak and (len(shared) >= min(2, len(qw)) or _about_user_q(question))
+            ans = (("My models are still waking up; ask me again in a moment." if slow else
+                    "My models aren't answering right now.") if voice else
+                   ("My models took too long; they may still be loading. Ask again in a moment." if slow else
+                    "My models aren't answering right now, so I can't answer that. The computer that runs them "
+                    "may be asleep, off, or its Ollama stopped.")) \
+                + (f" This note matches what you asked: {said}" if close else "")
             store.log("ask", None, question=question, model=None, ids=[h["id"] for h in hits], answer=ans[:500],
                       errors=errors)
             return {"answer": ans, "hits": hits, "procedures": [p["id"] for p in procs], "model": None,

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.75.11
+Live check of 0.75.10 ("how tall is the Empire State Building?"):
+
+- **Answer first, source kept:** the style model led with "a 102-story skyscraper in Manhattan" and dropped
+  "according to Wikipedia". A rewrite must now open with the answer's first number and keep its source.
+- **Said like a person:** measurements are rounded the way you'd say them ("1,454 feet", not "1,453 feet 8+9⁄16
+  inches") unless asked for exact; codes, times, dates, doses and money never are.
+- **Models still loading:** right after a restart all three timed out. The answer now says they took too long and
+  may still be loading, instead of "asleep or off"; the note it offers must share two of the question's words (it
+  offered a history talk that shared only "Empire"); and no rough-day remark rides on a failure.
+
 ## 0.75.10
 On the watch: "The Empire State Building is 1,454 feet tall… The next relevant fact you might need is that it was the
 world's tallest building…". The small model read its instruction out loud.
