@@ -137,9 +137,12 @@ def bulk(question):
 
 KEY_SPOT = re.compile(r"\b(?:spare|hidden|house|front[- ]door|back[- ]door|extra|door|car)\s+keys?\b|\block ?box\b|"
                       r"\bkey ?safe\b|\bhide-?a-?key\b|\bgarage (?:door )?(?:remote|opener|clicker)\b|"
+                      r"\b(?:wi-?fi |router |alarm |safe |door )?(?:password|passcode|pin|combination|combo)"
+                      r"(?: (?:card|paper|note|sticker|sheet))?\b|"
                       r"\bthe spare\b|(?<!florida )\bkeys?\b(?! ?(?:fob|board|lime|note|points?|chain|card|word|"
                       r"stone|frame|hole|pad|stroke|ring))", re.I)
-_SPOT_WORDS = re.compile(r"\b(?:under|in|inside|behind|by|on|above|beneath|taped|hidden|hides|kept|keep|is at|"
+_SPOT_WORDS = re.compile(r"\b(?:under|in|into|inside|behind|by|on|above|beneath|taped|hidden|hides|kept|keep|is at|"
+                         r"drawer|cabinet|wallet|desk|shelf|box|safe|stored|put|left|"
                          r"fake rock|planter|mat|code)\b", re.I)
 
 
@@ -156,7 +159,7 @@ def hide_key_spots(text):
             for p in parts:
                 spot = bool(KEY_SPOT.search(p) and _SPOT_WORDS.search(p)) or \
                     (prev and re.match(r"(?:it|they|it's|its)\b", p, re.I) and _SPOT_WORDS.search(p))
-                hid.append("[where a key is kept: hidden]" if spot else p)
+                hid.append("[where a key or password is kept: hidden]" if spot else p)
                 prev = bool(KEY_SPOT.search(p))       # "Put the extra key back. It is under the mat."
             line = " ".join(hid)
         out.append(line)
@@ -211,3 +214,24 @@ def unmask(text, mapping):
             out = out.replace(k, v)
     return out
 
+
+def guest_safe(obj):
+    """Everything a guest (a token tied to no one) or an unrecognised viewer gets back: every code, password and key
+    hiding spot masked, in every string at any depth (red-team: guest HTTP routes returned them raw)."""
+    from .speakers import VIEWER
+    if VIEWER.get() != "":
+        return obj
+    return mask_deep(obj)
+
+
+def mask_deep(obj):
+    """mask_all on every string inside a structure (masking JSON text can cut a string's closing quote)."""
+    def walk(x):
+        if isinstance(x, str):
+            return mask_all(x)
+        if isinstance(x, dict):
+            return {k: walk(v) for k, v in x.items()}
+        if isinstance(x, (list, tuple)):
+            return [walk(v) for v in x]
+        return x
+    return walk(obj)

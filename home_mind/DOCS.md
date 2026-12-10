@@ -1349,6 +1349,7 @@ you turn them on are listed after the tables.
 | option | default | what |
 |---|---|---|
 | `people` | empty | People |
+| `body_owner` | empty | Whose the scale and unnamed health records are (empty = the first person in People, or anyone recognised with one) |
 | `personal_rule` | `first_person` | Personal notes |
 | `unknown_caller` | `admin` | Calls with no speaker |
 | `encrypt_secrets` | off | Encrypt secrets |

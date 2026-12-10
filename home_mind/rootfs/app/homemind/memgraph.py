@@ -3172,7 +3172,7 @@ class Janitor:
 def export_training_dataset(memgraph, *, output_path=None, max_examples=500, replay_ratio=0.30):
     """Export audited staging decisions & true-positive loop-back misses as a secret-scrubbed 70/30
     (new corrections / golden replay) dual-mode JSONL dataset for LoRA fine-tuning."""
-    from .privacy import mask_all
+    from .privacy import mask_all, mask_deep
 
     rows = memgraph.store.db.execute(
         "SELECT * FROM mg_staging WHERE audit_status IN ('approved', 'reverted') "
@@ -3205,7 +3205,7 @@ def export_training_dataset(memgraph, *, output_path=None, max_examples=500, rep
             fresh.append({
                 "mode": "[INGEST]",
                 "input": q,
-                "output": json.loads(mask_all(json.dumps(target_out))),
+                "output": mask_deep(target_out),
                 "audit_status": r["audit_status"],
                 "golden": False,
             })

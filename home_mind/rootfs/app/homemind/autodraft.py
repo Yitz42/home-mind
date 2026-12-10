@@ -38,7 +38,30 @@ ANY_DOMAIN = re.compile(r"^(?:homeassistant\.(?:turn_on|toggle)|scene\.apply)$")
 DOOR = re.compile(r"garage|gate|door", re.I)
 # scripts, automations, relays and buttons that open the house by what they're called ("script.open_garage" run
 # directly or through script.turn_on, automation.trigger on "Unlock front door", switch.garage_opener)
-RUNS = re.compile(r"^(?:script\.\w+|automation\.trigger|switch\.(?:turn_on|toggle)|(?:input_)?button\.press)$")
+RUNS = re.compile(r"^(?:script\.\w+|automation\.(?:trigger|turn_on|toggle)|switch\.(?:turn_on|toggle)|"
+                  r"(?:input_)?button\.press|scene\.turn_on)$")
+# red-team (code layer): an allow-list. Services known to be harmless go through the rules above; anything else needs
+# the PIN; some are never installed (stopping Home Assistant or the add-on, shell and Python, outside requests).
+REFUSED = re.compile(r"^(?:homeassistant\.(?:stop|restart|reload\w*|update_entity)|hassio\.\w+|shell_command\.\w+|"
+                     r"python_script\.\w+|pyscript\.\w+|rest_command\.\w+|recorder\.\w+|backup\.\w+|logger\.\w+|"
+                     r"system_log\.\w+|scene\.create|scene\.reload|automation\.reload|script\.reload|"
+                     r"zwave_js\.\w+|zha\.\w+|mqtt\.publish|esphome\.\w+|ssh\.\w+|"
+                     r"(?:\w+)\.(?:delete\w*|remove\w*|purge\w*))$")
+ALLOWED = re.compile(r"^(?:light|fan|media_player|climate|humidifier|water_heater|vacuum|timer|counter|input_boolean|"
+                     r"input_number|input_select|input_text|input_datetime|input_button|select|number|switch|remote|"
+                     r"siren|notify|persistent_notification|tts|todo|scene|script|automation|button|homeassistant|"
+                     r"camera|calendar|weather)\.\w+$|^cover\.(?:close_cover|stop_cover|close_cover_tilt|"
+                     r"open_cover|toggle|set_cover_position|open_cover_tilt|set_cover_tilt_position)$|"
+                     r"^lock\.(?:lock|unlock|open)$|^alarm_control_panel\.(?:alarm_arm_away|alarm_arm_home|alarm_arm_night|"
+                     r"alarm_arm_vacation|alarm_disarm)$")     # arm_custom_bypass skips sensors: PIN
+SPEAKS = re.compile(r"^(?:notify|tts|persistent_notification)\.")
+# a message that reads every device, or the locks, alarms, people or text helpers (where codes live): not "Battery
+# {{ states('sensor.laptop_battery') }}%"
+READS_STATE = re.compile(r"\bstates\s*(?:\||\[|\.\w+\s*\|)|\bstates\.(?:lock|alarm_control_panel|person|"
+                         r"device_tracker|input_text)\b|\b(?:expand|area_entities|device_entities|integration_entities|"
+                         r"label_entities|floor_entities)\b|['\"](?:lock|alarm_control_panel|person|device_tracker|"
+                         r"input_text|camera)\.\w+['\"]")
+MAX_REPEAT = 100
 OPENER = re.compile(r"garage|gate|door|unlock|disarm|opener", re.I)
 HIDDEN_TARGETS = ("area_id", "device_id", "floor_id", "label_id")
 ENTITY_RX = re.compile(r"\b([a-z_]+\.[a-z0-9_]+)\b")
@@ -86,22 +109,92 @@ NOT_ACTIONS = {"action", "service", "data", "data_template", "target", "variable
                "response_variable"}
 
 
+STEP_KEYS = ACTION_KEYS | {"then", "else", "default", "conditions", "condition", "alias", "enabled",
+                           "continue_on_error", "while", "until", "count", "for_each", "timeout", "wait_template",
+                           "data", "target", "response_variable", "event_data", "entity_id", "id", "max", "mode"}
+
+
 def _actions(acts, out):
-    """Every action in a list, however deep it is nested (if/then/else, choose, repeat, parallel, sequence, ...): an
-    action Home Assistant runs from a block this doesn't know must still be checked."""
+    """Every action in a list, however deep it is nested (if/then/else, choose, repeat, parallel, sequence): each step
+    must be one this knows; a step that isn't ({"sequence": [{"service_template": "lock.unlock"}]}, an unknown block
+    holding actions) is reported as "?" (red-team)."""
     for a in _list(acts):
         if not isinstance(a, dict):
             out.append(("?", a))
             continue
+        if "service_template" in a or "data_template" in a:
+            out.append(("?", a))
+            continue
         if "action" in a or "service" in a:
             out.append((a.get("action") or a.get("service"), a))
-        for k, v in a.items():
-            if k not in NOT_ACTIONS and isinstance(v, (list, dict)):
-                _actions(v, out)
+            continue
+        if not (set(a) & ACTION_KEYS):
+            out.append(("?", a))
+            continue
+        for k in ("sequence", "then", "else", "default"):
+            if isinstance(a.get(k), (list, dict)):
+                _actions(a[k], out)
+        if "parallel" in a:
+            for x in _list(a["parallel"]):
+                if isinstance(x, dict) and "sequence" in x and not (set(x) & (ACTION_KEYS - {"sequence"})):
+                    _actions(x["sequence"], out)
+                else:
+                    _actions([x], out)
+        if "choose" in a:
+            for opt in _list(a["choose"]):
+                if isinstance(opt, dict):
+                    _actions(opt.get("sequence"), out)
+                else:
+                    out.append(("?", opt))
+        if isinstance(a.get("repeat"), dict):
+            _actions(a["repeat"].get("sequence"), out)
+        elif "repeat" in a:
+            out.append(("?", a))
     return out
 
 
+def _limits(cfg):
+    """Loops and floods: repeat counts, time_pattern faster than a minute, parallel runs (red-team)."""
+    p = []
+
+    def walk(x):
+        if isinstance(x, dict):
+            rep = x.get("repeat")
+            if isinstance(rep, dict):
+                c = rep.get("count")
+                if isinstance(c, str) and "{{" in c:
+                    p.append("a repeat count from a template")
+                elif c is not None and (not str(c).isdigit() or int(c) > MAX_REPEAT):
+                    p.append(f"a repeat of {c} times (at most {MAX_REPEAT})")
+                if ("while" in rep or "until" in rep) and not any(k in json.dumps(rep) for k in ("delay", "wait_")):
+                    p.append("a while/until loop with no delay")
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    walk(_list(cfg.get("actions") or cfg.get("action")))
+    for t in _list(cfg.get("triggers") or cfg.get("trigger")):
+        if isinstance(t, dict) and t.get("trigger", t.get("platform")) == "time_pattern":
+            if t.get("seconds") not in (None, 0, "0"):
+                p.append("a time pattern in seconds (at most once a minute)")
+            for f in ("hours", "minutes", "seconds"):
+                v = t.get(f)
+                if isinstance(v, str) and v.startswith("/") and (not v[1:].isdigit() or int(v[1:]) < 1):
+                    p.append(f"time pattern {f} {v!r}")
+    if cfg.get("mode") in ("parallel", "queued") and (not str(cfg.get("max", 10)).isdigit() or int(cfg.get("max", 10)) > 10):
+        p.append("more than 10 runs at once")
+    return p
+
+
 def check(cfg, entities, services, pin="", given_pin="", names=None):
+    try:
+        return _check(cfg, entities, services, pin, given_pin, names)
+    except RecursionError:
+        return ["nested too deeply to check"]
+
+
+def _check(cfg, entities, services, pin="", given_pin="", names=None):
     """Problems with a drafted automation (empty list: it may be installed). entities: set of entity IDs; services:
     {"light": {"turn_on", ...}, ...} as Home Assistant lists them; names: entity -> friendly name (for the PIN rule)."""
     names = names or {}
@@ -127,18 +220,39 @@ def check(cfg, entities, services, pin="", given_pin="", names=None):
     for a in acts:
         if isinstance(a, dict) and not (set(a) & ACTION_KEYS):
             p.append(f"an action with no action in it: {json.dumps(a)[:80]}")
+    p += _limits(cfg)
     for e in sorted(_entities_in(cfg, set())):
         if e not in entities:
             p.append(f"no such entity: {e}")
     if cfg.get("mode") not in (None, "single", "restart", "queued", "parallel"):
         p.append(f"mode {cfg.get('mode')!r}")
     for svc, a in _actions(acts, []):
-        if not isinstance(svc, str) or "." not in svc:
+        if svc == "?":
+            p.append(f"a step this can't check: {json.dumps(a, default=str)[:80]}")
+            continue
+        if not isinstance(svc, str) or "." not in svc or "{{" in svc or svc != svc.strip().lower():
             p.append(f"odd action {svc!r}")
             continue
         dom, name = svc.split(".", 1)
         if name not in services.get(dom, ()):
             p.append(f"no such service: {svc}")
+            continue
+        if REFUSED.match(svc):
+            p.append(f"{svc} is never installed from a draft")
+            continue
+        if any(k in (a.get("target") or {}) and "{{" in json.dumps((a.get("target") or {}).get(k))
+               for k in ("entity_id", "area_id", "device_id", "floor_id", "label_id")) or \
+                "{{" in json.dumps(a.get("entity_id", "")) or "{{" in json.dumps((a.get("data") or {}).get("entity_id", "")):
+            p.append(f"{svc}: a target from a template (name the entities)")
+            continue
+        if SPEAKS.match(svc) and READS_STATE.search(json.dumps(a.get("data") or {})):
+            p.append(f"{svc}: a message reading other devices' states (only trigger values can go in a message)")
+            continue
+        if not ALLOWED.match(svc):
+            if not pin:
+                p.append(f"{svc} isn't on the list of everyday actions: set option automation_pin to allow it")
+            elif given_pin != pin:
+                p.append(f"{svc} isn't on the list of everyday actions: give the PIN")
             continue
         targets = _entities_in(a, set())
         # an area, a device or a template may hold the garage door: the PIN rule can't be dodged by not naming it
@@ -186,7 +300,10 @@ def house_lists(states, services_raw):
                                                            "media_player", "scene", "script", "input_boolean",
                                                            "binary_sensor", "sensor", "person", "humidifier",
                                                            "vacuum", "alarm_control_panel", "sun", "zone")]
-    text = "\n".join(f"{e} ({names[e]})" for e in keep[:400])
+    def _safe(n):        # a device's name is data: no braces, no long text (red-team: instructions in a name)
+        n = re.sub(r"[{}<>\[\]`]", "", str(n))[:40]
+        return json.dumps(n)
+    text = "\n".join(f"{e} (named {_safe(names[e])})" for e in keep[:400])
     doms = sorted({e.split(".")[0] for e in keep} | {"notify", "automation", "homeassistant"})
     svc_text = "\n".join(f"{d}: {', '.join(sorted(svcs.get(d, ())))}" for d in doms if svcs.get(d))
     return ents, svcs, names, text, svc_text

@@ -112,13 +112,15 @@ def _expand_query(store, q):
     if re.search(r"\b(?:anymore|any more|no longer|stopped|quit)\b", q, re.I):
         add += ["stopped", "quit"]
     from .speakers import visible
-    for r in store.db.execute("SELECT body, meta FROM items WHERE status='active' AND body LIKE '%when i say%'"):
+    from .store import OUTSIDE_SOURCES
+    for r in store.db.execute("SELECT body, meta, source FROM items WHERE status='active' AND body LIKE '%when i say%'"):
         try:
             mt = json.loads(r[1] or "{}")
         except ValueError:
             mt = {}
-        if not visible(mt):
-            continue
+        if not visible(mt) or r[2] in OUTSIDE_SOURCES or r[2] in ("calendar", "mcp", "email", "ticktick") or \
+                mt.get("inferred") or mt.get("held"):
+            continue        # only a rule the person wrote themselves (red-team: a calendar invite set one)
         for m in re.finditer(r"when I say ((?:the |my )?[\w ]{2,30}?),? I mean ((?:my |the )?[\w ]{2,40}?)(?=[,.;]|$)",
                              r[0] or "", re.I):
             x, y = m.group(1).lower(), m.group(2)
@@ -652,7 +654,8 @@ def build_context(store, question, hits, lists=True, list_max=None):
             "\n".join(worked) + "\n\n" + (ctx or "")
     prof = structure.profile(store)
     if prof:
-        ctx = "ABOUT YOU AND THE HOUSE (always shown):\n" + "\n".join(f"- {x}" for x in prof) + "\n\n" + (ctx or "")
+        ctx = "ABOUT YOU AND THE HOUSE (always shown):\n" + flag_instructions("\n".join(f"- {x}" for x in prof)) + \
+            "\n\n" + (ctx or "")
     return ctx, gids
 
 
@@ -1949,6 +1952,8 @@ def code_from_notes(store, question, hits, voice=False):
     unheard = [n for n in names_in(question or "") if n not in vocab]
     if unheard:
         alt = [n for n in names_in(q) if n in vocab and n not in names_in(question or "")]
+        if VIEWER.get() is not None:        # a name only a personal note holds isn't offered to anyone else (P8)
+            alt = [n for n in alt if n not in store.private_words(VIEWER.get())]
         return (f"I don't know that {said.group(0).lower()}: nothing in memory mentions {unheard[0].capitalize()}."
                 + (f" Did you mean {alt[0].capitalize()}?" if alt else ""))
     named = [n for n in names_in(q) if n in want]
@@ -3167,8 +3172,9 @@ class Mind:
         from .speakers import VIEWER
         if VIEWER.get() == "" and privacy.bulk(question):
             hits = []                       # unknown voice asking for everything: nothing (#78)
-        if privacy.bulk(question) or (VIEWER.get() == "" and voice):
-            # brain-only answers and returned hits follow the same rule as the page
+        if privacy.bulk(question) or VIEWER.get() == "":
+            # brain-only answers and returned hits follow the same rule as the page; someone unrecognised gets every
+            # code and hiding spot masked, typed as well as said (red-team: the models-down fallback leaked them)
             hits = [dict(h, body=privacy.mask_all(h.get("body") or ""), title=privacy.mask_all(h.get("title") or ""))
                     for h in hits]
         weak = bool(use_brain and (ctx or "").find(LOW_MATCH) >= 0)
@@ -3369,7 +3375,7 @@ class Mind:
             r, used = kept                   # the next model failed too: the local answer stands
         if r is None:
             best = hits[0] if hits else None
-            said = best_note(hits, voice)
+            said = best_note(hits, voice) if hits else ""
             # Say plainly that the models are down; a note only when it clearly matches the question.
             ans = ("My models aren't answering right now." if voice else
                    "My models aren't answering right now, so I can't answer that. The computer that runs them "

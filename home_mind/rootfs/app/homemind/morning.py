@@ -136,11 +136,12 @@ class Morning:
         told = [d for d in told if d["source"] != "overnight"]
         ideas = [d for d in told if d["shelf"].startswith("ideas")]
         journal = [d for d in told if d["shelf"] == "journal"]
-        facts = [d for d in told if d not in ideas and d not in journal]
+        facts = [d for d in told if d not in ideas and d not in journal
+                 and not d["shelf"].startswith(("body", "journal", "health"))]
         runs = self._rows("created >= ? AND source='automations' AND shelf='home/automations' AND title LIKE 'Ran %'",
                           (since,))
         errors = [d for d in runs if "error" in str(d["meta"].get("result", ""))]
-        weigh = self._rows("created >= ? AND shelf='body/weight'", (since,))
+        weigh = [d for d in self._rows("created >= ? AND shelf='body/weight'", (since,)) if visible(d["meta"])]
         summary = self._rows("created >= ? AND shelf='journal/summaries'", (since,))
         cal_new = self._rows("created >= ? AND source='calendar'", (since,))
         lines = []
@@ -179,9 +180,10 @@ class Morning:
                 pass
         last_w = self.store.db.execute("SELECT meta FROM items WHERE shelf='body/weight' AND status='active' "
                                        "ORDER BY created DESC LIMIT 1").fetchone()
-        target = nutrition.protein_target(json.loads(last_w["meta"] or "{}").get("weight")) if last_w else None
+        body_ok = bool(last_w) and visible(json.loads(last_w["meta"] or "{}"))   # weight is the body owner's (#P6)
+        target = nutrition.protein_target(json.loads(last_w["meta"] or "{}").get("weight")) if body_ok else None
         fit = getattr(self, "fitness", None)
-        if fit:
+        if fit and body_ok:
             try:
                 target = fit.protein_goal() or target       # a set protein goal wins over the weight-based one
                 if fit.goals().get("weight_target"):

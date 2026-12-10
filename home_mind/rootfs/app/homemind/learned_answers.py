@@ -167,6 +167,10 @@ class LearnedAnswers(Learned):
             return None
         if not visible(it.get("meta"), viewer) or self.check_answer(it, r["answer"]):
             return None
+        if viewer == "":
+            from .privacy import mask_all
+            if mask_all(r["answer"]) != r["answer"] or mask_all(it.get("body") or "") != (it.get("body") or ""):
+                return None     # a learned answer with a code or a hiding spot in it: never for someone unrecognised
         out = dict(m, answer=r["answer"], item=it)
         if self.rng.random() < AUDIT_RATE:
             out["audit"] = True

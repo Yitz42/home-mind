@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.75.4
+A red-team pass through four layers at once: getting the house to write its own automations, notes written to steer the
+model, voice approvals, and what leaks to a guest. Every round of the bench unchanged (195/196).
+
+- **Drafted automations:** refused outright if they restart or update Home Assistant, run shell, Python, REST or MQTT
+  commands, delete or purge, create scenes, use a step it can't read, a templated target or service, or read lock,
+  alarm, location or every device's state into a message. Anything outside the everyday domains needs the PIN, and so
+  does turning on or triggering another automation or scene. Endless loops, repeats over 100, every-second triggers and
+  "/0" are refused; nested steps are all checked.
+- **Automation engine:** repeats only lights, fans, media and messages, and only to named devices; a bad time pattern
+  no longer stops the clock; HA turning an automation back on cancels a run in progress.
+- **Voice:** an automation that works a lock, the alarm, a door or a script it can't see inside isn't run or turned off
+  by voice. "Yes, and unlock the door" isn't a yes; only the person who was asked can approve; an unknown voice can't
+  start a phone approval; "in an hour" isn't done now; "never mind, unlock the …" asks again. Device names that read
+  like instructions are hidden from the planner.
+- **Notes that try to instruct:** caught in titles too, through look-alike letters, zero-width spaces, chat-template
+  tokens and French, German, Italian and Spanish; tool results, the profile and "when I say" rules from calendars or
+  email are marked or skipped; outside and inferred notes can't become profile facts.
+- **Guests:** HTTP routes, SQL, views, the journal, quick answers and MCP results mask every code, password and where
+  a key or password card is kept; guests can't save views. The morning brief leaves out weigh-ins, protein and health
+  notes. A typo is never corrected to, or "Did you mean"'d as, a word only someone else's private note holds.
+- **New option `body_owner`:** whose weigh-ins and unnamed health records are, so other household members don't see them.
+- **Results link:** fetched only over https from the same host.
+
 ## 0.75.3
 Round 7 of the hard questions (59 new, 40 passing at the start, 59 at the end; every earlier round unchanged).
 
