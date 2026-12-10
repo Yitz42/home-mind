@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.75.9
+- **Home Mind once in the sidebar, on every device:** the bridge adds its own Home Mind item (with Fitness, Food,
+  House…), so the add-on now turns off its built-in item through the Supervisor; without the bridge it comes back.
+  The page used to hide the second item one browser at a time, which missed a desktop that hadn't opened it.
+- **TickTick on the Home page:** with TickTick connected, the Reminders tile shows its tasks next to Home Assistant's
+  to-dos: overdue and due within two days, soonest first, each with its list; with nothing due, the top undated
+  ones by priority. Ticking one completes it in TickTick, and the add box adds to TickTick's inbox.
+
 ## 0.75.8
 Re-test of 0.75.7 live: the padding, invented sympathy, street addresses and stiff misses are gone ("Your ENME 412
 Final is tomorrow at 1:00 PM in the Math/Psychology Building, UMBC."). One slip left: on a rough day "Do take it gently

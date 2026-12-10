@@ -297,6 +297,23 @@ class HA:
         except Exception:  # noqa: BLE001
             return None
 
+    async def own_panel(self, on=None):
+        """The add-on's own sidebar item (Supervisor's ingress_panel): read it, or set it when `on` is given.
+        Returns the value now in effect, or None when the Supervisor can't be reached."""
+        if not self.token:
+            return None
+        h = {"Authorization": f"Bearer {self.token}"}
+        t = aiohttp.ClientTimeout(total=15)
+        async with self.session.get(f"{SUPERVISOR}/addons/self/info", headers=h, timeout=t) as r:
+            if r.status != 200:
+                return None
+            now = bool(((await r.json()).get("data") or {}).get("ingress_panel"))
+        if on is None or bool(on) == now:
+            return now
+        async with self.session.post(f"{SUPERVISOR}/addons/self/options", json={"ingress_panel": bool(on)},
+                                     headers=h, timeout=t) as r:
+            return bool(on) if r.status == 200 else now
+
     def install_bridge(self, token, port=8099):
         """Copy the bridge integration into HA's custom_components when it is missing or older, and write how to
         reach this add-on next to it. Returns 'installed', 'updated', 'current' or None (not in HA)."""
