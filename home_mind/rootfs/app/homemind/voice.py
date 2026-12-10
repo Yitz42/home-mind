@@ -155,7 +155,18 @@ async def turn(app, body, scope="admin", on_sentence=None):
             from .frontends import assistants_off
             if assistants_off(app.mind.store):
                 return {"answer": f"{oa['name']} is turned off for Home Mind.", "other": oa["name"]}
-        r = await app.do(text, source=fe, conversation_id=cid, deadline=app.mind.VOICE_SECONDS)
+        from .speakers import VIEWER as _VW
+        who = None
+        if hasattr(app, "speaker_for"):
+            try:
+                who, _how = app.speaker_for(body)
+            except Exception:  # noqa: BLE001
+                who = None
+        tv = _VW.set(who)         # who asked goes with the command: the phone prompt names them (red-team)
+        try:
+            r = await app.do(text, source=fe, conversation_id=cid, deadline=app.mind.VOICE_SECONDS)
+        finally:
+            _VW.reset(tv)
         nothing_fits = (r.get("error") == "nothing on the control list fits")
         if not nothing_fits:
             return dict(r, answer=said_for(r), via="do",

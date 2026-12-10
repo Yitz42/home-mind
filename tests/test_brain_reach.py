@@ -591,5 +591,27 @@ for q in ("what time do I need to get to the airport?", "Biscuit reminds me of m
           "I'm supposed to get 8 hours of sleep"):
     check(f"not the task list: {q!r}", not TASK_ASK.search(q))
 
+# --- round 7 (0.75.3) -------------------------------------------------------------------------------------------
+from homemind.mind import playful, the_ask  # noqa: E402
+for q in ("take me home, country roads, to the place I belong", "I spy with my little eye something red",
+          "play Annie's Song by John Denver", "how did you do on the brain bench?"):
+    check(f"playful: {q!r}", playful(q))
+for q in ("whats rocco's number, the plumbing guy", "Sam's birthday, the cousin not the lab partner",
+          "turn on the porch light, the kitchen one too", "is it cold out, should I wear a coat"):
+    check(f"not playful: {q!r}", not playful(q))
+check("a long story's ask is its question", the_ask("ok so " + "blah " * 70 + ". when is my car inspection again?")
+      == "when is my car inspection again?")
+for q in ("play the news", "play music in the kitchen", "Dana's coming at six, lock the door"):
+    check(f"a real command, not a song or a statement: {q!r}", not playful(q) and not not_mine(s9, q))
+check("a short ask keeps the sentence before it",
+      "flight" in the_ask("My mom's flight lands Tuesday at 3. " + "blah blah " * 35 + ". Can you remind me?") or
+      "remind" in the_ask("My mom's flight lands Tuesday at 3. " + "blah blah " * 35 + ". Can you remind me?"))
+s10 = Store(os.path.join(tempfile.mkdtemp(), "m.db"))
+s10.remember(text="Eli is allergic to shellfish.", title="Eli allergy", shelf="people", kind="fact")
+s10.remember(text="Eli goes to Westchester Elementary.", title="Eli", shelf="people", kind="fact")
+check("two facts about one person aren't versions of each other",
+      not any(h.get("newer") for h in s10.recall("Eli frittata dinner", limit=6, touch=False)))
+# (bike versions: covered by brain_bench's 'where's my bike?' cases on a full store)
+
 print("\nBRAIN REACH " + ("OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
 sys.exit(1 if FAILS else 0)

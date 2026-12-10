@@ -248,7 +248,7 @@ async def draft_tests():
     mdl = Model(good)
     r = await autodraft.draft(mdl, "turn the desk light off at 11 pm", states, svcs)
     check("a draft is parsed out of a code block and passes", r["config"]["alias"] == "Desk off" and r["problems"] == [], r)
-    check("the model is shown the house's entities and services", "light.desk (Desk)" in mdl.seen and "light: turn_off, turn_on" in mdl.seen)
+    check("the model is shown the house's entities and services", 'light.desk (named "Desk")' in mdl.seen and "light: turn_off, turn_on" in mdl.seen)
     r = await autodraft.draft(Model("I can't do that, sorry"), "x", states, svcs)
     check("a reply with no JSON is refused", r["problems"] == ["the model's reply wasn't JSON"])
     bad = json.dumps({"alias": "Garage", "triggers": [{"trigger": "time", "at": "07:00:00"}],

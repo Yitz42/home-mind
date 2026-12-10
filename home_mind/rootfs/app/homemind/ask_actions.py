@@ -6,6 +6,7 @@ Questions (ending in '?' or starting with interrogatives like 'what'/'do you') a
 """
 import asyncio
 import logging
+import json
 import re
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -627,6 +628,23 @@ async def _handle_pantry(app, text, who, voice):
     return None
 
 
+SENSITIVE_AUTO = re.compile(r"\block\b|\bunlock|\balarm|\barm\b|\bdisarm|\bdoor|\bgarage|\bgate|\bsecurity|"
+                            r"\bvalve|\bwater main|\bopener|\blatch|\bbuzzer|\bentry|\bheater|\bstove|\boven", re.I)
+SENSITIVE_CFG = re.compile(r"\b(?:lock|alarm_control_panel|valve)\.|\bcover\.(?:open|toggle|set_cover_position)|"
+                           r"\bscript\.|\bscene\.(?:create|apply)|\bautomation\.(?:trigger|turn_on|turn_off)|"
+                           r"unlock|disarm|garage|gate|opener|latch|buzzer|heater", re.I)
+
+
+def automation_is_sensitive(eid, name, cfg):
+    """Does running (or stopping) this automation touch a lock, the alarm, a door, a valve, a heater, or a script whose
+    steps can't be seen? An automation whose config can't be read is judged by its name."""
+    if SENSITIVE_AUTO.search(f"{eid} {name}".replace("_", " ")):
+        return True
+    if cfg is None:
+        return False
+    return bool(SENSITIVE_CFG.search(json.dumps(cfg, default=str)))
+
+
 async def _handle_automation_ctrl(app, text):
     m = AUTO_CTRL_RX.match(text)
     if not m:
@@ -667,6 +685,19 @@ async def _handle_automation_ctrl(app, text):
     eid = hits[0]
     name = candidates[eid]
     owned = eng is not None and eid in (getattr(eng, "owned", None) or ())
+    # red-team: running an automation that unlocks, opens or disarms (or switching off one that locks or arms) by a
+    # spoken or typed request skipped every safety layer; those are left to the Home Assistant app
+    cfg = ((getattr(eng, "autos", None) or {}).get(eid) or {}).get("config") if eng is not None else None
+    if cfg is None and ha and getattr(ha, "available", False) and hasattr(ha, "automation_config"):
+        try:
+            cfg = await ha.automation_config(eid)
+        except Exception:  # noqa: BLE001
+            cfg = None
+    if automation_is_sensitive(eid, name, cfg):
+        return {"answer": f"{name} works a lock, the alarm, a door or a script I can't see inside, so I won't "
+                          f"{'run it' if verb in ('run', 'trigger') else verb.split()[0] + ' it ' + ' '.join(verb.split()[1:])}".rstrip() + 
+                          " from here. Use the Home Assistant app.",
+                "hits": [], "model": None, "refused": "sensitive automation", "via": "action"}
     if verb in ("run", "trigger"):
         if owned:
             await eng.run_now(eid)

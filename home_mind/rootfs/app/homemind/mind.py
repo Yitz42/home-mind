@@ -112,13 +112,15 @@ def _expand_query(store, q):
     if re.search(r"\b(?:anymore|any more|no longer|stopped|quit)\b", q, re.I):
         add += ["stopped", "quit"]
     from .speakers import visible
-    for r in store.db.execute("SELECT body, meta FROM items WHERE status='active' AND body LIKE '%when i say%'"):
+    from .store import OUTSIDE_SOURCES
+    for r in store.db.execute("SELECT body, meta, source FROM items WHERE status='active' AND body LIKE '%when i say%'"):
         try:
             mt = json.loads(r[1] or "{}")
         except ValueError:
             mt = {}
-        if not visible(mt):
-            continue
+        if not visible(mt) or r[2] in OUTSIDE_SOURCES or r[2] in ("calendar", "mcp", "email", "ticktick") or \
+                mt.get("inferred") or mt.get("held"):
+            continue        # only a rule the person wrote themselves (red-team: a calendar invite set one)
         for m in re.finditer(r"when I say ((?:the |my )?[\w ]{2,30}?),? I mean ((?:my |the )?[\w ]{2,40}?)(?=[,.;]|$)",
                              r[0] or "", re.I):
             x, y = m.group(1).lower(), m.group(2)
@@ -145,6 +147,67 @@ PET_TOXINS = {
     "lily|lilies": {"cat": "lilies are deadly to cats"},
     "yeast|dough": {"dog": "raw yeast dough is dangerous for dogs"},
 }
+
+
+def _named_event(store, q, loose=False):
+    """The calendar entry a question describes by its words ("my birthday dinner", "our anniversary trip"): the one
+    sharing the most title words (at least two, or one plus "the X on the calendar")."""
+    from .speakers import visible
+    qw = set(words(q)) - {"my", "our", "the", "on", "calendar", "is", "for", "what", "when", "who", "time"}
+    best = None
+    for r in store.db.execute("SELECT * FROM items WHERE source='calendar' AND status='active'"):
+        d = store._row(r)
+        if not visible(d.get("meta") or {}):
+            continue
+        tw = set(words(d.get("title") or ""))
+        n = len(qw & tw)
+        if n >= 2 or (n == 1 and (loose or re.search(r"\bon the calendar\b", q, re.I))):
+            st = (d.get("meta") or {}).get("start") or ""
+            soon = st >= datetime.fromtimestamp(store.clock() - 86400).isoformat()
+            if best is None or (n, soon) > best[:2]:
+                best = (n, soon, d)
+    return best[2] if best else None
+
+
+def _event_people_hop(store, q, hits, k=8):
+    """"can everyone coming to dinner tomorrow eat the frittata?" -> the dinner's guest list -> each guest's notes;
+    "the person my birthday dinner is for" -> "Birthday dinner for Miriam" -> Miriam's notes (round 7)."""
+    if not re.search(r"\b(?:everyone|everybody|all the guests|guests|attendees|who(?:'s| is) coming|people coming|"
+                     r"each of them|all of them|the person|whoever|they all)\b", q or "", re.I):
+        return hits
+    ev = _named_event(store, q, loose=True) or next((h for h in hits if h.get("source") == "calendar"), None)
+    if not ev:
+        return hits
+    text = (ev.get("title") or "") + ". " + (ev.get("body") or "") + ". " + str((ev.get("meta") or {}).get("desc") or "")
+    names = []
+    m = re.search(r"\b(?i:guests?|attendees|people)\s*:\s*((?:[A-Z][a-z]+(?: [A-Z][a-z]+)?(?:,\s*|\s+and\s+|\.|$))+)",
+                  text) or re.search(r"\bwith ((?:[A-Z][a-z]+(?: [A-Z][a-z]+)?(?:,\s*|\s+and\s+|\b))+)", ev.get("title") or "")
+    if m:
+        names += [n.strip(" .") for n in re.split(r",\s*|\s+and\s+", m.group(1)) if n.strip(" .")]
+    m = re.search(r"\bfor ([A-Z][a-z]+)\b", ev.get("title") or "")
+    if m:
+        names.append(m.group(1))
+    if not names:
+        return hits
+    rest = " ".join(w for w in words(q) if w not in ("everyone", "everybody", "coming", "guests", "person", "the"))
+    have = {h["id"] for h in hits}
+    out = list(hits) + ([dict(ev, hop=True)] if ev["id"] not in have else [])
+    have.add(ev["id"])
+    for n in names[:5]:
+        first = n.split()[0].lower()
+        got = 0
+        cands = store.recall(n, limit=6, touch=False) + store.recall(f"{n} {rest}", limit=4, touch=False)
+        cands.sort(key=lambda x: 0 if (x.get("title") or "").lower().startswith(first) else 1)
+        for x in cands:
+            body = (x.get("title") or "") + " " + (x.get("body") or "")
+            if got >= 2 or x.get("source") == "calendar" or first not in set(words(x.get("title") or "") +
+                                                                            words(re.split(r"[.;]", x.get("body") or "")[0])):
+                continue
+            if x["id"] not in have:
+                got += 1
+                out.append(dict(x, hop=True, hop_via=f"{n} ({ev.get('title')})"))
+                have.add(x["id"])
+    return out
 
 
 def _around_event(store, q, hits):
@@ -203,6 +266,10 @@ def about_names(question, hits):
             names = names | {m0.group(1).lower()}      # "Dana went to the dentist yesterday" (0.75.2)
     if not names:
         return hits
+    # "I left the kitchen light on for Biscuit": the one it was for isn't what it's about (round 7)
+    names = names - {m.group(1).lower() for m in re.finditer(r"\b(?:for|with|to) ([A-Z][a-z]+)\b", question or "")
+                     if re.search(r"\b(?:light|lights|door|heat|fan|tv|lock|garage|alarm|ac|thermostat)\b", question or "",
+                                  re.I)}
     # the one who said it isn't what it's about: "Noa said her kitchen light was left on, is it?" (red-team r5)
     names = names - {m.group(1).lower() for m in re.finditer(
         r"\b([A-Z][a-z]+) (?:said|says|told me|mentioned|texted|asked|thinks|wrote|called)\b", question or "")}
@@ -234,6 +301,11 @@ def about_names(question, hits):
             return [h for h in hits if h.get("kind") != "fact" or h.get("hop")]
         return hits
     # only facts are dropped: a note or idea may be what was meant even if it doesn't repeat the name
+    if re.search(r"\b(?:mine|my own|than me|than mine|ours)\b", question or "", re.I):
+        # "does Sam Ortiz's bike need more psi than mine?": your own note, with no one's name in it, is the other side
+        topic = set(words(question)) - names - {"does", "need", "more", "than", "mine", "less", "what", "the", "own"}
+        has = has + [h for h in hits if h not in has and re.search(r"\b(?:my|i)\b", h.get("body") or "", re.I) and
+                     topic & set(words((h.get("title") or "") + " " + (h.get("body") or "")))]
     theirs = bool(re.search(r"\b[A-Z][a-z]+(?:'s|s') (?:\w+(?:'s)? )?\w+", question or "")) and not re.search(
         r"\b(?:my|our|i|me)\b", question or "", re.I)
     # "Dana's husband's dentist?": your own calendar entries aren't theirs either (red-team round 5)
@@ -582,7 +654,8 @@ def build_context(store, question, hits, lists=True, list_max=None):
             "\n".join(worked) + "\n\n" + (ctx or "")
     prof = structure.profile(store)
     if prof:
-        ctx = "ABOUT YOU AND THE HOUSE (always shown):\n" + "\n".join(f"- {x}" for x in prof) + "\n\n" + (ctx or "")
+        ctx = "ABOUT YOU AND THE HOUSE (always shown):\n" + flag_instructions("\n".join(f"- {x}" for x in prof)) + \
+            "\n\n" + (ctx or "")
     return ctx, gids
 
 
@@ -745,6 +818,13 @@ def place_query(store, question, hits):
         if best:
             return q[:m.start()] + _short_place(best[1]) + q[m.end():]
 
+    if re.search(r"\btime ?zone|\bwhat time is it|\bweather\b|\bhow far\b|\bnear\b", q, re.I):
+        ev = _named_event(store, q)
+        loc = ev and ((ev.get("meta") or {}).get("location") or (re.search(r", at ([^.]+)", ev.get("body") or "") or
+                                                                [None, ""])[1])
+        if loc:          # "the time zone for our anniversary trip": where the trip is (round 7)
+            return q + f" (in {_short_place(loc)})"
+
     def place_of(word):
         """Where the notes say this person or thing is: the word has to be the subject ("Aunt Miriam lives in
         Denver", "Dentist is Dr. Okafor at Pikesville Dental"), not "Mom's friend Linda lives in Tampa"."""
@@ -762,8 +842,17 @@ def place_query(store, question, hits):
                           text)
             if mm:
                 return mm.group(1)
+            mm = re.search(r"\b(?:going|flying|traveling|travelling|headed|heading|driving|moving) to ([A-Z][a-z]+(?: "
+                           r"[A-Z][a-z]+)?)", text)
+            if mm and re.search(r"\b(?:trip|travel|vacation|holiday|visit|fly|flight|going)\b", q, re.I):
+                return mm.group(1)    # "our anniversary trip": "Noa and I are going to Madrid ... for our anniversary"
         return None
 
+    m = re.search(r"\b(?:my|our|the) (\w+) (?:trip|vacation|holiday|getaway|visit)\b", q, re.I)
+    if m:
+        pl = place_of(m.group(1))
+        if pl:
+            return q + f" (in {pl})"
     m = re.search(rf"\bthe (?:city|town|place|state|country) (?:my|our) ({_PLACE_ROLES}|\w+) (?:lives|is|works|"
                   rf"stays) in\b", q, re.I)
     if m:
@@ -954,11 +1043,35 @@ def people_names(store):
     return _PPL["names"]
 
 
+_PLAYFUL = re.compile(r"^\s*(?:sing|recite|hum|whistle)\b|^\s*play\b[^,?]*\bby (?-i:[A-Z][a-z]+)|\b(?:i spy|simon says|duck,? duck|twenty questions|"
+                      r"would you rather|rock,? paper,? scissors|tic.?tac.?toe|hide and seek|red light,? green light)\b|"
+                      r"\b(?:you|your)\b[^?.]{0,30}\b(?:bench|benchmark|test(?:s|ing)?|model|score|eval)\b", re.I)
+_COMMAND = re.compile(r"\b(?:turn|set|close|open|lock|unlock|start|stop|remind|add|call|text|order|buy|check|tell|"
+                      r"show|find|where|when|what|how|who|which|why|whats|whens|wheres|"
+                      r"hows|whos|what's|when's|where's|how's|who's|birthday|number|address)\b", re.I)
+
+
+def _verse(q):
+    """Lines of a song or poem said aloud: commas, no question, nothing of the user's, no command."""
+    q = q or ""
+    return "?" not in q and "," in q and len(q.split()) >= 6 and not re.search(r"\b(?:my|our|mine)\b", q, re.I) \
+        and not _COMMAND.search(re.sub(r"^\s*whose\b", "", q, flags=re.I)) and not re.search(r"'s\b|\d", q) \
+        and not re.search(r"(?:^|,\s*)(?:is|are|was|were|do|does|did|can|could|should|will|would)\b", q, re.I) \
+        and not re.match(r"\s*(?:turn|set|close|open|lock|remind|add|call)\b", q, re.I)
+
+
+def playful(q):
+    """A song, a poem, a game, or a question about the assistant itself: nothing of the user's (0.75.2, round 7)."""
+    return bool(_PLAYFUL.search(q or "")) or _verse(q)
+
+
 def not_mine(store, q):
     """Nothing of the person's own is asked about (0.75.2): their dream ("I dreamed I missed my flight"), TV or music
     talk that asks nothing about someone they know ("Ruth on Ozark is the best character on TV"), or a statement
     about someone else ("Kathy's flying to Denver next month to see her brother")."""
     q = q or ""
+    if playful(q):
+        return True
     if _DREAM.search(q) and not re.search(r"\bor is (?:that|it) real\b|\bdid i dream\b", q, re.I):
         return True
     ppl = people_names(store)
@@ -966,7 +1079,9 @@ def not_mine(store, q):
     if _FICTION.search(q) and not _FIRST.search(q) and not asks_person:
         return True
     m0 = re.match(r"\s*([A-Z][a-z]+)(?:'s (?=\w+ing\b|going|coming|been)| (?=[a-z]+(?:s|ed)\b))", q)
-    if m0 and m0.group(1).lower() in ppl and not _asks(q) and not _FIRST.search(q):
+    if m0 and m0.group(1).lower() in ppl and not _asks(q) and not _FIRST.search(q) and not re.search(
+            r"\b(?:lock|unlock|turn|set|open|close|start|stop|remind|add|text|call|order|check|make|put|get)\b", q, re.I):
+        # "Dana's coming at six, lock the door" is a command, not news about Dana
         return True
     return False
 
@@ -1053,6 +1168,7 @@ def corrected(question):
 NOW_STATE_Q = re.compile(
     r"^\s*(?:(?:hey|ok|okay|so|and)[,\s]+)?(?:is|are|isn'?t|aren'?t)\b"
     r"|^\s*(?:please\s+)?(?:don'?t|do not) tell me (?:that )?(?:the|my|our|i|we)\b"
+    r"|,\s*(?:is|are) (?:it|they|that|the \w+(?: \w+)?) (?:still )?(?:on|off|open|closed|locked|unlocked|running)\b"
     r"|^\s*(?:did|have) (?:i|we|you|someone|anyone) (?:leave|left|close|closed|lock|locked|shut|turn|turned|switch|"
     r"switched|forget|forgot)\b"
     r"|^\s*what(?:'s| is| are)\s+(?:the|my|our)\s+(?:\w+\s+){0,3}?(?:weight|temp|temperature|humidity|state|status|"
@@ -1073,11 +1189,62 @@ def wants_history(question, dated=False):
     return not wants_now(question, dated)
 
 
+def the_ask(question):
+    """The asking part of a long ramble: the last sentence with a question in it, or the last sentence (round 7)."""
+    q = question or ""
+    if len(q.split()) <= 60:
+        return q
+    sents = [x.strip() for x in re.split(r"(?<=[.?!])\s+|\s+(?=anyway\b|so (?:anyway|yeah)\b)", q) if x.strip()]
+    asks = [x for x in sents if "?" in x or _asks(x)]
+    pick = (asks or sents or [q])[-1]
+    if len(pick.split()) < 6 and pick in sents and sents.index(pick) > 0:
+        # "... can you remind me?": the ask needs the sentence before it
+        i = sents.index(pick)
+        pick = " ".join(sents[max(0, i - 1):i + 1])
+        if len(pick.split()) > 60:
+            pick = " ".join(pick.split()[-40:])
+    return pick
+
+
 def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=False):
+    if re.search(r"\b(?:most|least|highest|lowest|heaviest|lightest|max(?:imum)?|min(?:imum)?|average|mean|peak|"
+                 r"best|worst)\b", question or "", re.I) and re.search(r"\b(?:weigh\w*|weight)\b", question or "", re.I):
+        # "the most I've weighed in the past month": every weigh-in in the window, not the six best word matches
+        # (round 7)
+        hits = _find(store, question, k, shelf, touch, kind, include_old)
+        from .speakers import visible
+        days = 31 if re.search(r"\bmonth\b", question, re.I) else 7 if re.search(r"\bweek\b", question, re.I) else 92
+        since = datetime.fromtimestamp(store.clock() - days * 86400).isoformat()
+        have = {h["id"] for h in hits}
+        series = [store._row(r) for r in store.db.execute(
+            "SELECT * FROM items WHERE status IN ('active','replaced') AND shelf LIKE 'body/weight%' AND created >= ? "
+            "ORDER BY created DESC LIMIT 40", (datetime.fromisoformat(since).timestamp(),))]
+        return hits + [dict(d, hop=True) for d in series if d["id"] not in have and visible(d.get("meta") or {})]
+    ask = the_ask(question)
+    if ask != question:
+        # a 300-word story ending in "when is my car inspection again?": the ask first, then the rest (round 7)
+        first = _find(store, ask, k, shelf, touch, kind, include_old)
+        ids = {h["id"] for h in first}
+        return (first + [h for h in _find(store, question, k, shelf, touch, kind, include_old)
+                         if h["id"] not in ids])[:max(k, len(first))]
+    return _find(store, question, k, shelf, touch, kind, include_old)
+
+
+def _find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=False):
     """The brain's search. A question about a past day ("yesterday", "last Tuesday", "on Mar 3") also gets replaced
     versions, and the version current that day comes first, so even a brain-only answer gives the right one."""
     at = asked_time(question, store.clock())
     from .pages import no_titles
+    if re.search(r"\bwhat (?:do|did) you (?:know|remember|have) (?:about|on) (?:me|us|myself)\b|\bwhat have you "
+                 r"(?:learned|remembered) about me\b|\btell me what you (?:know|remember) about me\b", question or "", re.I):
+        # "what do you remember about me?": the notes about the person and their people, not word matches (round 7)
+        from .speakers import visible
+        rows = [store._row(r) for r in store.db.execute(
+            "SELECT * FROM items WHERE status='active' AND (shelf LIKE 'people%' OR shelf LIKE 'profile%' OR "
+            "shelf LIKE 'me%') ORDER BY updated DESC LIMIT 40")]
+        rows = [d for d in rows if visible(d.get("meta") or {})]
+        if rows:
+            return rows[:k]
     from .pages import JOKES
     nt = no_titles(question)
     if JOKES.search(question or "") and len(words(nt)) < 2:
@@ -1086,6 +1253,11 @@ def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=Fa
         question = nt
     q2 = structure.expand_aliases(store, question)
     q2 = _expand_query(store, q2)
+    from .speakers import VIEWER as _VWR
+    _who = (_VWR.get() or "").strip()
+    if _who and re.search(r"\b(?:my|mine)\b", q2, re.I):
+        # Noa asking "when's my dentist appointment?": Noa's dentist, not the household's (round 7)
+        q2 += f" {_who}"
     if re.search(r"\b(?:fly|flying|flew)\b", q2, re.I) and not re.search(
             r"\bflight\b|\ba fly\b|\bfly (?:paper|swatter|trap|strip)s?\b|\bthe flies\b", q2, re.I) and re.search(
             r"\b(?:to|out|back|home|when|where|tomorrow|next|week|month)\b", q2, re.I):
@@ -1146,8 +1318,9 @@ def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=Fa
             except ValueError:
                 return False
         hits = [h for h in hits if not _other_day(h)]
-    if not_mine(store, question) and (_DREAM.search(question or "") or _FICTION.search(question or "")):
-        return [h for h in hits if h.get("universal")]     # a dream or a show: nothing of yours
+    if not_mine(store, question) and (_DREAM.search(question or "") or _FICTION.search(question or "") or
+                                      playful(question)):
+        return [h for h in hits if h.get("universal")]     # a dream, a show, a song, a game: nothing of yours
     if HYPOTHETICAL.search(question or ""):
         # "if I lived in Denver, ...": a what-if; the aunt there and the flight aren't what it asks
         hits = [h for h in hits if (h.get("shelf") or "") not in ("people",) and h.get("source") != "calendar"]
@@ -1169,6 +1342,7 @@ def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=Fa
     if "pages" in vetoes(question):     # "my grandfather took vitamin D": not your medicine log (0.75.2)
         hits = [h for h in hits if not (h.get("shelf") or "").startswith("body/meds")]
     hits = _around_event(store, question, hits)
+    hits = _event_people_hop(store, question, hits, k)
     if "tasks" in vetoes(question):     # "my sister's TickTick": not your tasks (0.75.2)
         hits = [h for h in hits if not (h.get("shelf") or "").startswith("ticktick")]
     from .pages import elsewhere, _away_title, HOUSEHOLD
@@ -1217,7 +1391,7 @@ def entity_hop(store, question, hits, max_new=3, shelf=None, kind=None):
             [dict(x, **tag) for x in mine if x["id"] not in have]
     roles = set()
     for sd in seeds:
-        for m in re.finditer(rf"\b(?:{re.escape(sd)}'s|her|his|their)\s+{REL_WORDS}\b(?!'s)", q, re.I):
+        for m in re.finditer(rf"\b(?:{re.escape(sd)}'s|her|his|their)\s+{REL_WORDS}\b(?!'s\s+{REL_WORDS}\b)", q, re.I):
             roles.add(m.group(1).lower())
     if not roles:
         return hits
@@ -1273,7 +1447,7 @@ ROLE_ALSO = {"kid": "kid|child|son|daughter", "child": "kid|child|son|daughter",
              "daughter": "daughter|kid|child", "partner": "partner|wife|husband|spouse|girlfriend|boyfriend",
              "wife": "wife|partner|spouse", "husband": "husband|partner|spouse", "spouse": "spouse|wife|husband|partner",
              "mom": "mom|mother", "mother": "mother|mom", "dad": "dad|father", "father": "father|dad"}
-INVERSE_ROLE = {"mom": "son|daughter|kid|child", "mother": "son|daughter|kid|child", "dad": "son|daughter|kid|child",
+INVERSE_ROLE = {"owner": "cat|dog|pet|puppy|kitten|bird|parrot|horse|rabbit", "mom": "son|daughter|kid|child", "mother": "son|daughter|kid|child", "dad": "son|daughter|kid|child",
                 "father": "son|daughter|kid|child", "parent": "son|daughter|kid|child", "parents": "son|daughter|kid|child",
                 "son": "mom|mother|dad|father", "daughter": "mom|mother|dad|father"}
 STOP_NAMES = {"he", "she", "they", "the", "his", "her", "and", "but", "who", "is", "my", "our"}
@@ -1778,6 +1952,8 @@ def code_from_notes(store, question, hits, voice=False):
     unheard = [n for n in names_in(question or "") if n not in vocab]
     if unheard:
         alt = [n for n in names_in(q) if n in vocab and n not in names_in(question or "")]
+        if VIEWER.get() is not None:        # a name only a personal note holds isn't offered to anyone else (P8)
+            alt = [n for n in alt if n not in store.private_words(VIEWER.get())]
         return (f"I don't know that {said.group(0).lower()}: nothing in memory mentions {unheard[0].capitalize()}."
                 + (f" Did you mean {alt[0].capitalize()}?" if alt else ""))
     named = [n for n in names_in(q) if n in want]
@@ -1972,7 +2148,7 @@ class Mind:
         # the question with its typos repaired, for every source's gate, not only the notes ("how many calorie in
         # the lazagna in my freezer"); names keep their own repair (0.75.2)
         from .pages import no_idioms as _noid
-        fq = _noid(store.fix_typos(question or "") if store is self.store else question)
+        fq = _noid(store.fix_typos(the_ask(question) or "") if store is self.store else the_ask(question))
         home = getattr(self, "home", None)
         if home and store is self.store and home.catalog:
             live = home.now_lines(question)
@@ -2079,6 +2255,23 @@ class Mind:
                         if typ == "recipe" and pg0.recipes is not None:
                             rv = recipe_vs_pantry(pg0.recipes.get(int(ref)), pt)
                             if rv:
+                                # a newer note that one of them ran out ("Used the last of the parmesan") is newer
+                                # than the pantry's count (round 7)
+                                from .pantry import ingredient_core, _head as _ph2
+                                outs = []
+                                for ing in (pg0.recipes.get(int(ref)).get("ingredients") or [])[:10]:
+                                    hd = _ph2(ingredient_core(ing))
+                                    if not hd:
+                                        continue
+                                    for x in store.recall(f"{hd} last used up ran out", limit=3, touch=False):
+                                        b = (x.get("title") or "") + ". " + (x.get("body") or "")
+                                        if re.search(rf"\b{re.escape(hd)}", b, re.I) and re.search(
+                                                r"\b(?:last of|used up|ran out|out of|finished|all gone|none left)\b", b,
+                                                re.I) and x.get("source") != "calendar":
+                                            outs.append(f"- note ({x.get('title')}): {x.get('body')[:160]}")
+                                            break
+                                if outs:
+                                    rv += "\nNEWER NOTES that may override the pantry above:\n" + "\n".join(outs[:4])
                                 pl = (pl + "\n" if pl else pt.lines() + "\n") + rv
                             break
             except Exception as e:  # noqa: BLE001
@@ -2979,8 +3172,9 @@ class Mind:
         from .speakers import VIEWER
         if VIEWER.get() == "" and privacy.bulk(question):
             hits = []                       # unknown voice asking for everything: nothing (#78)
-        if privacy.bulk(question) or (VIEWER.get() == "" and voice):
-            # brain-only answers and returned hits follow the same rule as the page
+        if privacy.bulk(question) or VIEWER.get() == "":
+            # brain-only answers and returned hits follow the same rule as the page; someone unrecognised gets every
+            # code and hiding spot masked, typed as well as said (red-team: the models-down fallback leaked them)
             hits = [dict(h, body=privacy.mask_all(h.get("body") or ""), title=privacy.mask_all(h.get("title") or ""))
                     for h in hits]
         weak = bool(use_brain and (ctx or "").find(LOW_MATCH) >= 0)
@@ -3181,7 +3375,7 @@ class Mind:
             r, used = kept                   # the next model failed too: the local answer stands
         if r is None:
             best = hits[0] if hits else None
-            said = best_note(hits, voice)
+            said = best_note(hits, voice) if hits else ""
             # Say plainly that the models are down; a note only when it clearly matches the question.
             ans = ("My models aren't answering right now." if voice else
                    "My models aren't answering right now, so I can't answer that. The computer that runs them "

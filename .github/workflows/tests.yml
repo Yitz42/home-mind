@@ -24,6 +24,10 @@ jobs:
         run: python tests/test_comfort_live.py
       - name: Automation engine (fake Home Assistant)
         run: python tests/test_automations.py
+      - name: Red-team checks of drafted automations and the engine
+        run: python tests/test_redteam_code.py
+      - name: Red-team checks across layers (injection, voice, privacy)
+        run: python tests/test_redteam_layers.py
       - name: Secrets kept from cloud models
         run: python tests/test_privacy.py
       - name: Controls for Home Assistant

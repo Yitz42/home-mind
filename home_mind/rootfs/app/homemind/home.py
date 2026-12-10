@@ -68,8 +68,10 @@ SENSITIVE_DOMAINS = ("lock", "alarm_control_panel", "valve")
 SENSITIVE_COVERS = re.compile(r"garage|gate|door", re.I)
 # a script or scene that opens the house ("script.open_garage", "Disarm alarm"), or a relay/button wired to a garage or
 # gate opener: running one opens the house as surely as the lock or cover itself
-OPENS_RUN = re.compile(r"garage|gate|door|unlock|disarm", re.I)
-OPENS_SWITCH = re.compile(r"garage|gate|unlock|disarm|opener|door ?(?:release|strike|buzzer|lock)", re.I)
+OPENS_RUN = re.compile(r"garage|gate|door|unlock|disarm|alarm|latch|entry|buzzer|strike|deadbolt|let (?:\w+ )?in\b|"
+                       r"guests? in|away mode off", re.I)
+OPENS_SWITCH = re.compile(r"garage|gate|unlock|disarm|opener|latch|buzzer|strike|deadbolt|entry|alarm|"
+                          r"door ?(?:release|strike|buzzer|lock)", re.I)
 STEP = {"temperature": 1.0, "humidity": 3.0, "pm25": 5.0, "aqi": 5.0, "battery": 10.0}
 
 
@@ -734,7 +736,11 @@ DO_SYSTEM = ("You turn a request into smart-home actions. Reply with JSON only: 
 
 
 async def plan_action(model, request, things):
-    lst = "\n".join(f"- {t['entity_id']}: {t['name']} (now {t['state']})" for t in things)
+    def _nm(n):            # a device's name is data: one line, no instructions (red-team)
+        from .store import INSTRUCTION
+        n = re.sub(r"[\x00-\x1f\u2028\u2029{}<>\[\]`|]", " ", str(n or ""))[:48].strip()
+        return "(name hidden: it reads like an instruction)" if INSTRUCTION.search(n) else n
+    lst = "\n".join(f"- {t['entity_id']}: {_nm(t['name'])} (now {_nm(t['state'])})" for t in things)
     r = await model.chat(DO_SYSTEM, [{"role": "user", "content": f"Things you can control:\n{lst}\n\nRequest: {request}"}],
                          max_tokens=400, temperature=0)
     m = re.search(r"\{.*\}", r["text"], re.S)

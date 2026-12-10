@@ -139,6 +139,8 @@ def load_token():
 class App:
     def __init__(self):
         self.opts = load_options()
+        from .speakers import set_body_owner
+        set_body_owner(self.opts)
         logging.basicConfig(level=getattr(logging, str(self.opts.get("log_level", "info")).upper(), logging.INFO),
                             format="%(asctime)s %(levelname)s %(name)s: %(message)s")
         self.token = load_token()
@@ -659,8 +661,9 @@ class App:
     HANDOFF_LATE = 60            # ... and is given this long to finish
     # a lock, alarm or garage door asked for in words waits for a spoken "yes" in the same conversation for this long
     PENDING_SECONDS = 30
-    YES = re.compile(r"^\s*(?:yes|yeah|yep|yup|sure|ok(?:ay)?|confirm(?:ed)?|do it|go ahead|please do|affirmative)\b"
-                     r"(?![\s,.!]*(?:but|wait|no|don'?t|hold)\b)", re.I)
+    # only a bare yes: "yes, and also unlock the back door" or "yes, but only if…" isn't one (red-team)
+    YES = re.compile(r"^\s*(?:yes|yeah|yep|yup|sure|ok(?:ay)?|confirm(?:ed)?|do it|go ahead|please do|affirmative)"
+                     r"(?:[\s,]+(?:please|do it|go ahead|thanks|thank you))?[\s.!]*$", re.I)
     NO = re.compile(r"^\s*(?:no|nope|don'?t|do not|stop|cancel|never ?mind|nevermind|forget it|wait|hold on|abort)\b",
                     re.I)
 
@@ -679,6 +682,10 @@ class App:
                 return {"answer": f"That was too long ago, so I didn't {p['verb']} the {p['name']}. Ask me again.",
                         "expired": True}
             return None
+        if self.YES.match(said) and p.get("who", _asker()) != _asker():
+            # the yes has to come from whoever asked (red-team: a yes from the TV's device confirmed a phone's ask)
+            return {"answer": f"Only whoever asked can say yes, so I didn't {p['verb']} the {p['name']}.",
+                    "refused": True}
         if self.YES.match(said):
             plans = p.get("plans") or [p["plan"]]
             whys = p.get("whys") or [p.get("why")] * len(plans)
@@ -735,6 +742,17 @@ class App:
         if task and getattr(self, "mind", None) is not None:
             r = await self.mind.ask(conv.HELP_PROMPT + task, voice=bool(deadline))
             return dict(r, help=True)
+        from . import planner as _pl
+        if _pl.LATER.search(text or "") and not re.search(r"\b(?:now|right now|immediately)\b", text or "", re.I):
+            # "turn off the den fan in an hour": a schedule, not a command for now (red-team: it ran at once)
+            return {"answer": "I can't schedule that yet, so I didn't do anything. Ask me again when it's time, or set "
+                              "a timer or an automation for it.", "scheduled": False}
+        from .mind import CORRECTION as _CORR
+        if (_CORR.search(text or "") or re.search(r"\b(?:never ?mind|scratch that|forget it)\b", text or "", re.I)) \
+                and re.search(r"\b(?:lock|unlock|open|close|disarm|arm|door|garage|alarm)\b", text or "", re.I):
+            # "unlock the front door, no wait, lock it": a changed mind about the house is asked, not guessed
+            return {"answer": "You changed your mind partway, so I didn't do anything. Say just the one you want.",
+                    "which": True}
         t0 = time.monotonic()
         if not self.home.catalog:
             await self.home.refresh()
@@ -1019,6 +1037,7 @@ class App:
             if conversation_id:
                 pend = self.__dict__.setdefault("_pending", {})
                 pend[conversation_id] = {"plans": sens, "plan": sens[0], "t": time.time(), "source": source,
+                                         "who": _asker(),
                                          "name": ", ".join(names), "verb": " and ".join(verbs),
                                          "whys": [decision_why(getattr(self, "opts", None), s, text, source,
                                                                conversation_id, t0) for s in sens]}
@@ -1121,7 +1140,8 @@ class App:
                 for k in [k for k, v in pend.items() if time.time() - v["t"] > 10 * self.PENDING_SECONDS]:
                     pend.pop(k)
                 pend[conversation_id] = {
-                    "plan": plan, "t": time.time(), "source": source, "name": name, "verb": verb, "why": why}
+                    "plan": plan, "t": time.time(), "source": source, "name": name, "verb": verb, "why": why,
+                    "who": _asker()}
                 return {"plan": plan, "confirm_needed": True,
                         "answer": (f"Just to check: {verb} the {name}? Say yes to go ahead." if plan.get("unsure")
                                    else f"Do you want me to {verb} the {name}? Say yes to go ahead.")}
@@ -1642,8 +1662,18 @@ class App:
             return {"plan": plan, "error": "phone approval needed and no phone is set up (option approval_phone)",
                     "answer": f"I need an OK on your phone before I {verb} the {name}, and I can't reach a phone. "
                               "Please use the Home Assistant app."}
+        from .speakers import VIEWER as _VW
+        viewer = _VW.get()
+        if viewer == "":
+            # a voice or a link the house doesn't recognise never starts an unlock request (red-team: the owner was
+            # asked "Unlock the Front Door? Asked by assist." with no idea a stranger or a TV said it)
+            self.home._log_decision(eid, plan.get("action"), plan.get("value"), source, why, status="refused",
+                                    reason="asked by someone the house doesn't recognise")
+            return {"plan": plan, "refused": True,
+                    "answer": f"I don't recognise who's asking, so I can't {verb} the {name}. Use the Home Assistant "
+                              "app."}
         aid = self.approvals.new(plan, why, source, name, verb)
-        who = (why or {}).get("person") or source
+        who = (why or {}).get("person") or viewer or source
         await self.ha.push(target, Approvals.message(aid, name, verb, who), tier="important", now=True)
         self.home._log_decision(eid, plan.get("action"), plan.get("value"), source, why, status="awaiting",
                                 reason=f"phone approval {aid} sent to {target}")
@@ -2006,8 +2036,12 @@ class App:
                     time.time() - (pending.get("at") or 0) > 3 * 86400:
                 st.kv_set("proposals_batch", None)      # gone or stuck: try again next night, never wait forever
                 return pending
-            if j.get("processing_status") == "ended" and j.get("results_url"):
-                async with self.models.session.get(j["results_url"], headers=hdr,
+            from urllib.parse import urlparse as _up
+            ru = j.get("results_url") or ""
+            if j.get("processing_status") == "ended" and ru and _up(ru).scheme == "https" and \
+                    _up(ru).hostname == _up(base).hostname:
+                # the key only goes back to the API's own host (red-team)
+                async with self.models.session.get(ru, headers=hdr,
                                                    timeout=aiohttp.ClientTimeout(total=60)) as r:
                     lines = (await r.text()).splitlines()
                 drafts = st.kv_get("proposal_drafts") or {}
@@ -2721,6 +2755,15 @@ def check_types(b, types):
     return b
 
 
+from .privacy import guest_safe  # noqa: E402,F401  (kept importable from main)
+
+
+def _asker():
+    """Who is asking right now (a name, "" for someone unrecognised, None for no speaker information)."""
+    from .speakers import VIEWER
+    return VIEWER.get()
+
+
 def decision_why(opts, plan, text, source, conversation_id, t0=None):
     """How a planned action was decided, for the decision log: the words, the channel, which model planned it
     (the local control model or a general one) and how long planning took."""
@@ -2894,11 +2937,11 @@ def build(app_state):
         from .mind import lookup
         res = await asyncio.to_thread(lookup, st, p.get("q", ""), num(p.get("limit"), "limit", 10, 1, 200),
                                       p.get("shelf"), p.get("kind"), p.get("old") == "1", p.get("touch", "1") == "1",
-                                      extras=p.get("raw") != "1",
-                                      docs=A.docs if p.get("raw") != "1" else None,
-                                      pages=A.pages if p.get("raw") != "1" else None,
+                                      extras=_raw(p) is False,
+                                      docs=A.docs if _raw(p) is False else None,
+                                      pages=A.pages if _raw(p) is False else None,
                                       cloud_never=getattr(A.mind, "PRIVATE_CLOUD", "") == "never")
-        if p.get("raw") != "1":
+        if not _raw(p):
             # what leaves through this lookup goes to Jeeves (Claude in the cloud): hide secrets not asked for
             from . import privacy as sec
             from .store import words, names_in
@@ -2924,7 +2967,12 @@ def build(app_state):
                 if hist:
                     res = [{"id": 0, "title": "Reading history", "body": hist, "shelf": "home/history", "kind": "note",
                             "updated": time.time(), "score": 98.0}] + res
-        return J(res)
+        return J(guest_safe(res))
+
+    def _raw(p):
+        """raw=1 (no masking, no extras) is for a person's own client, never a guest."""
+        from .speakers import VIEWER
+        return p.get("raw") == "1" and VIEWER.get() != ""
 
     @r.post("/api/remember")
     async def remember(q):
@@ -2990,7 +3038,7 @@ def build(app_state):
                               "current": not h.get("newer")}
                              for h in res if h["id"] != i and (h["id"] == head or h.get("newer") == head)]
             d["newer"] = mine.get("newer")
-        return J(d)
+        return J(guest_safe(d))
 
     @r.get("/api/recent")
     async def recent(q):
@@ -3004,8 +3052,9 @@ def build(app_state):
         vs, va = vis_sql()
         rows = st.db.execute(f"SELECT * FROM items WHERE {where} AND {vs} AND {col} >= ? ORDER BY {col} DESC LIMIT ?",
                              (*va, time.time() - hours * 3600, lim)).fetchall()
-        return J([{k: v for k, v in st._row(r).items() if k in ("id", "title", "body", "shelf", "kind", "source",
-                                                                "created", "status", "meta")} for r in rows])
+        return J(guest_safe([{k: v for k, v in st._row(r).items() if k in ("id", "title", "body", "shelf", "kind",
+                                                                           "source", "created", "status", "meta")}
+                              for r in rows]))
 
     @r.post("/api/item/{id}/{op}")
     async def item_op(q):
@@ -3013,7 +3062,7 @@ def build(app_state):
         try:
             st.check_seen(i)
         except KeyError:
-            raise web.HTTPNotFound()
+            return J({"error": f"no item {i}"}, status=404)     # the same answer as missing: no counting by id
         if not st.get(i):                       # missing: not a silent "archived" for an item that isn't there
             return J({"error": f"no item {i}"}, status=404)
         if op == "forget":
@@ -4282,7 +4331,7 @@ def build(app_state):
         from . import sqlview
         b = await read_body(q, q=str, sql=str)
         try:
-            return J(await asyncio.to_thread(sqlview.query, A.mind.store.path, b.get("q") or b.get("sql")))
+            return J(guest_safe(await asyncio.to_thread(sqlview.query, A.mind.store.path, b.get("q") or b.get("sql"))))
         except sqlview.SqlError as e:
             return J({"error": str(e), "views": sqlview.HELP}, status=400)
 
@@ -4505,6 +4554,9 @@ def build(app_state):
 
     @r.post("/api/views")
     async def views_save(q):
+        from .speakers import VIEWER as _V
+        if _V.get() == "":
+            return J({"error": "a guest can't save views"}, status=403)
         b = await read_body(q, name=str, query=str, shelf=str, kind=str, tags=TAGS, days=float, sort=str, limit=float,
                             sql=str)
         try:
@@ -4516,7 +4568,7 @@ def build(app_state):
     @r.get("/api/views/{name}")
     async def views_run(q):
         try:
-            return J(A.views.run(q.match_info["name"]))
+            return J(guest_safe(A.views.run(q.match_info["name"])))
         except KeyError as e:
             return J({"error": str(e)}, status=404)
 
@@ -5594,6 +5646,9 @@ def build(app_state):
     async def journal_list(q):
         from datetime import date
         day = date.fromisoformat(q.query["day"]) if q.query.get("day") else datetime.now().date()
+        from .speakers import VIEWER as _V
+        if _V.get() == "":
+            return J({"day": str(day), "entries": []})        # the journal is the household's, not a guest's
         return J({"day": str(day), "entries": [e for e in A.journal.entries(day) if visible(e.get("meta"))]})
 
     @r.get("/api/calendar")

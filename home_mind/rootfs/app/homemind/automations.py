@@ -68,8 +68,7 @@ WATCHDOG = {
                              "back."}},
     ],
 }
-SAFE_DOMAINS = {"light", "fan", "media_player", "humidifier", "input_boolean", "input_number", "input_select",
-                "input_text", "input_datetime", "notify", "persistent_notification", "tts", "todo", "switch", "scene"}
+SAFE_DOMAINS = {"light", "fan", "media_player", "notify", "persistent_notification"}   # red-team: no switch/scene/input
 
 
 def safe_to_repeat(cfg):
@@ -85,6 +84,10 @@ def safe_to_repeat(cfg):
         dom = svc.split(".")[0]
         if dom not in SAFE_DOMAINS:
             return False
+        tg = a.get("target") or {}
+        if any(k in tg for k in ("area_id", "device_id", "floor_id", "label_id")) or \
+                "{{" in json.dumps([tg, a.get("entity_id")], default=str):
+            return False         # an area, a device or a template could hold anything (red-team)
         target = json.dumps([a.get("target"), a.get("data"), a.get("entity_id")], default=str)
         return not (OPENS_RUN.search(target) or OPENS_SWITCH.search(target) or HEATER.search(target))
 
@@ -203,6 +206,14 @@ def unsupported(cfg):
 
     for t in _list(cfg.get("triggers") or cfg.get("trigger")):
         k = t.get("trigger", t.get("platform"))
+        if k == "time_pattern":
+            for f in ("hours", "minutes", "seconds"):
+                v = t.get(f)
+                if v is None or str(v) == "*":
+                    continue
+                sv = str(v)
+                if not (sv.isdigit() or (sv.startswith("/") and sv[1:].isdigit() and int(sv[1:]) >= 1)):
+                    return f"time_pattern {f} {sv!r}"      # "/0" stopped the clock (red-team)
         if k not in TRIGGERS:
             return f"trigger {k}"
         if k == "sun" and t.get("event") not in ("sunrise", "sunset"):
@@ -597,9 +608,13 @@ class Engine:
         if spec is None or str(spec) == "*":
             return True
         s = str(spec)
-        if s.startswith("/"):
-            return v % int(s[1:]) == 0
-        return v == int(s)
+        try:
+            if s.startswith("/"):
+                n = int(s[1:])
+                return n >= 1 and v % n == 0     # "/0" never fires (it used to stop the clock; red-team)
+            return v == int(s)
+        except ValueError:
+            return False
 
     def _pattern_hits(self, t, last, now):
         """Seconds in (last, now] matching a time_pattern trigger (HA defaults: seconds 0 when only larger units
@@ -629,6 +644,12 @@ class Engine:
             asyncio.create_task(_safe(lambda _: self._templates(eid), {}))
         if eid and eid.startswith("automation.") and eid in self.autos and new:
             self.autos[eid]["ha_state"] = new["state"]
+            if new["state"] == "on":
+                # Home Assistant has it again (the watchdog, or a person): a run of ours still going stops, so the
+                # two never both act (red-team)
+                t = self.running.pop(eid, None)
+                if t and not t.done():
+                    t.cancel()
         for pred, fut in list(self.waiters):
             if not fut.done() and pred(eid, old, new):
                 fut.set_result({"entity_id": eid, "to_state": new, "from_state": old})
@@ -770,7 +791,11 @@ class Engine:
             last, self.last_tick = self.last_tick, now
             if now - last > 600:
                 last = now - 600      # don't replay a long gap
-            self._tick(last, now)
+            try:
+                self._tick(last, now)
+            except Exception:  # noqa: BLE001 - one bad trigger must not stop every clock automation (red-team)
+                log.exception("clock tick")
+            self.alive_at = now
             if now - self.__dict__.get("_saved_at", 0) >= 60:
                 self._saved_at = now
                 try:

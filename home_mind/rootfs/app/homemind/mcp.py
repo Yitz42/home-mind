@@ -253,7 +253,10 @@ class MCP:
         if name == "mind_remember":
             return st.remember(text=a["text"], title=a.get("title", ""), kind=a.get("kind", "note"),
                                shelf=a.get("shelf", "inbox"), tags=a.get("tags"), key=a.get("key"),
-                               meta=dict(a.get("meta") or {}, **({"inferred": True} if a.get("inferred") else {}),
+                               # a fact from a client that isn't the owner's own (scope write/read) is unconfirmed
+                               # until a person confirms it: it never replaces one a person typed (red-team)
+                               meta=dict(a.get("meta") or {}, **({"inferred": True}
+                                                                  if a.get("inferred") or scope != "admin" else {}),
                                          **({"scope": a["scope"], "owner": a.get("owner") or ""}
                                             if a.get("scope") == "personal" and a.get("owner") else {})),
                                source="mcp")
@@ -316,14 +319,18 @@ class MCP:
             return st.browse(a.get("shelf"))
         if name == "mind_sql":
             from . import sqlview
-            return sqlview.query(st.path, a["q"])
+            from .privacy import guest_safe
+            return guest_safe(sqlview.query(st.path, a["q"]))        # a guest: every code and hiding spot masked
         if name == "mind_view":
             v, act = app.views, a.get("action") or "list"
             if act == "list":
                 return v.all()
             if act == "run":
-                return v.run(a["name"])
+                from .privacy import guest_safe
+                return guest_safe(v.run(a["name"]))
             if act == "save":
+                if VIEWER.get() == "":
+                    raise PermissionError("a guest can't save views")
                 return v.save(a["name"], a.get("query"), a.get("shelf"), a.get("kind"), a.get("tags"), a.get("days"),
                               a.get("sort"), a.get("limit") or 20, a.get("sql"))
             if act == "remove":

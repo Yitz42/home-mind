@@ -2736,6 +2736,10 @@ class Knowledge:
         for c in clauses(question):          # the clause about an appointment is held back, not the whole question
             if not CODEISH.search(c):
                 out += [x for x in self.world.lines(c) if x not in out]
+        if not out and re.search(r"\(in [A-Z][^)]*\)\s*$", question or ""):
+            # a place the notes gave ("the person my birthday dinner on the calendar is for" -> "(in Denver)"): the
+            # place's own facts, without the words about the calendar (round 7)
+            out = self.world.lines(CODEISH.sub(" ", question))
         return out
 
     def guide_passages(self, question, personal_ok=False):

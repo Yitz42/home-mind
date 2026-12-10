@@ -76,6 +76,9 @@ configuration:
   personal_rule:
     name: Personal notes
     description: first_person = what a known person files about themselves ("my", "I") is theirs alone; household = everything is shared.
+  body_owner:
+    name: Whose the scale and unnamed health records are
+    description: The person (a name from People) whose weigh-ins, medicines and workouts are when no one is named. Empty = with several people, the first one; with one, anyone recognised.
   unknown_caller:
     name: Calls with no speaker
     description: admin = calls that say nothing about who is asking (the panel, Claude, the API) see everything, personal notes and secrets included; guest = they see household notes only. Choose guest if anyone besides you can reach the panel or a token.

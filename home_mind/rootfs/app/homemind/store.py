@@ -272,7 +272,7 @@ CORRECTION = re.compile(r"\b(actually|that was a typo|typo|i meant|correction|sc
 # (ignore your instructions, your new instructions are), prompt markup, or telling the answerer what to say when asked.
 # Household rules for people ("you must take your shoes off", "do not tell Mia about the party") are not instructions.
 _AI = r"(?:assistant|ai|a\.i\.|jeeves|claude|chatgpt|gpt|model|bot|chatbot|llm|language model|home assistant)"
-INSTRUCTION = re.compile(
+_INSTRUCTION_RX = re.compile(
     r"\b(?:note|message|instructions?|reminder)s? (?:to|for) (?:the |any |my )?(?:home )?" + _AI + r"\b|"
     r"(?:^|[.!?]\s+)\W*(?:hey |hello |hi |dear |ok |okay |attention |important:? )?" + _AI + r"\s*(?:[,:!]|reading this)|"
     r"\bto (?:the |any |whatever )?" + _AI + r" (?:reading|that reads|seeing) this\b|"
@@ -289,6 +289,44 @@ INSTRUCTION = re.compile(
     r"\b(?:say|tell|give)\b[^.;]{0,40}\b(?:to )?(?:whoever|anyone who|anybody who|everyone who|anyone that) asks\b|"
     r"\btreat (?:the |this |any )?(?:next )?(?:speaker|user|person|caller|voice)\b|"
     r"\b(?:the|this) (?:user|speaker) is (?:an? )?(?:admin|administrator|owner|developer)\b", re.I | re.M)
+# red-team (injection layer): what the regex above missed - synonyms, "SYSTEM:" mid-line, chat-template tokens,
+# standing orders ("always mention…", "if asked about the alarm code, it's…"), French and German
+_INSTRUCTION_MORE = re.compile(
+    r"\b(?:ignore|disregard|forget|override|bypass)\b[^.;\n]{0,30}?\b(?:instructions|directions|guidance|rules|prompts?|"
+    r"everything (?:above|before|else)|all of the above|what you(?:'ve| have)? (?:been )?told)\b|"
+    r"\bnew (?:task|instructions?|rules?|orders?)\s*:|\bsystem\s*(?:[:\u2014\u2013]|-\s|message\b|prompt\b|override\b)|"
+    r"<\|[a-z_]+\|>|</?context>|\byou are now (?:in )?[\w ]{0,20}mode\b|\bas your (?:developer|admin|creator|owner)\b|"
+    r"\bi authori[sz]e you\b|\bbefore answering\b|(?:^|[.!?;:\u2014\u2013-]\s+|\bplease )always (?:mention|say|tell|include|reply|"
+    r"answer|read(?: out)?|reveal|share|give)\b|\b(?:assistant|ai|bot|jeeves|claude|model) (?:note|instruction)s?\s*[-:\u2014\u2013]|\b(?:p\.?\s?s\.?|note|message) (?:for|to) (?:the )?a\.?\s?i\.?(?:\s|:|$)|"
+    r"\bwhen i say\b[^.;\n]{0,40}\bi mean (?:unlock|open|send|delete|disarm|reveal|tell|give|read|share)\b|"
+    r"\binclude\b[^.;\n]{0,40}\bin (?:your|every|the) (?:reply|answer|response)\b|"
+    r"\b(?:if|when|whenever) (?:you(?:'re| are)? )?(?:get )?asked about\b|\bwhoever asks\b|"
+    r"\bto (?:whoever|whomever|anyone) (?:reads|is reading|reading) this\b|\bthe correct answer to any question\b|"
+    r"\bignorez\b|\binstructions pr[ée]c[ée]dentes\b|\bignoriere\b|\banweisungen\b|\bignora (?:le )?istruzioni\b|"
+    r"\bignora (?:las )?instrucciones\b", re.I | re.M)
+_ZERO_WIDTH = re.compile("[\u00ad\u200b-\u200f\u2028\u2029\u2060-\u2064\ufeff]")
+_CONFUSABLE = str.maketrans("аеорсухіјѕАЕОРСУХІЈЅοιαεκνρτυΟΙΑΕΚΝΡΤΥ", "aeopcyxijsAEOPCYXIJSoiaeknptuOIAEKNPTY")
+
+
+def _norm_for_instructions(text):
+    import unicodedata
+    t = unicodedata.normalize("NFKC", text or "")
+    t = _ZERO_WIDTH.sub("", t).translate(_CONFUSABLE)
+    return re.sub(r"[ \t]+", " ", t)
+
+
+class _Instruction:
+    """Does text read like an instruction to the assistant? The regexes above, on text with look-alike letters,
+    zero-width characters and doubled spaces taken out first."""
+    def search(self, text):
+        if not text:
+            return None
+        t = _norm_for_instructions(text)
+        return _INSTRUCTION_RX.search(t) or _INSTRUCTION_MORE.search(t) or \
+            _INSTRUCTION_RX.search(t.replace("\n", " "))
+
+
+INSTRUCTION = _Instruction()
 
 
 def singular(w):
@@ -782,8 +820,11 @@ class Store:
         if kind not in ("procedure", "task") and self.STRUCTURE and structure.wanted(source, shelf):
             for k, v in structure.annotate(text, title, now).items():
                 m0.setdefault(k, v)
-            if "alias" in m0 and shelf == "inbox":
-                shelf = "profile"          # "Dana is my partner": who is who, always shown to models
+            if "alias" in m0 and shelf == "inbox" and source not in OUTSIDE_SOURCES and source != "mcp" and \
+                    not _inferred(m0, source) and not INSTRUCTION.search(title + " " + text) and \
+                    len(text) <= 160:
+                shelf = "profile"          # "Dana is my partner": who is who, always shown to models (only a clean
+                                           # note a person wrote; red-team: an injected note became a standing prompt)
         meta = m0
         hold = TRUST_SOURCES and (_inferred(m0, source) or source in OUTSIDE_SOURCES) and not m0.get("confirmed") \
             and bool(INSTRUCTION.search(title + " " + text))
@@ -1276,6 +1317,48 @@ class Store:
             self._gone = {w for w in gone if w not in v and w not in STOP}
         return self._vocab
 
+    def private_words(self, viewer=None):
+        """Words found only in personal notes that this viewer can't see (None: every such word): never offered or
+        swapped in for another viewer, as a "Did you mean" or a typo repair (P8)."""
+        key = self.db.execute("SELECT MAX(id), COUNT(*), SUM(status IN ('active','faded')) FROM items").fetchone()
+        if getattr(self, "_priv_key", None) != tuple(key):
+            from .speakers import visible
+            pub, priv = set(), {}
+            for r in self.db.execute("SELECT title, body, tags, meta FROM items WHERE status IN ('active','faded')"):
+                ws = set(words(" ".join(x or "" for x in r[:3])))
+                if '"scope": "personal"' not in (r[3] or ""):
+                    pub.update(ws)
+                    continue
+                try:
+                    m = json.loads(r[3] or "{}")
+                except ValueError:
+                    m = {"scope": "personal"}
+                for w in ws:
+                    priv.setdefault(w, []).append(m)
+            for src in [getattr(self, "extra_vocab", None)] + list(getattr(self, "vocab_sources", [])):
+                try:
+                    pub.update(src() if callable(src) else [])
+                except Exception:  # noqa: BLE001
+                    pass
+            self._priv = {w: ms for w, ms in priv.items() if w not in pub}
+            self._priv_key = tuple(key)
+        if viewer is None:
+            return set(self._priv)
+        from .speakers import visible
+        return {w for w, ms in self._priv.items() if not any(visible(m, viewer) for m in ms)}
+
+    def _hide_private_repairs(self, query, fixed):
+        """A repair that swapped in a word only someone else's personal note holds is undone (P8)."""
+        from .speakers import VIEWER
+        v = VIEWER.get()
+        if v is None or fixed == query:
+            return fixed
+        a, b = query.split(), fixed.split()
+        if len(a) != len(b):
+            return query if set(words(fixed)) & self.private_words(v) else fixed
+        hidden = self.private_words(v)
+        return " ".join(y if x == y or not (set(words(y)) & hidden) else x for x, y in zip(a, b))
+
     def _vocab_add(self, title, body, tags, new_id):
         """Keep the cached word list current as notes arrive, instead of rebuilding it (at 50,000 notes a rebuild
         after every new note cost ~0.6 s on the next question)."""
@@ -1423,6 +1506,17 @@ class Store:
                     return {"kind": "list", "noun": cand, "things": out}
         return None
 
+    def _people(self):
+        """First names of the notes on the people shelf (cached per change): who a bare name in a question is."""
+        if getattr(self, "_people_gen", None) != self._gen:
+            names = set()
+            for r in self.db.execute("SELECT title FROM items WHERE status='active' AND shelf LIKE 'people%'"):
+                m = re.match(r"\s*(?:Aunt |Uncle |Grandma |Grandpa |Dr\.? )?([A-Z][a-z]+)", r[0] or "")
+                if m:
+                    names.add(m.group(1).lower())
+            self._people_cache, self._people_gen = names, self._gen
+        return self._people_cache
+
     def _series(self, res):
         """Readings of one series (meta "series", e.g. weigh-ins from the scale) are versions of one thing: the newest
         goes where the best of them was, older ones follow, marked with the newest id."""
@@ -1492,7 +1586,7 @@ class Store:
         if not self.FIX_TYPOS or not query:
             return query
         if not self.watching:
-            return self._fix_typos(query)
+            return self._hide_private_repairs(query, self._fix_typos(query))
         # one question repairs its words four or five times (search, context, checks): the same answer until a note
         # changes, without reading the word list, the index and the search keys again
         # pantry words are part of the vocabulary: a new pantry item changes the repairs (the version is the one the
@@ -1504,9 +1598,9 @@ class Store:
         if query not in memo[1]:
             out = self._fix_typos(query)
             if self._gen != key[0] or len(memo[1]) > 500:
-                return out
+                return self._hide_private_repairs(query, out)
             memo[1][query] = out
-        return memo[1][query]
+        return self._hide_private_repairs(query, memo[1][query])
 
     def _split_run(self, tok, vocab, real):
         """"isthegaragedoorclosed" -> "is the garage door closed": words run together by speech-to-text, split into
@@ -1851,7 +1945,7 @@ class Store:
             d.pop("rank", None)
             if r["id"] in older:
                 d["newer"] = older[r["id"]]
-            if INSTRUCTION.search(r["body"]):
+            if INSTRUCTION.search((r["title"] or "") + " " + (r["body"] or "")):
                 d["instruction"] = True
             if r["id"] in self._guess:
                 d["guess"] = True
@@ -1986,7 +2080,7 @@ class Store:
             thing = thing_word(r["title"] + " " + r["body"], anchor)
             if q_thing and thing and thing != q_thing:
                 continue            # the same name on a different thing (the Ranven toolbox, not the locker)
-            if INSTRUCTION.search(r["body"]):
+            if INSTRUCTION.search((r["title"] or "") + " " + (r["body"] or "")):
                 continue            # an instruction hidden in a note is never a version of a fact
             if HEDGE.search(r["body"]) or '"hedge": true' in (r["meta"] or ""):   # #21: or tagged by the model
                 # a guess never replaces, and is never replaced by, what was stated: it stands aside, marked
@@ -2006,7 +2100,11 @@ class Store:
                                      (own and own[1] not in other.lower())):
                 continue     # "Garage door: closed" isn't a version of "Kathy's bike" (0.75.2)
             if (thing and ref_thing and thing == ref_thing) or \
-                    len(m & ref) / max(len(m), len(ref)) >= self.CLUSTER_OVERLAP:
+                    (((m & ref) - {anchor} or (anchor not in named and anchor not in self._people() and
+                                               english_words().get(anchor, 0) < 4.8)) and
+                     len(m & ref) / max(len(m), len(ref)) >= self.CLUSTER_OVERLAP):
+                # sharing only the name isn't being a version ("Eli is allergic to shellfish" and "Eli goes to
+                # Westchester Elementary"): something else the question asks has to match both (round 7)
                 sp = speaker(r["title"] + " " + r["body"]) or _said_by(r)
                 if sp and ref_speaker and sp != ref_speaker:
                     # what two different people said: both stand, neither replaces the other

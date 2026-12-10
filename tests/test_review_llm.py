@@ -77,7 +77,8 @@ def drafts():
     }
     for name, acts in sneaky.items():
         p = ad.check({"triggers": trig, "actions": acts}, ents, svcs, names=names)
-        check(f"draft check: {name} needs the PIN", any("opens the house" in x for x in p), p)
+        # a templated target is refused outright now, PIN or not (red-team 2026-12): stricter than needing the PIN
+        check(f"draft check: {name} needs the PIN", any("opens the house" in x or "from a template" in x for x in p), p)
         p = ad.check({"triggers": trig, "actions": acts}, ents, svcs, pin="4321", given_pin="4321", names=names)
         check(f"draft check: {name} passes with the PIN", not any("opens the house" in x for x in p), p)
     ok = [{"action": "light.turn_on", "target": {"entity_id": "light.desk"}},

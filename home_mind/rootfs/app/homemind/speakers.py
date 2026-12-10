@@ -94,6 +94,19 @@ def own_meta(meta):
     return m
 
 
+BODY_OWNER = None     # whose the household's health records are ("*"): option body_owner, else the first of several
+                      # people; None = any recognised person (one person, or none set up)
+
+
+def set_body_owner(opts):
+    """From options: body_owner, or with several people set up, the first one (red-team: with two people, each saw
+    the other's weigh-ins and medicines as their own)."""
+    global BODY_OWNER
+    names = [str(p.get("name") or "").strip() for p in (opts.get("people") or []) if isinstance(p, dict)]
+    names = [n for n in names if n]
+    BODY_OWNER = (str(opts.get("body_owner") or "").strip() or (names[0] if len(names) > 1 else "")).lower() or None
+
+
 def visible(meta, viewer=None):
     """May this viewer see a note with this meta? (None sees everything.)"""
     viewer = VIEWER.get() if viewer is None else viewer
@@ -105,7 +118,9 @@ def visible(meta, viewer=None):
     owner = str(m.get("owner") or "").lower()
     # owner "*": personal to the household's own people (a medicine checked off or a weigh-in from the scale, with no
     # one named): any recognised person, never an unknown voice (0.75.0)
-    return bool(viewer) and (owner == "*" or owner == viewer.lower())
+    if owner == "*":
+        return bool(viewer) and (BODY_OWNER is None or viewer.lower() == BODY_OWNER)
+    return bool(viewer) and owner == viewer.lower()
 
 
 def sql(alias=""):
