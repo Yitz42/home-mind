@@ -1922,6 +1922,28 @@ class Knowledge:
         geo = getattr(self.world, "geo", None)
         return bool(geo is not None and geo.known(word))
 
+    def named_titles(self, question):
+        """Articles the question names outright ("how tall is the Empire State Building?"): runs of Capitalized words
+        (two or more, or one past the sentence's first word) that are exact article titles. Then there's nothing to
+        guess, and the model call that guesses titles is skipped (0.75.12: up to 8 s typed, 2.5 s by voice)."""
+        if not self.archive or not question:
+            return []
+        q = re.sub(r"^\W*\w+", lambda m: m.group(0).lower(), question.strip())   # the first word is capitalized anyway
+        runs = re.findall(r"\b(?:[A-Z][\w'’.-]*|of|the|and|de|la|von)(?:\s+(?:[A-Z][\w'’.-]*|of|the|and|de|la|von))*", q)
+        out = []
+        for r in runs:
+            r = re.sub(r"^(?:(?:of|the|and|de|la|von)\s+)+|(?:\s+(?:of|the|and|de|la|von))+$", "", r).strip(" .")
+            if not r or not r[0].isupper() or len(r) < 3:
+                continue
+            for cand in dict.fromkeys([r.replace(" ", "_"), r]):
+                try:
+                    self.archive.get_entry_by_path(cand)
+                    out.append(r)
+                    break
+                except Exception:  # noqa: BLE001
+                    continue
+        return list(dict.fromkeys(out))[:3]
+
     def has_title(self, word):
         """Is there an article with exactly this title ("Phaistos", "Andorra", "Channel")? Asked by the typo repair
         for every unknown name, so it's a direct lookup (no search) and remembered."""

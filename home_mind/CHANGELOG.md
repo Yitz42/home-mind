@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.75.12
+**Faster answers.** A general-knowledge question made up to three model calls in a row (guess a Wikipedia title,
+answer, reword) and took 9.5 s; a question after five quiet minutes timed out while Ollama loaded the model again.
+
+- **Kept loaded:** Ollama unloads an idle model after 5 minutes and loading gemma again took 20-25 s. Home Mind now
+  loads the first answering model at start and touches it every 10 minutes (new option `keep_warm_minutes`, default
+  30; 0 = off; a model with its own keep_alive is left alone).
+- **No guessing when the question names its article:** "how tall is the Empire State Building?" opens that article
+  directly, skipping the title-guessing model call (up to 8 s typed, 2.5 s by voice).
+- **No rewording call when the answer already reads naturally:** the second call runs only for stiff answers
+  ("I am afraid there is no note regarding…", "You do not have…").
+- **House readings kept out:** "Yitz's iPhone Battery State: Charging" matched "Empire State" and filled seven of
+  eight search slots. A reading that shares only a generic word like "state" is dropped; one asked about keeps its
+  whole history.
+- **Where the time went:** each answer carries `timing` (search, graph, guess, reference, the model by name,
+  reword), also in the log.
+
 ## 0.75.11
 Live check of 0.75.10 ("how tall is the Empire State Building?"):
 

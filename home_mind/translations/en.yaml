@@ -49,6 +49,12 @@ configuration:
   voice_seconds:
     name: Voice time limit (seconds)
     description: The longest a voice question may take before Home Mind falls back.
+  keep_warm_minutes:
+    name: Keep the answering model loaded (minutes)
+    description: >-
+      Ollama unloads an idle model after 5 minutes, and loading it again takes 20 seconds or more. Home Mind touches
+      the first answering model every 10 minutes to keep it loaded this long. 0 turns this off; a model with its own
+      keep_alive is left alone.
   morning_time:
     name: Morning summary time
     description: When to send the daily summary of what was filed (HH:MM, 24-hour).

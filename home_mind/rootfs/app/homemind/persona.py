@@ -118,6 +118,15 @@ def strip_filler(text):
     return " ".join(parts)
 
 
+# a small model's tells that the rewording step is worth its second call: no contractions, form-like phrasing
+STIFF = re.compile(r"\b(?:I am|I do not|do not|does not|did not|is not|are not|cannot|I have no|there is no|it is|"
+                   r"regarding|pertaining|in the notes|according to the notes|is scheduled for|please be advised)\b", re.I)
+
+
+def reads_stiff(text):
+    return bool(STIFF.search(text or ""))
+
+
 def clean_sentence(s):
     """One streamed sentence, as strip_filler would leave it: an announced extra just said; a bare pleasantry gone."""
     s = META_LEADIN.sub("", (s or "").strip())

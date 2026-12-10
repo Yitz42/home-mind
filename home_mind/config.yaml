@@ -1,5 +1,5 @@
 name: Home Mind
-version: "0.75.11"
+version: "0.75.12"
 slug: home_mind
 description: A brain for small models — memory, model connections, updates and tests
 url: https://github.com/Yitz42/home-mind
@@ -49,6 +49,7 @@ options:
   fallback:
     - haiku
   voice_seconds: 8
+  keep_warm_minutes: 30
   morning_time: "07:30"
   morning_notify: ""
   patterns_checkins: true
@@ -227,6 +228,7 @@ schema:
   fallback:
     - str
   voice_seconds: int(2,60)
+  keep_warm_minutes: int(0,1440)?
   morning_time: "match(^([01]?[0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$)"
   morning_notify: str?
   patterns_checkins: bool

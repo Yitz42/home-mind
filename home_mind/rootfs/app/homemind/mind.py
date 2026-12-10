@@ -2134,6 +2134,38 @@ def spoken(text, limit=None, ids=()):
 # typed question answered at the same time doesn't turn it off (or on) for the voice one
 VOICE = contextvars.ContextVar("homemind_voice", default=False)
 GRAPH_LINKS = contextvars.ContextVar("homemind_graph_links", default=None)
+# where an answer's time went (0.75.12): stage -> ms, filled by _stage() as the answer is put together
+STAGES = contextvars.ContextVar("homemind_stages", default=None)
+
+
+_LOG_SHELVES = ("home/readings", "home/devices")
+_LOG_GENERIC = {"state", "status", "level", "mode", "home", "time", "last", "value", "sensor", "yitz", "yitzs", "iphone",
+                "phone", "ipad", "device", "current", "today", "now"}
+
+
+def house_log_trim(question, hits):
+    """The house log's readings ("Yitz's iPhone Battery State: Charging", one every half hour) only when the question
+    is about that reading: a word of it beyond generic ones like "state" ("how tall is the Empire State Building?"
+    got seven of them, live 0.75.11)."""
+    qw = set(words(question or ""))
+    out = []
+    for h in hits:
+        if h.get("shelf") in _LOG_SHELVES:
+            shared = qw & set(words(h.get("title") or ""))
+            if shared and shared <= _LOG_GENERIC:
+                continue    # matched on "state" alone; one found by meaning or by a real word stays, with its history
+        out.append(h)
+    return out
+
+
+def _stage(name):
+    """Charge the time since the last mark to `name` (added up if it repeats)."""
+    st = STAGES.get()
+    if st is None:
+        return
+    now = time.time()
+    st["_t"], dt = now, now - st.get("_t", now)
+    st[name] = st.get(name, 0) + int(dt * 1000)
 # set by context_for when the context holds someone's medicines or tracker entries (0.75.0): the answer is personal
 # (held back by voice unless they're alone, never streamed, private routing)
 PERSONAL_CTX = contextvars.ContextVar("homemind_personal_ctx", default=None)
@@ -2152,7 +2184,7 @@ class Mind:
         """The brain's search, optionally helped by a model that suggests other words for the same things. The two
         result lists are fused by rank (each item scores 1/(rank+20) in each list). With an embedding model set
         (option embed_model), the notes nearest in meaning are fused in the same way (#10)."""
-        hits = find(store, question, k, shelf)
+        hits = house_log_trim(question, find(store, question, k, shelf))
         emb = getattr(self, "embeddings", None)
         if emb and store is self.store and not shelf:
             hits = await self._with_meaning(store, question, hits, k)
@@ -2178,7 +2210,9 @@ class Mind:
 
     async def context_for(self, store, question, k=8, shelf=None, model=None, expand=False, voice=False):
         question = normalized(corrected(question))
+        _stage("before")
         hits, _ = await self.search(store, question, k, shelf, model, expand)
+        _stage("search")
         hits = log_first(store, question, hits)      # by date again: meaning and rerank sort by words
         procs = [p for p in store.recall(question, kind="procedure", limit=2, touch=False) if p["score"] > 0.5]
         ctx, _, hits = guarded_context(store, question, hits, voice)
@@ -2328,6 +2362,7 @@ class Mind:
                     else:
                         plan = mg.route_deterministic(question, viewer=viewer)
                     gres = mg.retrieve(question, viewer=viewer, limit=6 if voice else 8, plan=plan)
+                    _stage("graph")
                 except Exception as e:  # noqa: BLE001 - graph retrieval never breaks normal answers
                     log.warning("memgraph retrieve: %s", e)
                     gres = {"links": [], "context": ""}
@@ -2427,9 +2462,18 @@ class Mind:
                 personal = bool(getattr(kn, "wiki_personal", False) and _about_q(question) and
                                 nothing_close(store, question, hits))
                 # the made-up answer for meaning search costs about 40 more tokens: typed questions only (0.58.0)
-                guesses, fake = await self._guess(gm, question, voice, hyde=bool(getattr(kn, "hyde", False))
-                                                  and not voice, every=bool(getattr(kn, "wiki_guess_all", False)),
-                                                  personal=personal) if gm else ([], None)
+                try:
+                    named = kn.named_titles(question) if hasattr(kn, "named_titles") else []
+                except Exception:  # noqa: BLE001
+                    named = []
+                if named:       # the question names its article: no model call to guess one (0.75.12)
+                    guesses, fake = named, None
+                    _stage("guess skipped")
+                else:
+                    guesses, fake = await self._guess(gm, question, voice, hyde=bool(getattr(kn, "hyde", False))
+                                                      and not voice, every=bool(getattr(kn, "wiki_guess_all", False)),
+                                                      personal=personal) if gm else ([], None)
+                    _stage("guess")
                 try:
                     rq = place_query(store, fq, hits) if store is self.store else fq
                 except Exception as e:  # noqa: BLE001
@@ -2437,6 +2481,7 @@ class Mind:
                     rq = fq
                 ref = await asyncio.to_thread(kn.reference_lines, rq, guesses, fake,
                                               "framed" if personal else False, food_extra)
+                _stage("reference")
             except Exception:  # noqa: BLE001
                 ref = ""
             if ref:
@@ -2445,6 +2490,7 @@ class Mind:
         if wb and store is self.store and wb.on:
             try:
                 wl = await wb.lines(question, nothing_close(store, question, hits))   # #55
+                _stage("web")
             except Exception:  # noqa: BLE001
                 wl = ""
             if wl:
@@ -3196,6 +3242,8 @@ class Mind:
         if voice and deadline is None:
             deadline = self.VOICE_SECONDS
         graph_links, personal_ctx = [], []
+        stages = {"_t": time.time()}
+        stok = STAGES.set(stages)
         if use_brain:
             gtok, ptok = GRAPH_LINKS.set(graph_links), PERSONAL_CTX.set(personal_ctx)
             try:
@@ -3203,6 +3251,7 @@ class Mind:
             finally:
                 GRAPH_LINKS.reset(gtok)
                 PERSONAL_CTX.reset(ptok)
+            _stage("context")
         else:
             hits, procs, ctx = [], [], ""
         from . import privacy
@@ -3394,7 +3443,9 @@ class Mind:
                     coro = m_obj.chat_stream(sysmsg, msgs, ss.feed)
                 else:
                     coro = m_obj.chat(sysmsg, msgs)
+                stages["_t"] = time.time()
                 r = await (asyncio.wait_for(coro, left) if left is not None else coro)
+                _stage(f"model {m}")
                 used = m
                 last_call = (m, m_obj, sysmsg, msgs)
                 if can_esc and (ss is None or not ss.emitted) and DONT_KNOW.search(r.get("text") or ""):
@@ -3647,7 +3698,10 @@ class Mind:
             wiki_src = []
         out = {"answer": text, "hits": hits, "procedures": [p["id"] for p in procs], "model": used, "ms": r["ms"],
                **({"personal": True} if personal_ctx else {}),
-               "sources": sources + wiki_src, "weak": weak, **({"voiced": True} if voiced else {})}
+               "sources": sources + wiki_src, "weak": weak, **({"voiced": True} if voiced else {}),
+               "timing": {k2: v for k2, v in stages.items() if not k2.startswith("_") and v}}
+        STAGES.reset(stok)
+        log.info("ask timing %s: %s", (question or "")[:50], out["timing"])
         if graph_links:
             out["graph_links"] = [
                 {"id": g["id"], "source": g.get("source_name"), "relation": g["relation"],
