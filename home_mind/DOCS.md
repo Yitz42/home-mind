@@ -1381,7 +1381,7 @@ you turn them on are listed after the tables.
 | `overnight_model` | empty | Overnight learning model (empty = qwen9b, else qwen35b, whichever is awake; if the laptop sleeps it retries in the window and catches up that morning) |
 | `overnight_structure` | off | Overnight, read what the patterns missed |
 | `phrasebook_grow` | on | Each night, write new odd wordings for sleep and workouts; keep those a blind second reading agrees with |
-| `persona_model` | empty | a model that rewords answers in the persona's voice (checked like the rules); empty = rules only |
+| `persona_model` | empty | a model that rewords answers in the persona's voice (checked like the rules); empty = the model that answered rewords its own typed answers (spoken answers: rules only) |
 | `away_alert_hours` | 3 | a notification when a model computer has been away this long, and when it's back; 0 = never |
 | `db_snapshots` | 7 | daily database snapshots to keep; a damaged database is restored from the newest good one |
 | `router` | on | with no model named, choose by the question: simple and private ones local first, harder ones to the cloud first |

@@ -2039,7 +2039,7 @@ BUTLER_SENTENCE = ("Answer in a short, complete sentence (not a bare value) and 
                    "asked for.")
 
 
-def butler_system(name="Jeeves", wit="normal"):
+def butler_system(name="Jeeves", wit="normal", shots=""):
     """How the persona speaks inside the answer: the answer first, one useful extra only when it saves a step."""
     remark = {"off": "", "low": " A rare understated remark is allowed, never on health, safety or bad news.",
               "normal": " At most one dry, understated remark, and only when the news is good or neutral; never on "
@@ -2049,7 +2049,9 @@ def butler_system(name="Jeeves", wit="normal"):
             "next: a closely related fact from the notes (when it's due, where it is, what changed, a clash on the "
             "calendar) or the obvious next step. Otherwise stop. Never restate the question, greet, pad, apologise "
             "at length, offer further help or say 'let me know'; no exclamation marks, emoji or slang. 'I'm afraid' "
-            "when you don't know." + remark)
+            "when you don't know." + remark +
+            (f"\nThe manner, in examples (their facts are invented; take facts only from the notes):\n{shots}"
+             if shots else ""))
 
 
 VOICE_SYSTEM = (" This answer is spoken aloud: plain words only, no markdown, lists, links, note #ids or emoji.")
@@ -3316,8 +3318,9 @@ class Mind:
             except Exception:  # noqa: BLE001
                 ps = None
             if ps and ps.get("enabled"):
-                sysmsg = sysmsg.replace(ONE_SENTENCE, BUTLER_SENTENCE) + butler_system(ps.get("name") or "Jeeves",
-                                                                                      ps.get("wit") or "normal")
+                sysmsg = sysmsg.replace(ONE_SENTENCE, BUTLER_SENTENCE) + butler_system(
+                    ps.get("name") or "Jeeves", ps.get("wit") or "normal",
+                    persona.shots_text() if hasattr(persona, "shots_text") else "")
                 voiced = True
         if voice:
             sysmsg += VOICE_SYSTEM

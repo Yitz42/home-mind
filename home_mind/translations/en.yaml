@@ -468,7 +468,7 @@ configuration:
     description: When a computer your models run on (e.g. the GPU laptop) hasn't answered for this long, one notification, and another when it's back. 0 = never.
   persona_model:
     name: Persona model
-    description: A model that rewords answers in the persona's voice (a small one on a GPU computer, e.g. an Ollama qwen3:1.7b). Checked like the rules; slow (over 1.5 s spoken, 4 s written), asleep or a changed fact and the rules style it instead. Empty = rules only.
+    description: A model that rewords answers in the persona's voice (a small one on a GPU computer, e.g. an Ollama qwen3:1.7b). Checked like the rules; slow (over 1.5 s spoken, 4 s written), asleep or a changed fact and the rules style it instead. Empty = the model that answered rewords its own typed answers; spoken ones get the rules.
   phrasebook_grow:
     name: Grow the phrasebook overnight
     description: Each night the overnight model writes new odd ways of saying sleep and workouts. A case is kept only if it can be read, adds no number that wasn't said, and a second blind reading agrees; the rest wait for review on the Health tab.

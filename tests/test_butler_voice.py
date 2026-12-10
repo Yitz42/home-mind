@@ -72,6 +72,34 @@ async def main():
     b, _ = p.style("Logged: squat 3x5 at 225 lb, a new best.", "proud", key="x", voiced=True)
     check("... but congratulations on a new best still come", "congratulations" in b.lower(), b)
 
+    p.set({"name": "Jeeves", "wit": "normal"})
+    await m.ask("where's the drill?", "f", fallback=False)
+    s = f.sent[-1]
+    check("the answering model sees hand-written examples", "Q: where's the drill?" in s and "bits are in the drawer" in s, s)
+    check("... told their facts are invented", "facts are invented" in s, s)
+
+    from homemind.persona import check as fact_check
+
+    class Styler:
+        type, cfg = "fake", {}
+
+        def __init__(self, reply):
+            self.reply, self.temp, self.system = reply, None, ""
+
+        async def chat(self, system, messages, max_tokens=800, temperature=0.2, **k):
+            self.temp, self.system = temperature, system
+            return {"text": self.reply, "ms": 1}
+    st = Styler("In the garage, on the top shelf, where it always is.")
+    out = await p.style_model(st, "The drill is in the garage on the top shelf.", "neutral")
+    check("the style step rewords at a looser temperature", st.temp == p.STYLE_TEMP and st.temp >= 0.6, st.temp)
+    check("... from hand-written rewrites, not the rules", "A new best, and well earned." in st.system, st.system[-400:])
+    check("... and its rewrite is used", out == "In the garage, on the top shelf, where it always is.", out)
+    bad = Styler("In the garage, top shelf, since 3 PM.")
+    check("a rewrite that adds a number is refused",
+          await p.style_model(bad, "The drill is in the garage on the top shelf.", "neutral") is None)
+    check("(the check names it)", "added" in fact_check("Out at 9.", "Out at 9, back by 5.", strict=True)[1])
+    check("(rules still may: not strict)", fact_check("Out at 9.", "Out at 9, back by 5.")[0])
+
     p.set({"enabled": False})
     await m.ask("where's the drill?", "f", fallback=False)
     s = f.sent[-1]
