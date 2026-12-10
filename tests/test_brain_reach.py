@@ -2,6 +2,7 @@
 Claude and Jeeves; the pantry only for food questions; one note per device series; nutrition from USDA."""
 import os
 import re
+import zlib
 import sys
 import tempfile
 import time
@@ -37,7 +38,7 @@ class FakeE5:
         v = np.zeros(64, dtype=np.float32)
         for w in re.findall(r"[a-z]+", text.lower().split(": ", 1)[-1]):
             c = next((i for i, s in enumerate(CONCEPTS) if w in s), None)
-            v[c if c is not None else 3 + hash(w) % 61] += 3.0 if c is not None else 0.3
+            v[c if c is not None else 3 + zlib.crc32(w.encode()) % 61] += 3.0 if c is not None else 0.3
         return v / (np.linalg.norm(v) or 1)
 
 
