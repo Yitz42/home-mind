@@ -2608,6 +2608,8 @@ class App:
                 return dict(self.persona.finish(res, "neutral", voice, name, None), register="quiet")
             by_model = None
             pm = self.opts.get("persona_model")
+            if not pm and not voice:
+                pm = res.get("model")       # no style model set: the model that answered rewords its own answer
             if pm and pm in self.models.models and self.models.up(pm) is not False:
                 # Jeeves's words from a model (on the GPU computer); slow, asleep or a changed fact: the rules instead
                 by_model = await self.persona.style_model(self.models.get(pm), res["answer"], emotion, who=name,

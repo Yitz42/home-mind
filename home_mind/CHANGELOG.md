@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.75.6
+**Less stiff on small models.** Small models copy examples far better than they follow adjectives, and the only
+examples they saw were made by the fixed rules ("Logged: … Most satisfactory."), which taught the stiffness.
+
+- **Examples:** the answering model now sees six hand-written answers in the butler's manner, each with the one useful
+  extra it may add, and is told their facts are invented.
+- **Facts first, wording second:** the style model rewrites the fact-checked answer from eight hand-written rewrites
+  at a looser temperature (0.65, was 0.4). A rewrite that adds a number is refused now, as one that drops one was.
+- **No `persona_model` set:** the model that answered rewords its own typed answer (spoken answers keep the rules,
+  for speed).
+
 ## 0.75.5
 **Jeeves speaks in the answer itself.** Answers came out bare because every answer prompt asked for "one short
 sentence" and the butler was only bolted on afterwards: a fixed closer for a few moods, nothing on an ordinary answer.

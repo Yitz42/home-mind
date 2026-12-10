@@ -91,7 +91,7 @@ def _lower_first(s):
     return s
 
 
-def check(plain, styled, limit=2.0):
+def check(plain, styled, limit=2.0, strict=False):
     """Styling may add words, never change facts. Same numbers (at least as many of each), same negations, the same
     'Say yes', not much longer. Returns (ok, reason)."""
     from collections import Counter
@@ -105,6 +105,10 @@ def check(plain, styled, limit=2.0):
         return False, "the 'Say yes' check went missing"
     if len(styled) > limit * len(plain) + 60:
         return False, "too long"
+    if strict:      # a model's rewrite: no number the plain answer didn't have (that would be a new fact)
+        new = [n for n, c in b.items() if a[n] < c]
+        if new:
+            return False, f"a number was added: {', '.join(new)}"
     return True, ""
 
 
@@ -340,6 +344,7 @@ class Persona:
         return bool(p) and "\n" not in p and len(p) <= 600 and not p.startswith(("{", "[", "|", "#", "-", "*")) \
             and "Say yes" not in p           # a safety question is said word for word
 
+    STYLE_TEMP = 0.65       # the facts were fixed at low temperature; the wording can loosen (check() guards them)
     MODEL_SYSTEM = ("Rewrite the plain answer in your own voice, in the emotion given in brackets. Keep every number, "
                     "date, name and 'not' exactly; add no facts, advice or questions that aren't in it; at most one "
                     "short remark. Reply with the rewritten answer only.")
@@ -350,18 +355,18 @@ class Persona:
         import asyncio
         if not self.settings(who)["enabled"] or not self.styleable(plain):
             return None
-        shots = "\n".join(f"[{e['emotion']}] {e['plain']}\n=> {e['styled']}" for e in self.examples()[:8])
+        shots = "\n".join(f"[{e}] {plain}\n=> {styled}" for e, plain, styled in self.STYLE_SHOTS)
         name = who if self.settings(who)["address"] == "name" and who else ""
         system = self.prompt() + "\n\n" + self.MODEL_SYSTEM + ("\nThe person is " + name + "." if name else "") + \
             ("\nThis is spoken: one or two short sentences." if voice else "") + "\n\nExamples:\n" + shots
         try:
             r = await asyncio.wait_for(model.chat(system, [{"role": "user", "content": f"[{emotion}] {plain.strip()}"}],
-                                                  max_tokens=160, temperature=0.4), timeout)
+                                                  max_tokens=160, temperature=self.STYLE_TEMP), timeout)
         except Exception:  # noqa: BLE001
             return None
         out = (r.get("text") or "").strip().strip('"').strip()
         out = re.sub(r"^(?:=>|\[\w+\])\s*", "", out).splitlines()[0].strip() if out else ""
-        ok, _ = check(plain.strip(), out) if out else (False, "")
+        ok, _ = check(plain.strip(), out, strict=True) if out else (False, "")
         return out if ok and out != plain.strip() else None
 
     def apply(self, result, question="", who=None, voice=False, tired=False, kind="ask"):
@@ -472,6 +477,34 @@ class Persona:
             seen.add((plain, emo))
             out.append({"plain": plain, "emotion": emo})
         return out
+
+    # hand-written, not made by the rules: a small model copies the rhythm of its examples, so these are the voice
+    # it learns. ANSWER_SHOTS show the answering model the one useful extra (taken from notes it was given);
+    # STYLE_SHOTS are rewrites that add nothing, for the style model. Numbers stay as digits (check() needs them).
+    ANSWER_SHOTS = [
+        ("where's the drill?", "In the garage, top shelf. The bits are in the drawer beneath it."),
+        ("when's trash day?", "Thursday night. Recycling goes out with it this week."),
+        ("is the back door locked?", "It is, since 9:40."),
+        ("when did I change the furnace filter?", "On March 3, 47 days ago. Rather due, if I may say so."),
+        ("what's the wifi password?", "It's on the card in the kitchen drawer."),
+        ("where's my passport?", "I'm afraid I've no note of where it went. Tell me when it turns up and I'll keep it."),
+    ]
+    STYLE_SHOTS = [
+        ("neutral", "The drill is in the garage on the top shelf.", "In the garage, on the top shelf."),
+        ("disapproving", "The furnace filter was changed on March 3, 47 days ago.",
+         "March 3, 47 days ago. Rather due, if I may say so."),
+        ("pleased", "Logged: 7 hours of sleep Monday night (12 AM-7 AM).", "7 hours on Monday, 12 AM to 7 AM. A proper night."),
+        ("proud", "Logged: squat 3x5 at 195 lb, a new best.", "Squat, 3x5 at 195 lb. A new best, and well earned."),
+        ("concerned", "Logged: 4.5 hours of sleep Monday night.", "Only 4.5 hours on Monday, I'm afraid. An early night might be wise."),
+        ("apologetic", "I don't have anything saved about where your passport is.",
+         "I'm afraid I've nothing on where your passport is."),
+        ("alert", "The front door is not locked.", "The front door is not locked."),
+        ("relieved", "Done: front door locked.", "The front door is locked. Thank you."),
+    ]
+
+    def shots_text(self):
+        """The answering model's examples."""
+        return "\n".join(f"Q: {q}\nA: {a}" for q, a in self.ANSWER_SHOTS)
 
     def examples(self):
         """Plain -> persona pairs with their emotion, for training a style model (and for the docs)."""
