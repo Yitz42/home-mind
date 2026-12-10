@@ -252,7 +252,7 @@ class Persona:
             self._recent.pop(next(iter(self._recent)))
         return bool(last and last[0] == q and now - last[1] < 600)
 
-    def style(self, plain, emotion="neutral", who=None, voice=False, key=None):
+    def style(self, plain, emotion="neutral", who=None, voice=False, key=None, voiced=False):
         """The answer in the persona's voice for this emotion. Returns (styled, applied); the plain answer when the
         persona is off, the answer is long or structured, or the check fails."""
         s = self.settings(who)
@@ -279,6 +279,8 @@ class Persona:
                                                                                         p, re.I) else CLOSERS.get(emotion)
             if opts and not (wit == "low" and emotion in ("amused", "disapproving")):
                 closer = _pick(opts, key)
+        if closer and voiced and emotion not in ("proud", "concerned", "sympathetic"):
+            closer = None       # the model already spoke as the butler: no second remark on top of its own
         if closer and (out.rstrip().endswith("?") or emotion in self.MOOD and self._closed_lately(who, emotion)):
             closer = None       # not on a question back; a remark about how the person is doing (not about the news
             #                     in this answer) at most once in CLOSER_GAP per person
@@ -380,7 +382,8 @@ class Persona:
             styled, applied = styled_by_model, True
             result["styled_by"] = "model"
         else:
-            styled, applied = self.style(result["answer"], emotion, who=who, voice=voice)
+            styled, applied = self.style(result["answer"], emotion, who=who, voice=voice,
+                                         voiced=bool(result.get("voiced")))
         result["emotion"] = emotion
         said = self.__dict__.setdefault("_said", {})
         said[self._key(styled if applied else result["answer"])] = emotion

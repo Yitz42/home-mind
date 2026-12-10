@@ -2033,6 +2033,25 @@ def contains(answer, gold):
     return False
 
 
+# the butler's manner, in the answer itself (not bolted on after): helpful, knows things, never wastes your time
+ONE_SENTENCE = "Answer in one short sentence and include the exact value, name or title asked for."
+BUTLER_SENTENCE = ("Answer in a short, complete sentence (not a bare value) and include the exact value, name or title "
+                   "asked for.")
+
+
+def butler_system(name="Jeeves", wit="normal"):
+    """How the persona speaks inside the answer: the answer first, one useful extra only when it saves a step."""
+    remark = {"off": "", "low": " A rare understated remark is allowed, never on health, safety or bad news.",
+              "normal": " At most one dry, understated remark, and only when the news is good or neutral; never on "
+                        "health, safety or bad news."}.get(wit, "")
+    return (f" Speak as {name}, the household's butler: courteous, composed, precise, and sparing with words. Give the "
+            "answer first. Then, only when it would save the person a step, add ONE short sentence they'd likely want "
+            "next: a closely related fact from the notes (when it's due, where it is, what changed, a clash on the "
+            "calendar) or the obvious next step. Otherwise stop. Never restate the question, greet, pad, apologise "
+            "at length, offer further help or say 'let me know'; no exclamation marks, emoji or slang. 'I'm afraid' "
+            "when you don't know." + remark)
+
+
 VOICE_SYSTEM = (" This answer is spoken aloud: plain words only, no markdown, lists, links, note #ids or emoji.")
 VOICE_NOTE_MAX = 280        # characters of a note read out by voice when no model answered
 
@@ -3290,6 +3309,16 @@ class Mind:
             sysmsg += MISSING_SYSTEM
         proc_text = "\n".join(f"- {p['title']}: {p['body']}" for p in procs)
         notes_first = bool(use_brain and self.NOTES_FIRST and not voice and system is None and not open_ended)
+        persona, voiced = getattr(self, "PERSONA", None), False
+        if use_brain and system is None and persona is not None:
+            try:
+                ps = persona.settings(VIEWER_NOW() or None)
+            except Exception:  # noqa: BLE001
+                ps = None
+            if ps and ps.get("enabled"):
+                sysmsg = sysmsg.replace(ONE_SENTENCE, BUTLER_SENTENCE) + butler_system(ps.get("name") or "Jeeves",
+                                                                                      ps.get("wit") or "normal")
+                voiced = True
         if voice:
             sysmsg += VOICE_SYSTEM
         content = answer_content(store, question, ctx, self.ORDER) if use_brain else question
@@ -3589,7 +3618,7 @@ class Mind:
             wiki_src = []
         out = {"answer": text, "hits": hits, "procedures": [p["id"] for p in procs], "model": used, "ms": r["ms"],
                **({"personal": True} if personal_ctx else {}),
-               "sources": sources + wiki_src, "weak": weak}
+               "sources": sources + wiki_src, "weak": weak, **({"voiced": True} if voiced else {})}
         if graph_links:
             out["graph_links"] = [
                 {"id": g["id"], "source": g.get("source_name"), "relation": g["relation"],
