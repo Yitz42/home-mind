@@ -128,6 +128,12 @@ async def main():
     check("dinner ideas: no 'Need: missing'", "Need:" not in t, t)
     check("... and the butler's pick first", t.startswith("I'd suggest the Chicken Skillet: uses up the chicken first."), t)
 
+    from homemind.persona import pick_emotion
+    check("a rough day: no sympathy on trivia",
+          pick_emotion({"answer": "The capital of Australia is Canberra."}, "what's the capital of Australia?", tired=True) != "sympathetic")
+    check("... but on their own day", pick_emotion({"answer": "Your final is at 1 PM."}, "when's my final?", tired=True)
+          == "sympathetic")
+
     p.set({"enabled": False})
     await m.ask("where's the drill?", "f", fallback=False)
     s = f.sent[-1]

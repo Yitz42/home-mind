@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.75.8
+Re-test of 0.75.7 live: the padding, invented sympathy, street addresses and stiff misses are gone ("Your ENME 412
+Final is tomorrow at 1:00 PM in the Math/Psychology Building, UMBC."). One slip left: on a rough day "Do take it gently
+where you can" landed on "the capital of Australia". A rough day now colours only answers about the person's own day.
+
 ## 0.75.7
 Live tests of 0.75.6 on gemma 4B, trying for repeats, blandness and lies. No example facts leaked and a false premise
 ("my dentist appointment tomorrow") got an honest no, but:
