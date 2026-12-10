@@ -2607,7 +2607,11 @@ class App:
             if res.get("red_flag"):
                 return res          # a red flag's fixed words are said exactly: no persona, closer or emotion
             if res.get("_streamed"):
-                # already streamed live sentence-by-sentence: keep the spoken text intact, just record the emotion
+                # already streamed live sentence-by-sentence (each one cleaned as it went: persona.clean_sentence); the
+                # text shown afterwards (the watch, the panel) gets the same clean-up
+                from .persona import strip_filler
+                if "\n" not in res["answer"]:
+                    res["answer"] = strip_filler(res["answer"])
                 emotion = self.persona.emotion(res, question, name, await self.tired(), kind)
                 res["emotion"] = emotion
                 said = self.persona.__dict__.setdefault("_said", {})

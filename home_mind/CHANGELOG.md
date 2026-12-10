@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.75.10
+On the watch: "The Empire State Building is 1,454 feet tall… The next relevant fact you might need is that it was the
+world's tallest building…". The small model read its instruction out loud.
+
+- The one useful extra is now said plainly, never announced ("the next relevant fact", "you might need", "it's worth
+  noting", "additionally"); for a general-knowledge question it may be one brief, genuinely interesting detail.
+- Announcing lead-ins are cut from answers, from each sentence as it streams to a voice or the watch, and from the
+  text shown afterwards; a bare pleasantry sentence is dropped while streaming too.
+
 ## 0.75.9
 - **Home Mind once in the sidebar, on every device:** the bridge adds its own Home Mind item (with Fitness, Food,
   House…), so the add-on now turns off its built-in item through the Supervisor; without the bridge it comes back.
