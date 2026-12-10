@@ -134,6 +134,22 @@ async def main():
     check("... but on their own day", pick_emotion({"answer": "Your final is at 1 PM."}, "when's my final?", tired=True)
           == "sympathetic")
 
+    # the watch, 0.75.9: the model said its instruction out loud
+    for said, want in [
+        ("The Empire State Building is 1,454 feet tall, according to Wikipedia. The next relevant fact you might need "
+         "is that it was the world's tallest building until 1970.",
+         "The Empire State Building is 1,454 feet tall, according to Wikipedia. It was the world's tallest building until 1970."),
+        ("Thursday night. It's worth noting that recycling goes too.", "Thursday night. Recycling goes too."),
+        ("A useful detail: the bits are in the drawer.", "The bits are in the drawer."),
+        ("Next step is printing.", "Next step is printing."),
+        ("The fact is that I don't know.", "The fact is that I don't know.")]:
+        check(f"no announcing: {said[:40]!r}", strip_filler(said) == want, strip_filler(said))
+    from homemind.persona import clean_sentence
+    check("streamed: an announced sentence is just said",
+          clean_sentence("The next relevant fact you might need is that it opened in 1931.") == "It opened in 1931.")
+    check("streamed: a bare pleasantry is dropped", clean_sentence("I trust this is useful.") == "")
+    check("the prompt forbids announcing the extra", "never announcing it" in s2, s2)
+
     p.set({"enabled": False})
     await m.ask("where's the drill?", "f", fallback=False)
     s = f.sent[-1]

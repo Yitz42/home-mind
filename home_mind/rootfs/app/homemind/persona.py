@@ -98,12 +98,31 @@ FILLER = re.compile(r"\b(?:I trust|I hope (?:this|that|you)|hope (?:this|that) h
                     re.I)
 
 
+# a small model saying its instructions out loud: "The next relevant fact you might need is that it was…" (watch, 0.75.9)
+META_LEADIN = re.compile(
+    r"(?:(?<=^)|(?<=[.!?]\s))(?:The |A |One )?(?:(?:next|other|more|another|additional|relevant|useful|related) )+"
+    r"(?:fact|detail|piece of information)s?(?: (?:that )?you (?:might|may|could|would|will) (?:need|want|like|find useful)"
+    r"(?: to know)?)?(?: (?:is|would be)(?: that)?[:,]?|:)\s+|"
+    r"(?:(?<=^)|(?<=[.!?]\s))(?:You (?:might|may) (?:also )?(?:want|like|need) to know(?: that)?|It(?:'s| is) (?:also )?worth "
+    r"(?:noting|mentioning)(?: that)?|Additionally|Furthermore|As a (?:helpful )?next step|Also of note)[:,]?\s+", re.I)
+
+
 def strip_filler(text):
-    """A closing sentence that's only a pleasantry ("I trust this is useful.") is dropped from an answer."""
-    parts = re.split(r"(?<=[.!?])\s+", (text or "").strip())
+    """A closing sentence that's only a pleasantry ("I trust this is useful.") is dropped from an answer, and a
+    sentence that announces itself ("The next relevant fact you might need is that …") just says it."""
+    text = META_LEADIN.sub(lambda m: "", (text or "").strip())
+    text = re.sub(r"(^|[.!?]\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), text)
+    parts = re.split(r"(?<=[.!?])\s+", text)
     while len(parts) > 1 and FILLER.search(parts[-1]) and len(parts[-1]) < 90 and not NUM.search(parts[-1]):
         parts.pop()
     return " ".join(parts)
+
+
+def clean_sentence(s):
+    """One streamed sentence, as strip_filler would leave it: an announced extra just said; a bare pleasantry gone."""
+    s = META_LEADIN.sub("", (s or "").strip())
+    s = s[:1].upper() + s[1:]
+    return "" if FILLER.search(s) and len(s) < 90 and not NUM.search(s) else s
 
 
 def check(plain, styled, limit=2.0, strict=False):
@@ -511,6 +530,8 @@ class Persona:
     # it learns. ANSWER_SHOTS show the answering model the one useful extra (taken from notes it was given);
     # STYLE_SHOTS are rewrites that add nothing, for the style model. Numbers stay as digits (check() needs them).
     ANSWER_SHOTS = [
+        ("how tall is the Eiffel Tower?", "330 metres to the tip, according to Wikipedia. It was the tallest structure "
+                                           "in the world until 1930."),
         ("where's the drill?", "In the garage, top shelf. The bits are in the drawer beneath it."),
         ("when's trash day?", "Thursday night. Recycling goes out with it this week."),
         ("is the back door locked?", "It is, since 9:40."),

@@ -2047,7 +2047,9 @@ def butler_system(name="Jeeves", wit="normal", shots=""):
     return (f" Speak as {name}, the household's butler: courteous, composed, precise, and sparing with words. Give the "
             "answer first. Then, only when it would save the person a step, add ONE short sentence they'd likely want "
             "next: a closely related fact from the notes (when it's due, where it is, what changed, a clash on the "
-            "calendar) or the obvious next step. Otherwise stop. Never restate the question, greet, pad, apologise "
+            "calendar) or the obvious next step; for a general-knowledge question, at most one brief, genuinely "
+            "interesting detail. Say it plainly, as a butler would, never announcing it ('the next relevant fact', "
+            "'you might need', 'it's worth noting', 'additionally'). Otherwise stop. Never restate the question, greet, pad, apologise "
             "at length, offer further help or say 'let me know', 'I trust' or 'I hope'; no exclamation marks, emoji "
             "or slang. Use contractions (I'm, it's, you've, don't). Name a place, not its street address, unless "
             "they asked where it is; never say the same name or date twice; never guess how they feel. When you "
@@ -3375,7 +3377,8 @@ class Mind:
                 if use_stream:
                     from .voice import SentenceStream
                     hit_ids = {h["id"] for h in hits}
-                    ss = SentenceStream(on_sentence, clean=lambda s: spoken(s, ids=hit_ids),
+                    from .persona import clean_sentence
+                    ss = SentenceStream(on_sentence, clean=lambda s: clean_sentence(spoken(s, ids=hit_ids)),
                                         hold_first_if=(lambda s: bool(DONT_KNOW.search(s))) if can_esc else None)
                     coro = m_obj.chat_stream(sysmsg, msgs, ss.feed)
                 else:
