@@ -127,6 +127,10 @@ def check(plain, styled, limit=2.0, strict=False):
     return True, ""
 
 
+YOUR_DAY = re.compile(r"\b(?:my|mine|me|myself|our|i|i'?m|i'?ve|we|today|tonight|tomorrow|this (?:morning|afternoon|"
+                      r"evening|week)|schedule|calendar|sleep|slept|tired)\b", re.I)
+
+
 def pick_emotion(result, question="", tired=False, repeat=False, kind="ask", now=None):
     """The emotion for an answer, from what happened: the answer's own result, the day, a repeated question."""
     ans = (result or {}).get("answer") or ""
@@ -141,8 +145,9 @@ def pick_emotion(result, question="", tired=False, repeat=False, kind="ask", now
         return "alert"
     if "workout" in (result or {}) and "new best" in ans:
         return "proud"
-    if tired:
-        return "sympathetic"
+    if tired and (kind != "ask" or YOUR_DAY.search(question or "") or
+                  re.search(r"\b(?:your?|today|tonight|tomorrow)\b", ans, re.I)):
+        return "sympathetic"        # a remark about a rough day belongs on their day, not on "the capital of Australia"
     s = (result or {}).get("sleep")
     if isinstance(s, dict) and isinstance(s.get("hours"), (int, float)):
         return "pleased" if s["hours"] >= 7 else "concerned" if s["hours"] < 5.5 else "neutral"
