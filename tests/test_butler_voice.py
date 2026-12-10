@@ -100,6 +100,34 @@ async def main():
     check("(the check names it)", "added" in fact_check("Out at 9.", "Out at 9, back by 5.", strict=True)[1])
     check("(rules still may: not strict)", fact_check("Out at 9.", "Out at 9, back by 5.")[0])
 
+    # live tests, 0.75.6: the style model padded and guessed feelings
+    from homemind.persona import strip_filler
+    check("a pleasantry closer is dropped", strip_filler("The capital is Canberra. I trust this information is useful.")
+          == "The capital is Canberra.")
+    check("... but not a sentence with a fact in it", strip_filler("It's at 1 PM. Hope this helps, it moved to 3 PM.")
+          .endswith("3 PM."))
+    pad = Styler("Your final is tomorrow at 1:00 PM. I trust you are prepared for this occasion.")
+    check("a rewrite with 'I trust' is refused",
+          await p.style_model(pad, "Your final is tomorrow at 1:00 PM.", "neutral") is None)
+    guess = Styler("No class today. I am sorry to hear of the scheduling oversight.")
+    check("a rewrite guessing at feelings is refused", await p.style_model(guess, "No class today.", "neutral") is None)
+    mood = Styler("No class today.")
+    await p.style_model(mood, "You don't have a class today.", "sympathetic")
+    check("a rough day isn't passed to the style model as the answer's emotion",
+          mood.system and "[sympathetic]" not in mood.system.split("Examples:")[0] and
+          "[sympathetic]" not in str(mood.temp), mood.system[:200])
+    r = await m.ask("where's the drill?", "f", fallback=False)
+    s2 = f.sent[-1]
+    check("the answer prompt asks for contractions, names not addresses, nothing twice",
+          "contractions" in s2 and "street address" in s2 and "twice" in s2, s2)
+
+    from homemind.pantry import format_plan
+    plan = {"meals": [{"name": "Chicken Skillet", "uses": ["chicken"], "missing": ["missing"], "why": "Uses up the chicken first",
+                       "steps": "Brown it."}, {"name": "Tuna Bowl", "missing": ["None"]}]}
+    t = format_plan(plan)
+    check("dinner ideas: no 'Need: missing'", "Need:" not in t, t)
+    check("... and the butler's pick first", t.startswith("I'd suggest the Chicken Skillet: uses up the chicken first."), t)
+
     p.set({"enabled": False})
     await m.ask("where's the drill?", "f", fallback=False)
     s = f.sent[-1]

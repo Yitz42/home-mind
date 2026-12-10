@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.75.7
+Live tests of 0.75.6 on gemma 4B, trying for repeats, blandness and lies. No example facts leaked and a false premise
+("my dentist appointment tomorrow") got an honest no, but:
+
+- **Padding and invented feelings:** the style model added "I trust this information is useful", "I trust you are
+  prepared for this occasion" and "I am sorry to hear of the scheduling oversight" (there was none). It now rewords
+  without a remark unless the answer is proud, disapproving, concerned or apologetic; a rough day is no longer passed
+  to it as the answer's emotion; a rewrite with a stock pleasantry, a guess at feelings or 60+ extra characters is
+  refused; and a closing pleasantry is dropped from any answer.
+- **Time-wasting detail:** "the ENME 412 Final … at the Math/Psychology Building, UMBC, 1000 Hilltop Circle,
+  Baltimore, MD 21250": the answer prompt now asks for a place's name, not its address (unless asked where), and
+  never the same name or date twice.
+- **Stiff:** "I am afraid there is no information regarding…" on every miss: contractions, and a few plain words.
+- **Dinner ideas:** "Need: missing" (a model echoing the field's name) is gone, and the butler's pick leads.
+
 ## 0.75.6
 **Less stiff on small models.** Small models copy examples far better than they follow adjectives, and the only
 examples they saw were made by the fixed rules ("Logged: … Most satisfactory."), which taught the stiffness.

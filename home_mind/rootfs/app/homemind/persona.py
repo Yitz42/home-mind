@@ -91,6 +91,21 @@ def _lower_first(s):
     return s
 
 
+# stock pleasantries and guesses at feelings a small model reaches for: time-wasting, sometimes untrue (live tests)
+FILLER = re.compile(r"\b(?:I trust|I hope (?:this|that|you)|hope (?:this|that) helps|(?:is|be|was) (?:useful|helpful)|"
+                    r"let me know|happy to help|glad to (?:help|assist)|sorry to hear|feel free|don'?t hesitate|"
+                    r"(?:an?|this|the) (?:scheduling )?oversight|rest assured|I am at your service|at your disposal)\b",
+                    re.I)
+
+
+def strip_filler(text):
+    """A closing sentence that's only a pleasantry ("I trust this is useful.") is dropped from an answer."""
+    parts = re.split(r"(?<=[.!?])\s+", (text or "").strip())
+    while len(parts) > 1 and FILLER.search(parts[-1]) and len(parts[-1]) < 90 and not NUM.search(parts[-1]):
+        parts.pop()
+    return " ".join(parts)
+
+
 def check(plain, styled, limit=2.0, strict=False):
     """Styling may add words, never change facts. Same numbers (at least as many of each), same negations, the same
     'Say yes', not much longer. Returns (ok, reason)."""
@@ -345,9 +360,12 @@ class Persona:
             and "Say yes" not in p           # a safety question is said word for word
 
     STYLE_TEMP = 0.65       # the facts were fixed at low temperature; the wording can loosen (check() guards them)
-    MODEL_SYSTEM = ("Rewrite the plain answer in your own voice, in the emotion given in brackets. Keep every number, "
-                    "date, name and 'not' exactly; add no facts, advice or questions that aren't in it; at most one "
-                    "short remark. Reply with the rewritten answer only.")
+    MODEL_SYSTEM = ("Reword the plain answer in your own voice. Keep every number, date, name and 'not' exactly; add "
+                    "no facts, advice or questions that aren't in it. Use contractions (I'm, it's, you've). Most "
+                    "answers need no remark at all: just reword, and shorter is better. Only for the emotions "
+                    "[proud], [disapproving], [concerned] and [apologetic] may you add a few words of remark. Never "
+                    "say 'I trust', 'I hope', 'useful', 'let me know', 'happy to', 'sorry to hear', and never guess "
+                    "how the person feels or why something happened. Reply with the reworded answer only.")
 
     async def style_model(self, model, plain, emotion, who=None, voice=False, timeout=4.0):
         """The answer reworded by a model (a small one on a GPU computer will do), or None when it's slow, off, or
@@ -355,6 +373,8 @@ class Persona:
         import asyncio
         if not self.settings(who)["enabled"] or not self.styleable(plain):
             return None
+        if emotion in self.MOOD or emotion in ("warm", "amused", "relieved"):
+            emotion = "neutral"     # the person's day, not this answer's news: the rules say that, at most now and then
         shots = "\n".join(f"[{e}] {plain}\n=> {styled}" for e, plain, styled in self.STYLE_SHOTS)
         name = who if self.settings(who)["address"] == "name" and who else ""
         system = self.prompt() + "\n\n" + self.MODEL_SYSTEM + ("\nThe person is " + name + "." if name else "") + \
@@ -367,6 +387,8 @@ class Persona:
         out = (r.get("text") or "").strip().strip('"').strip()
         out = re.sub(r"^(?:=>|\[\w+\])\s*", "", out).splitlines()[0].strip() if out else ""
         ok, _ = check(plain.strip(), out, strict=True) if out else (False, "")
+        if ok and (FILLER.search(out) and not FILLER.search(plain) or len(out) > len(plain.strip()) + 60):
+            ok = False      # a stock pleasantry, or padding: the plain answer (styled by the rules) instead
         return out if ok and out != plain.strip() else None
 
     def apply(self, result, question="", who=None, voice=False, tired=False, kind="ask"):
@@ -383,6 +405,8 @@ class Persona:
     def finish(self, result, emotion, voice=False, who=None, styled_by_model=None):
         """The styled answer (a model's when it passed the check, else the rules') and its markers."""
         s = self.settings(who)
+        if isinstance(result.get("answer"), str) and "\n" not in result["answer"]:
+            result["answer"] = strip_filler(result["answer"])
         if styled_by_model:
             styled, applied = styled_by_model, True
             result["styled_by"] = "model"
