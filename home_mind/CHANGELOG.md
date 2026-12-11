@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.75.13
+From the watch: "how tall is the Empire State Building?" ended with "Tomorrow you have two events scheduled; the
+final begins at one o'clock…", and the log showed watch questions answered by qwen4b while typed ones used gemma4b.
+
+- **One model for voice and typed:** with no cloud model, the "cloud" model fell back to the first model listed
+  (qwen4b), so voice skipped the fallback order and loaded a second model on the 8 GB GPU, pushing gemma out:
+  9.6 s on the watch, then 10.8 s for the next typed question. Only a model off the network counts as cloud now;
+  voice follows the fallback order, and the first answering model plans commands the rules can't.
+- **No earlier answer said again:** a sentence that's mostly an earlier answer in the conversation, and not what was
+  asked, is dropped (and not streamed); the prompt keeps the extra on the subject asked about.
+
 ## 0.75.12
 **Faster answers.** A general-knowledge question made up to three model calls in a row (guess a Wikipedia title,
 answer, reword) and took 9.5 s; a question after five quiet minutes timed out while Ollama loaded the model again.
