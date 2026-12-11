@@ -883,6 +883,8 @@ class App:
         modes = self.modes
         mode = modes.mode(None)
         local, cloud = modes.local_planner(), modes.cloud()
+        if not cloud:       # every model is at home: the first answering model plans what the rules can't (0.75.13)
+            cloud = next(iter(self.mind._chain(None) or []), None)
         local_ok = bool(local) and modes.is_warm(local)
         if mode == "private" and not local_ok:
             return {"error": "private mode, and the local model isn't awake",

@@ -48,6 +48,16 @@ check("named: two in one question", kn.named_titles("Is the Eiffel Tower taller 
 check("the first word's capital doesn't count", kn.named_titles("Who was the first woman in space?") == [])
 check("no archive: nothing", Knowledge.named_titles(type("K", (), {"archive": None})(), "Empire State Building") == [])
 
+# ---- an earlier answer isn't said again (watch, 0.75.12) ----------------------------------------------------------
+prior = [("what's on tomorrow?", "Tomorrow you have two events scheduled: the final at 1 PM, then the dinner at 5:30 PM.")]
+got = M.drop_repeats("The Empire State Building is 1,454 feet tall. It was the tallest until 1970. Tomorrow you have "
+                     "two events scheduled; the final begins at 1 PM, followed by the dinner at 5:30 PM.", prior,
+                     "how tall is the Empire State Building?")
+check("an earlier answer tacked on is dropped", got == "The Empire State Building is 1,454 feet tall. It was the "
+      "tallest until 1970.", got)
+got = M.drop_repeats("The final is at 1 PM. Then the dinner at 5:30 PM.", prior, "and after the final?")
+check("... but a follow-up that answers with it keeps it", "dinner" in got, got)
+
 # ---- the rewording call only when the answer reads stiff ----------------------------------------------------------
 check("stiff: 'I am afraid there is no note'", reads_stiff("I am afraid there is no note regarding that."))
 check("stiff: 'You do not have a class scheduled'", reads_stiff("You do not have a class scheduled."))

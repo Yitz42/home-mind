@@ -2063,7 +2063,9 @@ def butler_system(name="Jeeves", wit="normal", shots=""):
             "or slang. Use contractions (I'm, it's, you've, don't). Round a measurement the way a person would say it "
             "(1,454 feet, not 1,453 feet 8+9/16 inches) unless they asked for it exact; never round a code, time, "
             "date, dose or amount of money. Name a place, not its street address, unless "
-            "they asked where it is; never say the same name or date twice; never guess how they feel. When you "
+            "they asked where it is; never say the same name or date twice; never guess how they feel. Earlier turns "
+            "of the conversation are there for follow-ups: never repeat an earlier answer, and keep the extra on the "
+            "subject asked about (no calendar or tasks on a general-knowledge question). When you "
             "don't know, say so in a few plain words (\"Nothing on that, I'm afraid.\", \"No note of it.\") and "
             "what they could tell you." + remark +
             (f"\nThe manner, in examples (their facts are invented; take facts only from the notes):\n{shots}"
@@ -2141,6 +2143,28 @@ STAGES = contextvars.ContextVar("homemind_stages", default=None)
 _LOG_SHELVES = ("home/readings", "home/devices")
 _LOG_GENERIC = {"state", "status", "level", "mode", "home", "time", "last", "value", "sensor", "yitz", "yitzs", "iphone",
                 "phone", "ipad", "device", "current", "today", "now"}
+
+
+def repeats_earlier(sentence, prior, question=""):
+    """A sentence that's an earlier answer in this conversation said again ("Tomorrow you have two events…" tacked onto
+    "how tall is the Empire State Building?" on the watch, 0.75.12): most of its words are in one earlier answer and
+    few are in this question."""
+    sw = {w for w in words(sentence or "") if len(w) >= 3}
+    if len(sw) < 4 or not prior:
+        return False
+    qw = set(words(question or ""))
+    if len(sw & qw) >= max(2, len(sw) // 3):
+        return False            # it answers what was asked, even if it was said before
+    return any(len(sw & set(words(a or ""))) >= 0.6 * len(sw) for _, a in prior)
+
+
+def drop_repeats(text, prior, question=""):
+    """Every sentence after the first that only repeats an earlier answer is dropped."""
+    parts = re.split(r"(?<=[.!?])\s+", (text or "").strip())
+    if len(parts) < 2 or not prior:
+        return text
+    keep = [parts[0]] + [p for p in parts[1:] if not repeats_earlier(p, prior, question)]
+    return " ".join(keep)
 
 
 def house_log_trim(question, hits):
@@ -3438,7 +3462,15 @@ class Mind:
                     from .voice import SentenceStream
                     hit_ids = {h["id"] for h in hits}
                     from .persona import clean_sentence
-                    ss = SentenceStream(on_sentence, clean=lambda s: clean_sentence(spoken(s, ids=hit_ids)),
+                    _said = []
+
+                    def _clean(s, _said=_said):
+                        s = clean_sentence(spoken(s, ids=hit_ids))
+                        if _said and repeats_earlier(s, prior, question):
+                            return ""       # an earlier answer said again: not streamed (watch, 0.75.12)
+                        _said.append(s) if s else None
+                        return s
+                    ss = SentenceStream(on_sentence, clean=_clean,
                                         hold_first_if=(lambda s: bool(DONT_KNOW.search(s))) if can_esc else None)
                     coro = m_obj.chat_stream(sysmsg, msgs, ss.feed)
                 else:
@@ -3684,6 +3716,8 @@ class Mind:
             if not _K.supported(block, text, question):
                 text = unclaim_wiki(text)      # don't credit Wikipedia with what its passages never said (0.53.7)
         from .privacy import mask_all
+        if prior and not streamed:
+            text = drop_repeats(text, prior, question)     # an earlier answer said again (watch, 0.75.12)
         logged = mask_all(text[:500]) if store.vault_key else text[:500]      # #66: no secret values in the log
         store.log("ask", None, question=question, model=used, ids=[h["id"] for h in hits], answer=logged,
                   ms=r["ms"], errors=errors or None, sources=[x["id"] for x in sources] or None, weak=weak or None)

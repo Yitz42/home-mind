@@ -180,11 +180,16 @@ class Modes:
         return n if n in getattr(self.app.models, "models", {}) else None
 
     def cloud(self):
+        """A model that runs off the network (Claude, a hosted API). None when every model is on your own computers:
+        it used to fall back to the first model listed, which made voice answers skip the fallback order and load a
+        second model on the GPU, pushing the first one out (live 0.75.12: qwen4b by voice, gemma4b typed)."""
         ms = getattr(self.app.models, "models", {}) or {}
         if "haiku" in ms:
             return "haiku"
         local = {self.local_planner(), self.local_chat(), "mock"}
-        return next((n for n in ms if n not in local), None)
+        mind = getattr(self.app, "mind", None)
+        is_local = getattr(mind, "_is_local", None)
+        return next((n for n in ms if n not in local and not (is_local and is_local(n))), None)
 
     def is_warm(self, name):
         return bool(name) and (self.warm is None or self.warm.warm(name))
