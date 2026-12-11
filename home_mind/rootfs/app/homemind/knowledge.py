@@ -1503,34 +1503,52 @@ class Knowledge:
         db.commit()
         return n
 
+    def _food_db(self):
+        """Thread-local read-only connection to food.db, reopened automatically if the file is replaced."""
+        import threading
+        try:
+            st = os.stat(self.food_path)
+            sig = (st.st_mtime_ns, st.st_ino)
+        except OSError:
+            return None
+        tls = self.__dict__.setdefault("_food_tls", threading.local())
+        if getattr(tls, "db", None) is not None and getattr(tls, "sig", None) == sig:
+            return tls.db
+        if getattr(tls, "db", None) is not None:
+            try:
+                tls.db.close()
+            except Exception:  # noqa: BLE001
+                pass
+        db = sqlite3.connect(f"file:{self.food_path}?mode=ro", uri=True)
+        db.row_factory = sqlite3.Row
+        tls.db, tls.sig = db, sig
+        tls.has_portions = bool(db.execute("SELECT 1 FROM sqlite_master WHERE name='portions'").fetchone())
+        return db
+
     def food(self, name, limit=3):
         """Best matches for a food name: brand words favour branded products, otherwise lab data comes first."""
-        if not os.path.exists(self.food_path):
+        db = self._food_db()
+        if db is None:
             return []
         words = [w for w in re.findall(r"[a-z0-9]+", (name or "").lower()) if w not in STOP and len(w) > 1]
         if not words:
             return []
-        db = sqlite3.connect(self.food_path)
-        db.row_factory = sqlite3.Row
-        try:
-            q = " ".join(f'"{w}"' for w in words)
+        q = " ".join(f'"{w}"' for w in words)
+        rows = db.execute("""SELECT f.*, bm25(foods_fts, 4.0, 2.0) AS score FROM foods_fts
+                             JOIN foods f ON f.fdc_id = foods_fts.rowid WHERE foods_fts MATCH ?
+                             ORDER BY score LIMIT 60""", (q,)).fetchall()
+        if not rows:              # loosen: any of the words
+            q = " OR ".join(f'"{w}"' for w in words)
             rows = db.execute("""SELECT f.*, bm25(foods_fts, 4.0, 2.0) AS score FROM foods_fts
                                  JOIN foods f ON f.fdc_id = foods_fts.rowid WHERE foods_fts MATCH ?
                                  ORDER BY score LIMIT 60""", (q,)).fetchall()
-            if not rows:              # loosen: any of the words
-                q = " OR ".join(f'"{w}"' for w in words)
-                rows = db.execute("""SELECT f.*, bm25(foods_fts, 4.0, 2.0) AS score FROM foods_fts
-                                     JOIN foods f ON f.fdc_id = foods_fts.rowid WHERE foods_fts MATCH ?
-                                     ORDER BY score LIMIT 60""", (q,)).fetchall()
-            # the 400,000 branded products crowd the top 60; lab and as-eaten foods always get their own look
-            seen_ids = {r["fdc_id"] for r in rows}
-            rows += [r for r in db.execute("""SELECT f.*, bm25(foods_fts, 4.0, 2.0) AS score FROM foods_fts
-                                              JOIN foods f ON f.fdc_id = foods_fts.rowid WHERE foods_fts MATCH ?
-                                              AND f.kind != 'branded' ORDER BY score LIMIT 30""",
-                                          (" OR ".join(f'"{w}"' for w in words),)).fetchall()
-                     if r["fdc_id"] not in seen_ids]
-        finally:
-            db.close()
+        # the 400,000 branded products crowd the top 60; lab and as-eaten foods always get their own look
+        seen_ids = {r["fdc_id"] for r in rows}
+        rows += [r for r in db.execute("""SELECT f.*, bm25(foods_fts, 4.0, 2.0) AS score FROM foods_fts
+                                          JOIN foods f ON f.fdc_id = foods_fts.rowid WHERE foods_fts MATCH ?
+                                          AND f.kind != 'branded' ORDER BY score LIMIT 30""",
+                                      (" OR ".join(f'"{w}"' for w in words),)).fetchall()
+                 if r["fdc_id"] not in seen_ids]
         out = []
         for r in rows:
             d = dict(r)
@@ -1564,14 +1582,10 @@ class Knowledge:
                 uniq.append(d)
         best = uniq[:limit]
         if best:
-            db = sqlite3.connect(self.food_path)
-            try:
-                has = db.execute("SELECT 1 FROM sqlite_master WHERE name='portions'").fetchone()
-                for d in best:
-                    d["portions"] = [{"text": t, "g": g} for t, g in db.execute(
-                        "SELECT text, g FROM portions WHERE fdc_id=? ORDER BY g LIMIT 8", (d["fdc_id"],))] if has else []
-            finally:
-                db.close()
+            has = getattr(self._food_tls, "has_portions", False)
+            for d in best:
+                d["portions"] = [{"text": t, "g": g} for t, g in db.execute(
+                    "SELECT text, g FROM portions WHERE fdc_id=? ORDER BY g LIMIT 8", (d["fdc_id"],))] if has else []
         return [self._portion(d) for d in best]
 
     @staticmethod
@@ -1592,15 +1606,15 @@ class Knowledge:
         """How many foods have every one of these words in their name or brand (0 when none)."""
         if not words:
             return 0
-        db = sqlite3.connect(self.food_path)
+        db = self._food_db()
+        if db is None:
+            return 0
         try:
             q = " AND ".join(f'"{w}"' for w in words)
             return db.execute("SELECT COUNT(*) FROM (SELECT 1 FROM foods_fts WHERE foods_fts MATCH ? LIMIT 50)",
                               (q,)).fetchone()[0]
         except sqlite3.OperationalError:
             return 0
-        finally:
-            db.close()
 
     def food_spans(self, question):
         """[(food words, amount, unit)] for each food a nutrition question names, found as the longest runs of its

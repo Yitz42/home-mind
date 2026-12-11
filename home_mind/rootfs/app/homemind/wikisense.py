@@ -104,6 +104,7 @@ def read_safetensors(path):
         n = struct.unpack("<Q", f.read(8))[0]
         head = json.loads(f.read(n))
     base = 8 + n
+    mm = np.memmap(path, dtype=np.uint8, mode="r")
     out = {}
     for name, meta in head.items():
         if name == "__metadata__":
@@ -111,39 +112,53 @@ def read_safetensors(path):
         a, b = meta["data_offsets"]
         dt = meta["dtype"]
         shape = tuple(meta["shape"])
+        buf = mm[base + a:base + b]
         if dt == "F32":
-            out[name] = np.memmap(path, dtype="<f4", mode="r", offset=base + a, shape=shape)
+            out[name] = buf.view("<f4").reshape(shape)
         elif dt == "F16":
-            out[name] = np.memmap(path, dtype="<f2", mode="r", offset=base + a, shape=shape).astype(np.float32)
+            out[name] = buf.view("<f2").reshape(shape).astype(np.float32)
         elif dt == "BF16":
-            raw = np.memmap(path, dtype="<u2", mode="r", offset=base + a, shape=shape)
+            raw = buf.view("<u2").reshape(shape)
             out[name] = (raw.astype(np.uint32) << 16).view(np.float32)
     return out
 
 
 # ---- BERT in numpy -------------------------------------------------------------------------------------------------
 
+_SQRT1_2 = np.float32(0.7071067811865476)
+_HALF = np.float32(0.5)
+_ONE = np.float32(1.0)
+_GELU_P = np.float32(0.3275911)
+_GELU_A1 = np.float32(0.254829592)
+_GELU_A2 = np.float32(-0.284496736)
+_GELU_A3 = np.float32(1.421413741)
+_GELU_A4 = np.float32(-1.453152027)
+_GELU_A5 = np.float32(1.061405429)
+
+
 def _gelu(x):
     # BERT's exact gelu (erf); numpy has no erf, so the Abramowitz-Stegun 7.1.26 form (error < 1.5e-7)
-    z = x * np.float32(0.7071067811865476)       # numpy float64 scalars would turn the whole pass into float64
+    z = x * _SQRT1_2
     s = np.sign(z)
     a = np.abs(z)
-    t = 1.0 / (1.0 + 0.3275911 * a)
-    y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * \
-        np.exp(-a * a)
-    return 0.5 * x * (1.0 + s * y)
+    t = _ONE / (_ONE + _GELU_P * a)
+    y = _ONE - (((((_GELU_A5 * t + _GELU_A4) * t + _GELU_A3) * t + _GELU_A2) * t + _GELU_A1) * t) * np.exp(-a * a)
+    return _HALF * x * (_ONE + s * y)
 
 
 def _ln(x, g, b, eps=1e-12):
     m = x.mean(-1, keepdims=True)
-    v = ((x - m) ** 2).mean(-1, keepdims=True)
-    return (x - m) / np.sqrt(v + eps) * g + b
+    d = x - m
+    v = (d * d).mean(-1, keepdims=True)
+    return d * (g / np.sqrt(v + np.float32(eps))) + b
 
 
 class Encoder:
     """e5-base (BertModel) forward pass for one text at a time; returns the normalised mean-pooled vector."""
 
     def __init__(self, model_dir, heads=12, layers=12):
+        import collections
+        import threading
         try:
             with open(os.path.join(model_dir, "config.json")) as f:
                 cfg = json.load(f)
@@ -156,37 +171,92 @@ class Encoder:
         self.w = {k[len(p):] if k.startswith(p) else k: v for k, v in w.items()}
         self.heads = heads
         self.layers = layers
+        self._prep = None
+        self._embed_cache = collections.OrderedDict()
+        self._cache_lock = threading.Lock()
+        self._cache_max = 64
 
     def _g(self, name):
         return np.asarray(self.w[name], dtype=np.float32)
 
-    def embed(self, text):
-        ids = np.array(self.tok.encode(text), dtype=np.int64)
-        n = len(ids)
+    def _prepare(self):
+        """Cache pre-transposed contiguous weights and fused QKV projections once on first embed."""
+        if self._prep is not None:
+            return self._prep
         g = self._g
-        x = np.asarray(self.w["embeddings.word_embeddings.weight"][ids], dtype=np.float32)
-        x = x + g("embeddings.position_embeddings.weight")[:n] + g("embeddings.token_type_embeddings.weight")[0]
-        x = _ln(x, g("embeddings.LayerNorm.weight"), g("embeddings.LayerNorm.bias"))
-        h = self.heads
-        dk = x.shape[1] // h
-        scale = np.float32(1.0 / np.sqrt(dk))
+        emb = (
+            self.w["embeddings.word_embeddings.weight"],
+            np.ascontiguousarray(g("embeddings.position_embeddings.weight")),
+            np.ascontiguousarray(g("embeddings.token_type_embeddings.weight")[0]),
+            np.ascontiguousarray(g("embeddings.LayerNorm.weight")),
+            np.ascontiguousarray(g("embeddings.LayerNorm.bias")),
+        )
+        layers = []
         for i in range(self.layers):
             L = f"encoder.layer.{i}."
-            q = x @ g(L + "attention.self.query.weight").T + g(L + "attention.self.query.bias")
-            k = x @ g(L + "attention.self.key.weight").T + g(L + "attention.self.key.bias")
-            v = x @ g(L + "attention.self.value.weight").T + g(L + "attention.self.value.bias")
-            q, k, v = (t.reshape(n, h, dk).transpose(1, 0, 2) for t in (q, k, v))
+            qkv_w = np.ascontiguousarray(np.concatenate([
+                g(L + "attention.self.query.weight"),
+                g(L + "attention.self.key.weight"),
+                g(L + "attention.self.value.weight"),
+            ], axis=0).T)
+            qkv_b = np.ascontiguousarray(np.concatenate([
+                g(L + "attention.self.query.bias"),
+                g(L + "attention.self.key.bias"),
+                g(L + "attention.self.value.bias"),
+            ], axis=0))
+            layers.append((
+                qkv_w, qkv_b,
+                np.ascontiguousarray(g(L + "attention.output.dense.weight").T),
+                np.ascontiguousarray(g(L + "attention.output.dense.bias")),
+                np.ascontiguousarray(g(L + "attention.output.LayerNorm.weight")),
+                np.ascontiguousarray(g(L + "attention.output.LayerNorm.bias")),
+                np.ascontiguousarray(g(L + "intermediate.dense.weight").T),
+                np.ascontiguousarray(g(L + "intermediate.dense.bias")),
+                np.ascontiguousarray(g(L + "output.dense.weight").T),
+                np.ascontiguousarray(g(L + "output.dense.bias")),
+                np.ascontiguousarray(g(L + "output.LayerNorm.weight")),
+                np.ascontiguousarray(g(L + "output.LayerNorm.bias")),
+            ))
+        self._prep = (emb, layers)
+        return self._prep
+
+    def embed(self, text):
+        key = text or ""
+        with self._cache_lock:
+            cached = self._embed_cache.get(key)
+            if cached is not None:
+                self._embed_cache.move_to_end(key)
+                return cached
+        ids = np.array(self.tok.encode(key), dtype=np.int64)
+        n = len(ids)
+        (we, pe, tte0, eln_g, eln_b), layers = self._prepare()
+        x = np.asarray(we[ids], dtype=np.float32) + pe[:n] + tte0
+        x = _ln(x, eln_g, eln_b)
+        h = self.heads
+        d = x.shape[1]
+        dk = d // h
+        scale = np.float32(1.0 / np.sqrt(dk))
+        for qkv_w, qkv_b, ao_w, ao_b, aln_g, aln_b, int_w, int_b, out_w, out_b, oln_g, oln_b in layers:
+            qkv = x @ qkv_w + qkv_b
+            q = qkv[:, :d].reshape(n, h, dk).transpose(1, 0, 2)
+            k = qkv[:, d:2 * d].reshape(n, h, dk).transpose(1, 0, 2)
+            v = qkv[:, 2 * d:].reshape(n, h, dk).transpose(1, 0, 2)
             s = (q @ k.transpose(0, 2, 1)) * scale
             s = np.exp(s - s.max(-1, keepdims=True))
             s /= s.sum(-1, keepdims=True)
-            a = (s @ v).transpose(1, 0, 2).reshape(n, h * dk)
-            a = a @ g(L + "attention.output.dense.weight").T + g(L + "attention.output.dense.bias")
-            x = _ln(a + x, g(L + "attention.output.LayerNorm.weight"), g(L + "attention.output.LayerNorm.bias"))
-            m = _gelu(x @ g(L + "intermediate.dense.weight").T + g(L + "intermediate.dense.bias"))
-            m = m @ g(L + "output.dense.weight").T + g(L + "output.dense.bias")
-            x = _ln(m + x, g(L + "output.LayerNorm.weight"), g(L + "output.LayerNorm.bias"))
+            a = (s @ v).transpose(1, 0, 2).reshape(n, d)
+            a = a @ ao_w + ao_b
+            x = _ln(a + x, aln_g, aln_b)
+            m = _gelu(x @ int_w + int_b)
+            m = m @ out_w + out_b
+            x = _ln(m + x, oln_g, oln_b)
         v = x.mean(0)
-        return (v / (np.linalg.norm(v) or 1.0)).astype(np.float32)
+        res = (v / (np.linalg.norm(v) or np.float32(1.0))).astype(np.float32)
+        with self._cache_lock:
+            self._embed_cache[key] = res
+            if len(self._embed_cache) > self._cache_max:
+                self._embed_cache.popitem(last=False)
+        return res
 
 
 # ---- the Faiss IVF,SQ8 file ----------------------------------------------------------------------------------------
@@ -198,6 +268,11 @@ class IvfSq8:
         self.path = path
         with open(path, "rb") as f:
             self._parse(f)
+        self._mm = np.memmap(self.path, dtype=np.uint8, mode="r")
+        self._scale = (self.vdiff / np.float32(255.0)).astype(np.float32)
+        self._vbase = (self.vmin + np.float32(0.5) * self._scale).astype(np.float32)
+        if self.l2_quantizer:
+            self._c_norm2 = (self.centroids * self.centroids).sum(1)
 
     @staticmethod
     def _vec(f, dtype):
@@ -267,21 +342,26 @@ class IvfSq8:
     def search(self, q, k=10, nprobe=48):
         q = np.asarray(q, dtype=np.float32)
         if self.l2_quantizer:
-            cs = -((self.centroids - q) ** 2).sum(1)
+            cs = np.float32(2.0) * (self.centroids @ q) - self._c_norm2 - float(q @ q)
         else:
             cs = self.centroids @ q
-        probe = np.argsort(-cs)[:min(nprobe, self.nlist)]
-        scale = self.vdiff / 255.0
-        base_q = float(q @ (self.vmin + 0.5 * scale))
-        qs = q * scale
+        np_k = min(nprobe, self.nlist)
+        if np_k < self.nlist:
+            part = np.argpartition(-cs, np_k)[:np_k]
+            probe = part[np.argsort(-cs[part])]
+        else:
+            probe = np.argsort(-cs)
+        base_q = float(q @ self._vbase)
+        qs = q * self._scale
         best_s, best_i = [], []
-        mm = np.memmap(self.path, dtype=np.uint8, mode="r")
+        mm = self._mm
+        csz = self.code_size
         for c in probe:
             off, ioff, n = self.lists[c]
             if not n:
                 continue
-            codes = np.asarray(mm[off:off + n * self.code_size]).reshape(n, self.code_size)
-            ids = np.asarray(mm[ioff:ioff + n * 8]).view("<i8")
+            codes = mm[off:off + n * csz].reshape(n, csz)
+            ids = mm[ioff:ioff + n * 8].view("<i8")
             s = codes.astype(np.float32) @ qs + base_q
             if self.by_residual:
                 s += cs[c]
@@ -294,7 +374,11 @@ class IvfSq8:
             return []
         s = np.concatenate(best_s)
         i = np.concatenate(best_i)
-        order = np.argsort(-s)[:k]
+        if len(s) > k:
+            top = np.argpartition(-s, k)[:k]
+            order = top[np.argsort(-s[top])]
+        else:
+            order = np.argsort(-s)
         return [(int(i[j]), float(s[j])) for j in order]
 
 
@@ -305,6 +389,7 @@ class WikiSense:
     model.safetensors)."""
 
     def __init__(self, index_dir, model_dir):
+        import threading
         with open(os.path.join(index_dir, "config.json")) as f:
             self.config = json.load(f)
         self.prefix = (self.config.get("instructions") or {}).get("query", "query: ")
@@ -312,9 +397,17 @@ class WikiSense:
         self.data_prefix = (self.config.get("instructions") or {}).get("data", "passage: ")
         self.ann = IvfSq8(os.path.join(index_dir, "embeddings"))
         self.db_path = os.path.join(index_dir, "documents")
+        self._db_tls = threading.local()
         self.encoder = Encoder(model_dir)
         nlist = self.ann.nlist
         self.nprobe = max(6, min(64, round(nlist / 32)))
+
+    def _db(self):
+        db = getattr(self._db_tls, "db", None)
+        if db is None:
+            db = sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True)
+            self._db_tls.db = db
+        return db
 
     def search(self, question, k=5, nprobe=None, hyde=None):
         """hyde: a short made-up answer written like an article (0.58.0). It is embedded as a passage and averaged with
@@ -324,20 +417,21 @@ class WikiSense:
         q = self.encoder.embed(self.prefix + (question or ""))
         if hyde:
             v = q + self.encoder.embed(self.data_prefix + hyde)
-            q = (v / (np.linalg.norm(v) or 1.0)).astype(np.float32)
+            q = (v / (np.linalg.norm(v) or np.float32(1.0))).astype(np.float32)
         t1 = time.time()
         hits = self.ann.search(q, k=k, nprobe=nprobe or self.nprobe)
         t2 = time.time()
         out = []
         if hits:
-            db = sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True)
-            try:
-                for idx, score in hits:
-                    row = db.execute("SELECT id, text FROM sections WHERE indexid = ?", (idx,)).fetchone()
-                    if row:
-                        out.append({"title": row[0], "text": re.sub(r"\s+", " ", row[1] or "").strip(), "score": score})
-            finally:
-                db.close()
+            db = self._db()
+            idxs = [idx for idx, _ in hits]
+            qmarks = ",".join("?" for _ in idxs)
+            by_idx = {r[0]: (r[1], r[2]) for r in db.execute(
+                f"SELECT indexid, id, text FROM sections WHERE indexid IN ({qmarks})", idxs)}
+            for idx, score in hits:
+                row = by_idx.get(idx)
+                if row:
+                    out.append({"title": row[0], "text": re.sub(r"\s+", " ", row[1] or "").strip(), "score": score})
         self.last_ms = {"encode": round((t1 - t0) * 1000), "index": round((t2 - t1) * 1000),
                         "text": round((time.time() - t2) * 1000)}
         return out

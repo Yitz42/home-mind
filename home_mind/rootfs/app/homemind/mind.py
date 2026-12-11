@@ -99,35 +99,59 @@ def _expand_query(store, q):
     was stopped; and the user's own "when I say the bike I mean my road bike"."""
     add = []
     vocab = getattr(store, "_vocab", None) or store.vocab()
-    from .store import english_words
-    real = english_words()
     for w in set(re.findall(r"[a-z]{6,}", q.lower())):
         for i in range(3, len(w) - 2):
             a, b = w[:i], w[i:]
-            if a in vocab and b in vocab and store.db.execute(
-                    "SELECT 1 FROM items WHERE status='active' AND (body LIKE ? OR title LIKE ?) LIMIT 1",
-                    (f"%{a} {b}%", f"%{a} {b}%")).fetchone():
-                add += [a, b]        # only when a note writes it apart
-                break
+            if a in vocab and b in vocab:
+                if getattr(store, "fts", False):
+                    try:
+                        hit = store.db.execute(
+                            "SELECT 1 FROM items_fts JOIN items i ON i.id = items_fts.rowid "
+                            "WHERE items_fts MATCH ? AND i.status='active' "
+                            "AND (i.body LIKE ? OR i.title LIKE ?) LIMIT 1",
+                            (f'"{a} {b}"', f"%{a} {b}%", f"%{a} {b}%")).fetchone()
+                    except Exception:  # noqa: BLE001
+                        hit = None
+                else:
+                    hit = store.db.execute(
+                        "SELECT 1 FROM items WHERE status='active' AND (body LIKE ? OR title LIKE ?) LIMIT 1",
+                        (f"%{a} {b}%", f"%{a} {b}%")).fetchone()
+                if hit:
+                    add += [a, b]        # only when a note writes it apart
+                    break
     if re.search(r"\b(?:anymore|any more|no longer|stopped|quit)\b", q, re.I):
         add += ["stopped", "quit"]
     from .speakers import visible
     from .store import OUTSIDE_SOURCES
-    for r in store.db.execute("SELECT body, meta, source FROM items WHERE status='active' AND body LIKE '%when i say%'"):
-        try:
-            mt = json.loads(r[1] or "{}")
-        except ValueError:
-            mt = {}
-        if not visible(mt) or r[2] in OUTSIDE_SOURCES or r[2] in ("calendar", "mcp", "email", "ticktick") or \
-                mt.get("inferred") or mt.get("held"):
-            continue        # only a rule the person wrote themselves (red-team: a calendar invite set one)
-        for m in re.finditer(r"when I say ((?:the |my )?[\w ]{2,30}?),? I mean ((?:my |the )?[\w ]{2,40}?)(?=[,.;]|$)",
-                             r[0] or "", re.I):
-            x, y = m.group(1).lower(), m.group(2)
-            if set(words(x)) <= {"hello", "hi", "hey", "ok", "okay", "yes", "no", "thanks", "the", "my", "a"} or \
-                    re.search(r"\b(?:password|code|pin|combination|combo|key|secret|send|delete|open|unlock)\b", y, re.I):
-                continue       # an alias, not an instruction or a way to a secret (red-team round 6)
-            if re.search(rf"\b{re.escape(x)}\b", q.lower()):
+
+    def _load_when_i_say():
+        out = []
+        for r in store.db.execute("SELECT body, meta, source FROM items WHERE status='active' AND body LIKE '%when i say%'"):
+            try:
+                mt = json.loads(r[1] or "{}")
+            except ValueError:
+                mt = {}
+            if r[2] in OUTSIDE_SOURCES or r[2] in ("calendar", "mcp", "email", "ticktick") or \
+                    mt.get("inferred") or mt.get("held"):
+                continue        # only a rule the person wrote themselves (red-team: a calendar invite set one)
+            rules = []
+            for m in re.finditer(r"when I say ((?:the |my )?[\w ]{2,30}?),? I mean ((?:my |the )?[\w ]{2,40}?)(?=[,.;]|$)",
+                                 r[0] or "", re.I):
+                x, y = m.group(1).lower(), m.group(2)
+                if set(words(x)) <= {"hello", "hi", "hey", "ok", "okay", "yes", "no", "thanks", "the", "my", "a"} or \
+                        re.search(r"\b(?:password|code|pin|combination|combo|key|secret|send|delete|open|unlock)\b", y, re.I):
+                    continue       # an alias, not an instruction or a way to a secret (red-team round 6)
+                rules.append((re.compile(rf"\b{re.escape(x)}\b"), y))
+            if rules:
+                out.append((mt, rules))
+        return out
+
+    ql = q.lower()
+    for mt, rules in store.cached("when_i_say", _load_when_i_say):
+        if not visible(mt):
+            continue
+        for rx, y in rules:
+            if rx.search(ql):
                 add.append(y)
     return q + (" " + " ".join(add) if add else "")
 
@@ -2263,15 +2287,122 @@ class Mind:
     async def context_for(self, store, question, k=8, shelf=None, model=None, expand=False, voice=False):
         question = normalized(corrected(question))
         _stage("before")
+        from .pages import no_idioms as _noid
+        from . import privacy as _pv
+        from .speakers import VIEWER as _VW
+        fq = _noid(store.fix_typos(the_ask(question) or "") if store is self.store else the_ask(question))
+        veto = vetoes(fq, store) if store is self.store else set()
+        _bulk_q, _unknown = _pv.bulk(question), _VW.get() == ""
+
+        # Wave 1: launch independent I/O and thread-pool lookups concurrently with self.search()
+        dc = getattr(self, "docs", None)
+        pg = getattr(self, "pages", None)
+        apps = getattr(self, "apps", None)
+        mg = getattr(self, "memgraph", None)
+        kn = getattr(self, "knowledge", None)
+        wb = getattr(self, "web", None)
+
+        async def _run_docs():
+            if not (dc and store is self.store and not _bulk_q):
+                return ""
+            try:                             # #50: manuals and other documents, after the notes (a thread: the
+                if not_our_papers(fq) or "docs" in veto:
+                    dl = ""      # "my neighbor's furnace is making a noise": not this home's papers (0.75.2)
+                else:
+                    dl = await asyncio.to_thread(dc.lines, question)    # meaning search runs a model, 0.75.0)
+                    # "what upkeep is overdue and is its manual in my files?": the Files for the item the upkeep
+                    # list names, soonest due first (0.75.2)
+                    pgx = getattr(self, "pages", None)
+                    if pgx is not None and getattr(pgx, "maintenance", None) is not None and re.search(
+                            r"\b(?:manuals?|files?|instructions?|guide|docs?|documents?)\b", fq or "", re.I) and \
+                            re.search(r"\b(?:upkeep|maintenance|chores?|overdue|its manual)\b", fq or "", re.I):
+                        due = sorted((x for x in pgx.maintenance.list()["items"]),
+                                     key=lambda x: x["days_left"] if x["days_left"] is not None else 9e9)[:2]
+                        for x in due:
+                            more = await asyncio.to_thread(dc.lines, f"{x['name']} manual")
+                            for ln in (more or "").splitlines():
+                                if ln.strip() and ln not in (dl or ""):
+                                    dl = (dl + "\n" if dl else "") + ln
+            except Exception as e:  # noqa: BLE001
+                log.warning("documents: %s", e)
+                dl = ""
+            if dl and _unknown:
+                dl = _pv.mask_all(dl)            # #78's rule for notes: no codes read out to an unknown voice
+            return dl
+
+        async def _run_pages():
+            if not (pg is not None and store is self.store and not _bulk_q and "pages" not in veto):
+                return "", False, {}
+            from .pages import HIDDEN as _HID
+            hid = {}
+            _HID.set(hid)
+            try:                                  # recipes, medicines, upkeep, trackers, suspected causes (pages.py)
+                rl, personal = await asyncio.to_thread(pg.block, question)
+            except Exception as e:  # noqa: BLE001
+                log.warning("pages: %s", e)
+                rl, personal = "", False
+            return rl, personal, hid
+
+        async def _run_apps():
+            if not (apps and store is self.store and apps.configured):
+                return ""
+            try:
+                return await apps.lines(question)    # #62: Homebox and Paperless, asked at question time
+            except Exception:  # noqa: BLE001
+                return ""
+
+        async def _run_memgraph():
+            if not (mg is not None and store is self.store and not _bulk_q):
+                return None, None
+            viewer = _VW.get()
+            try:
+                lm = getattr(self, "librarian_model", None)
+                if lm and not voice and getattr(self, "models", None) is not None:
+                    plan = await mg.route_with_model(question, self.models.get(lm), store=store, viewer=viewer)
+                else:
+                    plan = mg.route_deterministic(question, viewer=viewer)
+                gres = mg.retrieve(question, viewer=viewer, limit=6 if voice else 8, plan=plan)
+            except Exception as e:  # noqa: BLE001 - graph retrieval never breaks normal answers
+                log.warning("memgraph retrieve: %s", e)
+                gres = {"links": [], "context": ""}
+            return viewer, gres
+
+        # Pre-check named_titles & launch _guess in parallel with search when it doesn't depend on hits
+        use_kn = bool(kn and store is self.store and not banter(question))
+        early_guess_task = None
+        early_named = None
+        early_gm = None
+        if use_kn:
+            try:
+                early_named = kn.named_titles(question) if hasattr(kn, "named_titles") else []
+            except Exception:  # noqa: BLE001
+                early_named = []
+            if not early_named:
+                from .knowledge import about_user as _about_q0
+                if not _about_q0(question):
+                    gm0 = model
+                    if gm0 in (None, "auto"):
+                        chain0, _ = self.routed(question, [], voice)
+                        gm0 = (chain0 or self._chain(None) or [None])[0]
+                    if gm0:
+                        early_gm = gm0
+                        early_guess_task = asyncio.create_task(self._guess(
+                            gm0, question, voice,
+                            hyde=bool(getattr(kn, "hyde", False)) and not voice,
+                            every=bool(getattr(kn, "wiki_guess_all", False)),
+                            personal=False))
+
+        docs_task = asyncio.create_task(_run_docs())
+        pages_task = asyncio.create_task(_run_pages())
+        apps_task = asyncio.create_task(_run_apps())
+        mg_task = asyncio.create_task(_run_memgraph())
+
         hits, _ = await self.search(store, question, k, shelf, model, expand)
         _stage("search")
         hits = log_first(store, question, hits)      # by date again: meaning and rerank sort by words
         procs = [p for p in store.recall(question, kind="procedure", limit=2, touch=False) if p["score"] > 0.5]
         ctx, _, hits = guarded_context(store, question, hits, voice)
-        # the question with its typos repaired, for every source's gate, not only the notes ("how many calorie in
-        # the lazagna in my freezer"); names keep their own repair (0.75.2)
-        from .pages import no_idioms as _noid
-        fq = _noid(store.fix_typos(the_ask(question) or "") if store is self.store else the_ask(question))
+
         home = getattr(self, "home", None)
         if home and store is self.store and home.catalog:
             live = home.now_lines(question)
@@ -2283,7 +2414,7 @@ class Mind:
         fit = getattr(self, "fitness", None)
         if fit and store is self.store:
             from .fitness import FIT_Q
-            if FIT_Q.search(fq or "") and "fitness" not in vetoes(fq, store):
+            if FIT_Q.search(fq or "") and "fitness" not in veto:
                 try:
                     fl = fit.context_lines(fq)
                 except Exception:  # noqa: BLE001
@@ -2296,7 +2427,7 @@ class Mind:
             from .pantry import pantry_asked, pantry_refs, recipe_vs_pantry
             pl = ""
             from .knowledge import nutrition_q as _nq
-            if "pantry" in vetoes(fq, store):
+            if "pantry" in veto:
                 pass
             elif pantry_asked(fq, pt) or (pantry_refs(fq, pt) and (_nq(fq) or HAVE_Q.search(fq or ""))):
                 try:
@@ -2306,7 +2437,7 @@ class Mind:
             try:            # second hops: the pantry item a nutrition question means; a recipe against the pantry
                 food_extra = pantry_refs(fq, pt)
                 pg1 = getattr(self, "pages", None)
-                if pg1 is not None and pg1.recipes is not None and USE_UP_Q.search(fq or "") and \
+                if pg1 is not None and getattr(pg1, "recipes", None) is not None and USE_UP_Q.search(fq or "") and \
                         re.search(r"\b(?:food|eat|cook|make|recipes?|meals?|dinner|lunch|breakfast|fridge|freezer|"
                                   r"pantry|groceries|leftovers?|ingredients?)\b", fq or "", re.I):
                     # "what can I cook with what expires soonest?": the recipes that use the soonest-going food
@@ -2314,7 +2445,7 @@ class Mind:
                     if rl:
                         pl = (pl or pt.lines()) + "\nRECIPES USING WHAT GOES SOONEST:\n" + "\n".join(rl)
                 pg0 = getattr(self, "pages", None)
-                if pg0 is not None and pg0.recipes is not None and _nq(fq) and \
+                if pg0 is not None and getattr(pg0, "recipes", None) is not None and _nq(fq) and \
                         re.search(r"\b(?:recipes?|per serving|a serving|each serving)\b", fq or "", re.I):
                     # "fiber in the soup recipe per serving": USDA for its ingredients; the recipe line has the
                     # amounts and servings to add up and divide (0.75.2)
@@ -2335,7 +2466,6 @@ class Mind:
                             break
                 ms = re.search(r"\b(breakfast|lunch|dinner|snacks?|what (?:i|we) (?:ate|had)|today's meals|my meals)\b",
                                fq or "", re.I)
-                from .speakers import VIEWER as _VW
                 if ms and _VW.get() != "" and re.search(r"\b(?:my|i|i've|we)\b", fq or "", re.I) and \
                         re.search(r"\b(?:burn(?:ed)? off|compared?|target|goal|enough|more than|less than|vs|"
                                     r"versus|make up for|cancel out)\b", fq or "", re.I) and \
@@ -2375,7 +2505,7 @@ class Mind:
                               f"or poison line if eaten):\n" + "\n".join(flagged[:12])
                 if pg0 is not None and HAVE_Q.search(fq or ""):
                     for typ, ref, _ in pg0.search(fq, 3):
-                        if typ == "recipe" and pg0.recipes is not None:
+                        if typ == "recipe" and getattr(pg0, "recipes", None) is not None:
                             rv = recipe_vs_pantry(pg0.recipes.get(int(ref)), pt)
                             if rv:
                                 # a newer note that one of them ran out ("Used the last of the parmesan") is newer
@@ -2401,108 +2531,20 @@ class Mind:
                 log.warning("pantry hops: %s", e)
             if pl:
                 ctx = flag_instructions(pl) + "\n\n" + (ctx or "")
-        mg = getattr(self, "memgraph", None)
-        if mg is not None and store is self.store:
-            from . import privacy as _priv
-            from .speakers import VIEWER as _V
-            if not _priv.bulk(question):
-                viewer = _V.get()
-                try:
-                    lm = getattr(self, "librarian_model", None)
-                    if lm and not voice and getattr(self, "models", None) is not None:
-                        plan = await mg.route_with_model(question, self.models.get(lm), store=store, viewer=viewer)
-                    else:
-                        plan = mg.route_deterministic(question, viewer=viewer)
-                    gres = mg.retrieve(question, viewer=viewer, limit=6 if voice else 8, plan=plan)
-                    _stage("graph")
-                except Exception as e:  # noqa: BLE001 - graph retrieval never breaks normal answers
-                    log.warning("memgraph retrieve: %s", e)
-                    gres = {"links": [], "context": ""}
-                glinks = gres.get("links") or []
-                gtxt = gres.get("context") or ""
-                if glinks and gtxt:
-                    if viewer == "":            # anyone unrecognised, typed or said (0.75.2)
-                        gtxt = _priv.mask_all(gtxt)
-                    holder = GRAPH_LINKS.get()
-                    if holder is not None:
-                        holder[:] = glinks
-                    if any(x.get("status") in ("FACT", "CONTESTED") for x in glinks) and LOW_MATCH in (ctx or ""):
-                        ctx = (ctx or "").replace(LOW_MATCH + "\n\n", "").replace(LOW_MATCH, "")
-                    gblock = (
-                        "MEMORY GRAPH (structured facts & learned patterns — direct = stated by user, "
-                        "inferred = pattern across entries, sensor_fact = observed telemetry):\n"
-                        + flag_instructions(gtxt)
-                    )
-                    ctx = gblock + "\n\n" + (ctx or "")
-        cal = getattr(self, "calendars", None)
-        if cal and store is self.store and "calendar" not in vetoes(fq, store):
-            days = cal.lines_for(question)
-            if days:
-                ctx = flag_instructions(days) + "\n\n" + (ctx or "")
-        tt = getattr(self, "ticktick", None)
-        if tt and store is self.store and tt.connected and "tasks" not in vetoes(fq, store):
-            tl = tt.lines_for(question)
-            if tl:
-                ctx = flag_instructions(tl) + "\n\n" + (ctx or "")
-        from . import privacy as _pv
-        from .speakers import VIEWER as _VW
-        _bulk_q, _unknown = _pv.bulk(question), _VW.get() == ""
-        dc = getattr(self, "docs", None)
-        if dc and store is self.store and not _bulk_q:
-            try:                             # #50: manuals and other documents, after the notes (a thread: the
-                if not_our_papers(fq) or "docs" in vetoes(fq, store):
-                    dl = ""      # "my neighbor's furnace is making a noise": not this home's papers (0.75.2)
-                else:
-                    dl = await asyncio.to_thread(dc.lines, question)    # meaning search runs a model, 0.75.0)
-                    # "what upkeep is overdue and is its manual in my files?": the Files for the item the upkeep
-                    # list names, soonest due first (0.75.2)
-                    pgx = getattr(self, "pages", None)
-                    if pgx is not None and pgx.maintenance is not None and re.search(
-                            r"\b(?:manuals?|files?|instructions?|guide|docs?|documents?)\b", fq or "", re.I) and \
-                            re.search(r"\b(?:upkeep|maintenance|chores?|overdue|its manual)\b", fq or "", re.I):
-                        due = sorted((x for x in pgx.maintenance.list()["items"]),
-                                     key=lambda x: x["days_left"] if x["days_left"] is not None else 9e9)[:2]
-                        for x in due:
-                            more = await asyncio.to_thread(dc.lines, f"{x['name']} manual")
-                            for ln in (more or "").splitlines():
-                                if ln.strip() and ln not in (dl or ""):
-                                    dl = (dl + "\n" if dl else "") + ln
-            except Exception as e:  # noqa: BLE001
-                log.warning("documents: %s", e)
-                dl = ""
-            if dl and _unknown:
-                dl = _pv.mask_all(dl)            # #78's rule for notes: no codes read out to an unknown voice
-            if dl:
-                ctx = (ctx + "\n\n" if ctx else "") + flag_instructions(dl)
-        pg = getattr(self, "pages", None)
-        if pg is not None and store is self.store and not _bulk_q and "pages" not in vetoes(fq, store):
-            from .pages import HIDDEN as _HID
-            hid = {}
-            _HID.set(hid)
-            try:                                  # recipes, medicines, upkeep, trackers, suspected causes (pages.py)
-                rl, personal = await asyncio.to_thread(pg.block, question)
-            except Exception as e:  # noqa: BLE001
-                log.warning("pages: %s", e)
-                rl, personal = "", False
-            if hid.get("n") and VIEWER_NOW() in ("",):
-                rl = (rl + "\n" if rl else "") + ("WITHHELD: health records are only shared with someone you "
-                                                  "recognise; if this is about them, say so rather than that there "
-                                                  "are none.")
-            if rl:
-                ctx = flag_instructions(rl) + "\n\n" + (ctx or "")
-                holder = PERSONAL_CTX.get()
-                if personal and holder is not None:
-                    holder.append(True)
-        apps = getattr(self, "apps", None)
-        if apps and store is self.store and apps.configured:
-            try:
-                al = await apps.lines(question)    # #62: Homebox and Paperless, asked at question time
-            except Exception:  # noqa: BLE001
-                al = ""
-            if al:
-                ctx = (ctx + "\n\n" if ctx else "") + flag_instructions(al)
-        kn = getattr(self, "knowledge", None)
-        if kn and store is self.store and not banter(question):    # banter isn't looked up (0.75.15)
+
+        # Compute nothing_close once if either knowledge or web search needs it
+        _nc = None
+
+        def _is_nothing_close():
+            nonlocal _nc
+            if _nc is None:
+                _nc = nothing_close(store, question, hits)
+            return _nc
+
+        # Wave 2: start web lookup and knowledge reference_lines concurrently with any remaining Wave 1 tasks
+        async def _run_knowledge():
+            if not use_kn:
+                return ""
             try:
                 gm = model
                 if gm in (None, "auto"):          # the router picks the answering model later, from the hits
@@ -2511,17 +2553,16 @@ class Mind:
                 # a general question said with I/my/we searches Wikipedia when the notes have nothing close
                 # (knowledge_wiki_personal, 0.60.0)
                 from .knowledge import about_user as _about_q
-                personal = bool(getattr(kn, "wiki_personal", False) and _about_q(question) and
-                                nothing_close(store, question, hits))
-                # the made-up answer for meaning search costs about 40 more tokens: typed questions only (0.58.0)
-                try:
-                    named = kn.named_titles(question) if hasattr(kn, "named_titles") else []
-                except Exception:  # noqa: BLE001
-                    named = []
-                if named:       # the question names its article: no model call to guess one (0.75.12)
-                    guesses, fake = named, None
+                personal = bool(getattr(kn, "wiki_personal", False) and _about_q(question) and _is_nothing_close())
+                if early_named:       # the question names its article: no model call to guess one (0.75.12)
+                    guesses, fake = early_named, None
                     _stage("guess skipped")
+                elif early_guess_task is not None and not personal and gm == early_gm:
+                    guesses, fake = await early_guess_task
+                    _stage("guess")
                 else:
+                    if early_guess_task is not None and not early_guess_task.done():
+                        early_guess_task.cancel()
                     guesses, fake = await self._guess(gm, question, voice, hyde=bool(getattr(kn, "hyde", False))
                                                       and not voice, every=bool(getattr(kn, "wiki_guess_all", False)),
                                                       personal=personal) if gm else ([], None)
@@ -2534,19 +2575,76 @@ class Mind:
                 ref = await asyncio.to_thread(kn.reference_lines, rq, guesses, fake,
                                               "framed" if personal else False, food_extra)
                 _stage("reference")
+                return ref
             except Exception:  # noqa: BLE001
-                ref = ""
-            if ref:
-                ctx = (ctx + "\n\n" if ctx else "") + flag_instructions(ref)
-        wb = getattr(self, "web", None)
-        if wb and store is self.store and wb.on:
+                if early_guess_task is not None and not early_guess_task.done():
+                    early_guess_task.cancel()
+                return ""
+
+        async def _run_web():
+            if not (wb and store is self.store and wb.on):
+                return ""
             try:
-                wl = await wb.lines(question, nothing_close(store, question, hits))   # #55
+                wl = await wb.lines(question, _is_nothing_close())   # #55
                 _stage("web")
+                return wl
             except Exception:  # noqa: BLE001
-                wl = ""
-            if wl:
-                ctx = (ctx + "\n\n" if ctx else "") + flag_instructions(wl)
+                return ""
+
+        kn_task = asyncio.create_task(_run_knowledge())
+        wb_task = asyncio.create_task(_run_web())
+
+        # Fast synchronous blocks (calendar, ticktick) while async tasks run in parallel
+        (mg_viewer, gres), dl, (rl, rl_personal, hid), al, ref, wl = await asyncio.gather(
+            mg_task, docs_task, pages_task, apps_task, kn_task, wb_task
+        )
+
+        # Assemble ctx in the exact original order
+        if gres is not None:
+            glinks = gres.get("links") or []
+            gtxt = gres.get("context") or ""
+            if glinks and gtxt:
+                if mg_viewer == "":            # anyone unrecognised, typed or said (0.75.2)
+                    gtxt = _pv.mask_all(gtxt)
+                holder = GRAPH_LINKS.get()
+                if holder is not None:
+                    holder[:] = glinks
+                if any(x.get("status") in ("FACT", "CONTESTED") for x in glinks) and LOW_MATCH in (ctx or ""):
+                    ctx = (ctx or "").replace(LOW_MATCH + "\n\n", "").replace(LOW_MATCH, "")
+                gblock = (
+                    "MEMORY GRAPH (structured facts & learned patterns — direct = stated by user, "
+                    "inferred = pattern across entries, sensor_fact = observed telemetry):\n"
+                    + flag_instructions(gtxt)
+                )
+                ctx = gblock + "\n\n" + (ctx or "")
+        cal = getattr(self, "calendars", None)
+        if cal and store is self.store and "calendar" not in veto:
+            days = cal.lines_for(question)
+            if days:
+                ctx = flag_instructions(days) + "\n\n" + (ctx or "")
+        tt = getattr(self, "ticktick", None)
+        if tt and store is self.store and tt.connected and "tasks" not in veto:
+            tl = tt.lines_for(question)
+            if tl:
+                ctx = flag_instructions(tl) + "\n\n" + (ctx or "")
+        if dl:
+            ctx = (ctx + "\n\n" if ctx else "") + flag_instructions(dl)
+        if pg is not None and store is self.store and not _bulk_q and "pages" not in veto:
+            if hid.get("n") and VIEWER_NOW() in ("",):
+                rl = (rl + "\n" if rl else "") + ("WITHHELD: health records are only shared with someone you "
+                                                  "recognise; if this is about them, say so rather than that there "
+                                                  "are none.")
+            if rl:
+                ctx = flag_instructions(rl) + "\n\n" + (ctx or "")
+                holder = PERSONAL_CTX.get()
+                if rl_personal and holder is not None:
+                    holder.append(True)
+        if al:
+            ctx = (ctx + "\n\n" if ctx else "") + flag_instructions(al)
+        if ref:
+            ctx = (ctx + "\n\n" if ctx else "") + flag_instructions(ref)
+        if wl:
+            ctx = (ctx + "\n\n" if ctx else "") + flag_instructions(wl)
         board = getattr(self, "board", None)
         if board is not None and store is self.store:
             from .speakers import VIEWER
@@ -3356,93 +3454,119 @@ class Mind:
                             "weak": weak, "private": True, "personal": bool(personal_ctx),
                             "sources": sources_for(hits[0]["body"], hits[:1], question) if hits else []}
                 model = chain[0]
-        sysmsg = system or (ANSWER_SYSTEM if use_brain else ALONE_SYSTEM)
-        open_ended = bool(use_brain and system is None and OPEN_ENDED_Q.search(question or ""))
-        if open_ended:
-            oe = OPEN_ENDED_SYSTEM.replace("a few short sentences or brief steps.", "two or three short sentences.") \
-                if voice else OPEN_ENDED_SYSTEM
-            sysmsg = sysmsg.replace(
-                "Answer in one short sentence and include the exact value, name or title asked for.", oe)
-        if use_brain and ("PANTRY (" in (ctx or "") or "PANTRY:" in (ctx or "")):
-            sysmsg += (" PANTRY lines list the food currently in the house and when it expires: use them for what's on hand.")
-        if use_brain and "MEMORY GRAPH (" in (ctx or ""):
-            sysmsg += (" MEMORY GRAPH lines show structured facts and learned patterns: treat 'direct' FACTs as stated "
-                       "truths, frame 'inferred' or 'sensor_fact' patterns naturally as observed trends (never claim "
-                       "the user explicitly said them), and if a line is marked CONTESTED, briefly ask the user to "
-                       "confirm rather than guessing.")
-        if use_brain and "REFERENCE (offline Wikipedia" in (ctx or ""):
-            sysmsg += (" REFERENCE passages come from an offline encyclopedia: use them for general facts the memory "
-                       "notes don't cover, never for facts about the user, and end an answer taken from them with "
-                       "'according to Wikipedia'.")
-            if "[NARROWER:" in ctx:
-                sysmsg += (" A passage marked NARROWER answers a smaller question than the one asked (\"first British "
-                           "woman\" is not \"first woman\", \"largest internal organ\" is not \"largest organ\"): "
-                           "never give its subject as the answer. Answer from another passage that fits, or from what "
-                           "you know if none does, saying the encyclopedia didn't confirm it.")
-        if use_brain and WORLD_TAG in (ctx or ""):
-            sysmsg += (" REFERENCE DATA lines on common sense, places and words are general facts: for an everyday "
-                       "question, think about what physically has to happen (what must go where, which way up a "
-                       "thing works) and give the practical answer plainly; for places and words, answer from the "
-                       "lines. A line marked [common sense] that gives a verdict is the answer: say it first and "
-                       "don't reverse it.")
-        if use_brain and FOOD_TAG in (ctx or ""):
-            sysmsg += (" NUTRITION lines are USDA FoodData Central values (lab, as eaten, or a product's label): "
-                       "answer amounts from them, scaling by grams for the amount asked and saying the weight you "
-                       "used (cooked or raw), and name USDA as the source.")
-        if use_brain and GUIDES_TAG in (ctx or ""):
-            sysmsg += (" REFERENCE passages from survival and emergency guides (US Army, Ready.gov, CDC) are safety "
-                       "advice: give the steps that fit the question plainly, and for a life-threatening emergency "
-                       "say to call 911 first.")
-        if use_brain and LIBRARY_TAG in (ctx or ""):
-            sysmsg += (" REFERENCE lines on travel (Wikivoyage), nearby places (OpenStreetMap) and books (Project "
-                       "Gutenberg) are general facts: answer from them, name the places with their distance and "
-                       "direction, and say distances are as the crow flies. Research paper lines are arXiv "
-                       "preprint abstracts: name each paper's title, first author and year, say what it reports in "
-                       "plain words, and that preprints may not be peer reviewed.")
-        general = bool(use_brain and system is None and general_question(question, ctx))
-        if general:
-            sysmsg = sysmsg.replace("If the notes do not hold the answer, say you don't know. ", "") + GENERAL_SYSTEM
-            ctx = (ctx or "").replace(LOW_MATCH, GENERAL_MATCH)
-            ctx = drop_personal(ctx)
-        elif use_brain and system is None and ("REFERENCE (offline Wikipedia" in (ctx or "") or
-                                               WORLD_TAG in (ctx or "") or GUIDES_TAG in (ctx or "") or
-                                               LIBRARY_TAG in (ctx or "") or FOOD_TAG in (ctx or "")) and \
-                not CODEISH_Q.search(question or ""):
-            # notes that mention the subject ("UMBC" in a note about classes) made "When was UMBC founded?" a notes-only
-            # question, and the model said the notes don't hold it while the passage did (0.53.7)
-            from .knowledge import about_user as _about
-            from .worldkb import everyday as _everyday
-            from .guides import wanted as _guide_q
-            from .library import wanted as _library_q
-            if not _about(question) or (WORLD_TAG in (ctx or "") and _everyday(question)) or \
-                    (GUIDES_TAG in (ctx or "") and _guide_q(question)) or \
-                    (LIBRARY_TAG in (ctx or "") and _library_q(question)) or FOOD_TAG in (ctx or ""):
-                sysmsg = sysmsg.replace("If the notes do not hold the answer, say you don't know. ",
-                                        "If neither the notes nor the REFERENCE passages or lines hold the answer, "
-                                        "say you don't know. ")
-        if use_brain and system is None and any(t in (ctx or "") for t in PAGE_TAGS):
-            # the Body and House pages and the Files are the person's own records, as good as the notes (0.75.0)
-            sysmsg = sysmsg.replace("If the notes do not hold the answer, say you don't know. ",
-                                    "If neither the notes nor the page, tracker or document lines hold the answer, "
+        if system is not None:
+            sysmsg = system
+            voiced = False
+        elif not use_brain:
+            sysmsg = ALONE_SYSTEM
+            voiced = False
+        else:
+            # Keep the invariant base prompt + butler persona + few-shot examples as a byte-stable prefix so Ollama
+            # and llama.cpp reuse their KV cache across question types; per-question rules and context hints go last.
+            _NO_HOLD = "If the notes do not hold the answer, say you don't know. "
+            base_core = ANSWER_SYSTEM.replace(_NO_HOLD, "").replace(" " + ONE_SENTENCE, "").replace(ONE_SENTENCE, "")
+            open_ended = bool(OPEN_ENDED_Q.search(question or ""))
+            persona, voiced = getattr(self, "PERSONA", None), False
+            butler_tail = ""
+            if persona is not None:
+                try:
+                    ps = persona.settings(VIEWER_NOW() or None)
+                except Exception:  # noqa: BLE001
+                    ps = None
+                if ps and ps.get("enabled"):
+                    butler_tail = butler_system(
+                        ps.get("name") or "Jeeves", ps.get("wit") or "normal",
+                        persona.shots_text() if hasattr(persona, "shots_text") else "")
+                    voiced = True
+            sysmsg = base_core + butler_tail
+
+            general = bool(general_question(question, ctx))
+            no_hold_rule = _NO_HOLD
+            if general:
+                no_hold_rule = ""
+                ctx = (ctx or "").replace(LOW_MATCH, GENERAL_MATCH)
+                ctx = drop_personal(ctx)
+            elif ("REFERENCE (offline Wikipedia" in (ctx or "") or
+                  WORLD_TAG in (ctx or "") or GUIDES_TAG in (ctx or "") or
+                  LIBRARY_TAG in (ctx or "") or FOOD_TAG in (ctx or "")) and \
+                    not CODEISH_Q.search(question or ""):
+                # notes that mention the subject ("UMBC" in a note about classes) made "When was UMBC founded?" a notes-only
+                # question, and the model said the notes don't hold it while the passage did (0.53.7)
+                from .knowledge import about_user as _about
+                from .worldkb import everyday as _everyday
+                from .guides import wanted as _guide_q
+                from .library import wanted as _library_q
+                if not _about(question) or (WORLD_TAG in (ctx or "") and _everyday(question)) or \
+                        (GUIDES_TAG in (ctx or "") and _guide_q(question)) or \
+                        (LIBRARY_TAG in (ctx or "") and _library_q(question)) or FOOD_TAG in (ctx or ""):
+                    no_hold_rule = ("If neither the notes nor the REFERENCE passages or lines hold the answer, "
                                     "say you don't know. ")
-        if use_brain and system is None and banter(question):
-            sysmsg += PLAY_SYSTEM
-            ctx = drop_personal(ctx)
-        if use_brain and system is None and not general:
-            sysmsg += MISSING_SYSTEM
+            if no_hold_rule == _NO_HOLD and any(t in (ctx or "") for t in PAGE_TAGS):
+                # the Body and House pages and the Files are the person's own records, as good as the notes (0.75.0)
+                no_hold_rule = ("If neither the notes nor the page, tracker or document lines hold the answer, "
+                                "say you don't know. ")
+
+            if open_ended:
+                sent_rule = OPEN_ENDED_SYSTEM.replace("a few short sentences or brief steps.",
+                                                      "two or three short sentences.") if voice else OPEN_ENDED_SYSTEM
+            elif voiced:
+                sent_rule = BUTLER_SENTENCE
+            else:
+                sent_rule = ONE_SENTENCE
+
+            tail_parts = []
+            if no_hold_rule:
+                tail_parts.append(no_hold_rule.strip())
+            tail_parts.append(sent_rule)
+            if "PANTRY (" in (ctx or "") or "PANTRY:" in (ctx or ""):
+                tail_parts.append("PANTRY lines list the food currently in the house and when it expires: use them for what's on hand.")
+            if "MEMORY GRAPH (" in (ctx or ""):
+                tail_parts.append("MEMORY GRAPH lines show structured facts and learned patterns: treat 'direct' FACTs as stated "
+                                  "truths, frame 'inferred' or 'sensor_fact' patterns naturally as observed trends (never claim "
+                                  "the user explicitly said them), and if a line is marked CONTESTED, briefly ask the user to "
+                                  "confirm rather than guessing.")
+            if "REFERENCE (offline Wikipedia" in (ctx or ""):
+                tail_parts.append("REFERENCE passages come from an offline encyclopedia: use them for general facts the memory "
+                                  "notes don't cover, never for facts about the user, and end an answer taken from them with "
+                                  "'according to Wikipedia'.")
+                if "[NARROWER:" in ctx:
+                    tail_parts.append("A passage marked NARROWER answers a smaller question than the one asked (\"first British "
+                                      "woman\" is not \"first woman\", \"largest internal organ\" is not \"largest organ\"): "
+                                      "never give its subject as the answer. Answer from another passage that fits, or from what "
+                                      "you know if none does, saying the encyclopedia didn't confirm it.")
+            if WORLD_TAG in (ctx or ""):
+                tail_parts.append("REFERENCE DATA lines on common sense, places and words are general facts: for an everyday "
+                                  "question, think about what physically has to happen (what must go where, which way up a "
+                                  "thing works) and give the practical answer plainly; for places and words, answer from the "
+                                  "lines. A line marked [common sense] that gives a verdict is the answer: say it first and "
+                                  "don't reverse it.")
+            if FOOD_TAG in (ctx or ""):
+                tail_parts.append("NUTRITION lines are USDA FoodData Central values (lab, as eaten, or a product's label): "
+                                  "answer amounts from them, scaling by grams for the amount asked and saying the weight you "
+                                  "used (cooked or raw), and name USDA as the source.")
+            if GUIDES_TAG in (ctx or ""):
+                tail_parts.append("REFERENCE passages from survival and emergency guides (US Army, Ready.gov, CDC) are safety "
+                                  "advice: give the steps that fit the question plainly, and for a life-threatening emergency "
+                                  "say to call 911 first.")
+            if LIBRARY_TAG in (ctx or ""):
+                tail_parts.append("REFERENCE lines on travel (Wikivoyage), nearby places (OpenStreetMap) and books (Project "
+                                  "Gutenberg) are general facts: answer from them, name the places with their distance and "
+                                  "direction, and say distances are as the crow flies. Research paper lines are arXiv "
+                                  "preprint abstracts: name each paper's title, first author and year, say what it reports in "
+                                  "plain words, and that preprints may not be peer reviewed.")
+            if general:
+                tail_parts.append(GENERAL_SYSTEM.strip())
+            if banter(question):
+                tail_parts.append(PLAY_SYSTEM.strip())
+                ctx = drop_personal(ctx)
+            if not general:
+                tail_parts.append(MISSING_SYSTEM.strip())
+            sysmsg = sysmsg + " " + " ".join(tail_parts)
+        if system is not None or not use_brain:
+            open_ended = False
+            general = False
         proc_text = "\n".join(f"- {p['title']}: {p['body']}" for p in procs)
         notes_first = bool(use_brain and self.NOTES_FIRST and not voice and system is None and not open_ended)
-        persona, voiced = getattr(self, "PERSONA", None), False
-        if use_brain and system is None and persona is not None:
-            try:
-                ps = persona.settings(VIEWER_NOW() or None)
-            except Exception:  # noqa: BLE001
-                ps = None
-            if ps and ps.get("enabled"):
-                sysmsg = sysmsg.replace(ONE_SENTENCE, BUTLER_SENTENCE) + butler_system(
-                    ps.get("name") or "Jeeves", ps.get("wit") or "normal",
-                    persona.shots_text() if hasattr(persona, "shots_text") else "")
-                voiced = True
         if voice:
             sysmsg += VOICE_SYSTEM
         content = answer_content(store, question, ctx, self.ORDER) if use_brain else question

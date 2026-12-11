@@ -331,6 +331,7 @@ class Pages:
             db.commit()
         self._fp, self._synced = fp, time.time()
         if n:
+            self._title_df = None
             self.store._vocab_n = None          # new page words for typo repair, and forget repairs made without them
             self.store._fix_memo = None
         return n
@@ -371,10 +372,13 @@ class Pages:
         if not TYPE_STEMS:
             TYPE_STEMS.update(_type_stems())
         qs = {w: stem(w) for w in qw}
-        title_df = {}
-        for (t,) in self.store.db.execute("SELECT title FROM pages"):
-            for x in {stem(w) for w in re.findall(r"[a-z0-9]+", (t or "").lower())}:
-                title_df[x] = title_df.get(x, 0) + 1
+        title_df = getattr(self, "_title_df", None)
+        if title_df is None:
+            title_df = {}
+            for (t,) in self.store.db.execute("SELECT title FROM pages"):
+                for x in {stem(w) for w in re.findall(r"[a-z0-9]+", (t or "").lower())}:
+                    title_df[x] = title_df.get(x, 0) + 1
+            self._title_df = title_df
         sched = {stem(w) for w in SCHED_ONLY}
         no_title = {stem(w) for w in NO_TITLE}
         out, shared, any_distinct, hidden, shared_all = [], [], False, 0, []

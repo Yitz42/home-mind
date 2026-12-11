@@ -78,13 +78,19 @@ async def main():
     ms._ollama = fake
     check("an Ollama model is loaded with keep_alive", await ms.keep_loaded("g", "30m") is True and
           sent == [("POST", "http://dell:11434/api/generate", {"model": "gemma4:e4b", "keep_alive": "30m"})], sent)
+    check("... and subsequent /api/chat calls keep that keep_alive so Ollama doesn't reset to 5m",
+          ms.get("g")._keep_alive() == "30m", ms.get("g")._keep_alive())
     check("other kinds: nothing sent", await ms.keep_loaded("c") is False and len(sent) == 1)
 
-    # where the time went
+    # where the time went + SQLite indexes + KV-cache prefix stability
     class F:
         type, cfg = "fake", {}
 
+        def __init__(self):
+            self.sysmsgs = []
+
         async def chat(self, system, messages, max_tokens=800, temperature=0.2, **k):
+            self.sysmsgs.append(system)
             await asyncio.sleep(0.05)
             return {"text": "In the garage.", "ms": 50}
 
@@ -94,12 +100,29 @@ async def main():
 
         def get(self, n):
             return self.models[n]
-    m = M.Mind(tempfile.mkdtemp(), Ms())
+    ms2 = Ms()
+    m = M.Mind(tempfile.mkdtemp(), ms2)
+    idxs = {r[0] for r in m.store.db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+    check("SQLite items_source and items_series indexes exist",
+          "items_source" in idxs and "items_series" in idxs, idxs)
     m.store.remember(text="The drill is in the garage.", kind="fact")
     r = await m.ask("where's the drill?", "f", fallback=False)
     t = r.get("timing") or {}
     check("each answer says where its time went", "search" in t or "context" in t, t)
     check("... the model's share by name", t.get("model f", 0) >= 40, t)
+
+    # KV-cache prefix stability: personal vs general question share the static prompt + butler prefix
+    from homemind.persona import Persona
+    m.PERSONA = Persona(m.store)
+    ms2.models["f"].sysmsgs.clear()
+    await m.ask("where's the drill?", "f", fallback=False)
+    await m.ask("how tall is the Empire State Building?", "f", fallback=False)
+    s1, s2 = ms2.models["f"].sysmsgs
+    shared = 0
+    while shared < min(len(s1), len(s2)) and s1[shared] == s2[shared]:
+        shared += 1
+    check("system prompt keeps >=80% shared static prefix across personal and general questions",
+          shared / max(len(s1), 1) >= 0.80, f"{round(100 * shared / max(len(s1), 1), 1)}%")
 
 
 asyncio.run(main())

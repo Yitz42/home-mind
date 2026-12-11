@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS items (
 CREATE INDEX IF NOT EXISTS items_key ON items(key, status);
 CREATE INDEX IF NOT EXISTS items_shelf ON items(shelf, status);
 CREATE INDEX IF NOT EXISTS items_kind ON items(kind, status);
+CREATE INDEX IF NOT EXISTS items_source ON items(source, status, created DESC);
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY, ts REAL NOT NULL, type TEXT NOT NULL, item_id INTEGER, data TEXT NOT NULL DEFAULT '{}'
 );
@@ -498,7 +499,17 @@ class Store:
         self.db = LockedDB(conn, self.lock)
         with self.lock:
             self.db.execute("PRAGMA journal_mode=WAL")
+            self.db.execute("PRAGMA synchronous=NORMAL")
+            self.db.execute("PRAGMA temp_store=MEMORY")
+            self.db.execute("PRAGMA cache_size=-16000")
             self.db.executescript(SCHEMA)
+            try:
+                self.db.execute(
+                    "CREATE INDEX IF NOT EXISTS items_series "
+                    "ON items(json_extract(meta, '$.series'), status, created DESC)"
+                )
+            except sqlite3.OperationalError:
+                pass
             cols = {r[1] for r in self.db.execute("PRAGMA table_info(items)")}
             if "secret" not in cols:
                 self.db.execute("ALTER TABLE items ADD COLUMN secret TEXT")    # #66: sealed text of a secret note
