@@ -1598,6 +1598,34 @@ GENERAL_SYSTEM = (" GENERAL QUESTION: this isn't about the user's own life and t
                   "when you're sure. Never make up facts about the user, the people they know, their codes "
                   "or their plans.")
 GENERAL_MATCH = "GENERAL QUESTION: the notes below are about other things; leave them out of the answer."
+# A general-knowledge question gets none of the person's own context (0.75.15): told to "leave it out", a small model
+# still used it as the "one useful extra" ("The Earth has a rounded shape... You have an ENME 412 Final tomorrow").
+PERSONAL_TAGS = ("SITUATION (right now):", "NOW (current", "ABOUT YOU AND THE HOUSE", "CALENDAR (from your calendars",
+                 "TASKS (from TickTick", "TASKS due ")
+
+
+def drop_personal(ctx):
+    """The context without the person's situation, now board, profile, calendar and task blocks."""
+    if not ctx:
+        return ctx
+    return "\n\n".join(b for b in ctx.split("\n\n") if not b.lstrip().startswith(PERSONAL_TAGS))
+
+
+# Banter, not a request (0.75.15): "how much wood could a woodchuck chuck" got a Wikipedia figure for marmots.
+BANTER_Q = re.compile(
+    r"\b(?:tell me a joke|(?:another|a|any) jokes?|knock,? knock|riddle|make me laugh|say something funny|pun\b|"
+    r"woodchuck|wood ?chuck|peter piper|she sells sea ?shells|chicken cross(?:ed)? the road|"
+    r"airspeed velocity|unladen swallow|meaning of life|life,? the universe and everything|"
+    r"you'?re (?:funny|hilarious)|are you (?:funny|joking|kidding)|just kidding|jk\b|lol\b|haha+)\b", re.I)
+PLAY_SYSTEM = (" PLAYFUL: this is a joke, riddle, tongue-twister or banter, not a real request. Reply in kind with ONE "
+               "short, dry, witty line, as an unflappable butler would (understatement suits); if there's a famous "
+               "answer or punchline, you may use it. Don't look anything up, cite a source, explain the joke or "
+               "mention the person's plans.")
+
+
+def banter(question):
+    """A joke, riddle or tongue-twister said to the assistant (0.75.15); see playful() for songs and verse."""
+    return bool(BANTER_Q.search(question or ""))
 CODEISH_Q = re.compile(r"\b(?:code|password|pin|combo|combination|locker|wifi|wi-fi|login|account|address|phone|"
                        r"birthday|appointment|schedule|class(?:es)?|exam|final|meeting|shift)\b", re.I)
 
@@ -2474,7 +2502,7 @@ class Mind:
             if al:
                 ctx = (ctx + "\n\n" if ctx else "") + flag_instructions(al)
         kn = getattr(self, "knowledge", None)
-        if kn and store is self.store:
+        if kn and store is self.store and not banter(question):    # banter isn't looked up (0.75.15)
             try:
                 gm = model
                 if gm in (None, "auto"):          # the router picks the answering model later, from the hits
@@ -3375,6 +3403,7 @@ class Mind:
         if general:
             sysmsg = sysmsg.replace("If the notes do not hold the answer, say you don't know. ", "") + GENERAL_SYSTEM
             ctx = (ctx or "").replace(LOW_MATCH, GENERAL_MATCH)
+            ctx = drop_personal(ctx)
         elif use_brain and system is None and ("REFERENCE (offline Wikipedia" in (ctx or "") or
                                                WORLD_TAG in (ctx or "") or GUIDES_TAG in (ctx or "") or
                                                LIBRARY_TAG in (ctx or "") or FOOD_TAG in (ctx or "")) and \
@@ -3396,6 +3425,9 @@ class Mind:
             sysmsg = sysmsg.replace("If the notes do not hold the answer, say you don't know. ",
                                     "If neither the notes nor the page, tracker or document lines hold the answer, "
                                     "say you don't know. ")
+        if use_brain and system is None and banter(question):
+            sysmsg += PLAY_SYSTEM
+            ctx = drop_personal(ctx)
         if use_brain and system is None and not general:
             sysmsg += MISSING_SYSTEM
         proc_text = "\n".join(f"- {p['title']}: {p['body']}" for p in procs)
