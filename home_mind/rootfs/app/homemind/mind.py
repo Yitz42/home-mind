@@ -3480,7 +3480,18 @@ class Mind:
                 _stage(f"model {m}")
                 used = m
                 last_call = (m, m_obj, sysmsg, msgs)
+                nxt_cold = False
                 if can_esc and (ss is None or not ss.emitted) and DONT_KNOW.search(r.get("text") or ""):
+                    im = getattr(self.models, "in_memory", None)
+                    try:
+                        nxt_cold = bool(im) and (await im(chain[i + 1])) is False
+                    except Exception:  # noqa: BLE001
+                        nxt_cold = False
+                    if nxt_cold:
+                        # the next model isn't loaded: loading it takes 10 s or more and pushes this one out of the
+                        # GPU, so the watch gave up waiting (live, 0.75.13). This answer stands.
+                        errors.append(f"{m}: said it didn't know; {chain[i + 1]} isn't loaded, so not asked")
+                if can_esc and not nxt_cold and (ss is None or not ss.emitted) and DONT_KNOW.search(r.get("text") or ""):
                     # the local model didn't know although good notes were found: the next model gets one try
                     escalated = True
                     route_info["escalated"] = f"{m} didn't know"

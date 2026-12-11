@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.75.14
+From the watch: "How tall is the Empire?" sat on "Thinking". gemma4b answered in 1.4 s that it didn't know, so the
+question went on to qwen4b, which wasn't loaded: 10 s to load (pushing gemma out of the GPU), 15 s in all, and the
+watch had stopped waiting.
+
+- A model that didn't know only hands the question on to a model that's already loaded (Ollama is asked, at most
+  every 30 s); otherwise its answer stands. Loading a second model on an 8 GB GPU costs more than it can win.
+
 ## 0.75.13
 From the watch: "how tall is the Empire State Building?" ended with "Tomorrow you have two events scheduled; the
 final begins at one o'clock…", and the log showed watch questions answered by qwen4b while typed ones used gemma4b.
