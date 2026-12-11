@@ -183,26 +183,39 @@ class Calendars:
                      "changed": changed, "cancelled": gone}
         return self.last
 
+    def _active_events(self):
+        def _load():
+            out = []
+            for r in self.store.db.execute("SELECT * FROM items WHERE source='calendar' AND status='active'"):
+                d = self.store._row(r)
+                st = d["meta"].get("start")
+                if not st:
+                    continue
+                try:
+                    s = datetime.fromisoformat(st)
+                except ValueError:
+                    continue
+                last = None
+                if d["meta"].get("all_day"):
+                    m = re.search(r" to (\w+ \w+ \d+ \d{4}) \(all day\)", d["body"])
+                    last = datetime.strptime(m.group(1), "%A %b %d %Y").date() if m else s.date()
+                out.append((s, last, d))
+            return out
+        return self.store.cached("calendar_active", _load)
+
     def events_on(self, day, question=None):
         from .speakers import visible
         lo = datetime.combine(day, datetime.min.time())
         hi = lo + timedelta(days=1)
+        ask_quiet = bool(QUIET_ASK.search(question or ""))
         out = []
-        for r in self.store.db.execute("SELECT * FROM items WHERE source='calendar' AND status='active'"):
-            d = self.store._row(r)
+        for s, last, d in self._active_events():
             if not visible(d["meta"]):
                 continue
-            st = d["meta"].get("start")
-            if not st:
+            if d["meta"].get("calendar") in self.quiet and not ask_quiet:
                 continue
-            if d["meta"].get("calendar") in self.quiet and not QUIET_ASK.search(question or ""):
-                continue
-            s = datetime.fromisoformat(st)
             if d["meta"].get("all_day"):
-                # all-day events cover their whole span; the text holds the end
-                m = re.search(r" to (\w+ \w+ \d+ \d{4}) \(all day\)", d["body"])
-                last = datetime.strptime(m.group(1), "%A %b %d %Y") if m else s
-                if s.date() <= day <= last.date():
+                if s.date() <= day <= (last or s.date()):
                     out.append((s, d))
             elif lo <= s < hi:
                 out.append((s, d))

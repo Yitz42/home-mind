@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.75.16
+**Faster mind processing.** Eliminated full-table SQLite scans, duplicate CPU embedding passes, Ollama keep-alive resets,
+KV-cache prefix misses, and sequential I/O waits across every question.
+
+- **SQLite indexes & caches:** added `items_series` (expression index on `$.series`) and `items_source` indexes plus
+  WAL performance pragmas (`synchronous=NORMAL`, `temp_store=MEMORY`, `cache_size`); cached active calendar events,
+  `"when I say"` rules, alias rows, `Pages` title DF, and thread-local read-only `food.db` connections; switched
+  compound-word splits in `_expand_query` to FTS5 phrase lookups.
+- **Ollama `keep_alive` & KV-cache prefix reuse:** `Models.keep_loaded` now preserves its `keep_alive` duration on
+  subsequent `/api/chat` and streaming calls so Ollama doesn't reset idle unload back to 5 minutes; reordered
+  `Mind._ask`'s system prompt so the invariant base + butler prompt + examples stay byte-stable at the start
+  (35.6% → 87.6% shared prefix across question types).
+- **Faster NumPy BERT & reranker:** added a thread-safe 64-entry LRU cache on `Encoder.embed` (eliminating duplicate
+  `e5-base` passes between Files and Wikipedia), single-mmap safetensors loading, pre-transposed contiguous weights with
+  fused QKV matmuls, persistent `IvfSq8` memmap and batched `WikiSense` SQLite lookups, and length-based batch bucketing
+  in `CrossEncoder.scores`.
+- **Parallel context gathering:** overlapped `docs`, `pages`, `apps`, `memgraph`, and eligible `_guess` calls with
+  `search()`, and overlapped web lookups with offline reference lookups in `Mind.context_for`.
+
 ## 0.75.15
 From the watch: "Is the world perfectly round?" -> "The Earth has a rounded shape, according to Wikipedia. You have an
 ENME 412 Final tomorrow at 1:00 PM." (and "You are home with ..." on a retry). The prompt said to keep calendar and

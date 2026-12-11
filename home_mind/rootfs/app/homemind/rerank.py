@@ -35,12 +35,59 @@ class CrossEncoder:
             if need not in self.w:
                 raise ValueError(f"not a BERT sequence-classification model (no {need})")
         self._cache = {}
+        self._prep = None
 
     def _g(self, name):
         a = self._cache.get(name)
         if a is None:
             a = self._cache[name] = np.asarray(self.w[name], dtype=np.float32)
         return a
+
+    def _prepare(self):
+        if self._prep is not None:
+            return self._prep
+        g = self._g
+        emb = (
+            self.w["embeddings.word_embeddings.weight"],
+            np.ascontiguousarray(g("embeddings.position_embeddings.weight")),
+            np.ascontiguousarray(g("embeddings.token_type_embeddings.weight")),
+            np.ascontiguousarray(g("embeddings.LayerNorm.weight")),
+            np.ascontiguousarray(g("embeddings.LayerNorm.bias")),
+        )
+        layers = []
+        for i in range(self.layers):
+            L = f"encoder.layer.{i}."
+            qkv_w = np.ascontiguousarray(np.concatenate([
+                g(L + "attention.self.query.weight"),
+                g(L + "attention.self.key.weight"),
+                g(L + "attention.self.value.weight"),
+            ], axis=0).T)
+            qkv_b = np.ascontiguousarray(np.concatenate([
+                g(L + "attention.self.query.bias"),
+                g(L + "attention.self.key.bias"),
+                g(L + "attention.self.value.bias"),
+            ], axis=0))
+            layers.append((
+                qkv_w, qkv_b,
+                np.ascontiguousarray(g(L + "attention.output.dense.weight").T),
+                np.ascontiguousarray(g(L + "attention.output.dense.bias")),
+                np.ascontiguousarray(g(L + "attention.output.LayerNorm.weight")),
+                np.ascontiguousarray(g(L + "attention.output.LayerNorm.bias")),
+                np.ascontiguousarray(g(L + "intermediate.dense.weight").T),
+                np.ascontiguousarray(g(L + "intermediate.dense.bias")),
+                np.ascontiguousarray(g(L + "output.dense.weight").T),
+                np.ascontiguousarray(g(L + "output.dense.bias")),
+                np.ascontiguousarray(g(L + "output.LayerNorm.weight")),
+                np.ascontiguousarray(g(L + "output.LayerNorm.bias")),
+            ))
+        head = (
+            np.ascontiguousarray(g("pooler.dense.weight").T),
+            np.ascontiguousarray(g("pooler.dense.bias")),
+            np.ascontiguousarray(g("classifier.weight").T),
+            np.ascontiguousarray(g("classifier.bias")),
+        )
+        self._prep = (emb, layers, head)
+        return self._prep
 
     def _pieces(self, text):
         return [i for w in self.tok._basic(text or "") for i in self.tok._piece(w)]
@@ -54,11 +101,7 @@ class CrossEncoder:
         types = [0] * (len(q) + 2) + [1] * (len(p) + 1)
         return ids, types
 
-    def scores(self, question, passages, max_len=MAX_LEN):
-        """One relevance logit per passage, in the passages' order."""
-        if not passages:
-            return []
-        pairs = [self.pair(question, p, max_len) for p in passages]
+    def _run_batch(self, pairs):
         n = max(len(i) for i, _ in pairs)
         B = len(pairs)
         ids = np.zeros((B, n), dtype=np.int64)
@@ -66,32 +109,60 @@ class CrossEncoder:
         mask = np.zeros((B, n), dtype=np.float32)
         for b, (i, t) in enumerate(pairs):
             ids[b, :len(i)], types[b, :len(t)], mask[b, :len(i)] = i, t, 1.0
-        g = self._g
-        x = g("embeddings.word_embeddings.weight")[ids] + g("embeddings.position_embeddings.weight")[:n][None] + \
-            g("embeddings.token_type_embeddings.weight")[types]
-        x = _ln(x, g("embeddings.LayerNorm.weight"), g("embeddings.LayerNorm.bias"), self.eps)
+        (we, pe, tte, eln_g, eln_b), layers, (pw, pb, cw, cb) = self._prepare()
+        x = np.asarray(we[ids], dtype=np.float32) + pe[:n][None] + tte[types]
+        x = _ln(x, eln_g, eln_b, self.eps)
         h = self.heads
         d = x.shape[-1]
         dk = d // h
         scale = np.float32(1.0 / np.sqrt(dk))
-        add = ((1.0 - mask) * np.float32(-1e9))[:, None, None, :]          # padding gets no attention
-        for i in range(self.layers):
-            L = f"encoder.layer.{i}."
-
-            def lin(t, name):
-                return t @ g(L + name + ".weight").T + g(L + name + ".bias")
-            q = lin(x, "attention.self.query").reshape(B, n, h, dk).transpose(0, 2, 1, 3)
-            k = lin(x, "attention.self.key").reshape(B, n, h, dk).transpose(0, 2, 1, 3)
-            v = lin(x, "attention.self.value").reshape(B, n, h, dk).transpose(0, 2, 1, 3)
+        add = ((np.float32(1.0) - mask) * np.float32(-1e9))[:, None, None, :]  # padding gets no attention
+        for qkv_w, qkv_b, ao_w, ao_b, aln_g, aln_b, int_w, int_b, out_w, out_b, oln_g, oln_b in layers:
+            qkv = x @ qkv_w + qkv_b
+            q = qkv[:, :, :d].reshape(B, n, h, dk).transpose(0, 2, 1, 3)
+            k = qkv[:, :, d:2 * d].reshape(B, n, h, dk).transpose(0, 2, 1, 3)
+            v = qkv[:, :, 2 * d:].reshape(B, n, h, dk).transpose(0, 2, 1, 3)
             s = (q @ k.transpose(0, 1, 3, 2)) * scale + add
             s = np.exp(s - s.max(-1, keepdims=True))
             s /= s.sum(-1, keepdims=True)
             a = (s @ v).transpose(0, 2, 1, 3).reshape(B, n, d)
-            x = _ln(lin(a, "attention.output.dense") + x, g(L + "attention.output.LayerNorm.weight"),
-                    g(L + "attention.output.LayerNorm.bias"), self.eps)
-            m = _gelu(lin(x, "intermediate.dense"))
-            x = _ln(lin(m, "output.dense") + x, g(L + "output.LayerNorm.weight"), g(L + "output.LayerNorm.bias"),
-                    self.eps)
-        pooled = np.tanh(x[:, 0] @ g("pooler.dense.weight").T + g("pooler.dense.bias"))
-        logits = pooled @ g("classifier.weight").T + g("classifier.bias")
+            x = _ln(a @ ao_w + ao_b + x, aln_g, aln_b, self.eps)
+            m = _gelu(x @ int_w + int_b)
+            x = _ln(m @ out_w + out_b + x, oln_g, oln_b, self.eps)
+        pooled = np.tanh(x[:, 0] @ pw + pb)
+        logits = pooled @ cw + cb
         return [float(v) for v in logits[:, 0]]
+
+    def scores(self, question, passages, max_len=MAX_LEN):
+        """One relevance logit per passage, in the passages' order. Passages are grouped by length so a single
+        long passage doesn't force short passages to pay O(n^2) attention over padding."""
+        if not passages:
+            return []
+        # Tokenize the question once instead of once per passage
+        max_len = min(max_len, self.max_pos)
+        q = self._pieces(question)[:MAX_Q]
+        q_head = [self.tok.cls] + q + [self.tok.sep]
+        q_types = [0] * len(q_head)
+        p_lim = max(0, max_len - len(q_head) - 1)
+        pairs = []
+        for p in passages:
+            pt = self._pieces(p)[:p_lim]
+            pairs.append((q_head + pt + [self.tok.sep], q_types + [1] * (len(pt) + 1)))
+        if len(pairs) <= 2:
+            return self._run_batch(pairs)
+        order = sorted(range(len(pairs)), key=lambda idx: len(pairs[idx][0]))
+        # Split into length buckets whenever padding waste exceeds 40%
+        buckets, cur = [], [order[0]]
+        for idx in order[1:]:
+            if len(pairs[idx][0]) > len(pairs[cur[0]][0]) * 1.4:
+                buckets.append(cur)
+                cur = [idx]
+            else:
+                cur.append(idx)
+        buckets.append(cur)
+        out = [0.0] * len(pairs)
+        for b in buckets:
+            vals = self._run_batch([pairs[idx] for idx in b])
+            for idx, val in zip(b, vals):
+                out[idx] = val
+        return out

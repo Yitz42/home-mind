@@ -861,13 +861,19 @@ def expand_aliases(store, question):
     q = question or ""
     if not re.search(rf"\b(?:my|our) {ROLE}\b", q, re.I):
         return q
+    import json
+    def _load_aliases():
+        out = []
+        for r in store.db.execute("SELECT meta FROM items WHERE status='active' AND meta LIKE '%\"alias\"%' "
+                                  "ORDER BY created").fetchall():
+            m = json.loads(r["meta"] or "{}")
+            if m.get("alias"):
+                out.append(m)
+        return out
     roles = {}
     same = {"partner", "wife", "husband", "spouse", "girlfriend", "boyfriend"}
     from .speakers import visible
-    for r in store.db.execute("SELECT meta FROM items WHERE status='active' AND meta LIKE '%\"alias\"%' "
-                              "ORDER BY created").fetchall():
-        import json
-        m = json.loads(r["meta"] or "{}")
+    for m in store.cached("alias_rows", _load_aliases):
         a = m.get("alias") if visible(m) else None     # "my partner" is the speaker's, not someone else's
         if a:
             roles[a["role"]] = a["name"]
