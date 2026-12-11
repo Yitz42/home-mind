@@ -711,6 +711,27 @@ class Models:
             out.append({"url": url, "names": names, "models": ms})
         return out
 
+    async def in_memory(self, name, max_age=30):
+        """True when an Ollama model is loaded on its computer right now, False when it isn't, None when unknown
+        (not Ollama, or the computer didn't say). Asked of Ollama at most every `max_age` seconds."""
+        m = self.models.get(name)
+        if m is None or m.type != "ollama":
+            return None
+        cache = self.__dict__.setdefault("_in_mem", {"t": 0, "ids": None})
+        if time.monotonic() - cache["t"] > max_age:
+            try:
+                hosts = await asyncio.wait_for(self.loaded(), 2)
+                cache["ids"] = {(h["url"], x["model"]) for h in hosts for x in h["models"]}
+            except Exception:  # noqa: BLE001
+                cache["ids"] = None
+            cache["t"] = time.monotonic()
+        if cache["ids"] is None:
+            return None
+        url = (m.cfg.get("url") or "http://localhost:11434").rstrip("/")
+        mid = m.cfg.get("model", "")
+        return any(u.rstrip("/") == url and (x == mid or x.split(":")[0] == mid.split(":")[0] and ":" not in mid)
+                   for u, x in cache["ids"])
+
     async def keep_loaded(self, name, keep="30m"):
         """Load an Ollama model (an empty generate loads it and returns at once when it already is) and keep it for
         `keep`. True when it answered. Other model types: nothing to do."""
