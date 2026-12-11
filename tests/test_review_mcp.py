@@ -245,7 +245,8 @@ def plain_link(app, A):
     nid = st.remember(text="The garage door code is 4417 and the bike lock is in the shed.", title="Garage")["id"]
     r = call_tool("mind_recall", {"query": "where is the bike lock"})
     t = r["content"][0]["text"]
-    check("mind_recall hides a code the question doesn't ask for", "4417" not in t and "shed" in t, t[:300])
+    said = " ".join(re.findall(r'"(?:title|body|text)":\s*"((?:[^"\\]|\\.)*)"', t)) or t   # not timestamps: one can hold "4417"
+    check("mind_recall hides a code the question doesn't ask for", "4417" not in said and "shed" in said, t[:300])
     r = call_tool("mind_recall", {"query": "what is the garage door code"})
     check("mind_recall shows the code that's asked for", "4417" in r["content"][0]["text"], r["content"][0]["text"][:300])
     r = call_tool("mind_get", {"id": nid})

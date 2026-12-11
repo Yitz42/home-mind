@@ -711,6 +711,17 @@ class Models:
             out.append({"url": url, "names": names, "models": ms})
         return out
 
+    async def keep_loaded(self, name, keep="30m"):
+        """Load an Ollama model (an empty generate loads it and returns at once when it already is) and keep it for
+        `keep`. True when it answered. Other model types: nothing to do."""
+        m = self.models.get(name)
+        if m is None or m.type != "ollama":
+            return False
+        url = (m.cfg.get("url") or "http://localhost:11434").rstrip("/")
+        await self._ollama("POST", url + "/api/generate", {"model": m.cfg.get("model", ""), "keep_alive": keep},
+                           timeout=120)
+        return True
+
     async def unload(self, which=None):
         """Unload from memory (Ollama keep_alive 0; nothing is deleted, the next call loads it again). which: a
         Home Mind model name, an Ollama model id, or None / "all" for everything loaded on every Ollama computer."""

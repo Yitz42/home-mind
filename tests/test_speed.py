@@ -1,0 +1,99 @@
+"""Faster answers (0.75.12): no title-guessing model call when the question names its article, no rewording call
+when the answer already reads naturally, the answering model kept loaded, house readings kept out of unrelated
+questions, and where each answer's time went. Exits 1 on a failure."""
+import asyncio
+import os
+import sys
+import tempfile
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "home_mind", "rootfs", "app"))
+from homemind import mind as M  # noqa: E402
+from homemind.knowledge import Knowledge  # noqa: E402
+from homemind.models import Models  # noqa: E402
+from homemind.persona import reads_stiff  # noqa: E402
+
+FAILS = []
+
+
+def check(name, ok, got=""):
+    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"  -> {str(got)[:300]}"))
+    if not ok:
+        FAILS.append(name)
+
+
+# ---- house readings only for questions about them ------------------------------------------------------------------
+batt = [{"id": i, "title": "Yitz’s iPhone Battery State: Charging", "shelf": "home/readings"} for i in range(7)]
+talk = {"id": 99, "title": "Food, Empire, & Global History talk", "shelf": "calendar/umbc"}
+out = M.house_log_trim("how tall is the Empire State Building?", [talk] + batt)
+check("'state' alone doesn't bring in battery readings", out == [talk], out)
+out = M.house_log_trim("is my phone charging?", batt)
+check("a question about the reading keeps them all (its history)", len(out) == 7, out)
+
+# ---- the question names its article: no guessing call -------------------------------------------------------------
+class Archive:
+    paths = {"Empire_State_Building", "New_York_City", "Eiffel_Tower"}
+
+    def get_entry_by_path(self, p):
+        if p in self.paths:
+            return object()
+        raise KeyError(p)
+
+
+kn = Knowledge.__new__(Knowledge)
+kn.archive = Archive()
+check("named: 'how tall is the Empire State Building?'",
+      kn.named_titles("how tall is the Empire State Building?") == ["Empire State Building"],
+      kn.named_titles("how tall is the Empire State Building?"))
+check("named: two in one question", kn.named_titles("Is the Eiffel Tower taller than anything in New York City?")
+      == ["Eiffel Tower", "New York City"], kn.named_titles("Is the Eiffel Tower taller than anything in New York City?"))
+check("the first word's capital doesn't count", kn.named_titles("Who was the first woman in space?") == [])
+check("no archive: nothing", Knowledge.named_titles(type("K", (), {"archive": None})(), "Empire State Building") == [])
+
+# ---- the rewording call only when the answer reads stiff ----------------------------------------------------------
+check("stiff: 'I am afraid there is no note'", reads_stiff("I am afraid there is no note regarding that."))
+check("stiff: 'You do not have a class scheduled'", reads_stiff("You do not have a class scheduled."))
+check("natural: skipped", not reads_stiff("In the garage, top shelf. The bits are in the drawer beneath it."))
+
+
+# ---- the answering model kept loaded ---------------------------------------------------------------------------------
+async def main():
+    ms = Models([{"name": "g", "type": "ollama", "model": "gemma4:e4b", "url": "http://dell:11434"},
+                 {"name": "c", "type": "openai", "model": "x", "url": "http://x/v1"}])
+    from homemind.models import Model
+    ms.models = {c["name"]: Model(c, None) for c in ms.configs}
+    sent = []
+
+    async def fake(method, url, body=None, timeout=None):
+        sent.append((method, url, body))
+        return {}
+    ms._ollama = fake
+    check("an Ollama model is loaded with keep_alive", await ms.keep_loaded("g", "30m") is True and
+          sent == [("POST", "http://dell:11434/api/generate", {"model": "gemma4:e4b", "keep_alive": "30m"})], sent)
+    check("other kinds: nothing sent", await ms.keep_loaded("c") is False and len(sent) == 1)
+
+    # where the time went
+    class F:
+        type, cfg = "fake", {}
+
+        async def chat(self, system, messages, max_tokens=800, temperature=0.2, **k):
+            await asyncio.sleep(0.05)
+            return {"text": "In the garage.", "ms": 50}
+
+    class Ms:
+        def __init__(self):
+            self.models = {"f": F()}
+
+        def get(self, n):
+            return self.models[n]
+    m = M.Mind(tempfile.mkdtemp(), Ms())
+    m.store.remember(text="The drill is in the garage.", kind="fact")
+    r = await m.ask("where's the drill?", "f", fallback=False)
+    t = r.get("timing") or {}
+    check("each answer says where its time went", "search" in t or "context" in t, t)
+    check("... the model's share by name", t.get("model f", 0) >= 40, t)
+
+
+asyncio.run(main())
+if FAILS:
+    print(f"\n{len(FAILS)} failed")
+    sys.exit(1)
+print("\nall speed checks passed")

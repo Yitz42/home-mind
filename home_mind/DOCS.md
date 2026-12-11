@@ -1312,6 +1312,7 @@ you turn them on are listed after the tables.
 | `models` | `haiku` (AI Task) | Models |
 | `fallback` | haiku | Fallback models |
 | `voice_seconds` | 8 | Voice time limit (seconds) |
+| `keep_warm_minutes` | 30 | Keep the first answering model loaded in Ollama this long, touched every 10 minutes (0 = off) |
 | `embed_model` | empty | Embedding model (search by meaning) |
 | `rerank_model` | empty | Re-ranking model |
 | `librarian_model` | empty | Optional small model for memory graph routing on typed questions (empty = fast built-in SQLite router) |

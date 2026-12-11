@@ -552,7 +552,8 @@ class App:
         self.control.load()
         # build the word list for typo/sound repair now, so the first question doesn't wait for it
         await asyncio.get_running_loop().run_in_executor(None, self.mind.store.vocab)
-        self.tasks = [asyncio.create_task(self.upkeep()), asyncio.create_task(self.one_sidebar_item())]
+        self.tasks = [asyncio.create_task(self.upkeep()), asyncio.create_task(self.one_sidebar_item()),
+                      asyncio.create_task(self.keep_warm())]
         if self.telegram.on:
             self.tasks.append(asyncio.create_task(self.telegram.run_forever()))      # #52
         if self.ha.available:
@@ -561,6 +562,27 @@ class App:
             self.tasks.append(asyncio.create_task(self.warm.run_forever(
                 lambda: [self.modes.local_planner(), self.modes.local_chat()])))
         log.info("Home Mind %s up on port %s (bridge: %s)", VERSION, PORT, self.bridge)
+
+    async def keep_warm(self, every=600):
+        """The first answering model stays loaded: Ollama unloads an idle model after 5 minutes by default, and
+        loading one again took 20-25 s, so a question after a quiet spell timed out (live, 0.75.11). Every 10
+        minutes it's touched with keep_alive keep_warm_minutes (default 30; 0 turns this off). A model with its own
+        keep_alive set is left to it. Loaded right away at start, so the first question after an update is quick."""
+        await asyncio.sleep(5)
+        while True:
+            try:
+                mins = int(self.opts.get("keep_warm_minutes", 30) or 0)
+                chain = self.mind._chain(None) or []
+                name = chain[0] if chain else None
+                m = self.models.models.get(name) if name else None
+                if mins > 0 and m is not None and m.type == "ollama" and not m.cfg.get("keep_alive") \
+                        and self.models.up(name) is not False:
+                    t1 = time.time()
+                    await self.models.keep_loaded(name, f"{mins}m")
+                    log.info("keep warm: %s loaded (%d ms)", name, int((time.time() - t1) * 1000))
+            except Exception as e:  # noqa: BLE001 - asleep or busy: try again next time
+                log.debug("keep warm: %s", e)
+            await asyncio.sleep(every)
 
     async def one_sidebar_item(self, wait=90, tries=5):
         """Home Mind once in the sidebar: the bridge adds its own Home Mind item (with Fitness, Food, House…), so the
@@ -2632,10 +2654,15 @@ class App:
             pm = self.opts.get("persona_model")
             if not pm and not voice:
                 pm = res.get("model")       # no style model set: the model that answered rewords its own answer
+            from .persona import reads_stiff
+            if res.get("voiced") and not reads_stiff(res.get("answer") or ""):
+                pm = None           # already said as the butler and reads naturally: no second model call (0.75.12)
             if pm and pm in self.models.models and self.models.up(pm) is not False:
                 # Jeeves's words from a model (on the GPU computer); slow, asleep or a changed fact: the rules instead
+                t1 = time.time()
                 by_model = await self.persona.style_model(self.models.get(pm), res["answer"], emotion, who=name,
                                                           voice=voice, timeout=1.5 if voice else 4.0)
+                res.setdefault("timing", {})["reword"] = int((time.time() - t1) * 1000)
             return self.persona.finish(res, emotion, voice, name, by_model)
         except Exception as e:  # noqa: BLE001 - styling never costs an answer
             log.warning("persona: %s", e)
