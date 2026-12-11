@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.75.15
+From the watch: "Is the world perfectly round?" -> "The Earth has a rounded shape, according to Wikipedia. You have an
+ENME 412 Final tomorrow at 1:00 PM." (and "You are home with ..." on a retry). The prompt said to keep calendar and
+tasks off a general question, but a small model still reached for them as its "one useful extra".
+
+- **A general-knowledge question gets none of your own context:** the situation, now board, profile, calendar and
+  task blocks are taken out of what the model reads, not just discouraged. Questions about your own day are unchanged.
+- **Banter is answered in kind:** jokes, riddles and tongue-twisters ("how much wood could a woodchuck chuck",
+  "tell me a joke", "knock knock") skip the Wikipedia lookup, leave your plans out, and get one dry, witty line.
+
 ## 0.75.14
 From the watch: "How tall is the Empire?" sat on "Thinking". gemma4b answered in 1.4 s that it didn't know, so the
 question went on to qwen4b, which wasn't loaded: 10 s to load (pushing gemma out of the GPU), 15 s in all, and the
