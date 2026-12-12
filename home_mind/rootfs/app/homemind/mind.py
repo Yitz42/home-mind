@@ -1900,8 +1900,8 @@ def weak_match(store, question, hits):
     top = next((h for h in hits if not h.get("newer")), None)
     if top is None:
         return True
-    idf, matched = store._term_stats(qw, [top])
-    n = max(1, store.db.execute("SELECT COUNT(*) FROM items").fetchone()[0])
+    idf, _ = store._term_stats(qw, ())
+    n = max(1, store.cached("items_count", lambda: store.db.execute("SELECT COUNT(*) FROM items").fetchone()[0]))
     most = math.log(1 + (n + 0.5) / 0.5)
     have = set(words(" ".join([top.get("title", ""), top.get("body", ""), top.get("shelf", ""),
                                " ".join(top.get("tags") or [])])))
@@ -2260,10 +2260,19 @@ class Mind:
         """The brain's search, optionally helped by a model that suggests other words for the same things. The two
         result lists are fused by rank (each item scores 1/(rank+20) in each list). With an embedding model set
         (option embed_model), the notes nearest in meaning are fused in the same way (#10)."""
-        hits = house_log_trim(question, find(store, question, k, shelf))
         emb = getattr(self, "embeddings", None)
-        if emb and store is self.store and not shelf:
-            hits = await self._with_meaning(store, question, hits, k)
+        use_emb = bool(emb and store is self.store and not shelf)
+        overlap = use_emb and "_with_meaning" not in self.__dict__ and callable(getattr(emb, "nearest", None))
+        near_task = asyncio.create_task(asyncio.wait_for(emb.nearest(question, k), 3)) if overlap else None
+        try:
+            hits = house_log_trim(question, await asyncio.to_thread(find, store, question, k, shelf))
+        except Exception:
+            if near_task is not None and not near_task.done():
+                near_task.cancel()
+            raise
+        if use_emb:
+            hits = await (self._with_meaning(store, question, hits, k, near_task=near_task)
+                          if near_task is not None else self._with_meaning(store, question, hits, k))
         rr = getattr(self, "rerank_model", None)
         if rr and len(hits) > 2 and not VOICE.get():
             hits = await self._rerank(rr, question, hits)
@@ -2287,6 +2296,8 @@ class Mind:
     async def context_for(self, store, question, k=8, shelf=None, model=None, expand=False, voice=False):
         question = normalized(corrected(question))
         _stage("before")
+        if banter(question):
+            return [], [], ""
         from .pages import no_idioms as _noid
         from . import privacy as _pv
         from .speakers import VIEWER as _VW
@@ -2572,8 +2583,16 @@ class Mind:
                 except Exception as e:  # noqa: BLE001
                     log.warning("place hop: %s", e)
                     rq = fq
-                ref = await asyncio.to_thread(kn.reference_lines, rq, guesses, fake,
-                                              "framed" if personal else False, food_extra)
+                if early_named:
+                    try:
+                        ref = await asyncio.to_thread(kn.reference_lines, rq, guesses, fake,
+                                                      "framed" if personal else False, food_extra, True)
+                    except TypeError:
+                        ref = await asyncio.to_thread(kn.reference_lines, rq, guesses, fake,
+                                                      "framed" if personal else False, food_extra)
+                else:
+                    ref = await asyncio.to_thread(kn.reference_lines, rq, guesses, fake,
+                                                  "framed" if personal else False, food_extra)
                 _stage("reference")
                 return ref
             except Exception:  # noqa: BLE001
@@ -2665,11 +2684,11 @@ class Mind:
                 ctx = flag_instructions(sl) + "\n\n" + (ctx or "")
         return about_names(store.fix_typos(question), hits), procs, ctx
 
-    async def _with_meaning(self, store, question, hits, k):
+    async def _with_meaning(self, store, question, hits, k, near_task=None):
         from .embeddings import fuse
         from .speakers import visible
         try:
-            near = await asyncio.wait_for(self.embeddings.nearest(question, k), 3)
+            near = await (near_task if near_task is not None else asyncio.wait_for(self.embeddings.nearest(question, k), 3))
         except Exception as e:  # noqa: BLE001 - keywords alone still answer
             log.warning("embedding search: %s", e)
             return hits
@@ -3210,7 +3229,7 @@ class Mind:
         convs[conversation_id] = cur
         self._save_conversations(store)
 
-    def resolve(self, question, conversation_id, store=None):
+    def resolve(self, question, conversation_id, store=None, save=True):
         """Rewrite a follow-up ("and the shed?") into a full question using the last one in the same conversation."""
         store = store or self.store
         convs = self._conversations(store)
@@ -3223,7 +3242,8 @@ class Mind:
         if conversation_id:
             turns = list((cur or {}).get("turns") or [])
             convs[conversation_id] = {"q": full, "t": now, **({"turns": turns} if turns else {})}
-            self._save_conversations(store)
+            if save:
+                self._save_conversations(store)
         return full
 
     async def ask(self, question, model=None, use_brain=True, k=8, shelf=None, store=None, system=None, expand=False,
@@ -3388,7 +3408,7 @@ class Mind:
                 d = df.answer(said)        # "average sleep this week?": computed, not guessed by a model
                 if d:
                     return {"answer": d["answer"], "hits": [], "model": None, "data": d}
-        question = self.resolve(question, conversation_id, store) if conversation_id else question
+        question = self.resolve(question, conversation_id, store, save=False) if conversation_id else question
         if voice and deadline is None:
             deadline = self.VOICE_SECONDS
         graph_links, personal_ctx = [], []
@@ -3610,8 +3630,9 @@ class Mind:
                 continue
             can_esc = bool(route_info is not None and not escalated and i < len(chain) - 1 and
                            m in self.route_lists()[0] and hits and not weak)
-            use_stream = stream_ok and hasattr(m_obj, "chat_stream") and getattr(m_obj, "type", "") in (
-                "openai", "ollama", "anthropic")
+            is_real_adapter = getattr(m_obj, "type", "") in ("openai", "ollama", "anthropic")
+            use_stream = stream_ok and hasattr(m_obj, "chat_stream") and is_real_adapter
+            chat_kw = {"max_tokens": 200} if (voice and not open_ended and is_real_adapter) else {}
             ss = None
             try:
                 if use_stream:
@@ -3628,9 +3649,9 @@ class Mind:
                         return s
                     ss = SentenceStream(on_sentence, clean=_clean,
                                         hold_first_if=(lambda s: bool(DONT_KNOW.search(s))) if can_esc else None)
-                    coro = m_obj.chat_stream(sysmsg, msgs, ss.feed)
+                    coro = m_obj.chat_stream(sysmsg, msgs, ss.feed, **chat_kw)
                 else:
-                    coro = m_obj.chat(sysmsg, msgs)
+                    coro = m_obj.chat(sysmsg, msgs, **chat_kw)
                 stages["_t"] = time.time()
                 r = await (asyncio.wait_for(coro, left) if left is not None else coro)
                 _stage(f"model {m}")

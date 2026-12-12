@@ -575,7 +575,9 @@ class Models:
         self._watch = None
 
     async def start(self, watch=True):
-        self.session = aiohttp.ClientSession()
+        conn_cls = getattr(aiohttp, "TCPConnector", None)
+        self.session = (aiohttp.ClientSession(connector=conn_cls(keepalive_timeout=120, ttl_dns_cache=300))
+                        if conn_cls is not None else aiohttp.ClientSession())
         self.models = {c["name"]: Model(c, self.session) for c in self.configs if c.get("name")}
         if "mock" not in self.models:
             self.models["mock"] = Model({"name": "mock", "type": "mock"}, self.session)

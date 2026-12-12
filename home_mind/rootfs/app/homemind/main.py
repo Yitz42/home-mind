@@ -2611,9 +2611,24 @@ class App:
         return out
 
     async def tired(self):
-        """Is today a tired day (readiness, sleep, fog)? Cached 10 minutes; False when it can't be told quickly."""
+        """Is today a tired day (readiness, sleep, fog)? Cached 10 minutes; stale-while-revalidate avoids stalling answers."""
         c = getattr(self, "_tired_cache", None)
         if c and time.time() - c[0] < 600:
+            return c[1]
+        if c is not None:
+            if not getattr(self, "_tired_refreshing", False):
+                self._tired_refreshing = True
+
+                async def _refresh():
+                    try:
+                        t = bool((await asyncio.wait_for(self.pantry.today(), 3)).get("tired"))
+                        self._tired_cache = (time.time(), t)
+                    except Exception:  # noqa: BLE001
+                        self._tired_cache = (time.time(), c[1])
+                    finally:
+                        self._tired_refreshing = False
+
+                asyncio.create_task(_refresh())
             return c[1]
         try:
             t = bool((await asyncio.wait_for(self.pantry.today(), 3)).get("tired"))

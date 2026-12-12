@@ -45,6 +45,7 @@ Travel, nearby places, books and research papers (library.py: Wikivoyage, OpenSt
 Everything lives in /data/knowledge, which is left out of Home Assistant backups (it can be downloaded again).
 """
 import asyncio
+from collections import OrderedDict
 import csv
 import html
 import io
@@ -54,6 +55,7 @@ import os
 import re
 import shutil
 import sqlite3
+import threading
 import time
 import zipfile
 from datetime import datetime
@@ -1836,12 +1838,30 @@ class Knowledge:
                 if e.path in seen:
                     continue
                 seen.add(e.path)
-                out.append({"title": e.title, "path": e.path, "text": self._text(bytes(e.get_item().content))})
+                out.append(self._read_entry(e))
             except Exception:  # noqa: BLE001
                 continue
             if len(out) >= limit:
                 break
         return out
+
+    def _read_entry(self, e):
+        """Decode a ZIM entry's HTML, cached by (archive, path) to avoid re-decompressing repeated pages."""
+        cache = self.__dict__.setdefault("_art_cache", OrderedDict())
+        lock = self.__dict__.setdefault("_art_lock", threading.Lock())
+        key = (id(self.archive), e.path)
+        with lock:
+            hit = cache.get(key)
+            if hit is not None:
+                cache.move_to_end(key)
+                return dict(hit)
+        art = {"title": e.title, "path": e.path, "text": self._text(bytes(e.get_item().content))}
+        with lock:
+            cache[key] = art
+            cache.move_to_end(key)
+            while len(cache) > 64:
+                cache.popitem(last=False)
+        return dict(art)
 
     def ranked(self, query, limit=10, fulltext=True):
         """search()'s order (title matches first, then the full-text index) as [{title, path}], without reading any
@@ -1883,7 +1903,7 @@ class Knowledge:
             e = self.archive.get_entry_by_path(path)
             if e.is_redirect:
                 e = e.get_redirect_entry()
-            return {"title": e.title, "path": e.path, "text": self._text(bytes(e.get_item().content))}
+            return self._read_entry(e)
         except Exception:  # noqa: BLE001
             return None
 
@@ -1901,11 +1921,12 @@ class Knowledge:
             try:
                 if e.is_redirect:
                     e = e.get_redirect_entry()
-                text = self._text(bytes(e.get_item().content))
+                art = self._read_entry(e)
+                text = art["text"]
             except Exception:  # noqa: BLE001
                 continue
             if text and not re.search(r"\bmay (?:also )?refer to\b", text[0][:300], re.I):
-                return {"title": e.title, "path": e.path, "text": text}, False
+                return art, False
             return None, True              # a list of other pages
         return None, False
 
@@ -1990,7 +2011,7 @@ class Knowledge:
                 e = self.archive.get_entry_by_path(p)
                 if e.is_redirect:
                     e = e.get_redirect_entry()
-                return {"title": e.title, "path": e.path, "text": self._text(bytes(e.get_item().content))}
+                return self._read_entry(e)
             except Exception:  # noqa: BLE001
                 continue
         for a in self.search(title, limit=2):
@@ -2181,15 +2202,47 @@ class Knowledge:
             log.warning("wikipedia by meaning failed: %s", e)
             return []
 
+    _RE_SCRIPT_STYLE = re.compile(
+        r"<(?:[sS][cC][rR][iI][pP][tT]|[sS][tT][yY][lL][eE])[^>]*>.*?</(?:[sS][cC][rR][iI][pP][tT]|[sS][tT][yY][lL][eE])>",
+        re.S,
+    )
+    _RE_SUP = re.compile(r"<[sS][uU][pP][^>]*>.*?</[sS][uU][pP]>", re.S)
+    _RE_INFOBOX = re.compile(
+        r'<[tT][aA][bB][lL][eE][^>]*[cC][lL][aA][sS][sS]="[^"]*\b[iI][nN][fF][oO][bB][oO][xX]\b[^"]*"[^>]*>(.*?)</[tT][aA][bB][lL][eE]>',
+        re.S,
+    )
+    _RE_TABLE = re.compile(r"<[tT][aA][bB][lL][eE][^>]*>.*?</[tT][aA][bB][lL][eE]>", re.S)
+    _RE_PARA = re.compile(r"<[pP][^>]*>(.*?)</[pP]>", re.S)
+    _RE_TAG = re.compile(r"<[^>]+>")
+    _RE_BR_LI = re.compile(r"<[bB][rR]\s*/?>|</[lL][iI]>")
+    _RE_REF_SPACE = re.compile(r"\s*\[\d+\]|\s+(?=[,;.)])")
+    _RE_TR = re.compile(r"<[tT][rR][^>]*>(.*?)</[tT][rR]>", re.S)
+    _RE_TH = re.compile(r"<[tT][hH][^>]*>(.*?)</[tT][hH]>", re.S)
+    _RE_TD = re.compile(r"<[tT][dD][^>]*>(.*?)</[tT][dD]>", re.S)
+
     @staticmethod
     def _text(raw):
         h = raw.decode("utf-8", "replace")
-        h = re.sub(r"(?is)<(script|style|sup)[^>]*>.*?</\1>", " ", h)
-        box = Knowledge._infobox(h)
-        h = re.sub(r"(?is)<table[^>]*>.*?</table>", " ", h)
-        paras = re.findall(r"(?is)<p[^>]*>(.*?)</p>", h)
-        txt = [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", p))).strip() for p in paras]
-        txt = [t for t in txt if len(t) > 40]
+        if "<script" in h or "<style" in h or "<SCRIPT" in h or "<STYLE" in h:
+            h = Knowledge._RE_SCRIPT_STYLE.sub(" ", h)
+        box = Knowledge._infobox(h) if ("infobox" in h or "Infobox" in h or "INFOBOX" in h) else ""
+        if "<table" in h or "<TABLE" in h:
+            h = Knowledge._RE_TABLE.sub(" ", h)
+        txt = []
+        for m in Knowledge._RE_PARA.finditer(h):
+            p = m.group(1)
+            if "<" in p:
+                if "<sup" in p or "<SUP" in p:
+                    p = Knowledge._RE_SUP.sub(" ", p)
+                if "<" in p:
+                    p = Knowledge._RE_TAG.sub("", p)
+            if "&" in p:
+                p = html.unescape(p)
+            t = " ".join(p.split())
+            if len(t) > 40:
+                txt.append(t)
+                if len(txt) >= 85:        # _focus reads at most depth=80 paragraphs
+                    break
         # the infobox goes after the intro, so the article still starts with its own first sentence
         return txt[:1] + [box] + txt[1:] if box and txt else txt
 
@@ -2198,18 +2251,25 @@ class Knowledge:
         """The article's infobox as one paragraph of "Label: value." sentences. It holds the numbers an intro often
         leaves out (Iceland's population, a mountain's elevation, when a university was established) and used to be
         thrown away with the other tables (0.53.9)."""
-        m = re.search(r"(?is)<table[^>]*class=\"[^\"]*\binfobox\b[^\"]*\"[^>]*>(.*?)</table>", h)
+        m = Knowledge._RE_INFOBOX.search(h)
         if not m:
             return ""
 
         def clean(x):
-            x = re.sub(r"(?is)<br\s*/?>|</li>", "; ", x)
-            x = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", x))).strip(" ;\u2022\xa0")
-            return re.sub(r"\s*\[\d+\]|\s+(?=[,;.)])", "", x)
+            if "<sup" in x or "<SUP" in x:
+                x = Knowledge._RE_SUP.sub(" ", x)
+            x = Knowledge._RE_BR_LI.sub("; ", x)
+            if "<" in x:
+                x = Knowledge._RE_TAG.sub(" ", x)
+            if "&" in x:
+                x = html.unescape(x)
+            x = " ".join(x.split()).strip(" ;\u2022\xa0")
+            return Knowledge._RE_REF_SPACE.sub("", x)
         out, group = [], ""
-        for row in re.findall(r"(?is)<tr[^>]*>(.*?)</tr>", m.group(1)):
-            th = re.search(r"(?is)<th[^>]*>(.*?)</th>", row)
-            td = re.search(r"(?is)<td[^>]*>(.*?)</td>", row)
+        for rm in Knowledge._RE_TR.finditer(m.group(1)):
+            row = rm.group(1)
+            th = Knowledge._RE_TH.search(row)
+            td = Knowledge._RE_TD.search(row)
             label = clean(th.group(1)) if th else ""
             if th and not td:
                 group = label                                   # "Population", then "• 2025 estimate" under it
@@ -2219,7 +2279,7 @@ class Knowledge:
             value = clean(td.group(1))
             if not value:
                 continue
-            bullet = th and html.unescape(re.sub(r"<[^>]+>", "", th.group(1))).strip(" \xa0").startswith("\u2022")
+            bullet = th and html.unescape(Knowledge._RE_TAG.sub("", th.group(1))).strip(" \xa0").startswith("\u2022")
             if bullet and group:
                 label = f"{group}, {label}"
             elif not bullet:
@@ -2230,7 +2290,7 @@ class Knowledge:
         return " ".join(out)
 
     def passages(self, question, n=2, chars=700, personal_ok=False, guesses=(), hyde=None, fusion=None,
-                 fusion_weight=None, fulltext=True, trace=None, rerank=None, spell=None, bm25=None):
+                 fusion_weight=None, fulltext=True, trace=None, rerank=None, spell=None, bm25=None, named=False):
         """The best paragraphs for a general question: each article's intro, plus its paragraph that shares the most
         words with the question. If the first search finds nothing on topic, shorter search words are tried (the
         longest run of plain words, then the rarest single words). personal_ok: for a search a model words itself.
@@ -2396,17 +2456,32 @@ class Knowledge:
         if fusion:
             self._fused(question, caps, words, guesses, hyde, sup, take, pool, fusion_weight, fulltext, hint)
         else:
-            take(self.search(caps, limit=2, **ft) if caps else [], pool, deep=True, src="name")
-            for g in guesses:
-                # the model's own answer, checked against its page: the search finds pages about the topic ("Reis
-                # telephone"), the guess finds the page about the answer ("Alexander Graham Bell") (0.57.0)
-                take(self.by_title(g, hint), pool, bonus=1, src="guess")
-            # a superlative question reads more pages: the one that answers it is often fourth or fifth by meaning,
-            # behind pages about the highest mountain of one country (0.56.2)
-            take(self.meaning_articles(question, k=n + (9 if sup else 3)), pool, src="meaning")
-            if hyde:
-                take(self.meaning_articles(question, k=n + 3, hyde=hyde), pool, src="hyde")
-            take(self.search(" ".join(words), limit=n + 1, **ft), pool, src="word")
+            fast_done = False
+            if named and guesses and not hyde and not sup and not ev_terms:
+                for g in guesses:
+                    take(self.by_title(g, hint), pool, deep=True, bonus=1, src="guess")
+                for _, _, p in pool:
+                    t_terms = set(re.findall(r"[a-z0-9]+", p["title"].lower()))
+                    extra = terms - t_terms
+                    low = p["text"].lower()
+                    if (all(any(w in low for w in SYN.get(t, (t,))) for t in extra)
+                            and (not when or YEAR.search(p["text"]))
+                            and (not number or re.search(r"\d", p["text"]))
+                            and (not exact or all(e in low for e in exact))):
+                        fast_done = True
+                        break
+            if not fast_done:
+                take(self.search(caps, limit=2, **ft) if caps else [], pool, deep=True, src="name")
+                for g in guesses:
+                    # the model's own answer, checked against its page: the search finds pages about the topic ("Reis
+                    # telephone"), the guess finds the page about the answer ("Alexander Graham Bell") (0.57.0)
+                    take(self.by_title(g, hint), pool, bonus=1, src="guess")
+                # a superlative question reads more pages: the one that answers it is often fourth or fifth by meaning,
+                # behind pages about the highest mountain of one country (0.56.2)
+                take(self.meaning_articles(question, k=n + (9 if sup else 3)), pool, src="meaning")
+                if hyde:
+                    take(self.meaning_articles(question, k=n + 3, hyde=hyde), pool, src="hyde")
+                take(self.search(" ".join(words), limit=n + 1, **ft), pool, src="word")
         if ev_terms and not any(x[2]["event"] for x in pool):
             ev_words = [w for w in re.findall(r"[A-Za-z0-9'-]+", event) if w.lower() not in STOP and len(w) > 1]
             ev_caps = " ".join(w for w in ev_words if w[0].isupper() or w[0].isdigit())
@@ -2447,7 +2522,7 @@ class Knowledge:
             pool = [(c - (4 if p["sibling"] else 0), k, p) for c, k, p in pool]
         pool.sort(key=lambda x: (-x[0], x[1]))
         rerank = self.want_rerank if rerank is None else rerank
-        if rerank and self.ranker is not None and pool:
+        if rerank and self.ranker is not None and (len(pool) > 1 or (pool and trace is not None)):
             # the cross-encoder reads each passage with the question; narrower pages keep their mark but aren't
             # dropped by rule (0.59.0)
             pool = self.rerank(question, pool, trace)
@@ -2829,7 +2904,7 @@ class Knowledge:
         return {"snapshot": getattr(self, "wiki_date", ""), "passages": ps or [], **({"data": data} if data else {}),
                 **({} if ps or data else {"note": "nothing on topic; try other words, like an article title"})}
 
-    def reference_lines(self, question, guesses=(), hyde=None, personal_ok=False, food_extra=()):
+    def reference_lines(self, question, guesses=(), hyde=None, personal_ok=False, food_extra=(), named=False):
         from .science import block
         from .worldkb import block as world_block
         from .guides import block as guides_block
@@ -2837,7 +2912,7 @@ class Knowledge:
         fl = self.food_lines(question, extra=food_extra)
         parts = [food_block(fl), block(self.science_lines(question)), world_block(self.world_lines(question)),
                  guides_block(self.guide_passages(question)), library_block(self.library_lines(question))]
-        ps = self.passages(question, guesses=guesses, hyde=hyde, personal_ok=personal_ok)
+        ps = self.passages(question, guesses=guesses, hyde=hyde, personal_ok=personal_ok, named=named)
         if ps:
             parts.append(self.wiki_block(ps))
         return "\n\n".join(p for p in parts if p)
