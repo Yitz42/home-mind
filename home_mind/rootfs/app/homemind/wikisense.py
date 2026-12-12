@@ -37,6 +37,10 @@ def _is_cjk(cp):
             or 0x2B740 <= cp <= 0x2B81F or 0x2B820 <= cp <= 0x2CEAF or 0xF900 <= cp <= 0xFAFF or 0x2F800 <= cp <= 0x2FA1F)
 
 
+_ASCII_CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_ASCII_TOK = re.compile(r"[a-z0-9]+|[!-/:-@\[-`{-~]")
+
+
 class WordPiece:
     def __init__(self, vocab_path):
         with open(vocab_path, encoding="utf-8") as f:
@@ -46,6 +50,8 @@ class WordPiece:
         self.sep = self.vocab["[SEP]"]
 
     def _basic(self, text):
+        if text.isascii():
+            return _ASCII_TOK.findall(_ASCII_CTRL.sub("", text).lower())
         out = []
         for ch in text:
             cp = ord(ch)
@@ -150,7 +156,7 @@ def _ln(x, g, b, eps=1e-12):
     m = x.mean(-1, keepdims=True)
     d = x - m
     v = (d * d).mean(-1, keepdims=True)
-    return d * (g / np.sqrt(v + np.float32(eps))) + b
+    return (d * (_ONE / np.sqrt(v + np.float32(eps)))) * g + b
 
 
 class Encoder:

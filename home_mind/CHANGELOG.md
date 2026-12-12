@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.75.17
+**Even faster mind processing (Round 2).** Short-circuited named Wikipedia lookups and banter prompts, accelerated
+CrossEncoder and WordPiece math, overlapped memory search with embeddings, and removed remaining SQLite, MemGraph,
+and post-answer stalls.
+
+- **Named Wikipedia fast path & faster HTML decoding:** when a question names an exact Wikipedia article that already
+  covers its terms (and required year/number cues), `Knowledge.passages` skips `e5-base` meaning search, fallback word
+  searches, and single-item CrossEncoder reranking (115.8 ms → 10.2 ms); precompiled ASCII-fast regexes, bounded
+  paragraph scanning, and a 64-entry decoded-article LRU cache speed up HTML parsing 4.1×.
+- **2D BLAS & CLS-only final layer in CrossEncoder:** `CrossEncoder._run_batch` flattens to 2D BLAS `sgemm`, skips
+  padding masks on unpadded batches, and computes only `[CLS]` on the final BERT layer (516.2 ms → 379.7 ms, 5.6×
+  cumulative); added an ASCII regex fast path in `WordPiece._basic` and scalar reciprocal-std normalization in `_ln`.
+- **Faster `Store.recall` & cached IDF:** replaced `json_extract` in the non-series fallback with `NOT LIKE`, cached
+  per-series newest rows/counts and FTS term document frequencies via `Store.cached`, batched `touch` + `recall` event
+  writes into one SQLite commit, and avoided redundant rowid scans in `weak_match` (41.6× faster).
+- **Search/embedding overlap, banter fast path, & voice cap:** `Mind.search` overlaps `embeddings.nearest` with worker-
+  thread `find`; `Mind.context_for` short-circuits immediately on `banter()` (123.5 ms → 0.7 ms); skipped redundant
+  pre-answer `kv_set` in `Mind.resolve`; capped short voice replies on real adapters to `max_tokens=200`.
+- **MemGraph, Embeddings, TCP keep-alive, & non-blocking `tired()`:** stamp-cached first-word node index in `MemGraph`
+  (2.63 ms → 0.19 ms); zero-copy `np.frombuffer` and `np.argpartition` in `Embeddings`; 120 s keep-alive and 300 s DNS
+  cache in `Models.start`; stale-while-revalidate `App.tired()` so `styled()` never stalls up to 3 s.
+
 ## 0.75.16
 **Faster mind processing.** Eliminated full-table SQLite scans, duplicate CPU embedding passes, Ollama keep-alive resets,
 KV-cache prefix misses, and sequential I/O waits across every question.

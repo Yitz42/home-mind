@@ -73,11 +73,17 @@ class Embeddings:
         if stamp == self._stamp:
             return
         ids, vecs = [], []
-        for r in self.store.db.execute("SELECT item_id, vec FROM vectors WHERE model=?", (self.name,)):
-            ids.append(r[0])
-            vecs.append(array.array("f", r[1]))
+        if np is not None:
+            for r in self.store.db.execute("SELECT item_id, vec FROM vectors WHERE model=?", (self.name,)):
+                ids.append(r[0])
+                vecs.append(np.frombuffer(r[1], dtype=np.float32))
+            self._mat = np.vstack(vecs) if vecs else None
+        else:
+            for r in self.store.db.execute("SELECT item_id, vec FROM vectors WHERE model=?", (self.name,)):
+                ids.append(r[0])
+                vecs.append(array.array("f", r[1]))
+            self._mat = vecs
         self._ids = ids
-        self._mat = (np.array(vecs, dtype="float32") if vecs else None) if np is not None else vecs
         self._stamp = stamp
 
     async def nearest(self, question, k=8):
@@ -87,6 +93,8 @@ class Embeddings:
             return []
         if q is None:
             q = _norm((await self.model.embed([question]))[0])
+            if np is not None:
+                q = np.asarray(q, dtype=np.float32)
             if len(self._cache) > 200:
                 self._cache.clear()
             self._cache[question] = q
@@ -94,8 +102,13 @@ class Embeddings:
         if not self._ids:
             return []
         if np is not None:
-            sims = self._mat @ np.array(q, dtype="float32")
-            top = np.argsort(-sims)[:k * 3]
+            sims = self._mat @ q
+            top_n = min(k * 3, len(sims))
+            if top_n < len(sims):
+                part = np.argpartition(-sims, top_n - 1)[:top_n]
+                top = part[np.argsort(-sims[part])]
+            else:
+                top = np.argsort(-sims)
             pairs = [(self._ids[i], float(sims[i])) for i in top]
         else:
             sims = [sum(a * b for a, b in zip(v, q)) for v in self._mat]

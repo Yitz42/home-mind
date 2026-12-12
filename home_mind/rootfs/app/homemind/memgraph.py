@@ -1786,6 +1786,35 @@ class MemGraph:
         except ValueError:
             return None
 
+    def _node_index(self):
+        """Cached parsed node names/aliases and first-word inverted index, auto-refreshed when mg_nodes changes."""
+        stamp = tuple(self.store.db.execute(
+            "SELECT COUNT(*), MAX(id), MAX(updated) FROM mg_nodes"
+        ).fetchone())
+        cached = getattr(self, "_node_idx_cache", None)
+        if cached is not None and cached[0] == stamp:
+            return cached[1]
+        rows = self.store.db.execute("SELECT id, canonical_name, aliases, owner, scope FROM mg_nodes").fetchall()
+        by_word = {}
+        nodes = []
+        for r in rows:
+            canon = r["canonical_name"]
+            owner, scope = r["owner"], r["scope"]
+            aliases = json.loads(r["aliases"] or "[]")
+            names = [canon] + list(aliases)
+            toks = set(re.findall(r"[a-z0-9]{3,}", canon))
+            for al in aliases:
+                toks.update(re.findall(r"[a-z0-9]{3,}", al))
+            nodes.append((canon, owner, scope, toks))
+            for nm in names:
+                if not nm or nm == "user" or len(nm) < 3:
+                    continue
+                first = nm.split(" ", 1)[0]
+                by_word.setdefault(first, []).append((canon, owner, scope, f" {nm} ", len(nm)))
+        data = (by_word, nodes)
+        self._node_idx_cache = (stamp, data)
+        return data
+
     def route_deterministic(self, question, viewer=None):
         """Sub-5ms deterministic Speed 1 router: extracts categories, known node names/aliases,
         coarse context_tags, and temporal_scope without any LLM call or VRAM swap."""
@@ -1797,27 +1826,16 @@ class MemGraph:
         temporal = "HISTORICAL" if HISTORICAL_Q.search(q) else "CURRENT_STATE"
 
         # Match visible known nodes (canonical_name or alias, len >= 3, excluding generic "user").
-        matched = []
-        rows = self.store.db.execute("SELECT id, canonical_name, aliases, owner, scope FROM mg_nodes").fetchall()
-        for r in rows:
-            if not visible({"scope": r["scope"], "owner": r["owner"]}, viewer):
-                continue
-            names = [r["canonical_name"]] + list(json.loads(r["aliases"] or "[]"))
-            best_len = 0
-            for nm in names:
-                if not nm or nm == "user" or len(nm) < 3:
+        by_word, _ = self._node_index()
+        best_by_canon = {}
+        for w in set(q_norm.split()):
+            for canon, owner, scope, padded, nlen in by_word.get(w, ()):
+                if nlen <= best_by_canon.get(canon, 0):
                     continue
-                if f" {nm} " in q_norm:
-                    best_len = max(best_len, len(nm))
-            if best_len:
-                matched.append((best_len, r["canonical_name"]))
-        matched.sort(key=lambda x: (-x[0], x[1]))
-        entities = []
-        for _, name in matched:
-            if name not in entities:
-                entities.append(name)
-            if len(entities) >= 6:
-                break
+                if padded in q_norm and visible({"scope": scope, "owner": owner}, viewer):
+                    best_by_canon[canon] = nlen
+        matched = sorted(((nlen, canon) for canon, nlen in best_by_canon.items()), key=lambda x: (-x[0], x[1]))
+        entities = [name for _, name in matched[:6]]
 
         return {
             "target_categories": cats[:4],
@@ -2016,17 +2034,14 @@ class MemGraph:
         # Fuzzy token match across visible node canonical names & aliases
         fuzzy_ents = list(plan["extracted_entities"])
         if tokens:
-            rows = self.store.db.execute("SELECT canonical_name, aliases, owner, scope FROM mg_nodes").fetchall()
-            for r in rows:
-                if not visible({"scope": r["scope"], "owner": r["owner"]}, viewer):
+            _, nodes = self._node_index()
+            for canon, owner, scope, words_in_node in nodes:
+                if canon == "user" or not (tokens & words_in_node):
                     continue
-                if r["canonical_name"] == "user":
+                if not visible({"scope": scope, "owner": owner}, viewer):
                     continue
-                words_in_node = set(re.findall(r"[a-z0-9]{3,}", r["canonical_name"]))
-                for al in json.loads(r["aliases"] or "[]"):
-                    words_in_node.update(re.findall(r"[a-z0-9]{3,}", al))
-                if tokens & words_in_node and r["canonical_name"] not in fuzzy_ents:
-                    fuzzy_ents.append(r["canonical_name"])
+                if canon not in fuzzy_ents:
+                    fuzzy_ents.append(canon)
 
         recovered = {}
         if fuzzy_ents:

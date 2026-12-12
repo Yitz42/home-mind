@@ -1792,11 +1792,17 @@ class Store:
         newest, total = {}, {}
         for ser, g in groups.items():
             try:
-                row = self.db.execute(
-                    "SELECT * FROM items WHERE json_extract(meta, '$.series') = ? AND status IN ('active', 'faded') "
-                    "ORDER BY created DESC LIMIT 1", (ser,)).fetchone()
-                n = self.db.execute("SELECT COUNT(*) FROM items WHERE json_extract(meta, '$.series') = ? AND "
-                                    "status IN ('active', 'faded')", (ser,)).fetchone()[0]
+                row, n = self.cached(
+                    ("series_top", ser),
+                    lambda ser=ser: (
+                        self.db.execute(
+                            "SELECT * FROM items WHERE json_extract(meta, '$.series') = ? AND status IN ('active', 'faded') "
+                            "ORDER BY created DESC LIMIT 1", (ser,)).fetchone(),
+                        self.db.execute(
+                            "SELECT COUNT(*) FROM items WHERE json_extract(meta, '$.series') = ? AND "
+                            "status IN ('active', 'faded')", (ser,)).fetchone()[0],
+                    ),
+                )
             except sqlite3.OperationalError:
                 row, n = None, len(g)
             newest[ser] = row if row is not None and visible_row(row) else max(g, key=lambda r: r["created"])
@@ -1879,7 +1885,7 @@ class Store:
                     # one switch's 120 logs filled every candidate place: the notes that aren't logs get their own
                     # look, so grouping the logs leaves room for them (0.75.0)
                     have = {r["id"] for r in rows}
-                    sql2 = sql.replace(" ORDER BY rank", " AND COALESCE(json_extract(i.meta, '$.series'), '') = '' "
+                    sql2 = sql.replace(" ORDER BY rank", " AND COALESCE(i.meta, '') NOT LIKE '%\"series\"%' "
                                                          "ORDER BY rank")
                     rows += [r for r in self.db.execute(sql2, [q] + args + [max(limit * 6, 30)]).fetchall()
                              if r["id"] not in have]
@@ -1987,14 +1993,7 @@ class Store:
                 hop_ids = {d["id"] for d in hop}
                 # the first answer, then what its name leads to, then the rest
                 res = ([res[0]] + hop + [d for d in res[1:] if d["id"] not in hop_ids])[:limit]
-        if touch and res:
-            with self.lock:
-                # (the status only where it changes: a plain use count is not a change to the notes, see WATCHED)
-                self.db.executemany("UPDATE items SET use_count=use_count+1, last_used=? WHERE id=?",
-                                    [(now, d["id"]) for d in res])
-                self.db.executemany("UPDATE items SET status='active' WHERE id=? AND status='faded'",
-                                    [(d["id"],) for d in res])
-                self.db.commit()
+        touched_ids = [d["id"] for d in res] if (touch and res) else []
         if self.LINKS and res and len(res) < limit + 3 and not getattr(self, "_inner", False) and \
                 not (self.FOLLOW_NAMES and FOLLOW.search(query)):
             # (a "whoever runs it" question already has its own hop to the person; links would push it down)
@@ -2006,8 +2005,22 @@ class Store:
             sh = self._shelf(shelf) if shelf else None
             res = [d for d in res if (not kind or d.get("kind") == kind) and
                    (not sh or d.get("shelf") == sh or (d.get("shelf") or "").startswith(sh + "/"))]
-        if not quiet:          # the nightly checks search a lot; they don't fill the activity log
-            self.log("recall", None, query=query, shelf=shelf, kind=kind, ids=[d["id"] for d in res])
+        if touched_ids or not quiet:
+            with self.lock:
+                if touched_ids:
+                    # (the status only where it changes: a plain use count is not a change to the notes, see WATCHED)
+                    self.db.executemany("UPDATE items SET use_count=use_count+1, last_used=? WHERE id=?",
+                                        [(now, i) for i in touched_ids])
+                    self.db.executemany("UPDATE items SET status='active' WHERE id=? AND status='faded'",
+                                        [(i,) for i in touched_ids])
+                if not quiet:          # the nightly checks search a lot; they don't fill the activity log
+                    self.db.execute(
+                        "INSERT INTO events(ts,type,item_id,data) VALUES(?,?,?,?)",
+                        (self.clock(), "recall", None,
+                         json.dumps({"query": query, "shelf": shelf, "kind": kind,
+                                     "ids": [d["id"] for d in res]}, default=str)[:20000]),
+                    )
+                self.db.commit()
         return res
 
     # recall settings (class-level so tests can compare with and without)
@@ -2039,7 +2052,7 @@ class Store:
 
     def _term_stats(self, ws, rows):
         """For each query word: how rare it is (IDF over all items) and which candidate items contain it."""
-        n = max(1, self.db.execute("SELECT COUNT(*) FROM items").fetchone()[0])
+        n = max(1, self.cached("items_count", lambda: self.db.execute("SELECT COUNT(*) FROM items").fetchone()[0]))
         ids = {r["id"] for r in rows}
         idf, matched, dfs = {}, {}, {}
         for w in dict.fromkeys(ws):
@@ -2047,8 +2060,12 @@ class Store:
                 try:
                     # whole words only: a prefix ("log" in "Logor") must not look like a rare match.
                     # Count all notes with the word, but fetch ids only among the candidates (fast at 50,000 notes).
-                    df_all = self.db.execute("SELECT COUNT(*) FROM items_fts WHERE items_fts MATCH ?",
-                                             (f'"{w}"',)).fetchone()[0]
+                    df_all = self.cached(
+                        ("fts_df", w),
+                        lambda w=w: self.db.execute(
+                            "SELECT COUNT(*) FROM items_fts WHERE items_fts MATCH ?", (f'"{w}"',)
+                        ).fetchone()[0],
+                    )
                     hit = {x[0] for x in self.db.execute(
                         f"SELECT rowid FROM items_fts WHERE items_fts MATCH ? AND rowid IN ({','.join('?' * len(ids))})",
                         [f'"{w}"'] + list(ids))} if ids and df_all else set()

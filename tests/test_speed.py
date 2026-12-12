@@ -124,6 +124,76 @@ async def main():
     check("system prompt keeps >=80% shared static prefix across personal and general questions",
           shared / max(len(s1), 1) >= 0.80, f"{round(100 * shared / max(len(s1), 1), 1)}%")
 
+    # Banter fast path skips all retrieval in context_for
+    called = []
+    m.situation = lambda viewer=None: called.append("situation") or "SITUATION"
+    hits_b, procs_b, ctx_b = await m.context_for(m.store, "tell me a joke", voice=True)
+    check("banter skips retrieval completely", hits_b == [] and procs_b == [] and ctx_b == "" and not called,
+          (hits_b, ctx_b, called))
+
+    # Named Wikipedia fast path skips meaning_articles when the named page covers the question,
+    # and falls back to meaning_articles when extra question terms are missing from the named page.
+    class FakeItem:
+        def __init__(self, html_bytes):
+            self.content = html_bytes
+
+    class FakeEntry:
+        is_redirect = False
+
+        def __init__(self, title, path, html_bytes):
+            self.title, self.path, self._item = title, path, FakeItem(html_bytes)
+
+        def get_item(self):
+            return self._item
+
+    esb_html = (b"<html><body><table class=\"infobox\"><tr><th>Height</th><td>1,454 ft (443.2 m)</td></tr></table>"
+                b"<p>The Empire State Building is a 102-story Art Deco skyscraper in Midtown Manhattan, New York City, "
+                b"standing 1,454 feet tall.</p></body></html>")
+    us_html = b"<html><body><p>The United States is a country primarily located in North America with fifty states.</p></body></html>"
+
+    class FakeArchive2:
+        def __init__(self):
+            self.entries = {
+                "Empire_State_Building": FakeEntry("Empire State Building", "Empire_State_Building", esb_html),
+                "United_States": FakeEntry("United States", "United_States", us_html),
+            }
+
+        def get_entry_by_path(self, p):
+            if p in self.entries:
+                return self.entries[p]
+            raise KeyError(p)
+
+    kn2 = Knowledge.__new__(Knowledge)
+    kn2.archive = FakeArchive2()
+    kn2.fusion = False
+    kn2.fusion_weight = 0.5
+    kn2.wiki_spell = False
+    kn2.wiki_bm25f = False
+    kn2.wiki_neighbors = False
+    kn2.want_rerank = False
+    kn2.ranker = None
+    kn2.sense = None
+    meaning_calls = []
+    kn2.search = lambda *a, **kw: []
+    kn2.meaning_articles = lambda *a, **kw: (meaning_calls.append(a[0]) or [])
+    ps_fast = kn2.passages("how tall is the Empire State Building?", guesses=["Empire State Building"], named=True)
+    check("named fast path returns the article and skips meaning_articles",
+          len(ps_fast) == 1 and ps_fast[0]["title"] == "Empire State Building" and len(meaning_calls) == 0,
+          (ps_fast, meaning_calls))
+    kn2.passages("Who was the 13th president of the United States?", guesses=["United States"], named=True)
+    check("named fast path falls back to meaning_articles when extra terms are missing",
+          len(meaning_calls) == 1, meaning_calls)
+
+    # MemGraph cached routing index reflects newly added nodes automatically
+    from homemind.memgraph import MemGraph
+    mg = MemGraph(m.store)
+    mg.upsert_node("oolong tea", aliases=["green oolong"], category="FOOD")
+    r1 = mg.route_deterministic("do I like green oolong?")
+    check("MemGraph cached index matches alias", "oolong tea" in r1["extracted_entities"], r1)
+    mg.upsert_node("standing desk", aliases=["sit stand desk"], category="HOME")
+    r2 = mg.route_deterministic("adjust my sit stand desk")
+    check("MemGraph cached index refreshes after insert", "standing desk" in r2["extracted_entities"], r2)
+
 
 asyncio.run(main())
 if FAILS:

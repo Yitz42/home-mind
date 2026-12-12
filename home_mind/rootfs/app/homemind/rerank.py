@@ -107,8 +107,12 @@ class CrossEncoder:
         ids = np.zeros((B, n), dtype=np.int64)
         types = np.zeros((B, n), dtype=np.int64)
         mask = np.zeros((B, n), dtype=np.float32)
+        has_pad = False
         for b, (i, t) in enumerate(pairs):
-            ids[b, :len(i)], types[b, :len(t)], mask[b, :len(i)] = i, t, 1.0
+            li_len = len(i)
+            ids[b, :li_len], types[b, :len(t)], mask[b, :li_len] = i, t, 1.0
+            if li_len < n:
+                has_pad = True
         (we, pe, tte, eln_g, eln_b), layers, (pw, pb, cw, cb) = self._prepare()
         x = np.asarray(we[ids], dtype=np.float32) + pe[:n][None] + tte[types]
         x = _ln(x, eln_g, eln_b, self.eps)
@@ -116,20 +120,43 @@ class CrossEncoder:
         d = x.shape[-1]
         dk = d // h
         scale = np.float32(1.0 / np.sqrt(dk))
-        add = ((np.float32(1.0) - mask) * np.float32(-1e9))[:, None, None, :]  # padding gets no attention
-        for qkv_w, qkv_b, ao_w, ao_b, aln_g, aln_b, int_w, int_b, out_w, out_b, oln_g, oln_b in layers:
-            qkv = x @ qkv_w + qkv_b
-            q = qkv[:, :, :d].reshape(B, n, h, dk).transpose(0, 2, 1, 3)
-            k = qkv[:, :, d:2 * d].reshape(B, n, h, dk).transpose(0, 2, 1, 3)
-            v = qkv[:, :, 2 * d:].reshape(B, n, h, dk).transpose(0, 2, 1, 3)
-            s = (q @ k.transpose(0, 1, 3, 2)) * scale + add
-            s = np.exp(s - s.max(-1, keepdims=True))
-            s /= s.sum(-1, keepdims=True)
-            a = (s @ v).transpose(0, 2, 1, 3).reshape(B, n, d)
-            x = _ln(a @ ao_w + ao_b + x, aln_g, aln_b, self.eps)
-            m = _gelu(x @ int_w + int_b)
-            x = _ln(m @ out_w + out_b + x, oln_g, oln_b, self.eps)
-        pooled = np.tanh(x[:, 0] @ pw + pb)
+        add = ((np.float32(1.0) - mask) * np.float32(-1e9))[:, None, None, :] if has_pad else None
+        bn = B * n
+        last_idx = len(layers) - 1
+        cls = None
+        for li, (qkv_w, qkv_b, ao_w, ao_b, aln_g, aln_b, int_w, int_b, out_w, out_b, oln_g, oln_b) in enumerate(layers):
+            x2d = x.reshape(bn, d)
+            if li == last_idx:
+                # Pooler only reads token 0 ([CLS]): compute Q, attention, output, and FFN for [CLS] only.
+                x0 = x[:, 0]
+                q = (x0 @ qkv_w[:, :d] + qkv_b[:d]).reshape(B, h, 1, dk)
+                kv = (x2d @ qkv_w[:, d:] + qkv_b[d:]).reshape(B, n, 2, h, dk)
+                k = kv[:, :, 0].transpose(0, 2, 1, 3)
+                v = kv[:, :, 1].transpose(0, 2, 1, 3)
+                s = (q @ k.transpose(0, 1, 3, 2)) * scale
+                if add is not None:
+                    s += add
+                s = np.exp(s - s.max(-1, keepdims=True))
+                s /= s.sum(-1, keepdims=True)
+                a0 = (s @ v).transpose(0, 2, 1, 3).reshape(B, d)
+                c = _ln(a0 @ ao_w + ao_b + x0, aln_g, aln_b, self.eps)
+                m = _gelu(c @ int_w + int_b)
+                cls = _ln(m @ out_w + out_b + c, oln_g, oln_b, self.eps)
+            else:
+                qkv = (x2d @ qkv_w + qkv_b).reshape(B, n, 3, h, dk)
+                q = qkv[:, :, 0].transpose(0, 2, 1, 3)
+                k = qkv[:, :, 1].transpose(0, 2, 1, 3)
+                v = qkv[:, :, 2].transpose(0, 2, 1, 3)
+                s = (q @ k.transpose(0, 1, 3, 2)) * scale
+                if add is not None:
+                    s += add
+                s = np.exp(s - s.max(-1, keepdims=True))
+                s /= s.sum(-1, keepdims=True)
+                a2d = (s @ v).transpose(0, 2, 1, 3).reshape(bn, d)
+                x2d = _ln(a2d @ ao_w + ao_b + x2d, aln_g, aln_b, self.eps)
+                m = _gelu(x2d @ int_w + int_b)
+                x = _ln(m @ out_w + out_b + x2d, oln_g, oln_b, self.eps).reshape(B, n, d)
+        pooled = np.tanh((cls if cls is not None else x[:, 0]) @ pw + pb)
         logits = pooled @ cw + cb
         return [float(v) for v in logits[:, 0]]
 
