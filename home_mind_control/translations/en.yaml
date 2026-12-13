@@ -8,3 +8,9 @@ configuration:
   context:
     name: Context length (tokens)
     description: Room for the tool list plus the request. 4096 is plenty.
+  kv_quant:
+    name: Quantize KV cache (q8_0)
+    description: Store the cached prompt/tool-list KV tensors in q8_0 to cut RAM usage and speed up repeated requests.
+  flash_attn:
+    name: Flash attention
+    description: Enable llama.cpp flash attention (-fa) for lower memory use and faster prompt processing.

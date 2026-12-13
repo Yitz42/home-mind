@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.75.21
+**Custom small-LLM training & runtime resource suite.** Upgraded all existing small-LLM datasets and training pipelines,
+added completion-only loss, optional `Q4_K_M` quantization, real evaluation gates, tuned Ollama `Modelfile` presets,
+KV-cache flags for `home_mind_control`, and a new 5th custom training target (`home-mind-brain`).
+
+- **Expanded specialist training datasets (`memgraph.py`, `localctl.py`, `persona.py`, `trainer.py`):** expanded
+  `GOLDEN_REPLAY_EXAMPLES` (`5 → 60`) covering all 15 categories, canonical relations, updates, temporal scopes, and
+  hard negatives; expanded `localctl.NOT_COMMANDS` (`25 → 65`) with near-miss status questions, timed/conditional
+  requests, and compound commands plus richer spoken phrasings; expanded `Persona.CORPUS` (72+ templates) and added
+  180+ fact-checked zero-PII `starter_pairs()` so Jeeves LoRA trains without requiring a `GEMINI_API_KEY`.
+- **Training & inference efficiency (`tools/trainer_worker.py`, `tools/*.ipynb`, `home_mind_control/run.sh`):** enabled
+  `assistant_only_loss=True` across all 5 targets, added `q4_k_m` / `q8_0` / `f16` quantization and `render_modelfile()`
+  with explicit `num_ctx`, `repeat_penalty`, `min_p`, and Qwen3 `<think>` stop guards; upgraded MemGraph evaluation to
+  real category F1 + `(relation, target)` scoring and added before/after `control_eval()` + cosine LR + regression gate
+  for FunctionGemma; added `--cache-reuse 256`, `-ctk q8_0 -ctv q8_0`, and `-fa` to `home_mind_control`.
+- **New 5th custom small LLM target — Home Mind Brain (`brain_train.py`, `trainer.py`, `tools/train_brain_lora.ipynb`):**
+  zero-PII synthetic training & disjoint held-out evaluation covering `REPLACED`/newest-wins, strict abstention,
+  `DISAGREEMENT`/`UNCONFIRMED`/prompt-injection defense, grounded synthesis, `Thinker` tool syntax, and compact JSON,
+  plus a leaner `BRAIN_COMPACT_SYSTEM` prompt.
+- **Bundled zero-training resources (`tools/modelfiles/`, `packs/core.json`, `data/skills.json`):** added ready-to-use
+  Ollama `Modelfile` presets and hardware guide; upgraded `packs/core.json` to v0.2.0 (+3 grounding/safety procedures)
+  and `data/skills.json` to v1.3.0 (`+recall-compare`, `+troubleshoot-manual`).
+
 ## 0.75.20
 **System-wide quality upgrade (Waves A, B, and C).** Rolled out schema-constrained JSON decoding across all 25 structured
 LLM call sites, deterministic personal-memory grounding checks with fallback escalation/retry, tighter distinguishing-modifier

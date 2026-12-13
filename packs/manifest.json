@@ -3,9 +3,9 @@
  "packs": [
   {
    "id": "core",
-   "version": "0.1.0",
+   "version": "0.2.0",
    "url": "core.json",
-   "sha256": "9f53d58441ed0e14c812239312ab262beaebce0e03aaf15777cd8d6b657b7c13"
+   "sha256": "c45b816b1d8c5b3d21d1b8f33476c6946cdad2ef2634af8182babfcbfccea218"
   }
  ]
 }

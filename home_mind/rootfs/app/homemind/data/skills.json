@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0",
+  "version": "1.3.0",
   "written_by": "Claude Opus 5.5 (large model), Nov 26 2026. First set: general methods, none tied to one task. Learned skills written by the consultant model join these on trial.",
   "about": "Each skill is a method a small model follows for a KIND of task. 'cues' and 'when' decide which skill is shown (one at a time: more hurts small models). 'check' is what code verifies in the final answer: number (every number must come from a tool result or the question), date (the DATE result must be in it), list (it must use items from the question), text (no code check beyond the request's own counts and word limits).",
   "skills": [
@@ -756,6 +756,64 @@
       "examples": [
         "How do my garage workshop notes and solar battery notes connect?",
         "Connect my notes on sourdough and weekend plans and brainstorm ideas."
+      ]
+    },
+    {
+      "id": "recall-compare",
+      "title": "Compare stored quotes, notes, or options",
+      "when": "comparing two or more stored quotes, estimates, specs, or household options where numbers or details live in personal notes",
+      "cues": [
+        "compare my quotes",
+        "which quote",
+        "cheaper quote",
+        "compare my notes",
+        "between my two",
+        "difference between my",
+        "better deal from my notes"
+      ],
+      "steps": [
+        "Use RECALL to look up each stored option or quote.",
+        "List only numbers and terms that actually appeared in the RECALL results; if one option is missing, say so.",
+        "Use CALC for any price, savings, or percentage difference — never subtract or divide in your head.",
+        "ANSWER with the comparison table or bullet points and the exact difference."
+      ],
+      "check": "text",
+      "tools": [
+        "RECALL",
+        "CALC"
+      ],
+      "examples": [
+        "Compare my two plumber quotes and tell me how much cheaper the lower one is.",
+        "Which of my saved tire quotes is the better deal?"
+      ]
+    },
+    {
+      "id": "troubleshoot-manual",
+      "title": "Troubleshoot an appliance or device from saved notes",
+      "when": "fixing, resetting, or troubleshooting a home appliance, router, boiler, or tool using stored notes or manuals",
+      "cues": [
+        "troubleshoot",
+        "error code",
+        "won't turn on",
+        "how do i reset",
+        "flashing light",
+        "stopped working",
+        "manual says"
+      ],
+      "steps": [
+        "Use RECALL with the appliance name and error code or symptom to pull any saved manual or maintenance note.",
+        "Quote only reset steps, error meanings, or part numbers that appear in the retrieved notes; never invent error codes or model steps.",
+        "If nothing in memory covers the fault, say so plainly and offer safe general checks.",
+        "ANSWER with short, numbered steps."
+      ],
+      "check": "text",
+      "tools": [
+        "RECALL",
+        "LOOKUP"
+      ],
+      "examples": [
+        "My dishwasher is showing error E24 — what does my manual say to check?",
+        "How do I reset the basement dehumidifier from my saved notes?"
       ]
     }
   ]

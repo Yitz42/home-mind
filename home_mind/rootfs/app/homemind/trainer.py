@@ -76,9 +76,22 @@ TARGETS = {
         "description": "Keeps long-term project notes: reads one message and writes the change as a JSON patch (CPU-sized).",
         "default_epochs": 2,
     },
+    "brain": {
+        "id": "brain",
+        "name": "Home Mind Brain",
+        "slot": "default_model",
+        "base_model": "Qwen/Qwen3-1.7B",
+        "ollama_name": "home-mind-brain",
+        "gguf_name": "home-mind-brain.gguf",
+        "notebook": "train_brain_lora.ipynb",
+        "colab_url": f"{REPO_BLOB_BASE}/train_brain_lora.ipynb",
+        "filename": "brain_training.json",
+        "description": "Purpose-built local answering & reasoning LoRA trained on Home Mind markers (REPLACED, LOW MATCH, DISAGREEMENT, Thinker tools, JSON).",
+        "default_epochs": 3,
+    },
 }
 
-TARGET_ORDER = ("control", "persona", "memgraph", "keeper")
+TARGET_ORDER = ("control", "persona", "memgraph", "keeper", "brain")
 
 
 class Trainer:
@@ -134,13 +147,18 @@ class Trainer:
         if target == "persona":
             persona_name = self.app.persona.settings()["name"] if getattr(self.app, "persona", None) else "Jeeves"
             return {**meta, "ready": True, "examples": 600,
-                    "detail": f"600 synthetic practice prompts for {persona_name} (nothing personal)"}
+                    "detail": f"600 practice prompts + 180 verified starter pairs for {persona_name} (trains with or without Gemini key)"}
 
         if target == "keeper":
             return {**meta, "ready": True, "examples": 2400,
                     "detail": "about 2,400 made-up project messages with the exact patch for each (six practice "
                               "project kinds); tested on the bench's four kinds with wording it never sees. Nothing "
                               "personal"}
+
+        if target == "brain":
+            return {**meta, "ready": True, "examples": 420,
+                    "detail": "zero-PII synthetic worlds covering newest-wins, abstention, prompt-injection defense, "
+                              "cross-note synthesis, Thinker tools, and compact JSON"}
 
         # memgraph
         mg = getattr(self.app, "memgraph", None)
@@ -151,7 +169,7 @@ class Trainer:
         exp = export_training_dataset(mg, max_examples=500, replay_ratio=0.30)
         fresh, replay, total = exp["fresh"], exp["replay"], exp["total"]
         if fresh == 0:
-            detail = f"{replay} golden replay anchors (0 audited turns yet — can still bootstrap a baseline LoRA)"
+            detail = f"{replay} golden replay anchors (0 audited turns yet — ready to bootstrap a strong baseline LoRA)"
         elif fresh < 30:
             detail = f"{total} examples ({fresh} fresh audited + {replay} golden replay; 50+ fresh recommended)"
         else:
@@ -159,9 +177,24 @@ class Trainer:
         return {**meta, "ready": total > 0, "examples": total, "fresh": fresh, "replay": replay, "detail": detail}
 
     async def build_dataset(self, target, *, paraphrase=False, n=600, max_examples=500):
-        """Build the single-file training bundle for ``target`` ('control' | 'persona' | 'memgraph')."""
+        """Build the single-file training bundle for ``target`` ('control' | 'persona' | 'memgraph' | 'keeper' | 'brain')."""
         if target not in TARGETS:
-            raise ValueError(f"unknown target '{target}' (use control, persona, memgraph or keeper)")
+            raise ValueError(f"unknown target '{target}' (use control, persona, memgraph, keeper or brain)")
+
+        if target == "brain":
+            from . import brain_train as BT
+            worlds = max(4, min(120, int(n // 14) if n and n != 600 else 30))
+            d = BT.build_brain_dataset(n_train_worlds=worlds, n_test_worlds=max(4, worlds // 5))
+            return {
+                "target": "brain",
+                "created_at": time.time(),
+                "base_model": TARGETS["brain"]["base_model"],
+                "system": d["system"],
+                "compact_system": d["compact_system"],
+                "train": d["train"],
+                "test": d["test"],
+                "stats": d["stats"],
+            }
 
         if target == "keeper":
             from . import projects as PR
@@ -208,15 +241,18 @@ class Trainer:
 
         if target == "persona":
             count = max(12, min(5000, int(n or 600)))
+            pname = self.app.persona.settings()["name"]
+            pairs = self.app.persona.starter_pairs(min(240, max(60, count))) if pname.lower() == "jeeves" else []
             return {
                 "target": "persona",
                 "created_at": time.time(),
                 "base_model": TARGETS["persona"]["base_model"],
-                "persona": self.app.persona.settings()["name"],
+                "persona": pname,
                 "prompt": self.app.persona.prompt(),
                 "style_system": self.app.persona.MODEL_SYSTEM,
                 "examples": self.app.persona.examples(),
                 "items": self.app.persona.corpus(count),
+                "pairs": pairs,
             }
 
         # memgraph
@@ -312,16 +348,19 @@ class Trainer:
             targets.append(info)
         return {"worker": worker, "targets": targets}
 
-    async def start(self, target, *, base_model=None, epochs=None, paraphrase=False, ollama_name=None):
+    async def start(self, target, *, base_model=None, epochs=None, paraphrase=False, ollama_name=None, quant=None):
         """One-click training trigger: build dataset and push job to the local GPU worker."""
         if target not in TARGETS:
-            raise ValueError(f"unknown target '{target}' (use control, persona, memgraph or keeper)")
+            raise ValueError(f"unknown target '{target}' (use control, persona, memgraph, keeper or brain)")
         if not self.worker_url:
             raise ValueError("trainer_url is not configured — start tools/trainer_worker.py on your GPU PC or use Train in Colab")
         if epochs is not None:
             epochs = int(epochs)
             if not (1 <= epochs <= 20):
                 raise ValueError("epochs must be between 1 and 20")
+        q_fmt = (quant or "q8_0").strip().lower()
+        if q_fmt not in ("q8_0", "q4_k_m", "f16"):
+            raise ValueError("quant must be q8_0, q4_k_m, or f16")
 
         dataset = await self.build_dataset(target, paraphrase=bool(paraphrase))
         meta = TARGETS[target]
@@ -333,6 +372,7 @@ class Trainer:
                 "epochs": epochs if epochs is not None else meta["default_epochs"],
                 "ollama_name": (ollama_name or meta["ollama_name"]).strip(),
                 "gguf_name": meta["gguf_name"],
+                "quant": q_fmt,
             },
         }
         try:

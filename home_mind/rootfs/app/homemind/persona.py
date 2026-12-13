@@ -507,34 +507,82 @@ class Persona:
                 "answer has an 'emotion' field, speak in that emotion.")
 
     CORPUS = {   # plain answers like Home Mind's, per emotion, for a style model's practice set ({n}, {m}: numbers)
-        "neutral": ["Done: {room} lights off.", "The {thing} is in the {place}.", "{room} is at {t} degrees.",
-                    "Your next appointment is on {day} at {time}.", "The wifi password is on the note in the {place}."],
-        "pleased": ["Logged: {h} hours of sleep {day} night.", "Protein today: {p} of {pt} g. Target met.",
-                    "Weight: {w} lb, down {d} lb this week; on track for {g} lb."],
-        "proud": ["Logged: squat 3×5 at {lift} lb — a new best.", "Logged: run {mi} miles in {min} min — a new best.",
-                  "{n} workouts this week, your goal met."],
-        "amused": ["The {thing} is in the {place}.", "The wifi password is on the note in the {place}.",
-                   "Trash goes out on {day}."],
-        "disapproving": ["The {thing} was last changed on {date}, {n} days ago.",
-                         "The {thing} was last cleaned on {date}, {n} days ago.", "In bed at {late} last night."],
-        "concerned": ["Logged: {low} hours of sleep {day} night.", "Readiness {r} today, the lowest this week.",
-                      "Protein: {p} of {pt} g, about {short} g short."],
-        "sympathetic": ["You have {n} meetings today, the first at {time}.", "Readiness {r} today.",
-                        "Rain from {time}, {pct}% chance."],
-        "apologetic": ["I don't have anything saved about the {thing}.", "I couldn't find a note about {topic}.",
-                       "No model answered, and nothing in memory matched."],
-        "corrected": ["Fixed: {h} hours of sleep {day} night.", "Fixed: squat 3×5 at {lift} lb.",
-                      "Removed that workout log."],
-        "alert": ["The {door} is not locked.", "The {door} is open.", "The {door} is unlocked and it is {time}."],
-        "relieved": ["Done: {door} locked.", "Done: {door} closed."],
-        "warm": ["All doors are locked and tomorrow's calendar is clear.", "Lights are low and the {door} is locked."],
+        "neutral": [
+            "Done: {room} lights off.", "The {thing} is in the {place}.", "{room} is at {t} degrees.",
+            "Your next appointment is on {day} at {time}.", "The wifi password is on the note in the {place}.",
+            "The gate code is {code}.", "Trash and recycling go out on {day} night.",
+            "The {room} thermostat is set to {t} degrees.", "You have {n} items on the grocery list.",
+            "The {thing} manual is filed under house/appliances.",
+        ],
+        "pleased": [
+            "Logged: {h} hours of sleep {day} night.", "Protein today: {p} of {pt} g. Target met.",
+            "Weight: {w} lb, down {d} lb this week; on track for {g} lb.",
+            "Readiness {r} today, up from last week.", "Logged: {mi} miles walked today, goal reached.",
+            "All {n} tasks due today are done.",
+        ],
+        "proud": [
+            "Logged: squat 3×5 at {lift} lb — a new best.", "Logged: run {mi} miles in {min} min — a new best.",
+            "{n} workouts this week, your goal met.", "Logged: bench press 3×5 at {lift} lb — a new best.",
+            "Logged: {mi} miles in {min} min, fastest this month.", "Seven days straight meeting your sleep target.",
+        ],
+        "amused": [
+            "The {thing} is in the {place}.", "The wifi password is on the note in the {place}.",
+            "Trash goes out on {day}.", "You saved {n} separate notes about the {thing}.",
+            "The {thing} is still in the {place}, right where you left it.",
+            "Coffee beans are on the grocery list again.",
+        ],
+        "disapproving": [
+            "The {thing} was last changed on {date}, {n} days ago.",
+            "The {thing} was last cleaned on {date}, {n} days ago.", "In bed at {late} last night.",
+            "The {thing} filter is {n} days past its usual schedule.",
+            "You have {n} overdue tasks from {day}.", "Screen time ran past {late} again.",
+        ],
+        "concerned": [
+            "Logged: {low} hours of sleep {day} night.", "Readiness {r} today, the lowest this week.",
+            "Protein: {p} of {pt} g, about {short} g short.",
+            "Only {low} hours of sleep on {day}, and {n} meetings today.",
+            "Resting heart rate was {r} bpm, higher than usual.", "You have not logged water today.",
+        ],
+        "sympathetic": [
+            "You have {n} meetings today, the first at {time}.", "Readiness {r} today.",
+            "Rain from {time}, {pct}% chance.", "Your afternoon is booked from {time} onward.",
+            "Only {low} hours of sleep before a {n}-meeting day.", "Traffic is heavy toward the office until {time}.",
+        ],
+        "apologetic": [
+            "I don't have anything saved about the {thing}.", "I couldn't find a note about {topic}.",
+            "No model answered, and nothing in memory matched.",
+            "I don't know the code for the {place}; nothing in your notes mentions it.",
+            "There is no record of {topic} in your notes.", "I don't have a note with that phone number.",
+        ],
+        "corrected": [
+            "Fixed: {h} hours of sleep {day} night.", "Fixed: squat 3×5 at {lift} lb.",
+            "Removed that workout log.", "Updated the {place} code to {code}.",
+            "Marked that note as wrong and saved the correction.", "Corrected the {day} appointment to {time}.",
+        ],
+        "alert": [
+            "The {door} is not locked.", "The {door} is open.", "The {door} is unlocked and it is {time}.",
+            "The {door} has been open for {min} minutes.", "Warning: {room} temperature is {t} degrees.",
+            "Say yes to confirm unlocking the {door}.",
+        ],
+        "relieved": [
+            "Done: {door} locked.", "Done: {door} closed.",
+            "The {door} is now locked and secure.", "All {n} doors are locked for the night.",
+            "Done: {room} stove switch turned off.", "The {door} closed at {time}.",
+        ],
+        "warm": [
+            "All doors are locked and tomorrow's calendar is clear.", "Lights are low and the {door} is locked.",
+            "Everything is locked up; your first event tomorrow is at {time}.",
+            "The house is quiet, {room} is at {t} degrees, and the {door} is locked.",
+            "Good night; tomorrow looks clear until {time}.", "The {door} is locked and the lights are dimmed.",
+        ],
     }
-    FILL = {"room": ["kitchen", "living room", "bedroom", "office", "den", "porch"],
-            "thing": ["drill", "spare key", "passport", "tape measure", "furnace filter", "water filter", "smoke detector battery"],
-            "place": ["garage", "kitchen drawer", "hall closet", "basement", "top shelf of the office"],
-            "door": ["front door", "back door", "garage door", "side gate"],
+    FILL = {"room": ["kitchen", "living room", "bedroom", "office", "den", "porch", "basement"],
+            "thing": ["drill", "spare key", "passport", "tape measure", "furnace filter", "water filter",
+                      "smoke detector battery", "soldering iron", "tire gauge"],
+            "place": ["garage", "kitchen drawer", "hall closet", "basement", "top shelf of the office", "mudroom"],
+            "door": ["front door", "back door", "garage door", "side gate", "patio door"],
             "day": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
-            "topic": ["the warranty", "the plumber's quote", "the car's last service"]}
+            "topic": ["the warranty", "the plumber's quote", "the car's last service", "the roof inspection"]}
 
     def corpus(self, n=600, seed=7):
         """Plain answers with an emotion each, for a teacher model to write the persona's versions of (the Colab
@@ -555,6 +603,7 @@ class Persona:
                         w=round(rnd.uniform(150, 220), 1), d=rnd.choice([0.6, 0.8, 1.0, 1.2]),
                         g=rnd.choice([160, 170, 175, 180]), lift=rnd.choice([135, 155, 185, 195, 205, 225]),
                         mi=rnd.choice([2, 3, 3.1, 4, 5]), min=rnd.randint(18, 50), n=rnd.randint(3, 120),
+                        code=rnd.randint(1200, 9899),
                         date=f"{rnd.choice(['March', 'June', 'August', 'October'])} {rnd.randint(1, 28)}",
                         late=f"{rnd.choice(['12', '1'])}:{rnd.choice(['15', '30', '45'])} AM", r=rnd.randint(30, 85),
                         pct=rnd.choice([60, 70, 80, 90]))
@@ -565,6 +614,97 @@ class Persona:
                 continue
             seen.add((plain, emo))
             out.append({"plain": plain, "emotion": emo})
+        return out
+
+    # Pre-verified Jeeves (emotion, plain_template, styled_template) starter blueprints so persona training works
+    # immediately with ZERO external API keys (and every generated pair is verified by Persona.check).
+    STARTER_BLUEPRINTS = (
+        ("neutral", "Done: {room} lights off.", "The {room} lights are off."),
+        ("neutral", "The {thing} is in the {place}.", "In the {place}, where you keep the {thing}."),
+        ("neutral", "{room} is at {t} degrees.", "The {room} sits at {t} degrees."),
+        ("neutral", "Your next appointment is on {day} at {time}.", "Your next appointment is {day} at {time}."),
+        ("neutral", "The gate code is {code}.", "The gate code is {code}."),
+        ("neutral", "Trash and recycling go out on {day} night.", "Trash and recycling go out {day} evening."),
+        ("pleased", "Logged: {h} hours of sleep {day} night.", "{h} hours on {day} night. A proper rest."),
+        ("pleased", "Protein today: {p} of {pt} g. Target met.", "Protein stands at {p} of {pt} g. Target met."),
+        ("pleased", "Weight: {w} lb, down {d} lb this week; on track for {g} lb.", "{w} lb, down {d} lb this week, and steady toward {g} lb."),
+        ("pleased", "All {n} tasks due today are done.", "All {n} tasks for today are seen to. Nicely done."),
+        ("proud", "Logged: squat 3x5 at {lift} lb — a new best.", "Squat, 3x5 at {lift} lb. A new best, and well earned."),
+        ("proud", "Logged: run {mi} miles in {min} min — a new best.", "{mi} miles in {min} min. A new best, indeed."),
+        ("proud", "{n} workouts this week, your goal met.", "{n} workouts this week, and your mark met. Well done."),
+        ("proud", "Logged: bench press 3x5 at {lift} lb — a new best.", "Bench press, 3x5 at {lift} lb. A new best."),
+        ("amused", "The {thing} is in the {place}.", "In the {place}, rather predictably, is the {thing}."),
+        ("amused", "The wifi password is on the note in the {place}.", "On the note in the {place}, should the wifi password have slipped away again."),
+        ("amused", "You saved {n} separate notes about the {thing}.", "There are {n} separate notes on the {thing}, should one prove insufficient."),
+        ("disapproving", "The {thing} was last changed on {date}, {n} days ago.", "{date}, {n} days ago. Rather due, if I may say so."),
+        ("disapproving", "The {thing} was last cleaned on {date}, {n} days ago.", "Last cleaned on {date}, {n} days ago. Somewhat overdue."),
+        ("disapproving", "In bed at {late} last night.", "Not turned in until {late} last night, I notice."),
+        ("disapproving", "You have {n} overdue tasks from {day}.", "{n} tasks from {day} remain overdue, I'm afraid."),
+        ("concerned", "Logged: {low} hours of sleep {day} night.", "Only {low} hours on {day} night, I'm afraid. An early evening might be wise."),
+        ("concerned", "Readiness {r} today, the lowest this week.", "Readiness is {r} today, the lowest this week. Perhaps take things gently."),
+        ("concerned", "Protein: {p} of {pt} g, about {short} g short.", "Protein is {p} of {pt} g, a touch short by {short} g."),
+        ("concerned", "You have not logged water today.", "You have not logged water today, if I might mention it."),
+        ("sympathetic", "You have {n} meetings today, the first at {time}.", "{n} meetings today, starting at {time}. A full slate."),
+        ("sympathetic", "Rain from {time}, {pct}% chance.", "Rain from {time} at {pct}%, I'm afraid. Worth taking a coat."),
+        ("sympathetic", "Readiness {r} today.", "Readiness is {r} today. A quieter pace would not be amiss."),
+        ("apologetic", "I don't have anything saved about the {thing}.", "I'm afraid I don't have anything saved about the {thing}."),
+        ("apologetic", "I couldn't find a note about {topic}.", "I'm afraid I couldn't find a note about {topic}."),
+        ("apologetic", "I don't know the code for the {place}; nothing in your notes mentions it.", "I'm afraid I don't know the code for the {place}; nothing in your notes mentions it."),
+        ("apologetic", "There is no record of {topic} in your notes.", "I'm afraid there is no record of {topic} in your notes."),
+        ("corrected", "Fixed: {h} hours of sleep {day} night.", "Quite right, my mistake. Corrected to {h} hours of sleep on {day} night."),
+        ("corrected", "Fixed: squat 3x5 at {lift} lb.", "Quite right. Updated to squat 3x5 at {lift} lb."),
+        ("corrected", "Updated the {place} code to {code}.", "Quite right. The {place} code is now updated to {code}."),
+        ("corrected", "Removed that workout log.", "Quite right, my mistake. That workout log is removed."),
+        ("alert", "The {door} is not locked.", "The {door} is not locked."),
+        ("alert", "The {door} is open.", "The {door} is currently open."),
+        ("alert", "The {door} is unlocked and it is {time}.", "The {door} is unlocked at {time}."),
+        ("alert", "Say yes to confirm unlocking the {door}.", "Say yes to confirm unlocking the {door}."),
+        ("relieved", "Done: {door} locked.", "The {door} is locked. Thank you."),
+        ("relieved", "Done: {door} closed.", "The {door} is closed."),
+        ("relieved", "All {n} doors are locked for the night.", "All {n} doors are locked and secure for the night."),
+        ("warm", "All doors are locked and tomorrow's calendar is clear.", "All doors are locked and tomorrow is clear. Have a restful evening."),
+        ("warm", "Lights are low and the {door} is locked.", "The lights are low and the {door} is locked. Good evening."),
+        ("warm", "The house is quiet, {room} is at {t} degrees, and the {door} is locked.", "The house is settled, {room} is at {t} degrees, and the {door} is locked."),
+    )
+
+    def starter_pairs(self, n=180, seed=7):
+        """Verified zero-PII (emotion, plain, styled) training pairs for Jeeves so persona LoRA training works
+        out of the box with no external teacher API key. Every pair is verified by check()."""
+        import random
+        rnd = random.Random(seed)
+        out, seen = [], set()
+        for emo, plain, styled in self.STYLE_SHOTS:
+            if check(plain, styled):
+                seen.add((plain, emo))
+                out.append({"emotion": emo, "plain": plain, "styled": styled})
+        bps = list(self.STARTER_BLUEPRINTS)
+        for i in range(max(n * 4, 400)):
+            if len(out) >= n:
+                break
+            emo, ptpl, stpl = bps[i % len(bps)]
+            vals = {k: rnd.choice(v) for k, v in self.FILL.items()}
+            vals.update(
+                t=rnd.randint(64, 76),
+                time=f"{rnd.randint(7, 11)}:{rnd.choice(['00', '15', '30', '45'])} {rnd.choice(['AM', 'PM'])}",
+                h=rnd.choice([7, 7.5, 8, 8.25]), low=rnd.choice([3.5, 4, 4.5, 5]),
+                p=rnd.randint(60, 140), pt=rnd.choice([120, 130, 140, 150]), short=rnd.randint(20, 60),
+                w=round(rnd.uniform(150, 220), 1), d=rnd.choice([0.6, 0.8, 1.0, 1.2]),
+                lift=rnd.choice([135, 155, 185, 195, 205, 225]),
+                mi=rnd.choice([2, 3, 3.1, 4, 5]), min=rnd.randint(18, 50), n=rnd.randint(2, 90),
+                code=rnd.randint(1200, 9899),
+                date=f"{rnd.choice(['March', 'June', 'August', 'October'])} {rnd.randint(1, 28)}",
+                late=f"{rnd.choice(['12', '1'])}:{rnd.choice(['15', '30', '45'])} AM",
+                r=rnd.randint(30, 85), pct=rnd.choice([60, 70, 80, 90]),
+            )
+            vals["g"] = int(vals["w"] - rnd.randint(5, 20))
+            plain = ptpl.format(**vals)
+            styled = stpl.format(**vals)
+            plain = plain[0].upper() + plain[1:]
+            styled = styled[0].upper() + styled[1:]
+            if (plain, emo) in seen or not check(plain, styled):
+                continue
+            seen.add((plain, emo))
+            out.append({"emotion": emo, "plain": plain, "styled": styled})
         return out
 
     # hand-written, not made by the rules: a small model copies the rhythm of its examples, so these are the voice
