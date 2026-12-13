@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "written_by": "Claude Opus 5.5 (large model), Nov 26 2026. First set: general methods, none tied to one task. Learned skills written by the consultant model join these on trial.",
   "about": "Each skill is a method a small model follows for a KIND of task. 'cues' and 'when' decide which skill is shown (one at a time: more hurts small models). 'check' is what code verifies in the final answer: number (every number must come from a tool result or the question), date (the DATE result must be in it), list (it must use items from the question), text (no code check beyond the request's own counts and word limits).",
   "skills": [
@@ -720,6 +720,42 @@
       "examples": [
         "Do I have enough flour for two batches if each needs 450 grams?",
         "Can I finish the project before my trip?"
+      ]
+    },
+    {
+      "id": "connect-ideas",
+      "title": "Connect memories and synthesize ideas",
+      "when": "finding connections between notes, topics, or projects, spotting patterns across memories, or brainstorming grounded ideas from what the household already has or knows",
+      "cues": [
+        "connect",
+        "connections",
+        "relate",
+        "relates",
+        "combine",
+        "link between",
+        "cross-reference",
+        "patterns in my",
+        "what connects",
+        "think through",
+        "brainstorm from",
+        "ideas from my"
+      ],
+      "steps": [
+        "Use CONNECT on the topic (or 'topic A | topic B' to bridge two topics) to gather linked notes, graph connections, and related projects.",
+        "If another specific detail or general fact helps, follow up with RECALL or LOOKUP.",
+        "Name 2 or 3 concrete links, shared constraints, or complementary threads across what came back.",
+        "Turn those connections into 2 to 4 distinct, practical ideas or next steps, keeping stored facts clearly separate from new suggestions and never inventing personal facts.",
+        "ANSWER concisely with the connections and ideas."
+      ],
+      "check": "text",
+      "tools": [
+        "CONNECT",
+        "RECALL",
+        "LOOKUP"
+      ],
+      "examples": [
+        "How do my garage workshop notes and solar battery notes connect?",
+        "Connect my notes on sourdough and weekend plans and brainstorm ideas."
       ]
     }
   ]

@@ -110,6 +110,8 @@ CREATE TABLE IF NOT EXISTS metrics (
 CREATE INDEX IF NOT EXISTS metrics_suite ON metrics(suite, arm, name, ts);
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS links (a INTEGER, b INTEGER, kind TEXT, PRIMARY KEY (a, b, kind));
+CREATE INDEX IF NOT EXISTS links_b ON links(b, kind);
+CREATE TABLE IF NOT EXISTS link_weights (a INTEGER, b INTEGER, kind TEXT, weight REAL NOT NULL DEFAULT 1.0, PRIMARY KEY (a, b, kind));
 """
 
 FTS = """
@@ -885,14 +887,19 @@ class Store:
                 self.db.execute("UPDATE items SET status='superseded', updated=? WHERE id=?", (now, old["id"]))
             self.db.commit()
         self._vocab_add(title, text, tags, new_id)
-        if self.LINKS and kind != "procedure" and source not in ("home", "automations", "calendar", "habits", "tidy",
-                                                                 "evening", "lme-skip"):
+        if self.LINKS and kind not in ("procedure", "thing") and source not in ("home", "automations", "calendar", "habits", "tidy",
+                                                                                "evening", "lme-skip"):
             try:
-                self._link_new(new_id, f"{title} {text}")
+                self._link_new(new_id, f"{title} {text}", tags=tags, meta=m, kind=kind)
             except sqlite3.Error:
                 pass
         if self.vault_key and m0.get("sensitive"):
             self.seal_item(new_id)
+        for cb in getattr(self, "on_remember", ()) or ():
+            try:
+                cb(new_id, title, text, kind, source, m, now)
+            except Exception:  # noqa: BLE001 - optional listeners never break remember()
+                pass
         out = {"id": new_id, "action": "held for review" if hold else "updated" if old else "created", "shelf": shelf}
         if old:
             out["previous"] = {"id": old["id"], "title": old["title"], "body": old["body"]}
@@ -935,20 +942,34 @@ class Store:
                 (f["kind"], f["key"], f["title"], f["body"], clean_tags(f["tags"]), self._shelf(f["shelf"]), item_id,
                  now, now, f["source"], json.dumps(f["meta"]), old["use_count"], old["strength"]))
             new_id = cur.lastrowid
-            # the new version is still found by the old one's search keys (and those of its new words), and stays
-            # linked to the notes about the same thing
+            # the new version is still found by the old one's search keys (and those of its new words), and keeps
+            # every link with its original kind, direction, and weight
             keys = (old.get("keys") or "").split()
             if self.KEYS and f["source"] not in ("home", "automations", "calendar"):
                 from .keys import lexicon_keys
                 keys += [w for w in lexicon_keys(f"{f['title']} {f['body']}") if w not in keys]
             if keys:
                 self.db.execute("UPDATE items SET keys=? WHERE id=?", (" ".join(keys)[:600], new_id))
-            for b in self.linked(item_id):
-                if b != new_id:
-                    self.db.execute("INSERT OR IGNORE INTO links(a, b, kind) VALUES(?,?,'same_thing')", (new_id, b))
-                    self.db.execute("INSERT OR IGNORE INTO links(a, b, kind) VALUES(?,?,'same_thing')", (b, new_id))
+            old_links = self.db.execute(
+                "SELECT l.a, l.b, l.kind, COALESCE(w.weight, 1.0) FROM links l "
+                "LEFT JOIN link_weights w ON w.a=l.a AND w.b=l.b AND w.kind=l.kind "
+                "WHERE l.a=? OR l.b=?", (item_id, item_id)).fetchall()
+            for a_id, b_id, lkind, lw in old_links:
+                na = new_id if a_id == item_id else a_id
+                nb = new_id if b_id == item_id else b_id
+                if na != nb:
+                    self.db.execute("INSERT OR IGNORE INTO links(a, b, kind) VALUES(?,?,?)", (na, nb, lkind))
+                    self.db.execute("INSERT OR REPLACE INTO link_weights(a, b, kind, weight) VALUES(?,?,?,?)",
+                                    (na, nb, lkind, lw))
             self.db.execute("UPDATE items SET status='superseded', updated=? WHERE id=?", (now, item_id))
             self.db.commit()
+        if self.LINKS and self.CONCEPT_LINKS and f["kind"] not in ("procedure", "thing") and \
+                not f["meta"].get("sensitive") and f["source"] not in ("home", "automations", "calendar", "habits", "tidy", "evening"):
+            try:
+                self._link_concepts(new_id, f"{f['title']} {f['body']}", tags=clean_tags(f["tags"]),
+                                    meta=f["meta"], skip=set(self.linked(new_id)))
+            except sqlite3.Error:
+                pass
         if self.vault_key and f["meta"].get("sensitive"):
             self.seal_item(new_id)
         self.log("revise", new_id, previous=item_id, changes=list(changes))
@@ -1038,6 +1059,10 @@ class Store:
                 except sqlite3.OperationalError:
                     pass
                 self.db.execute(f"DELETE FROM links WHERE a IN ({q}) OR b IN ({q})", list(ids) * 2)
+                try:
+                    self.db.execute(f"DELETE FROM link_weights WHERE a IN ({q}) OR b IN ({q})", list(ids) * 2)
+                except sqlite3.OperationalError:
+                    pass
                 n_ev = self.db.execute(f"DELETE FROM events WHERE item_id IN ({q})", list(ids)).rowcount
                 evs = self.db.execute("SELECT id, data FROM events").fetchall()
                 gone = []
@@ -1135,14 +1160,29 @@ class Store:
         return out[:limit]
 
     LINKS = True
+    CONCEPT_LINKS = True   # also link notes that share explicit tags or >=2 rare concepts (associative web)
+    CONCEPT_LINK_MAX = 4   # at most this many conceptual links added per note
     EVOLVE = True          # older linked notes take new notes' distinctive words as keys (#82)
     LINK_HOPS = 3          # how far the link walk goes (#81)
     LINK_ADD = 3           # at most this many notes added from it
     LINK_MAX = 5           # a thing named in more notes than this is too common to link on
 
-    def _link_new(self, new_id, text):
+    _GENERIC_TAGS = frozenset({"note", "notes", "inbox", "misc", "todo", "general", "fact", "idea", "ideas", "personal"})
+
+    @staticmethod
+    def _scopes_compatible(meta_a, meta_b):
+        """Two notes may share an associative link unless they belong to different personal owners."""
+        sa = (meta_a or {}).get("scope") or "household"
+        sb = (meta_b or {}).get("scope") or "household"
+        oa = ((meta_a or {}).get("owner") or "").lower()
+        ob = ((meta_b or {}).get("owner") or "").lower()
+        if sa == "personal" and sb == "personal" and oa != ob:
+            return False
+        return True
+
+    def _link_new(self, new_id, text, tags="", meta=None, kind="note"):
         """#12: link a new note to the notes that name the same specific thing (a rare name, or a thing with a
-        modifier: "the red Trek", "the side gate"), so a question that finds one can be led to the other."""
+        modifier: "the red Trek", "the side gate"), plus shared tags / >=2 rare concepts or lexicon keys."""
         anchors = set()
         for n in names_in(text):
             if len(n) >= 3:
@@ -1160,20 +1200,130 @@ class Store:
         found = set()
         with self.lock:
             for a in list(anchors)[:6]:
-                rows = self.db.execute("SELECT id FROM items WHERE id != ? AND status IN ('active','faded') AND "
+                rows = self.db.execute("SELECT id, meta FROM items WHERE id != ? AND status IN ('active','faded') AND "
                                        "kind != 'procedure' AND source NOT IN ('home','automations','calendar','ticktick') AND "
                                        "(title LIKE ? OR body LIKE ?) ORDER BY id DESC LIMIT ?",
                                        (new_id, f"%{a}%", f"%{a}%", self.LINK_MAX + 1)).fetchall()
                 if len(rows) > self.LINK_MAX:
                     continue
-                found |= {r[0] for r in rows}
+                for r in rows:
+                    try:
+                        om = json.loads(r["meta"] or "{}")
+                    except ValueError:
+                        om = {}
+                    if self._scopes_compatible(meta, om):
+                        found.add(r["id"])
             for o in found:
                 self.db.execute("INSERT OR IGNORE INTO links(a, b, kind) VALUES(?,?,'same_thing')", (new_id, o))
                 self.db.execute("INSERT OR IGNORE INTO links(a, b, kind) VALUES(?,?,'same_thing')", (o, new_id))
             self.db.commit()
         if found and self.EVOLVE:
             self._evolve(found, text)
+        if self.CONCEPT_LINKS and kind != "thing" and not (meta or {}).get("sensitive"):
+            try:
+                self._link_concepts(new_id, text, tags=tags, meta=meta, skip=found)
+            except sqlite3.Error:
+                pass
         return found
+
+    def _link_concepts(self, item_id, text, tags="", meta=None, skip=()):
+        """Link a note to up to CONCEPT_LINK_MAX other active notes sharing explicit tags, >=2 rare concepts,
+        or >=2 rare lexicon/model search keys (synonym bridge), storing normalized weights in link_weights."""
+        from .keys import BROAD_HEADS
+        tag_list = [t.strip().lower() for t in re.split(r"[,;\s]+", str(tags or ""))
+                    if len(t.strip()) >= 3 and t.strip().lower() not in self._GENERIC_TAGS]
+        cand_words = [w for w in dict.fromkeys(singular(x) for x in words(text))
+                      if (len(w) >= 5 or w in BROAD_HEADS) and w not in STOP and not w.isdigit()]
+        row_k = self.db.execute("SELECT keys FROM items WHERE id=?", (item_id,)).fetchone()
+        raw_keys = (row_k["keys"] if row_k and row_k["keys"] else "") or ""
+        cand_set = set(cand_words)
+        key_words = [w for w in dict.fromkeys(singular(x) for x in raw_keys.split())
+                     if len(w) >= 3 and w not in STOP and w not in cand_set and not w.isdigit()]
+        if not tag_list and (len(cand_words) + len(key_words)) < 2:
+            return set()
+        total = max(1, self.db.execute("SELECT COUNT(*) FROM items").fetchone()[0])
+        df_cap = max(8, int(0.08 * total))
+        scores = {}
+        metas = {}
+
+        def _add_candidate(oid, weight, ometa_str):
+            if oid == item_id or oid in skip:
+                return
+            if oid not in metas:
+                try:
+                    om = json.loads(ometa_str or "{}")
+                except ValueError:
+                    om = {}
+                metas[oid] = om
+            om = metas[oid]
+            if om.get("sensitive") or not self._scopes_compatible(meta, om):
+                return
+            scores[oid] = scores.get(oid, 0.0) + weight
+
+        with self.lock:
+            for tg in tag_list[:5]:
+                rows = self.db.execute(
+                    "SELECT id, meta FROM items WHERE id != ? AND status IN ('active','faded') AND "
+                    "kind NOT IN ('procedure','thing') AND source NOT IN ('home','automations','calendar','ticktick','habits','tidy','evening') "
+                    "AND (',' || LOWER(REPLACE(tags, ' ', '')) || ',') LIKE ? ORDER BY id DESC LIMIT 20",
+                    (item_id, f"%,{tg},%"),
+                ).fetchall()
+                for r in rows:
+                    _add_candidate(r["id"], 2.0, r["meta"])
+            if self.fts:
+                # Rare body/title concepts (+1.0 each) + broader lexicon/model keys (+1.0 each, enabling synonym links)
+                terms = [(w, 1.0) for w in cand_words[:12]] + [(w, 1.0) for w in key_words[:8]]
+                for w, wt in terms:
+                    try:
+                        rows = self.db.execute(
+                            "SELECT i.id, i.meta FROM items_fts JOIN items i ON i.id = items_fts.rowid "
+                            "WHERE items_fts MATCH ? AND i.id != ? AND i.status IN ('active','faded') AND "
+                            "i.kind NOT IN ('procedure','thing') AND i.source NOT IN ('home','automations','calendar','ticktick','habits','tidy','evening') "
+                            "LIMIT ?",
+                            (f'"{w}"', item_id, df_cap + 1),
+                        ).fetchall()
+                    except sqlite3.OperationalError:
+                        continue
+                    if not rows or len(rows) > df_cap:
+                        continue
+                    for r in rows:
+                        _add_candidate(r["id"], wt, r["meta"])
+            picked = [(oid, sc) for oid, sc in sorted(scores.items(), key=lambda kv: (-kv[1], -kv[0]))
+                      if sc >= 2.0][:self.CONCEPT_LINK_MAX]
+            for o, sc in picked:
+                w_norm = round(min(1.0, max(0.35, sc / 4.0)), 3)
+                self.db.execute("INSERT OR IGNORE INTO links(a, b, kind) VALUES(?,?,'shared_concept')", (item_id, o))
+                self.db.execute("INSERT OR IGNORE INTO links(a, b, kind) VALUES(?,?,'shared_concept')", (o, item_id))
+                self.db.execute("INSERT OR REPLACE INTO link_weights(a, b, kind, weight) VALUES(?,?,'shared_concept',?)",
+                                (item_id, o, w_norm))
+                self.db.execute("INSERT OR REPLACE INTO link_weights(a, b, kind, weight) VALUES(?,?,'shared_concept',?)",
+                                (o, item_id, w_norm))
+            if picked:
+                self.db.commit()
+        return {o for o, _ in picked}
+
+    def backfill_concept_links(self, days=30, limit=80):
+        """Retroactively build shared_concept links across recent active notes (pure SQLite/FTS, zero LLM cost)."""
+        since = self.clock() - max(1, int(days)) * 86400
+        rows = self.db.execute(
+            "SELECT id, title, body, tags, meta FROM items WHERE status IN ('active','faded') "
+            "AND created >= ? AND kind NOT IN ('procedure','thing') "
+            "AND source NOT IN ('home','automations','calendar','ticktick','habits','tidy','evening') "
+            "AND source NOT LIKE 'pack:%' ORDER BY id DESC LIMIT ?",
+            (since, int(limit)),
+        ).fetchall()
+        linked_edges = 0
+        for r in rows:
+            try:
+                m = json.loads(r["meta"] or "{}")
+            except ValueError:
+                m = {}
+            if m.get("sensitive"):
+                continue
+            existing = set(self.linked(r["id"]))
+            added = self._link_concepts(r["id"], f"{r['title']} {r['body']}", tags=r["tags"], meta=m, skip=existing)
+            linked_edges += len(added)
+        return {"checked": len(rows), "links_added": linked_edges}
 
     def _evolve(self, older, text):
         """#82 (A-MEM's memory evolution): the older notes about the same thing take up to five of the new note's
@@ -1205,25 +1355,31 @@ class Store:
                 self.add_keys(o, extra, by="lexicon")
 
     def _follow_links(self, query, res, limit, include_old):
-        """#12, #81: from the best few results, walk the links (personalized PageRank, up to three steps, HippoRAG) and
-        add the linked notes that bring words of the question the results don't have yet: the later steps of a
-        question like "where is the key for Kofi's bike lock?" -> Kofi's bike is the red Trek -> the red Trek's lock
-        is the Kryptonite one -> the Kryptonite lock's key is in the hall drawer."""
+        """#12, #81: from the best few results, walk same_thing links (score-weighted personalized PageRank, up to
+        three steps, HippoRAG) and add the linked notes that bring words of the question the results don't have yet:
+        the later steps of a question like "where is the key for Kofi's bike lock?" -> Kofi's bike is the red Trek ->
+        the red Trek's lock is the Kryptonite one -> the Kryptonite lock's key is in the hall drawer."""
+        from .speakers import visible as _visible
         qw = {singular(w) for w in words(query)} - STOP
-        seeds = [d["id"] for d in res[:3]]
+        seed_items = res[:3]
+        seeds = [d["id"] for d in seed_items]
         nodes, frontier = set(seeds), set(seeds)
         for _ in range(self.LINK_HOPS):
             nxt = set()
             for n in frontier:
-                nxt |= set(self.linked(n))
+                nxt |= set(self.linked(n, kinds=("same_thing",)))
             frontier = nxt - nodes
             nodes |= frontier
             if not frontier or len(nodes) > 200:
                 break
         if len(nodes) == len(seeds):
             return res
-        nbr = {n: [m for m in self.linked(n) if m in nodes] for n in nodes}
-        base = {n: (1.0 / len(seeds) if n in seeds else 0.0) for n in nodes}
+        nbr = {n: [m for m in self.linked(n, kinds=("same_thing",)) if m in nodes] for n in nodes}
+        # Weight teleport mass by seed retrieval score^2 so a dominant top hit's chain isn't hijacked by weak
+        # distractor seeds sharing a generic word ("bike", "key").
+        raw_w = {d["id"]: max(float(d.get("score") or 0.01), 0.01) ** 2 for d in seed_items}
+        w_sum = sum(raw_w.values()) or 1.0
+        base = {n: (raw_w[n] / w_sum if n in raw_w else 0.0) for n in nodes}
         pr = dict(base)
         for _ in range(15):
             nxt = {n: 0.5 * base[n] for n in nodes}
@@ -1241,6 +1397,12 @@ class Store:
             r = self.db.execute("SELECT * FROM items WHERE id=?", (n,)).fetchone()
             if not r or r["status"] not in (("active", "faded", "superseded") if include_old else ("active", "faded")):
                 continue
+            try:
+                rmeta = json.loads(r["meta"] or "{}")
+            except ValueError:
+                rmeta = {}
+            if not _visible(rmeta):
+                continue
             ow = {singular(w) for w in words(r["title"] + " " + r["body"])}
             new = (qw & ow) - covered
             if new:
@@ -1254,8 +1416,164 @@ class Store:
             return res
         return (res[:1] + add + res[1:])[:max(limit, 1) + len(add)]
 
-    def linked(self, item_id):
-        return [r[0] for r in self.db.execute("SELECT b FROM links WHERE a=?", (int(item_id),))]
+    def linked(self, item_id, kinds=None, both_ways=False):
+        iid = int(item_id)
+        if kinds:
+            ks = tuple(kinds)
+            qmarks = ",".join("?" for _ in ks)
+            if both_ways:
+                return [r[0] for r in self.db.execute(
+                    f"SELECT DISTINCT b FROM links WHERE a=? AND kind IN ({qmarks}) "
+                    f"UNION SELECT DISTINCT a FROM links WHERE b=? AND kind IN ({qmarks})",
+                    (iid,) + ks + (iid,) + ks)]
+            return [r[0] for r in self.db.execute(
+                f"SELECT DISTINCT b FROM links WHERE a=? AND kind IN ({qmarks})", (iid,) + ks)]
+        if both_ways:
+            return [r[0] for r in self.db.execute(
+                "SELECT DISTINCT b FROM links WHERE a=? UNION SELECT DISTINCT a FROM links WHERE b=?", (iid, iid))]
+        return [r[0] for r in self.db.execute("SELECT DISTINCT b FROM links WHERE a=?", (iid,))]
+
+    def _weighted_neighbors(self, item_id):
+        """Return [(other_id, kind, weight)] across both outgoing and incoming edges (supporting directed things links)."""
+        iid = int(item_id)
+        best = {}
+        for other, kind, wt in self.db.execute(
+            "SELECT l.b AS other, l.kind, COALESCE(w.weight, 1.0) AS w FROM links l "
+            "LEFT JOIN link_weights w ON w.a=l.a AND w.b=l.b AND w.kind=l.kind WHERE l.a=? "
+            "UNION ALL "
+            "SELECT l.a AS other, l.kind, COALESCE(w.weight, 1.0) AS w FROM links l "
+            "LEFT JOIN link_weights w ON w.a=l.a AND w.b=l.b AND w.kind=l.kind WHERE l.b=?",
+            (iid, iid),
+        ):
+            w = max(0.05, float(wt or 1.0))
+            if other not in best or w > best[other][1]:
+                best[other] = (kind, w)
+        return [(other, kind, w) for other, (kind, w) in best.items()]
+
+    def associate(self, seeds, limit=4, hops=2, include_old=False):
+        """Associative spreading activation over ALL note links (same_thing, shared_concept, semantic, things relations).
+        Uses bidirectional, weight-proportional Personalized PageRank with rank-weighted seeds and cross-shelf novelty
+        bonus, strictly respecting viewer privacy."""
+        from .speakers import visible as _visible
+        seed_dicts = [s for s in (seeds or ()) if isinstance(s, dict) and s.get("id")]
+        seed_ids = [int(s["id"]) if isinstance(s, dict) else int(s) for s in (seeds or ()) if (isinstance(s, dict) and s.get("id")) or isinstance(s, int)]
+        if not seed_ids:
+            return []
+        seed_set = set(seed_ids)
+        seed_shelves = {d.get("shelf") for d in seed_dicts if d.get("shelf")}
+        seed_words = set()
+        for d in seed_dicts:
+            seed_words |= {singular(w) for w in words(f"{d.get('title', '')} {d.get('body', '')}") if w not in STOP}
+        nodes, frontier = set(seed_ids), set(seed_ids)
+        edge_kind = {}
+        adj_w = {}
+        for _ in range(max(1, int(hops))):
+            nxt = set()
+            for n in frontier:
+                wn = self._weighted_neighbors(n)
+                adj_w[n] = wn
+                for other, kind, _w in wn:
+                    nxt.add(other)
+                    edge_kind.setdefault((n, other), kind)
+            frontier = nxt - nodes
+            nodes |= frontier
+            if not frontier or len(nodes) > 150:
+                break
+        if len(nodes) == len(seed_ids):
+            return []
+        for n in nodes:
+            if n not in adj_w:
+                adj_w[n] = self._weighted_neighbors(n)
+        nbr = {n: [(m, w) for m, _k, w in adj_w[n] if m in nodes] for n in nodes}
+        # Rank-weight seeds so the strongest initial hit anchors spreading activation
+        raw_base = {sid: 1.0 / (i + 1) for i, sid in enumerate(seed_ids)}
+        bsum = sum(raw_base.values()) or 1.0
+        base = {n: (raw_base[n] / bsum if n in raw_base else 0.0) for n in nodes}
+        pr = dict(base)
+        for _ in range(12):
+            nxt = {n: 0.45 * base[n] for n in nodes}
+            for n in nodes:
+                edges = nbr[n]
+                if edges:
+                    tot_w = sum(w for _, w in edges) or 1.0
+                    for m, w in edges:
+                        nxt[m] += 0.55 * pr[n] * (w / tot_w)
+            pr = nxt
+        allowed_status = ("active", "faded", "superseded") if include_old else ("active", "faded")
+        ranked = []
+        for n in nodes:
+            if n in seed_set:
+                continue
+            r = self.db.execute("SELECT * FROM items WHERE id=?", (n,)).fetchone()
+            if not r or r["status"] not in allowed_status or r["kind"] == "procedure":
+                continue
+            if r["shelf"] in ("home/readings", "home/devices"):
+                continue
+            try:
+                rmeta = json.loads(r["meta"] or "{}")
+            except ValueError:
+                rmeta = {}
+            if rmeta.get("sensitive") or not _visible(rmeta):
+                continue
+            x = self._row(r)
+            nw = {singular(w) for w in words(f"{x['title']} {x['body']}") if w not in STOP}
+            novelty = len(nw - seed_words) / max(len(nw), 1)
+            cross_shelf = bool(seed_shelves and x.get("shelf") not in seed_shelves)
+            assoc_score = pr[n] * (1.25 if cross_shelf else 1.0) * (1.15 if novelty > 0.35 else 1.0)
+            via_seed = next((s for s in seed_ids if any(m == n for m, _ in nbr.get(s, ()))), seed_ids[0])
+            x["via"] = via_seed
+            x["via_kind"] = edge_kind.get((via_seed, n), "linked")
+            x["associated"] = True
+            x["score"] = round(assoc_score, 4)
+            ranked.append((assoc_score, x))
+        ranked.sort(key=lambda pair: (-pair[0], -pair[1]["created"]))
+        return [x for _, x in ranked[:int(limit)]]
+
+    def bridge_notes(self, topic_a, topic_b, limit=4):
+        """Find visible notes that bridge two topics: either directly matching both, or connecting seeds of
+        `topic_a` and `topic_b` via 1-2 bidirectional hops in the note links graph."""
+        from .speakers import visible as _visible
+        a_hits = [h for h in self.recall(topic_a, limit=5, touch=False, quiet=True) if not (h.get("meta") or {}).get("sensitive")]
+        b_hits = [h for h in self.recall(topic_b, limit=5, touch=False, quiet=True) if not (h.get("meta") or {}).get("sensitive")]
+        a_by = {h["id"]: h for h in a_hits}
+        b_by = {h["id"]: h for h in b_hits}
+        out, seen = [], set()
+        # 1. Direct overlap: notes appearing in both topic searches
+        for nid in a_by:
+            if nid in b_by and nid not in seen:
+                item = dict(a_by[nid], bridge="direct")
+                out.append(item)
+                seen.add(nid)
+        # 2. Direct link edges between a_hit and b_hit, or 1 shared intermediate bridge note (bidirectional)
+        a_nbrs = {aid: set(self.linked(aid, both_ways=True)) for aid in a_by}
+        b_nbrs = {bid: set(self.linked(bid, both_ways=True)) for bid in b_by}
+        for aid, an in a_nbrs.items():
+            for bid in b_by:
+                if bid in an:
+                    for nid, other in ((aid, b_by[bid]["title"]), (bid, a_by[aid]["title"])):
+                        if nid not in seen:
+                            src = a_by.get(nid) or b_by[nid]
+                            out.append(dict(src, bridge=f"linked to {other[:60]}"))
+                            seen.add(nid)
+        for aid, an in a_nbrs.items():
+            for bid, bn in b_nbrs.items():
+                for mid in (an & bn):
+                    if mid in seen:
+                        continue
+                    r = self.db.execute("SELECT * FROM items WHERE id=?", (mid,)).fetchone()
+                    if not r or r["status"] not in ("active", "faded"):
+                        continue
+                    try:
+                        rmeta = json.loads(r["meta"] or "{}")
+                    except ValueError:
+                        rmeta = {}
+                    if rmeta.get("sensitive") or not _visible(rmeta):
+                        continue
+                    x = self._row(r)
+                    x["bridge"] = f"bridges {a_by[aid]['title'][:40]} <-> {b_by[bid]['title'][:40]}"
+                    out.append(x)
+                    seen.add(mid)
+        return out[:int(limit)]
 
     def add_keys(self, item_id, words, by="lexicon"):
         """Extra search keys for a note (#71): kept apart from its text, read only by search."""

@@ -93,6 +93,7 @@ MAX_DISTINCT_SOURCES = 64
 CATEGORIES = (
     "GENERAL", "FOOD", "HEALTH", "SLEEP", "ACTIVITY", "HOME",
     "LIGHTING", "HABITS", "CAREER", "LOCATION", "RELATIONSHIPS", "PREFERENCES",
+    "PROJECTS", "HOBBIES", "IDEAS",
 )
 
 # ---- Speed 1 Librarian routing cues (deterministic, sub-5ms, zero VRAM swap) ------------------------------------
@@ -104,7 +105,7 @@ CATEGORY_PATTERNS = {
         r"chinese|thai|italian|mexican|indian|japanese|sushi|ramen|noodles|chicken|tofu|peanut|peanuts)\b", re.I
     ),
     "HEALTH": re.compile(
-        r"\b(?:allerg\w*|intoleran\w*|sensitiv\w*|symptom\w*|headache|migraine|stomach|bloat\w*|"
+        r"\b(?:allerg\w*|intoleran\w*|sensitiv\w*|symptom\w*|headache|migraine|stomach|bloat\w*|gass?y|gas|nause\w*|fatigue\w*|brain ?fog|"
         r"medicine|medication|supplement|doctor|health|caffeine|lactose|gluten|dairy|nuts|shellfish)\b", re.I
     ),
     "SLEEP": re.compile(
@@ -134,6 +135,15 @@ CATEGORY_PATTERNS = {
     ),
     "PREFERENCES": re.compile(
         r"\b(?:prefer|prefers|preferred|favorite|favourite|like|likes|dislike|dislikes|hate|hates|avoid|avoids|enjoy|enjoys)\b", re.I
+    ),
+    "PROJECTS": re.compile(
+        r"\b(?:project|projects|build|building|diy|workshop|renovat\w*|remodel|upgrade|plan|plans|roadmap|milestone\w*|goal|goals)\b", re.I
+    ),
+    "HOBBIES": re.compile(
+        r"\b(?:hobby|hobbies|garden|gardening|woodworking|craft\w*|baking|sourdough|photography|music|guitar|piano|reading|books?|painting|gaming|3d print\w*)\b", re.I
+    ),
+    "IDEAS": re.compile(
+        r"\b(?:idea|ideas|brainstorm\w*|connect\w*|inspir\w*|combin\w*|experiment\w*|try out|creative|concept|concepts|pattern|patterns)\b", re.I
     ),
 }
 
@@ -411,6 +421,19 @@ DEFAULT_RULES = {
         "max_per_day": None,
         "unit": None,
     },
+    "RELATED_TO": {
+        "aliases": ("CONNECTS_TO", "ASSOCIATED_WITH", "INSPIRES", "COMPLEMENTS", "PAIRS_WITH", "USED_WITH"),
+        "negative_aliases": (),
+        "negative_label": None,
+        "exclusivity": EXCLUSIVITY_ADDITIVE,
+        "signed": False,
+        "default_evidence": EVIDENCE_INFERRED,
+        "min_points": 2,
+        "decay_override": None,
+        "tracks_stats": False,
+        "max_per_day": None,
+        "unit": None,
+    },
 }
 
 
@@ -642,6 +665,12 @@ class MemGraph:
         with self.store.lock:
             self.store.db.executescript(SCHEMA)
             self.store.db.commit()
+        cbs = getattr(self.store, "on_remember", None)
+        if cbs is None:
+            cbs = []
+            self.store.on_remember = cbs
+        if self._on_note_saved not in cbs:
+            cbs.append(self._on_note_saved)
 
     # ---- canonical relation rule registry -----------------------------------------------------------------------
     def rules(self):
@@ -1892,65 +1921,94 @@ class MemGraph:
             "source": "librarian_model",
         }
 
-    def _one_hop_links(self, seed_node_ids, viewer=None, include_dormant=False, now=None, limit=8):
-        """Follow 1-hop HAS_ATTRIBUTE/related edges from seed entities to surface relevant user preferences
-        or safety constraints (e.g. 'kung pao chicken' -> 'peanuts' -> ALLERGIC_TO peanuts)."""
+    _EXPAND_RELATIONS = (
+        "HAS_ATTRIBUTE", "PART_OF", "REQUIRES", "AFFECTS", "CORRELATES_WITH",
+        "RELATED_TO", "AT", "DURING", "SAME_AS", "DERIVED_FROM",
+    )
+
+    def _one_hop_links(self, seed_node_ids, viewer=None, include_dormant=False, now=None, limit=8,
+                       hops=1, min_idea_stability=IDEA_THRESHOLD):
+        """Follow 1-hop (or 2-hop when associative) structural, causal, and associative edges from seed entities
+        (HAS_ATTRIBUTE, PART_OF, REQUIRES, AFFECTS, CORRELATES_WITH, RELATED_TO, AT, DURING, SAME_AS, DERIVED_FROM)
+        to surface preferences, safety constraints, dependencies, and cross-domain bridges."""
         if not seed_node_ids:
             return []
         t = float(self.clock() if now is None else now)
-        qmarks = ",".join("?" for _ in seed_node_ids)
-        rows = self.store.db.execute(
-            f"SELECT * FROM mg_links WHERE (source_id IN ({qmarks}) OR target_id IN ({qmarks})) "
-            "AND relation='HAS_ATTRIBUTE'",
-            list(seed_node_ids) + list(seed_node_ids),
-        ).fetchall()
-        neighbor_names = []
+        rel_marks = ",".join("?" for _ in self._EXPAND_RELATIONS)
+        frontier = set(seed_node_ids)
         seen_ids = set(seed_node_ids)
-        for r in rows:
-            if not visible({"scope": r["scope"], "owner": r["owner"]}, viewer):
-                continue
-            other_id = r["target_id"] if r["source_id"] in seed_node_ids else r["source_id"]
-            if other_id not in seen_ids:
-                seen_ids.add(other_id)
-                n = self.get_node(other_id)
-                if n and n["canonical_name"] != "user":
-                    neighbor_names.append(n["canonical_name"])
+        neighbor_names = []
+        dormant_clause = "" if include_dormant else " AND (dormant=0 OR relation='HAS_ATTRIBUTE')"
+        for _ in range(max(1, int(hops))):
+            if not frontier:
+                break
+            f_list = list(frontier)
+            qmarks = ",".join("?" for _ in f_list)
+            rows = self.store.db.execute(
+                f"SELECT * FROM mg_links WHERE (source_id IN ({qmarks}) OR target_id IN ({qmarks})) "
+                f"AND relation IN ({rel_marks}){dormant_clause}",
+                f_list + f_list + list(self._EXPAND_RELATIONS),
+            ).fetchall()
+            nxt = set()
+            for r in rows:
+                if not visible({"scope": r["scope"], "owner": r["owner"]}, viewer):
+                    continue
+                if not include_dormant and r["valid_to"] is not None and float(r["valid_to"]) <= t:
+                    continue
+                other_id = r["target_id"] if r["source_id"] in frontier else r["source_id"]
+                if other_id not in seen_ids:
+                    seen_ids.add(other_id)
+                    n = self.get_node(other_id)
+                    if n and n["canonical_name"] != "user":
+                        neighbor_names.append(n["canonical_name"])
+                        nxt.add(other_id)
+            frontier = nxt
+            if len(neighbor_names) >= 16:
+                break
         if not neighbor_names:
             return []
         found = self.query(
-            entities=neighbor_names[:8], viewer=viewer,
-            include_dormant=include_dormant, limit=limit, now=t, record_access=False,
+            entities=neighbor_names[:12], viewer=viewer,
+            include_dormant=include_dormant, min_idea_stability=min_idea_stability,
+            limit=limit, now=t, record_access=False,
         )
-        # Skip redundant HAS_ATTRIBUTE edges in the 1-hop result; surface actionable preferences/allergies/facts.
+        # Skip redundant HAS_ATTRIBUTE edges in the output; surface actionable preferences, allergies, causes & links.
         return [lnk for lnk in found if lnk["relation"] != "HAS_ATTRIBUTE"]
 
     def retrieve(self, question, *, viewer=None, limit=8, now=None, plan=None,
-                 include_dormant=None, record_access=True):
-        """Speed 1 deterministic graph pull with 1-hop expansion and strict token-budget capping.
+                 include_dormant=None, record_access=True, associative=False, extra_entities=None):
+        """Speed 1 deterministic graph pull with multi-relation expansion and strict token-budget capping.
+        When `associative=True`, expands up to 2 hops and surfaces tentative IDEA/THOUGHT associative links.
+        `extra_entities` bridges note-extracted entities into the graph.
         Returns {'links': [...], 'plan': {...}, 'context': str}."""
         t = float(self.clock() if now is None else now)
         plan = plan or self.route_deterministic(question, viewer=viewer)
         cats = list(plan.get("target_categories") or ())
         ents = list(plan.get("extracted_entities") or ())
+        for e in (extra_entities or ()):
+            ne = normalize_name(e)
+            if ne and ne != "user" and ne not in ents:
+                ents.append(ne)
         ctx_tags = list(plan.get("context_tags") or ())
         deep = (plan.get("temporal_scope") == "HISTORICAL") if include_dormant is None else bool(include_dormant)
+        min_stab = DORMANT_THRESHOLD if associative else IDEA_THRESHOLD
 
         if not cats and not ents:
             return {"links": [], "plan": plan, "context": ""}
 
         collected = {}
-        tiers = {}  # link_id -> precision tier (3 = entity direct, 2 = 1-hop, 1 = category)
+        tiers = {}  # link_id -> precision tier (3 = entity direct, 2 = 1-2 hop expansion, 1 = category)
 
         # 1. Direct entity hits (highest precision)
         if ents:
             ent_hits = self.query(
                 entities=ents, context_tags=ctx_tags or None, viewer=viewer,
-                include_dormant=deep, limit=limit, now=t, record_access=False,
+                include_dormant=deep, min_idea_stability=min_stab, limit=limit, now=t, record_access=False,
             )
             if not ent_hits and ctx_tags:
                 ent_hits = self.query(
                     entities=ents, viewer=viewer, include_dormant=deep,
-                    limit=limit, now=t, record_access=False,
+                    min_idea_stability=min_stab, limit=limit, now=t, record_access=False,
                 )
             for h in ent_hits:
                 if h["relation"] == "HAS_ATTRIBUTE":
@@ -1958,13 +2016,14 @@ class MemGraph:
                 collected[h["id"]] = h
                 tiers[h["id"]] = 3
 
-            # 2. 1-hop neighbor expansion (e.g. dish -> peanuts -> ALLERGIC_TO peanuts)
+            # 2. Multi-relation neighbor expansion (1-hop default; 2-hop when associative)
             seed_ids = []
             for e in ents:
                 n = self.find_node(e, viewer=viewer)
-                if n:
+                if n and n["canonical_name"] != "user":
                     seed_ids.append(n["id"])
-            for h in self._one_hop_links(seed_ids, viewer=viewer, include_dormant=deep, now=t, limit=limit):
+            for h in self._one_hop_links(seed_ids, viewer=viewer, include_dormant=deep, now=t, limit=limit,
+                                         hops=2 if associative else 1, min_idea_stability=min_stab):
                 collected.setdefault(h["id"], h)
                 tiers[h["id"]] = max(tiers.get(h["id"], 0), 2)
 
@@ -1972,12 +2031,12 @@ class MemGraph:
         if cats:
             cat_hits = self.query(
                 categories=cats, context_tags=ctx_tags or None, viewer=viewer,
-                include_dormant=deep, limit=limit, now=t, record_access=False,
+                include_dormant=deep, min_idea_stability=min_stab, limit=limit, now=t, record_access=False,
             )
             if not cat_hits and ctx_tags:
                 cat_hits = self.query(
                     categories=cats, viewer=viewer, include_dormant=deep,
-                    limit=limit, now=t, record_access=False,
+                    min_idea_stability=min_stab, limit=limit, now=t, record_access=False,
                 )
             for h in cat_hits:
                 if h["relation"] == "HAS_ATTRIBUTE":
@@ -2017,6 +2076,184 @@ class MemGraph:
                 h["last_accessed_on"] = t
 
         return {"links": ranked, "plan": plan, "context": self.format_context(ranked)}
+
+    def _seed_nodes_for_topic(self, topic, viewer=None):
+        """Resolve visible graph node IDs matching a free-text topic (exact name/alias + fuzzy token overlap)."""
+        plan = self.route_deterministic(topic, viewer=viewer)
+        ents = list(plan.get("extracted_entities") or ())
+        toks = {w for w in re.findall(r"[a-z0-9]{3,}", str(topic or "").lower()) if w not in LOOP_BACK_STOP}
+        if toks:
+            _, nodes = self._node_index()
+            for canon, owner, scope, words_in_node in nodes:
+                if canon == "user" or not (toks & words_in_node):
+                    continue
+                if visible({"scope": scope, "owner": owner}, viewer) and canon not in ents:
+                    ents.append(canon)
+        out = []
+        for e in ents[:8]:
+            n = self.find_node(e, viewer=viewer)
+            if n and n["canonical_name"] != "user" and n["id"] not in out:
+                out.append(n["id"])
+        return out, plan
+
+    def find_connections(self, topic_a, topic_b=None, *, viewer=None, limit=8, max_hops=3, now=None):
+        """Explore associative connections for one topic (2-hop neighborhood) or find shortest multi-hop paths
+        bridging two topics across all visible MemGraph edges (excluding trivial 'user' hub hops)."""
+        t = float(self.clock() if now is None else now)
+        if not topic_b:
+            seeds, plan = self._seed_nodes_for_topic(topic_a, viewer=viewer)
+            ent_names = [self.get_node(nid)["canonical_name"] for nid in seeds if self.get_node(nid)]
+            res = self.retrieve(topic_a, viewer=viewer, limit=limit, now=t, plan=plan,
+                                associative=True, extra_entities=ent_names, record_access=False)
+            return {"links": res["links"], "paths": [], "context": res["context"]}
+
+        seeds_a, plan_a = self._seed_nodes_for_topic(topic_a, viewer=viewer)
+        seeds_b, plan_b = self._seed_nodes_for_topic(topic_b, viewer=viewer)
+        if not seeds_a or not seeds_b:
+            # Fall back to combining associative retrieval for whichever side exists
+            a_res = self.retrieve(topic_a, viewer=viewer, limit=max(2, limit // 2), now=t, plan=plan_a,
+                                  associative=True, record_access=False)
+            b_res = self.retrieve(topic_b, viewer=viewer, limit=max(2, limit // 2), now=t, plan=plan_b,
+                                  associative=True, record_access=False)
+            merged = list({x["id"]: x for x in (a_res["links"] + b_res["links"])}.values())[:limit]
+            return {"links": merged, "paths": [], "context": self.format_context(merged)}
+
+        # Build visible active adjacency map (skip generic 'user' node as intermediate bridge)
+        rows = self.store.db.execute("SELECT * FROM mg_links WHERE dormant=0").fetchall()
+        node_names = {}
+        def _name(nid):
+            if nid not in node_names:
+                n = self.get_node(nid)
+                node_names[nid] = n["canonical_name"] if n else ""
+            return node_names[nid]
+
+        adj = {}
+        for r in rows:
+            if not visible({"scope": r["scope"], "owner": r["owner"]}, viewer):
+                continue
+            d = self._link_dict(r, now=t)
+            if d["status"] != STATUS_FACT and abs(d["effective_stability"]) <= DORMANT_THRESHOLD:
+                continue
+            d["source_name"] = _name(r["source_id"])
+            d["target_name"] = _name(r["target_id"])
+            adj.setdefault(r["source_id"], []).append((r["target_id"], d, "fwd"))
+            adj.setdefault(r["target_id"], []).append((r["source_id"], d, "rev"))
+
+        # BFS up to max_hops from seeds_a to seeds_b
+        target_set = set(seeds_b)
+        paths = []
+        path_links = {}
+        queue = [(sa, [sa], []) for sa in seeds_a]
+        visited_best = {sa: 0 for sa in seeds_a}
+        while queue and len(paths) < 4:
+            cur, npath, epath = queue.pop(0)
+            if len(epath) >= max_hops:
+                continue
+            for nxt, lnk, direction in adj.get(cur, ()):
+                if nxt in npath:
+                    continue
+                # Avoid hopping through generic 'user' hub unless it's a direct target
+                if _name(nxt) == "user" and nxt not in target_set:
+                    continue
+                new_npath = npath + [nxt]
+                new_epath = epath + [(lnk, direction)]
+                if nxt in target_set:
+                    segs = []
+                    for i, (el, dir_) in enumerate(new_epath):
+                        a_nm, b_nm = _name(new_npath[i]), _name(new_npath[i + 1])
+                        rel_lbl = self._display_relation(el)
+                        segs.append(f"({a_nm}) --[{rel_lbl}]--> ({b_nm})" if dir_ == "fwd"
+                                    else f"({a_nm}) <--[{rel_lbl}]-- ({b_nm})")
+                        path_links[el["id"]] = el
+                    paths.append(" ; ".join(segs))
+                    if len(paths) >= 4:
+                        break
+                elif len(new_epath) < max_hops and visited_best.get(nxt, 99) >= len(new_epath):
+                    visited_best[nxt] = len(new_epath)
+                    queue.append((nxt, new_npath, new_epath))
+
+        # Combine path links + direct context from both sides
+        links_out = list(path_links.values())
+        if len(links_out) < limit:
+            seen_ids = {x["id"] for x in links_out}
+            for topic, seeds, pln in ((topic_a, seeds_a, plan_a), (topic_b, seeds_b, plan_b)):
+                ent_names = [_name(nid) for nid in seeds if _name(nid)]
+                side = self.retrieve(topic, viewer=viewer, limit=limit, now=t, plan=pln,
+                                     associative=True, extra_entities=ent_names, record_access=False)
+                for lnk in side["links"]:
+                    if lnk["id"] not in seen_ids and len(links_out) < limit:
+                        links_out.append(lnk)
+                        seen_ids.add(lnk["id"])
+        ctx_parts = []
+        if paths:
+            ctx_parts.append("GRAPH CONNECTION PATHS:\n" + "\n".join(f"- {p}" for p in paths))
+        fmt = self.format_context(links_out)
+        if fmt:
+            ctx_parts.append(fmt)
+        return {"links": links_out, "paths": paths, "context": "\n".join(ctx_parts)}
+
+    _COOCCUR_SKIP_SOURCES = frozenset({"home", "automations", "calendar", "ticktick", "habits", "tidy", "evening", "lme-skip"})
+
+    def _on_note_saved(self, item_id, title, text, kind, source, meta, ts):
+        """Lightweight post-remember listener: when a non-sensitive note mentions >=2 known MemGraph concepts,
+        record tentative RELATED_TO co-occurrence links with zero LLM cost."""
+        if kind in ("procedure", "thing") or source in self._COOCCUR_SKIP_SOURCES or str(source or "").startswith("pack:"):
+            return 0
+        m = meta or {}
+        if m.get("sensitive") or m.get("secret") or m.get("held"):
+            return 0
+        scope = m.get("scope") or "household"
+        owner = m.get("owner") if scope == "personal" else None
+        return self.link_note_cooccurrences(
+            f"{title or ''} {text or ''}".strip(),
+            owner=owner, scope=scope, source_ref=f"note_cooccur:{item_id}", ts=ts,
+        )
+
+    def link_note_cooccurrences(self, text, *, owner=None, scope="household", source_ref="", ts=None, max_pairs=3):
+        """Zero-LLM co-occurrence linking: uses the sub-1ms cached node index to link pairs of known non-user
+        MemGraph concepts that appear together in one non-sensitive note."""
+        if not text or len(text) < 8:
+            return 0
+        by_word, _ = self._node_index()
+        if not by_word:
+            return 0
+        viewer = owner if scope == "personal" else ""
+        plan = self.route_deterministic(text, viewer=viewer)
+        ents = [e for e in (plan.get("extracted_entities") or ()) if e and e != "user"]
+        if len(ents) < 2:
+            return 0
+        # Resolve distinct nodes and skip pairs where one name is a substring of another ("tea" inside "oolong tea")
+        clean = []
+        for e in ents:
+            if not any(e != o and (f" {e} " in f" {o} " or f" {o} " in f" {e} ") for o in clean):
+                clean.append(e)
+        if len(clean) < 2:
+            return 0
+        from .privacy import mask_all
+        quote = mask_all(re.sub(r"\s+", " ", text).strip())[:180]
+        t = float(self.clock() if ts is None else ts)
+        created = 0
+        for i in range(len(clean)):
+            for j in range(i + 1, len(clean)):
+                if created >= max_pairs:
+                    return created
+                a, b = sorted((clean[i], clean[j]))
+                na = self.find_node(a, viewer=viewer)
+                nb = self.find_node(b, viewer=viewer)
+                if not na or not nb or na["id"] == nb["id"]:
+                    continue
+                cat = na["category"] if na["category"] == nb["category"] else "IDEAS"
+                ref = f"{source_ref}:{a}:{b}" if source_ref else f"note_cooccur:{a}:{b}"
+                res = self.observe(
+                    a, "RELATED_TO", b,
+                    evidence=EVIDENCE_INFERRED, category=cat,
+                    source_ref=ref, quote=quote,
+                    ts=t, owner=owner if scope == "personal" else None, scope=scope,
+                    record_staging=False,
+                )
+                if res.get("changed"):
+                    created += 1
+        return created
 
     def loop_back(self, question, *, viewer=None, exclude_ids=(), limit=6, now=None):
         """Speed 2 capped 1-hop deep recall (dormant + fuzzy node token overlap + category-wide dormant).
@@ -2326,20 +2563,35 @@ class MemGraph:
             _add_mg_node(x["source_id"], x["category"])
             _add_mg_node(x["target_id"], x["category"])
 
-        # Optional overlay: active non-secret note-to-note links from store.db
+        # Optional overlay: active non-secret note-to-note links from store.db (1 best edge per symmetric note pair)
         if include_notes:
+            sym_kinds = {"same_thing", "shared_concept", "semantic", "related"}
             n_rows = self.store.db.execute(
-                "SELECT l.a, l.b, l.kind, ia.title AS ta, ia.shelf AS sa, ia.meta AS ma, "
+                "SELECT l.a, l.b, l.kind, COALESCE(w.weight, 0.7) AS weight, "
+                "ia.title AS ta, ia.shelf AS sa, ia.meta AS ma, "
                 "ib.title AS tb, ib.shelf AS sb, ib.meta AS mb "
                 "FROM links l "
+                "LEFT JOIN link_weights w ON w.a = l.a AND w.b = l.b AND w.kind = l.kind "
                 "JOIN items ia ON ia.id = l.a AND ia.status = 'active' "
                 "JOIN items ib ON ib.id = l.b AND ib.status = 'active' "
-                "ORDER BY l.a DESC LIMIT 80"
+                "ORDER BY CASE LOWER(l.kind) WHEN 'same_thing' THEN 4 WHEN 'related' THEN 3 "
+                "WHEN 'semantic' THEN 2 WHEN 'shared_concept' THEN 1 ELSE 5 END DESC, "
+                "COALESCE(w.weight, 0.7) DESC, l.a DESC LIMIT 160"
             ).fetchall()
+            seen_note_pairs = set()
+            added_note_edges = 0
             for nr in n_rows:
+                if added_note_edges >= 80:
+                    break
+                lk = str(nr["kind"] or "related").lower()
+                if lk in sym_kinds:
+                    pkey = (min(nr["a"], nr["b"]), max(nr["a"], nr["b"]))
+                    if pkey in seen_note_pairs:
+                        continue
+                    seen_note_pairs.add(pkey)
                 ma = json.loads(nr["ma"] or "{}")
                 mb = json.loads(nr["mb"] or "{}")
-                if ma.get("secret") or mb.get("secret"):
+                if ma.get("secret") or mb.get("secret") or ma.get("sensitive") or mb.get("sensitive"):
                     continue
                 if not visible(ma, viewer) or not visible(mb, viewer):
                     continue
@@ -2355,6 +2607,8 @@ class MemGraph:
                         }
                     nodes_map[k]["degree"] += 1
                 summary["note_links"] += 1
+                added_note_edges += 1
+                w = round(min(1.0, max(0.2, float(nr["weight"] or 0.7))), 3)
                 links_out.append({
                     "id": f"note:{nr['a']}-{nr['b']}-{nr['kind']}",
                     "kind": "note",
@@ -2362,10 +2616,10 @@ class MemGraph:
                     "source_id": nr["a"], "target_id": nr["b"],
                     "source_name": nr["ta"] or f"Note #{nr['a']}",
                     "target_name": nr["tb"] or f"Note #{nr['b']}",
-                    "relation": str(nr["kind"] or "related").upper(),
-                    "display_relation": str(nr["kind"] or "related").upper(),
+                    "relation": lk.upper(),
+                    "display_relation": lk.upper(),
                     "category": "NOTES", "status": "NOTE", "evidence": "note",
-                    "stability_score": 0.7, "effective_stability": 0.7,
+                    "stability_score": w, "effective_stability": w,
                     "signed": False, "dormant": False, "context_tags": [],
                     "stats": {"count": 0}, "shown_count": 0, "evidence_count": 1,
                     "episodes": [],
@@ -2819,16 +3073,19 @@ TRIVIAL_TURN = re.compile(
 
 ARCHIVIST_SYSTEM = (
     "You are the background memory graph Archivist. Read ONLY the user's message and the existing candidate "
-    "graph links, then emit structured JSON patches for durable preferences, habits, facts, allergies, or "
-    "contradictions the user stated about themselves.\n"
+    "graph links, then emit structured JSON patches for durable preferences, habits, facts, projects, hobbies, "
+    "ideas, dependencies, allergies, or contradictions the user stated.\n"
     "Rules:\n"
     "- Allowed canonical relations ONLY: LIKES, DISLIKES, PREFERS, AVOIDS, HABIT, BASELINE, CORRELATES_WITH, "
-    "ALLERGIC_TO, LIVES_IN, WORKS_AT, AT, PART_OF, DURING, REQUIRES, AFFECTS, SAME_AS, SUPERSEDES.\n"
+    "ALLERGIC_TO, LIVES_IN, WORKS_AT, AT, PART_OF, DURING, REQUIRES, AFFECTS, RELATED_TO, SAME_AS, SUPERSEDES.\n"
     "- Allowed categories: " + ", ".join(CATEGORIES) + ".\n"
+    "- Use PART_OF, REQUIRES, AFFECTS, CORRELATES_WITH, and RELATED_TO to capture how projects, tools, habits, "
+    "and ideas connect (not only 'user -> target' links).\n"
     "- Skip pure questions, commands, jokes, sarcasm, hypotheticals (if unsure, set certainty=0.0).\n"
     "- If an existing candidate link matches, use op='BOLSTER' or op='DEMOTE' with its target_link_id.\n"
-    "- When a user states a concrete preference (e.g. 'I like Kung Pao chicken'), you may include up to 3 "
-    "tentative inferred 'hypotheses' (cuisine, flavor, ingredient) that will start as low-stability THOUGHTs.\n"
+    "- When a user states a concrete preference, project, or idea (e.g. 'I like Kung Pao chicken' or 'I am building "
+    "a solar garage workshop'), include up to 3 tentative inferred 'hypotheses' (attributes, related topics, or "
+    "complementary concepts) that will start as low-stability THOUGHTs.\n"
     "- Never extract secrets, codes, passwords, or facts about third parties as user facts.\n"
     'Reply with JSON only: {"patches": [{"op": "CREATE_LINK|BOLSTER|DEMOTE", "target_link_id": null, '
     '"source": "user", "relation": "LIKES", "target": "...", "sign": 1, "certainty": 1.0, '
@@ -3165,9 +3422,212 @@ class Janitor:
         self.memgraph.store.kv_set("memgraph_backfill_cursor", last_id)
         return {"checked": len(rows), "applied": applied, "cursor": last_id}
 
+    SYNTHESIS_SYSTEM = (
+        "You read a short set of recent household notes and graph facts and identify up to 3 genuine, useful "
+        "connections or grounded ideas that link TWO distinct concepts present in the notes.\n"
+        "Rules:\n"
+        "- Only connect concepts that ACTUALLY appear in the notes below. Never invent facts, tools, dates, or people.\n"
+        "- Skip trivial restatements; focus on complementary ideas, shared constraints, dependencies, or patterns.\n"
+        "- Keep each note/insight under 160 characters.\n"
+        'Reply with JSON only: {"connections": [{"source": "concept A", "target": "concept B", '
+        '"relation": "RELATED_TO|REQUIRES|AFFECTS|CORRELATES_WITH|PART_OF", "category": "IDEAS|PROJECTS|HOBBIES|HOME|FOOD|HEALTH|HABITS", '
+        '"insight": "short grounded connection or idea"}]}. If none stand out, reply {"connections": []}.'
+    )
+
+    def _discover_structural_bridges(self, *, max_pairs=10, now=None):
+        """Deterministic, zero-LLM bridge discovery: finds pairs of active non-user nodes sharing >= 2 structural,
+        attribute, or causal neighbors within compatible privacy scopes, and records tentative inferred RELATED_TO
+        links so associative retrieval can bridge them later."""
+        t = float(self.memgraph.clock() if now is None else now)
+        rows = self.memgraph.store.db.execute(
+            "SELECT * FROM mg_links WHERE dormant=0 AND relation IN "
+            "('HAS_ATTRIBUTE','PART_OF','REQUIRES','AFFECTS','CORRELATES_WITH','AT','DURING')"
+        ).fetchall()
+        # Group non-user nodes -> {(neighbor_id, relation)} and track direct pairs + node metadata
+        node_info = {}
+        def _ninfo(nid):
+            if nid not in node_info:
+                node_info[nid] = self.memgraph.get_node(nid)
+            return node_info[nid]
+
+        direct = set()
+        nbrs_by_node = {}  # (node_id, scope, owner_low) -> set of shared neighbor_ids
+        for r in self.memgraph.store.db.execute("SELECT source_id, target_id FROM mg_links WHERE dormant=0"):
+            direct.add((min(r["source_id"], r["target_id"]), max(r["source_id"], r["target_id"])))
+
+        for r in rows:
+            s_node, t_node = _ninfo(r["source_id"]), _ninfo(r["target_id"])
+            if not s_node or not t_node:
+                continue
+            if s_node["canonical_name"] == "user" or t_node["canonical_name"] == "user":
+                continue
+            scope_key = (r["scope"], (r["owner"] or "").lower())
+            nbrs_by_node.setdefault((r["source_id"], scope_key), set()).add(r["target_id"])
+            nbrs_by_node.setdefault((r["target_id"], scope_key), set()).add(r["source_id"])
+
+        # Group by scope_key so personal data never mixes across owners
+        by_scope = {}
+        for (nid, sk), nset in nbrs_by_node.items():
+            if len(nset) >= 2:
+                by_scope.setdefault(sk, []).append((nid, nset))
+
+        created = 0
+        for (scope, owner_low), entries in by_scope.items():
+            entries.sort(key=lambda x: x[0])
+            candidates = []
+            for i in range(len(entries)):
+                id_a, set_a = entries[i]
+                for j in range(i + 1, len(entries)):
+                    id_b, set_b = entries[j]
+                    if (min(id_a, id_b), max(id_a, id_b)) in direct:
+                        continue
+                    shared = set_a & set_b
+                    if len(shared) >= 2:
+                        candidates.append((len(shared), id_a, id_b, shared))
+            candidates.sort(key=lambda x: -x[0])
+            for _, id_a, id_b, shared in candidates[:max_pairs]:
+                na, nb = _ninfo(id_a), _ninfo(id_b)
+                if not na or not nb:
+                    continue
+                via_names = [(_ninfo(x) or {}).get("canonical_name", "") for x in sorted(shared)[:3]]
+                via_names = [v for v in via_names if v]
+                cat = na["category"] if na["category"] == nb["category"] else "IDEAS"
+                owner_val = na["owner"] if scope == "personal" else None
+                res = self.memgraph.observe(
+                    na["canonical_name"], "RELATED_TO", nb["canonical_name"],
+                    evidence=EVIDENCE_INFERRED, category=cat,
+                    source_ref=f"bridge:{min(id_a, id_b)}:{max(id_a, id_b)}",
+                    quote=f"Shared links via {', '.join(via_names)}"[:180],
+                    ts=t, owner=owner_val, scope=scope, record_staging=False,
+                )
+                if res.get("changed"):
+                    created += 1
+                    direct.add((min(id_a, id_b), max(id_a, id_b)))
+                if created >= max_pairs:
+                    return created
+        return created
+
+    async def discover_connections(self, model=None, *, max_pairs=10, note_days=14, now=None, synthesize=False):
+        """Discover cross-note and cross-graph associative links overnight.
+        1. Deterministic (always runs, zero LLM cost): note concept-link backfill + note co-occurrence graph linking +
+           structural MemGraph bridge discovery.
+        2. Optional LLM synthesis (`synthesize=True` and `model` provided): proposes up to 3 grounded cross-note
+           connections per privacy bucket, secret-scrubbed and validated against actual notes."""
+        t = float(self.memgraph.clock() if now is None else now)
+        note_links = 0
+        if hasattr(self.memgraph.store, "backfill_concept_links"):
+            try:
+                bf = self.memgraph.store.backfill_concept_links(days=max(14, int(note_days)), limit=80)
+                note_links = int(bf.get("links_added") or 0)
+            except Exception:  # noqa: BLE001
+                note_links = 0
+        cooccur_links = 0
+        try:
+            since_co = t - max(14, int(note_days)) * 86400
+            co_rows = self.memgraph.store.db.execute(
+                "SELECT id, title, body, created, meta FROM items WHERE status='active' AND created >= ? "
+                "AND kind NOT IN ('procedure','thing') "
+                "AND source NOT IN ('home','automations','calendar','ticktick','habits','tidy','evening') "
+                "AND source NOT LIKE 'pack:%' ORDER BY id DESC LIMIT 60",
+                (since_co,),
+            ).fetchall()
+            for cr in co_rows:
+                try:
+                    cm = json.loads(cr["meta"] or "{}")
+                except ValueError:
+                    cm = {}
+                if cm.get("secret") or cm.get("sensitive") or cm.get("held"):
+                    continue
+                cscope = cm.get("scope") or "household"
+                cowner = cm.get("owner") if cscope == "personal" else None
+                cooccur_links += self.memgraph.link_note_cooccurrences(
+                    f"{cr['title'] or ''} {cr['body'] or ''}".strip(),
+                    owner=cowner, scope=cscope, source_ref=f"note_cooccur:{cr['id']}", ts=t,
+                )
+        except Exception:  # noqa: BLE001
+            pass
+        graph_bridges = self._discover_structural_bridges(max_pairs=max_pairs, now=t) + cooccur_links
+        synthesized = 0
+
+        if synthesize and model is not None:
+            from .privacy import mask_all
+            since = t - max(1, int(note_days)) * 86400
+            rows = self.memgraph.store.db.execute(
+                "SELECT id, title, body, shelf, meta FROM items WHERE status='active' AND created >= ? "
+                "AND kind NOT IN ('procedure','thing') "
+                "AND source NOT IN ('home','automations','calendar','ticktick','habits','tidy','evening') "
+                "AND source NOT LIKE 'pack:%' ORDER BY id DESC LIMIT 40",
+                (since,),
+            ).fetchall()
+            buckets = {}
+            for r in rows:
+                try:
+                    meta = json.loads(r["meta"] or "{}")
+                except ValueError:
+                    meta = {}
+                if meta.get("secret") or meta.get("sensitive") or meta.get("held"):
+                    continue
+                scope = meta.get("scope") or "household"
+                owner = meta.get("owner") if scope == "personal" else None
+                buckets.setdefault((scope, owner), []).append(r)
+
+            allowed_rels = {"RELATED_TO", "REQUIRES", "AFFECTS", "CORRELATES_WITH", "PART_OF"}
+            for (scope, owner), items in buckets.items():
+                if len(items) < 3:
+                    continue
+                lines = []
+                corpus_low = ""
+                for it in items[:15]:
+                    snippet = mask_all(f"{it['title']}: {it['body'][:160]}")
+                    lines.append(f"- [{it['shelf']}] {snippet}")
+                    corpus_low += " " + snippet.lower()
+                prompt = "Recent notes:\n" + "\n".join(lines)
+                try:
+                    r = await asyncio.wait_for(
+                        model.chat(self.SYNTHESIS_SYSTEM, [{"role": "user", "content": prompt}],
+                                   max_tokens=320, temperature=0.2),
+                        25.0,
+                    )
+                    parsed = self.memgraph._parse_json_obj(r.get("text") if isinstance(r, dict) else str(r))
+                except Exception:  # noqa: BLE001
+                    continue
+                conns = (parsed or {}).get("connections")
+                if not isinstance(conns, list):
+                    continue
+                for c in conns[:3]:
+                    if not isinstance(c, dict):
+                        continue
+                    src = normalize_name(c.get("source"))
+                    tgt = normalize_name(c.get("target"))
+                    rel = normalize_relation_key(c.get("relation") or "RELATED_TO")
+                    if not src or not tgt or src == tgt or src == "user" or tgt == "user" or rel not in allowed_rels:
+                        continue
+                    # Grounding check: key words from both concepts must appear in the actual notes!
+                    src_toks = [w for w in re.findall(r"[a-z0-9]{3,}", src) if w not in LOOP_BACK_STOP]
+                    tgt_toks = [w for w in re.findall(r"[a-z0-9]{3,}", tgt) if w not in LOOP_BACK_STOP]
+                    if not src_toks or not tgt_toks:
+                        continue
+                    if not any(w in corpus_low for w in src_toks) or not any(w in corpus_low for w in tgt_toks):
+                        continue
+                    cat = str(c.get("category") or "IDEAS").upper()
+                    if cat not in CATEGORIES:
+                        cat = "IDEAS"
+                    insight = mask_all(str(c.get("insight") or ""))[:180]
+                    res = self.memgraph.observe(
+                        src, rel, tgt,
+                        evidence=EVIDENCE_INFERRED, category=cat,
+                        source_ref=f"overnight_synthesis:{iso_day(t)}:{src}:{tgt}",
+                        quote=insight, ts=t, owner=owner, scope=scope, record_staging=False,
+                    )
+                    if res.get("changed"):
+                        synthesized += 1
+
+        return {"note_links": note_links, "graph_bridges": graph_bridges, "synthesized": synthesized}
+
     async def run_nightly(self, model=None, *, max_episodes=None, max_links=None,
-                          audit_limit=20, backfill_limit=0, now=None):
-        """Run nightly graph upkeep: passive decay -> storage-cap compaction/eviction -> flagged staging audit."""
+                          audit_limit=20, backfill_limit=0, discover=True, synthesize=False, now=None):
+        """Run nightly graph upkeep: passive decay -> storage-cap compaction/eviction -> flagged staging audit ->
+        associative connection discovery."""
         t = float(self.memgraph.clock() if now is None else now)
         decay = self.memgraph.decay_sweep(now=t)
         cap = self.memgraph.enforce_storage_cap(
@@ -3179,6 +3639,10 @@ class Janitor:
             "audited": 0, "approved": 0, "reverted": 0, "kept_pending": 0
         }
         out = {"decay": decay, "storage": cap, "audit": audit}
+        if discover:
+            out["connections"] = await self.discover_connections(
+                model=model if synthesize else None, now=t, synthesize=bool(synthesize and model is not None),
+            )
         if backfill_limit and model is not None:
             out["backfill"] = await self.backfill_notes(model, limit=backfill_limit)
         return out

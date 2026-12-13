@@ -394,6 +394,7 @@ class Overnight:
                 log.warning("phrasebook: %s", e)
         mg_rep = None
         mg = getattr(self, "memgraph", None)
+        concept_links_added = 0
         if mg is not None:
             try:
                 from .memgraph import Archivist, Janitor
@@ -410,16 +411,31 @@ class Overnight:
                         ares = await arch.process_turn(utext, owner=uwho, ts=uts, model=model)
                         ingested_turns += 1
                         ingested_patches += int(ares.get("applied") or 0)
-                mg_rep = await Janitor(mg).run_nightly(model)
+                mg_rep = await Janitor(mg).run_nightly(
+                    model, synthesize=getattr(self, "synthesize_connections", True)
+                )
                 if synced is not None:
                     mg_rep["sensor_sync"] = synced
                 if not getattr(self, "live_archivist", False):
                     mg_rep["overnight_ingest"] = {"turns": ingested_turns, "patches": ingested_patches}
+                concept_links_added = int((mg_rep.get("connections") or {}).get("note_links") or 0)
             except Exception as e:  # noqa: BLE001
                 log.warning("memgraph janitor: %s", e)
+        elif hasattr(self.store, "backfill_concept_links"):
+            try:
+                concept_links_added = int((self.store.backfill_concept_links(days=14, limit=80) or {}).get("links_added") or 0)
+            except Exception as e:  # noqa: BLE001
+                log.warning("concept links: %s", e)
+        emb = getattr(self, "embeddings", None)
+        if emb is not None and hasattr(emb, "link_similar"):
+            try:
+                concept_links_added += int((emb.link_similar(limit=80) or {}).get("links_added") or 0)
+            except Exception as e:  # noqa: BLE001
+                log.warning("semantic links: %s", e)
         self.last = {"at": time.time(), "model": name, "turns": len(done), "filed": len(filed), "already_known": skipped,
                      "unknown_voices": len(guests), "keys_added": keyed, "links_moved": relinked, "tagged_languages": tagged,
                      "reshelved": len(reshelved["moved"]), "reshelve_suggested": len(reshelved["suggested"]),
+                     "concept_links_added": concept_links_added,
                      "ids": filed, **({"structure_read": read} if read is not None else {}),
                      **({"phrasebook": grown} if grown is not None else {}),
                      **({"memgraph": mg_rep} if mg_rep is not None else {})}

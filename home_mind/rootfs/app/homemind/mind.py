@@ -60,14 +60,73 @@ def conditional_context_rules(ctx):
     return parts
 OPEN_ENDED_Q = re.compile(
     r"\b(?:how (?:do|can|should|would|to)\b|walk me through\b|help me\b|suggest\b|recommend\b|"
-    r"ideas? (?:for|about|on|to)\b|what (?:can|could|should) (?:i|we) (?:make|cook|do|try|get|buy|use|say|write)\b|"
+    r"ideas? (?:for|about|on|to|from)\b|what (?:can|could|should) (?:i|we) (?:make|cook|do|try|get|buy|use|say|write|build|combine)\b|"
     r"recipes?\b|tips? (?:for|on|to)\b|explain\b|draft\b|write (?:a|an|me)\b|brainstorm\b|summari[sz]e\b|"
     r"step by step\b|one step at a time\b)", re.I)
+SYNTHESIS_Q = re.compile(
+    r"\b(?:how (?:do|does|can|could|might)\b.{1,60}\b(?:connect\w*|relat\w*|fit together|interact|overlap|work together)\b|"
+    r"what (?:connects|links|ties|relates)\b|connections? (?:between|across|among|in my|with)\b|"
+    r"patterns? (?:in|across|among) (?:my|our)\b|connect (?:the dots|my notes|my ideas|our notes)\b|"
+    r"combine\b.{0,40}\b(?:ideas?|notes?|with|and)\b|brainstorm\b|"
+    r"(?:any|some|more|new|give me) ideas?\b|ideas? (?:for|about|on|to|from|combining|connecting)\b|"
+    r"what (?:could|can|should) (?:i|we) (?:build|try|combine|experiment|do with|make with)\b|"
+    r"think through\b|cross[- ]?reference\b|what else relates to\b|what am i missing\b)", re.I)
 OPEN_ENDED_SYSTEM = (
     "This question asks for ideas, steps, advice, or an explanation rather than a single stored fact. "
     "Use any relevant notes, procedures, PANTRY, or HOME lines first; if they don't cover it, you may use "
     "general knowledge to give a genuinely helpful answer, while never inventing personal facts, codes, dates, "
     "or items that aren't in memory. Answer concisely in a few short sentences or brief steps.")
+SYNTHESIS_SYSTEM = (
+    "Synthesize across the notes, ASSOCIATED NOTES, and MEMORY GRAPH lines: explicitly connect the threads, "
+    "show how they complement or constrain each other, and offer 2 to 4 distinct, grounded ideas or next steps. "
+    "Keep stored facts clearly separate from new suggestions, and never invent personal facts, codes, dates, "
+    "or items not in memory.")
+
+_BRIDGE_PAIR_RX = (
+    re.compile(r"\b(?:connect(?:ions?)?|link(?:s)?|relat(?:e|es|ion|ionship)?|between|combine|bridg(?:e|ing)|overlap(?:s)?|combining)\s+"
+               r"(?:my\s+|our\s+|the\s+)?(?:notes?\s+(?:on|about)\s+)?([a-z0-9][a-z0-9 '\-]{1,35}?)\s+(?:and|with|to|vs\.?|versus)\s+"
+               r"(?:my\s+|our\s+|the\s+)?(?:notes?\s+(?:on|about)\s+)?([a-z0-9][a-z0-9 '\-]{1,35}?)(?:\s+(?:connect|relate|fit|interact|overlap|work)|[?.!]|$)", re.I),
+    re.compile(r"\bhow\s+(?:do|does|might|could)\s+(?:my\s+|our\s+|the\s+)?([a-z0-9][a-z0-9 '\-]{1,35}?)\s+and\s+"
+               r"(?:my\s+|our\s+|the\s+)?([a-z0-9][a-z0-9 '\-]{1,35}?)\s+(?:connect|relate|fit|interact|overlap|affect)", re.I),
+)
+
+
+def _bridge_topics(question):
+    """If a question explicitly asks to connect or combine two topics, return (topic_a, topic_b); else None."""
+    q = (question or "").strip()
+    for rx in _BRIDGE_PAIR_RX:
+        m = rx.search(q)
+        if m:
+            a, b = m.group(1).strip(" .,?!"), m.group(2).strip(" .,?!")
+            if len(a) >= 2 and len(b) >= 2 and a.lower() != b.lower():
+                return a, b
+    return None
+
+
+def _note_entities(hits, limit=8):
+    """Extract distinctive proper names and rare content words from top retrieved notes to bridge Store -> MemGraph."""
+    from .store import STOP as _STOP
+    ents, seen = [], set()
+    for h in (hits or ())[:4]:
+        if (h.get("meta") or {}).get("sensitive"):
+            continue
+        text = f"{h.get('title', '')} {h.get('body', '')[:300]}"
+        for nm in names_in(text):
+            if len(nm) >= 3 and nm not in seen:
+                seen.add(nm)
+                ents.append(nm)
+        for tg in (h.get("tags") or ()):
+            t = str(tg).strip().lower()
+            if len(t) >= 3 and t not in _STOP and t not in seen:
+                seen.add(t)
+                ents.append(t)
+        for w in words(h.get("title") or ""):
+            if len(w) >= 5 and w not in _STOP and not w.isdigit() and w not in seen:
+                seen.add(w)
+                ents.append(w)
+        if len(ents) >= limit:
+            break
+    return ents[:limit]
 CONTEXT_SYSTEM = ("You answer questions using the log of things you were told, oldest first. Later entries replace "
                   "earlier ones about the same thing. If the log does not hold the answer, say you don't know. Answer in "
                   "one short sentence and include the exact value, name or title asked for.")
@@ -670,9 +729,9 @@ _HISTORY_Q = re.compile(
 
 def prune_tail_hits(hits, question, gtext="", weak=False, now=None):
     """Drop low-signal tail notes relative to a clear top match so small LLMs aren't distracted by weakly-matching
-    notes. Preserves lists, counts, comparisons, history queries, linked hops, disagreements, uncertain matches,
-    notes covering new query terms, and multi-hop bridge notes sharing an entity with a kept note."""
-    if len(hits) <= 3 or gtext or weak or _MULTI_NOTE_Q.search(question or ""):
+    notes. Preserves lists, counts, comparisons, history queries, synthesis/ideation queries, linked hops,
+    disagreements, uncertain matches, notes covering new query terms, and multi-hop bridge notes."""
+    if len(hits) <= 3 or gtext or weak or _MULTI_NOTE_Q.search(question or "") or SYNTHESIS_Q.search(question or ""):
         return hits
     if question and now and asked_time(question, now):
         return hits
@@ -686,7 +745,8 @@ def prune_tail_hits(hits, question, gtext="", weak=False, now=None):
     for h in hits:
         toks = {w for w in words(f"{h.get('title', '')} {h.get('body', '')}") if len(w) >= 3 and w not in _STOP}
         hw = qw & toks
-        special = any(h.get(k) for k in ("via", "hop", "disagrees", "newer", "unconfirmed", "meaning", "universal"))
+        special = any(h.get(k) for k in ("via", "hop", "disagrees", "newer", "unconfirmed", "meaning", "universal",
+                                         "associated", "bridge"))
         brings_new = bool(hw - covered)
         bridges = bool((toks - qw) & bridge)
         if special or brings_new or bridges or cur_kept < 3 or float(h.get("score") or 0.0) >= floor:
@@ -1688,8 +1748,9 @@ GENERAL_MATCH = "GENERAL QUESTION: the notes below are about other things; leave
 # A general-knowledge question gets none of the person's own context (0.75.15): told to "leave it out", a small model
 # still used it as the "one useful extra" ("The Earth has a rounded shape... You have an ENME 412 Final tomorrow").
 PERSONAL_TAGS = ("SITUATION (right now):", "NOW (current", "ABOUT YOU AND THE HOUSE", "CALENDAR (from your calendars",
-                 "TASKS (from TickTick", "TASKS due ", "MEMORY GRAPH (", "PANTRY (", "PANTRY:", "HOME NOW",
-                 "FROM YOUR PAGES (", "FROM YOUR DOCUMENTS", "WORKED OUT (", "REPLACED (")
+                 "TASKS (from TickTick", "TASKS due ", "MEMORY GRAPH (", "ASSOCIATED NOTES & CONNECTIONS",
+                 "PANTRY (", "PANTRY:", "HOME NOW", "FROM YOUR PAGES (", "FROM YOUR DOCUMENTS",
+                 "WORKED OUT (", "REPLACED (")
 
 
 def drop_personal(ctx):
@@ -2201,18 +2262,24 @@ def _about_user_q(q):
     return about_user(q)
 
 
-def butler_system(name="Jeeves", wit="normal", shots=""):
+def butler_system(name="Jeeves", wit="normal", shots="", open_ended=False):
     """How the persona speaks inside the answer: the answer first, one useful extra only when it saves a step."""
     remark = {
         "off": "",
         "low": "\n- Tone: a rare understated remark is allowed, never on health, safety or bad news.",
         "normal": "\n- Tone: at most one dry, understated remark when the news is good or neutral; never on health, safety or bad news.",
     }.get(wit, "")
-    return (
-        f"\nSpeak as {name}, the household's butler: courteous, composed, precise, and sparing with words.\n"
+    pacing = (
+        "- Connect the relevant threads from memory and give clear, concrete ideas, connections, or steps in a few "
+        "short sentences or brief bullets. Say them plainly without announcing extras ('it's worth noting', 'additionally').\n"
+        if open_ended else
         "- Give the answer first. Add at most ONE short sentence only if it saves a step (a closely related fact from "
         "the notes or one brief interesting detail on a general question), said plainly and never announcing it "
         "('the next relevant fact', 'you might need', 'it's worth noting', 'additionally'). Otherwise stop.\n"
+    )
+    return (
+        f"\nSpeak as {name}, the household's butler: courteous, composed, precise, and sparing with words.\n"
+        + pacing +
         "- Style: use contractions (I'm, it's, you've, don't); never restate the question, greet, pad, offer further "
         "help, say 'let me know', 'I trust' or 'I hope', or guess how they feel; no exclamation marks, emoji or slang.\n"
         "- Precision: Round a measurement the way a person says it (1,454 feet, not 1,453 feet 8+9/16 inches) unless "
@@ -2463,6 +2530,10 @@ class Mind:
             except Exception:  # noqa: BLE001
                 return ""
 
+        is_synthesis = bool(SYNTHESIS_Q.search(question or ""))
+        is_open = is_synthesis or bool(OPEN_ENDED_Q.search(question or ""))
+        bridge_pair = _bridge_topics(question) if is_synthesis else None
+
         async def _run_memgraph():
             if not (mg is not None and store is self.store and not _bulk_q):
                 return None, None
@@ -2473,7 +2544,8 @@ class Mind:
                     plan = await mg.route_with_model(question, self.models.get(lm), store=store, viewer=viewer)
                 else:
                     plan = mg.route_deterministic(question, viewer=viewer)
-                gres = mg.retrieve(question, viewer=viewer, limit=6 if voice else 8, plan=plan)
+                mg_lim = 10 if (is_synthesis and not voice) else (6 if voice else 8)
+                gres = mg.retrieve(question, viewer=viewer, limit=mg_lim, plan=plan, associative=is_open)
             except Exception as e:  # noqa: BLE001 - graph retrieval never breaks normal answers
                 log.warning("memgraph retrieve: %s", e)
                 gres = {"links": [], "context": ""}
@@ -2719,7 +2791,77 @@ class Mind:
             mg_task, docs_task, pages_task, apps_task, kn_task, wb_task
         )
 
+        # Associative expansion & Note <-> Graph bridging for ideation and connection queries
+        assoc_notes = []
+        bridge_paths = []
+        if is_open and store is self.store and not _bulk_q:
+            seen_hit_ids = {h["id"] for h in hits if h.get("id")}
+            try:
+                if hits and hasattr(store, "associate"):
+                    for a in store.associate(hits[:4], limit=4, hops=2):
+                        if a["id"] not in seen_hit_ids:
+                            assoc_notes.append(a)
+                            seen_hit_ids.add(a["id"])
+                if bridge_pair and hasattr(store, "bridge_notes"):
+                    for b in store.bridge_notes(bridge_pair[0], bridge_pair[1], limit=4):
+                        if b["id"] not in seen_hit_ids:
+                            assoc_notes.append(b)
+                            seen_hit_ids.add(b["id"])
+            except Exception as e:  # noqa: BLE001
+                log.warning("associative notes: %s", e)
+            if mg is not None:
+                viewer_now = _VW.get()
+                extra_links = []
+                try:
+                    note_ents = _note_entities(hits + assoc_notes[:2], limit=8)
+                    for h in (hits + assoc_notes[:2])[:4]:
+                        if (h.get("meta") or {}).get("sensitive"):
+                            continue
+                        ntxt = f"{h.get('title', '')} {h.get('body', '')[:400]}"
+                        for ge in (mg.route_deterministic(ntxt, viewer=viewer_now).get("extracted_entities") or ()):
+                            if ge not in note_ents:
+                                note_ents.append(ge)
+                    if note_ents:
+                        n_gres = mg.retrieve(question, viewer=viewer_now, limit=6, associative=True,
+                                             extra_entities=note_ents[:12], record_access=False)
+                        extra_links.extend(n_gres.get("links") or ())
+                    if bridge_pair and hasattr(mg, "find_connections"):
+                        fc = mg.find_connections(bridge_pair[0], bridge_pair[1], viewer=viewer_now, limit=8)
+                        bridge_paths = list(fc.get("paths") or ())
+                        extra_links.extend(fc.get("links") or ())
+                except Exception as e:  # noqa: BLE001
+                    log.warning("memgraph bridge: %s", e)
+                if extra_links or bridge_paths:
+                    base_links = list((gres or {}).get("links") or ())
+                    have_gids = {g["id"] for g in base_links}
+                    for g in extra_links:
+                        if g["id"] not in have_gids:
+                            base_links.append(g)
+                            have_gids.add(g["id"])
+                    merged_links = base_links[:(12 if is_synthesis else 8)]
+                    gtxt_parts = []
+                    if bridge_paths:
+                        gtxt_parts.append("GRAPH CONNECTION PATHS:\n" + "\n".join(f"- {p}" for p in bridge_paths))
+                    fmt_g = mg.format_context(merged_links)
+                    if fmt_g:
+                        gtxt_parts.append(fmt_g)
+                    gres = {"links": merged_links, "context": "\n".join(gtxt_parts)}
+                    mg_viewer = viewer_now
+
         # Assemble ctx in the exact original order
+        if assoc_notes:
+            alines = []
+            for a in assoc_notes[:5]:
+                tag = a.get("bridge") or a.get("via_kind") or "linked"
+                alines.append(f"{note_line(a)} ({tag})")
+            ablock = (
+                "ASSOCIATED NOTES & CONNECTIONS (related memories linked by shared concepts or bridges — "
+                "use to connect ideas, never invent facts):\n"
+                + flag_instructions("\n".join(alines))
+            )
+            if _unknown:
+                ablock = _pv.mask_all(ablock)
+            ctx = (ctx + "\n\n" if ctx else "") + ablock
         if gres is not None:
             glinks = gres.get("links") or []
             gtxt = gres.get("context") or ""
@@ -3586,7 +3728,8 @@ class Mind:
             # and llama.cpp reuse their KV cache across question types; per-question rules and context hints go last.
             _NO_HOLD = "If the notes do not hold the answer, say you don't know. "
             base_core = ANSWER_SYSTEM.replace(_NO_HOLD, "").replace(" " + ONE_SENTENCE, "").replace(ONE_SENTENCE, "")
-            open_ended = bool(OPEN_ENDED_Q.search(question or ""))
+            is_synthesis = bool(SYNTHESIS_Q.search(question or ""))
+            open_ended = bool(OPEN_ENDED_Q.search(question or "")) or is_synthesis
             persona, voiced = getattr(self, "PERSONA", None), False
             butler_tail = ""
             if persona is not None:
@@ -3597,7 +3740,8 @@ class Mind:
                 if ps and ps.get("enabled"):
                     butler_tail = butler_system(
                         ps.get("name") or "Jeeves", ps.get("wit") or "normal",
-                        persona.shots_text() if hasattr(persona, "shots_text") else "")
+                        persona.shots_text() if hasattr(persona, "shots_text") else "",
+                        open_ended=open_ended)
                     voiced = True
             sysmsg = base_core + butler_tail
 
@@ -3612,6 +3756,13 @@ class Mind:
                 ctx = (ctx or "").replace(LOW_MATCH, GENERAL_MATCH)
                 ctx = re.sub(r"NOTHING in memory mentions [^\n]+", GENERAL_MATCH, ctx)
                 ctx = strip_unrelated_notes(drop_personal(ctx))
+            elif is_synthesis and not CODEISH_Q.search(question or ""):
+                # Synthesis/ideation queries connect across memories + general possibilities rather than aborting
+                # with "I don't know" when exact phrasing wasn't stored verbatim.
+                no_hold_rule = ""
+                if LOW_MATCH in (ctx or "") and (
+                        "ASSOCIATED NOTES & CONNECTIONS" in (ctx or "") or "MEMORY GRAPH (" in (ctx or "") or hits):
+                    ctx = (ctx or "").replace(LOW_MATCH + "\n\n", "").replace(LOW_MATCH, "")
             elif ("REFERENCE (offline Wikipedia" in (ctx or "") or
                   WORLD_TAG in (ctx or "") or GUIDES_TAG in (ctx or "") or
                   LIBRARY_TAG in (ctx or "") or FOOD_TAG in (ctx or "")) and \
@@ -3644,6 +3795,8 @@ class Mind:
             if no_hold_rule:
                 tail_parts.append(no_hold_rule.strip())
             tail_parts.append(sent_rule)
+            if is_synthesis and not is_banter:
+                tail_parts.append(SYNTHESIS_SYSTEM)
             tail_parts.extend(conditional_context_rules(ctx))
             if "PANTRY (" in (ctx or "") or "PANTRY:" in (ctx or ""):
                 tail_parts.append("PANTRY lines list the food currently in the house and when it expires: use them for what's on hand.")
@@ -3652,6 +3805,9 @@ class Mind:
                                   "truths, frame 'inferred' or 'sensor_fact' patterns naturally as observed trends (never claim "
                                   "the user explicitly said them), and if a line is marked CONTESTED, briefly ask the user to "
                                   "confirm rather than guessing.")
+            if "ASSOCIATED NOTES & CONNECTIONS" in (ctx or ""):
+                tail_parts.append("ASSOCIATED NOTES & CONNECTIONS are related memories linked by shared concepts or bridges: "
+                                  "weave relevant connections into your answer without claiming unrelated details as asked facts.")
             if "REFERENCE (offline Wikipedia" in (ctx or ""):
                 tail_parts.append("REFERENCE passages come from an offline encyclopedia: use them for general facts the memory "
                                   "notes don't cover, never for facts about the user, and end an answer taken from them with "
@@ -3685,7 +3841,7 @@ class Mind:
                 tail_parts.append(GENERAL_SYSTEM.strip())
             if is_banter:
                 tail_parts.append(PLAY_SYSTEM.strip())
-            if not general and not is_banter:
+            if not general and not is_banter and not is_synthesis:
                 tail_parts.append(MISSING_SYSTEM.strip())
             sysmsg = sysmsg + " " + " ".join(tail_parts)
         if system is not None or not use_brain:
