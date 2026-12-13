@@ -1,5 +1,5 @@
 name: Home Mind
-version: "0.75.17"
+version: "0.75.18"
 slug: home_mind
 description: A brain for small models — memory, model connections, updates and tests
 url: https://github.com/Yitz42/home-mind
@@ -68,7 +68,7 @@ options:
   knowledge_wiki_personal: false
   knowledge_wiki_spell: false
   knowledge_wiki_guess_all: false
-  knowledge_wiki_cite_check: false
+  knowledge_wiki_cite_check: true
   knowledge_window: "00:00-07:00"
   knowledge_science: true
   knowledge_world: true
@@ -169,7 +169,7 @@ options:
     - recall
     - tricky
     - hard
-  answer_edges: false
+  answer_edges: true
   answer_notes_first: false
   events_keep_days: 90
   quiet_hours: true

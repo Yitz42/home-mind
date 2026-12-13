@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.75.18
+**Higher output quality for small local LLMs.** De-bloated and structured the system prompt, eliminated context and
+history bleed on general questions and banter, prevented silent Ollama context truncation, pruned low-signal notes,
+and hardened answer verification and cleanup.
+
+- **Structured, shorter system prompt & on-demand rules:** tightened `ANSWER_SYSTEM` (391 → 220 words, −44%) and
+  `butler_system` into concise bulleted rules while keeping 90% KV-cache prefix reuse; moved six rare marker rules
+  (`DISAGREEMENT`, `whole group`, `GUESS`, `UNCONFIRMED`, `GATHERED`, `HOME NOW`) to `conditional_context_rules()` so
+  they are injected only when those markers appear in context; aligned all `ANSWER_SHOTS` to complete sentences.
+- **Distraction-free general questions & banter:** fixed the banter prompt conflict (no `"say you don't know"`,
+  `MISSING_SYSTEM`, or `MEMORY: (nothing found)`), expanded `drop_personal` and added `strip_unrelated_notes` +
+  `REFERENCE:` framing for general questions, and isolated standalone factual general questions and jokes from
+  unrelated earlier personal conversation turns.
+- **Tail-note pruning, smart history capping, & cleaner inputs:** pruned weak tail notes (`score < 0.30 × top_score`)
+  on single-fact queries while preserving linked hops and list/history queries; capped `REPLACED` to the latest
+  superseded version on current-state queries; hid raw `| #id` database tags when `NOTES_FIRST` is off; capped huge
+  individual note bodies at 1,500 chars; stripped Wikipedia IPA pronunciation and `(listen)` clutter in `Knowledge._text`.
+- **Decoding, context floor, & resilience:** defaulted Ollama `num_ctx` to `8192` when unset (preventing silent
+  2048-token system-prompt truncation), tuned sampling temperature by task (`0.1` factual, `0.35` open-ended, `0.7`
+  banter), added fallback recovery on empty/cut-off replies, enabled `answer_edges` and `knowledge_wiki_cite_check` by
+  default, stripped robotic small-LLM openers/closers and leaked prompt headers, and normalized thousands commas in
+  `persona.check()`.
+
 ## 0.75.17
 **Even faster mind processing (Round 2).** Short-circuited named Wikipedia lookups and banter prompts, accelerated
 CrossEncoder and WordPiece math, overlapped memory search with embeddings, and removed remaining SQLite, MemGraph,
