@@ -3450,6 +3450,7 @@ JANITOR_AUDIT_SYSTEM = (
 )
 
 GOLDEN_REPLAY_EXAMPLES = (
+    # ---- [RETRIEVE] routing examples across all 15 categories & temporal scopes ---------------------------------
     {
         "mode": "[RETRIEVE]",
         "input": "What spicy dinner should I make tonight?",
@@ -3463,11 +3464,114 @@ GOLDEN_REPLAY_EXAMPLES = (
         "golden": True,
     },
     {
-        "mode": "[INGEST]",
-        "input": "If I lived in Tokyo, I'd eat ramen every day lol jk.",
-        "output": {"patches": []},
+        "mode": "[RETRIEVE]",
+        "input": "Is there anything in Thai curry I need to watch out for?",
+        "output": {"target_categories": ["HEALTH", "FOOD"], "extracted_entities": ["thai curry"], "context_tags": [], "temporal_scope": "CURRENT_STATE"},
         "golden": True,
     },
+    {
+        "mode": "[RETRIEVE]",
+        "input": "How should I set the living room lamps for movie night?",
+        "output": {"target_categories": ["LIGHTING", "PREFERENCES"], "extracted_entities": ["living room lamps"], "context_tags": ["evening"], "temporal_scope": "CURRENT_STATE"},
+        "golden": True,
+    },
+    {
+        "mode": "[RETRIEVE]",
+        "input": "What temperature do we keep the bedroom at night?",
+        "output": {"target_categories": ["HOME", "SLEEP"], "extracted_entities": ["bedroom", "temperature"], "context_tags": ["night"], "temporal_scope": "CURRENT_STATE"},
+        "golden": True,
+    },
+    {
+        "mode": "[RETRIEVE]",
+        "input": "What workouts do I usually do on weekday mornings?",
+        "output": {"target_categories": ["ACTIVITY", "HABITS"], "extracted_entities": ["workouts"], "context_tags": ["morning", "weekday"], "temporal_scope": "CURRENT_STATE"},
+        "golden": True,
+    },
+    {
+        "mode": "[RETRIEVE]",
+        "input": "Where did I use to work before my current job?",
+        "output": {"target_categories": ["CAREER"], "extracted_entities": ["work"], "context_tags": [], "temporal_scope": "HISTORICAL"},
+        "golden": True,
+    },
+    {
+        "mode": "[RETRIEVE]",
+        "input": "Which city did we move here from?",
+        "output": {"target_categories": ["LOCATION"], "extracted_entities": ["city"], "context_tags": [], "temporal_scope": "HISTORICAL"},
+        "golden": True,
+    },
+    {
+        "mode": "[RETRIEVE]",
+        "input": "What kind of coffee does my sister like?",
+        "output": {"target_categories": ["RELATIONSHIPS", "FOOD"], "extracted_entities": ["sister", "coffee"], "context_tags": [], "temporal_scope": "CURRENT_STATE"},
+        "golden": True,
+    },
+    {
+        "mode": "[RETRIEVE]",
+        "input": "What tools do I still need for the solar workshop project?",
+        "output": {"target_categories": ["PROJECTS"], "extracted_entities": ["solar workshop"], "context_tags": [], "temporal_scope": "CURRENT_STATE"},
+        "golden": True,
+    },
+    {
+        "mode": "[RETRIEVE]",
+        "input": "What woodworking or 3D printing ideas connect to my garden beds?",
+        "output": {"target_categories": ["HOBBIES", "IDEAS", "PROJECTS"], "extracted_entities": ["woodworking", "3d printing", "garden beds"], "context_tags": [], "temporal_scope": "CURRENT_STATE"},
+        "golden": True,
+    },
+    {
+        "mode": "[RETRIEVE]",
+        "input": "Why have I been waking up tired after late espresso?",
+        "output": {"target_categories": ["SLEEP", "HEALTH", "HABITS"], "extracted_entities": ["espresso", "sleep"], "context_tags": ["evening"], "temporal_scope": "CURRENT_STATE"},
+        "golden": True,
+    },
+    {
+        "mode": "[RETRIEVE]",
+        "input": "What books or podcasts am I into lately?",
+        "output": {"target_categories": ["HOBBIES", "PREFERENCES"], "extracted_entities": ["books", "podcasts"], "context_tags": [], "temporal_scope": "CURRENT_STATE"},
+        "golden": True,
+    },
+    {
+        "mode": "[RETRIEVE]",
+        "input": "What was my running baseline last summer?",
+        "output": {"target_categories": ["ACTIVITY"], "extracted_entities": ["running"], "context_tags": ["summer"], "temporal_scope": "HISTORICAL"},
+        "golden": True,
+    },
+    {
+        "mode": "[RETRIEVE]",
+        "input": "Brainstorm weekend DIY ideas using the spare walnut boards.",
+        "output": {"target_categories": ["IDEAS", "HOBBIES", "PROJECTS"], "extracted_entities": ["walnut boards"], "context_tags": ["weekend"], "temporal_scope": "CURRENT_STATE"},
+        "golden": True,
+    },
+    {
+        "mode": "[RETRIEVE]",
+        "input": "How does my morning routine affect my focus at work?",
+        "output": {"target_categories": ["HABITS", "CAREER"], "extracted_entities": ["morning routine", "focus"], "context_tags": ["morning"], "temporal_scope": "CURRENT_STATE"},
+        "golden": True,
+    },
+    {
+        "mode": "[RETRIEVE]",
+        "input": "Do I avoid dairy or gluten when baking sourdough?",
+        "output": {"target_categories": ["HEALTH", "FOOD", "HOBBIES"], "extracted_entities": ["dairy", "gluten", "sourdough"], "context_tags": [], "temporal_scope": "CURRENT_STATE"},
+        "golden": True,
+    },
+    {
+        "mode": "[RETRIEVE]",
+        "input": "Where is our family cabin located and who goes with us?",
+        "output": {"target_categories": ["LOCATION", "RELATIONSHIPS"], "extracted_entities": ["family cabin"], "context_tags": [], "temporal_scope": "CURRENT_STATE"},
+        "golden": True,
+    },
+    {
+        "mode": "[RETRIEVE]",
+        "input": "What general notes do I have about the boiler maintenance?",
+        "output": {"target_categories": ["HOME", "GENERAL"], "extracted_entities": ["boiler"], "context_tags": [], "temporal_scope": "CURRENT_STATE"},
+        "golden": True,
+    },
+    {
+        "mode": "[RETRIEVE]",
+        "input": "What did I used to hate eating as a kid?",
+        "output": {"target_categories": ["FOOD", "PREFERENCES"], "extracted_entities": [], "context_tags": [], "temporal_scope": "HISTORICAL"},
+        "golden": True,
+    },
+    # ---- [INGEST] positive examples: preferences, health, habits, career, location, relationships ----------------
     {
         "mode": "[INGEST]",
         "input": "I'm allergic to peanuts.",
@@ -3478,6 +3582,258 @@ GOLDEN_REPLAY_EXAMPLES = (
         "mode": "[INGEST]",
         "input": "I love Kung Pao chicken.",
         "output": {"patches": [{"op": "CREATE_LINK", "source": "user", "relation": "LIKES", "target": "kung pao chicken", "certainty": 1.0, "evidence": "direct", "category": "FOOD", "hypotheses": [{"relation": "LIKES", "target": "chinese", "category": "FOOD"}, {"relation": "LIKES", "target": "spicy savory", "category": "FOOD"}]}]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "I can't stand cilantro in tacos.",
+        "output": {"patches": [{"op": "CREATE_LINK", "source": "user", "relation": "DISLIKES", "target": "cilantro", "certainty": 1.0, "evidence": "direct", "category": "FOOD"}]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "I prefer warm dim lighting in the living room after 8pm.",
+        "output": {"patches": [{"op": "CREATE_LINK", "source": "user", "relation": "PREFERS", "target": "warm dim lighting", "certainty": 1.0, "evidence": "direct", "category": "LIGHTING", "context_tags": ["evening", "living room"]}]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "I avoid caffeine after 2pm because it wrecks my sleep.",
+        "output": {"patches": [
+            {"op": "CREATE_LINK", "source": "user", "relation": "AVOIDS", "target": "afternoon caffeine", "certainty": 1.0, "evidence": "direct", "category": "HEALTH", "context_tags": ["afternoon"]},
+            {"op": "CREATE_LINK", "source": "afternoon caffeine", "relation": "AFFECTS", "target": "sleep", "certainty": 0.9, "evidence": "direct", "category": "SLEEP"},
+        ]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "I usually walk 8,000 steps before work every weekday.",
+        "output": {"patches": [{"op": "CREATE_LINK", "source": "user", "relation": "HABIT", "target": "morning walk", "certainty": 0.95, "evidence": "direct", "category": "ACTIVITY", "value": 8000, "unit": "steps", "context_tags": ["morning", "weekday"]}]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "My normal resting heart rate is around 58 bpm.",
+        "output": {"patches": [{"op": "CREATE_LINK", "source": "user", "relation": "BASELINE", "target": "resting heart rate", "certainty": 0.95, "evidence": "direct", "category": "HEALTH", "value": 58, "unit": "bpm"}]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "I normally get 7.5 hours of sleep on weeknights.",
+        "output": {"patches": [{"op": "CREATE_LINK", "source": "user", "relation": "BASELINE", "target": "sleep duration", "certainty": 0.95, "evidence": "direct", "category": "SLEEP", "value": 7.5, "unit": "hours", "context_tags": ["weekday"]}]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "We live in Portland now.",
+        "output": {"patches": [{"op": "CREATE_LINK", "source": "user", "relation": "LIVES_IN", "target": "portland", "certainty": 1.0, "evidence": "direct", "category": "LOCATION"}]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "I work at Northstar Robotics as a firmware engineer.",
+        "output": {"patches": [{"op": "CREATE_LINK", "source": "user", "relation": "WORKS_AT", "target": "northstar robotics", "certainty": 1.0, "evidence": "direct", "category": "CAREER"}]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "We keep the bedroom thermostat at 66 degrees overnight.",
+        "output": {"patches": [{"op": "CREATE_LINK", "source": "bedroom thermostat", "relation": "AT", "target": "66 degrees", "certainty": 0.95, "evidence": "direct", "category": "HOME", "value": 66, "unit": "F", "context_tags": ["night"]}]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "My partner Maya is vegetarian.",
+        "output": {"patches": [{"op": "CREATE_LINK", "source": "maya", "relation": "PREFERS", "target": "vegetarian food", "certainty": 1.0, "evidence": "direct", "category": "RELATIONSHIPS"}]},
+        "golden": True,
+    },
+    # ---- [INGEST] structural, causal, project, hobby & idea connection examples ---------------------------------
+    {
+        "mode": "[INGEST]",
+        "input": "I'm building a solar-powered battery cart for the garage workshop.",
+        "output": {"patches": [
+            {"op": "CREATE_LINK", "source": "user", "relation": "RELATED_TO", "target": "solar battery cart", "certainty": 1.0, "evidence": "direct", "category": "PROJECTS", "hypotheses": [{"relation": "LIKES", "target": "solar diy", "category": "HOBBIES"}]},
+            {"op": "CREATE_LINK", "source": "solar battery cart", "relation": "PART_OF", "target": "garage workshop", "certainty": 0.95, "evidence": "direct", "category": "PROJECTS"},
+        ]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "The greenhouse irrigation project requires a 12V solenoid valve and moisture sensors.",
+        "output": {"patches": [
+            {"op": "CREATE_LINK", "source": "greenhouse irrigation", "relation": "REQUIRES", "target": "12v solenoid valve", "certainty": 1.0, "evidence": "direct", "category": "PROJECTS"},
+            {"op": "CREATE_LINK", "source": "greenhouse irrigation", "relation": "REQUIRES", "target": "moisture sensors", "certainty": 1.0, "evidence": "direct", "category": "PROJECTS"},
+        ]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "Late heavy dinners always correlate with bad deep sleep for me.",
+        "output": {"patches": [{"op": "CREATE_LINK", "source": "late heavy dinner", "relation": "CORRELATES_WITH", "target": "poor deep sleep", "certainty": 0.9, "evidence": "direct", "category": "SLEEP"}]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "I love weekend woodworking and making hand-cut dovetail boxes.",
+        "output": {"patches": [{"op": "CREATE_LINK", "source": "user", "relation": "LIKES", "target": "woodworking", "certainty": 1.0, "evidence": "direct", "category": "HOBBIES", "context_tags": ["weekend"], "hypotheses": [{"relation": "RELATED_TO", "target": "dovetail joinery", "category": "HOBBIES"}]}]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "Idea: combine my 3D printer with cedar slats to make modular herb planters.",
+        "output": {"patches": [
+            {"op": "CREATE_LINK", "source": "modular herb planters", "relation": "REQUIRES", "target": "3d printer", "certainty": 0.85, "evidence": "direct", "category": "IDEAS"},
+            {"op": "CREATE_LINK", "source": "modular herb planters", "relation": "RELATED_TO", "target": "cedar slats", "certainty": 0.85, "evidence": "direct", "category": "IDEAS"},
+        ]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "I practice classical guitar during my lunch break.",
+        "output": {"patches": [
+            {"op": "CREATE_LINK", "source": "user", "relation": "HABIT", "target": "classical guitar", "certainty": 0.95, "evidence": "direct", "category": "HOBBIES"},
+            {"op": "CREATE_LINK", "source": "classical guitar", "relation": "DURING", "target": "lunch break", "certainty": 0.9, "evidence": "direct", "category": "HABITS"},
+        ]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "Our kitchen remodel includes under-cabinet LED strips and a quiet range hood.",
+        "output": {"patches": [
+            {"op": "CREATE_LINK", "source": "under-cabinet led strips", "relation": "PART_OF", "target": "kitchen remodel", "certainty": 0.95, "evidence": "direct", "category": "PROJECTS"},
+            {"op": "CREATE_LINK", "source": "quiet range hood", "relation": "PART_OF", "target": "kitchen remodel", "certainty": 0.95, "evidence": "direct", "category": "PROJECTS"},
+        ]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "Heavy deadlifts on Fridays leave my lower back tight for Saturday trail runs.",
+        "output": {"patches": [{"op": "CREATE_LINK", "source": "friday deadlifts", "relation": "AFFECTS", "target": "saturday trail runs", "certainty": 0.9, "evidence": "direct", "category": "ACTIVITY"}]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "Bambu P1S is the same machine I call the workshop printer.",
+        "output": {"patches": [{"op": "CREATE_LINK", "source": "bambu p1s", "relation": "SAME_AS", "target": "workshop printer", "certainty": 1.0, "evidence": "direct", "category": "HOBBIES"}]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "We switched from gas lawn care to an electric mower this spring.",
+        "output": {"patches": [{"op": "CREATE_LINK", "source": "electric mower", "relation": "SUPERSEDES", "target": "gas lawn care", "certainty": 0.95, "evidence": "direct", "category": "HOME"}]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "I enjoy baking crusty sourdough boules on Sunday mornings.",
+        "output": {"patches": [{"op": "CREATE_LINK", "source": "user", "relation": "LIKES", "target": "baking sourdough", "certainty": 1.0, "evidence": "direct", "category": "HOBBIES", "context_tags": ["sunday", "morning"]}]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "I prefer dark-roast pour-over coffee over espresso.",
+        "output": {"patches": [{"op": "CREATE_LINK", "source": "user", "relation": "PREFERS", "target": "dark-roast pour-over coffee", "certainty": 1.0, "evidence": "direct", "category": "FOOD"}]},
+        "golden": True,
+    },
+    # ---- [INGEST] BOLSTER / DEMOTE with candidate links ----------------------------------------------------------
+    {
+        "mode": "[INGEST]",
+        "input": "Yes, I really do love spicy ramen.\nCANDIDATES: [#12 user LIKES ramen]",
+        "output": {"patches": [{"op": "BOLSTER", "target_link_id": 12, "source": "user", "relation": "LIKES", "target": "ramen", "certainty": 1.0, "evidence": "direct", "category": "FOOD"}]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "Actually I stopped drinking cow milk, I can't tolerate lactose anymore.\nCANDIDATES: [#19 user LIKES milk]",
+        "output": {"patches": [
+            {"op": "DEMOTE", "target_link_id": 19, "source": "user", "relation": "LIKES", "target": "milk", "certainty": 1.0, "evidence": "direct", "category": "FOOD"},
+            {"op": "CREATE_LINK", "source": "user", "relation": "AVOIDS", "target": "lactose", "certainty": 1.0, "evidence": "direct", "category": "HEALTH"},
+        ]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "Forget the pergola idea, we aren't building it.\nCANDIDATES: [#41 user RELATED_TO backyard pergola]",
+        "output": {"patches": [{"op": "DEMOTE", "target_link_id": 41, "source": "user", "relation": "RELATED_TO", "target": "backyard pergola", "certainty": 1.0, "evidence": "direct", "category": "PROJECTS"}]},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "Confirmed, I still jog every Tuesday and Thursday morning.\nCANDIDATES: [#7 user HABIT morning jog]",
+        "output": {"patches": [{"op": "BOLSTER", "target_link_id": 7, "source": "user", "relation": "HABIT", "target": "morning jog", "certainty": 1.0, "evidence": "direct", "category": "ACTIVITY"}]},
+        "golden": True,
+    },
+    # ---- [INGEST] hard negatives: jokes, hypotheticals, questions, commands, secrets, third-party chatter --------
+    {
+        "mode": "[INGEST]",
+        "input": "If I lived in Tokyo, I'd eat ramen every day lol jk.",
+        "output": {"patches": []},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "Turn off the kitchen lights and lock the front door.",
+        "output": {"patches": []},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "What's the weather like tomorrow morning?",
+        "output": {"patches": []},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "What is the boiling point of ethanol?",
+        "output": {"patches": []},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "My bank PIN is 8492 and the alarm code is 1104.",
+        "output": {"patches": []},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "The wifi password is maple-cedar-44.",
+        "output": {"patches": []},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "My coworker Bob said he hates Mondays and loves golf.",
+        "output": {"patches": []},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "Imagine if we raised penguins in the backyard, haha.",
+        "output": {"patches": []},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "Thanks, that was helpful!",
+        "output": {"patches": []},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "Remind me to buy milk at 5pm today.",
+        "output": {"patches": []},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "Do you think I should try rock climbing sometime?",
+        "output": {"patches": []},
+        "golden": True,
+    },
+    {
+        "mode": "[INGEST]",
+        "input": "Good morning, what's on my calendar?",
+        "output": {"patches": []},
         "golden": True,
     },
 )

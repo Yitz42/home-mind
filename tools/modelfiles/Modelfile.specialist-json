@@ -1,0 +1,12 @@
+# Tuned Ollama Modelfile preset for deterministic JSON specialist LoRAs
+# (memgraph-lora, home-mind-keeper, or stock Qwen3-0.6B/1.7B used for librarian/archivist/keeper)
+# Usage:
+#   ollama create memgraph-lora -f Modelfile.specialist-json
+FROM ./memgraph-lora.gguf
+
+PARAMETER num_ctx 4096
+PARAMETER num_predict 256
+PARAMETER temperature 0.0
+PARAMETER repeat_penalty 1.02
+PARAMETER stop "<think>"
+PARAMETER stop "</think>"

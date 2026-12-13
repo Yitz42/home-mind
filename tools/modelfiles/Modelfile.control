@@ -1,0 +1,9 @@
+# Tuned Ollama Modelfile preset for Home Control FunctionGemma-270M
+# Usage:
+#   ollama create home-mind-control -f Modelfile.control
+FROM ./home-mind-control.gguf
+
+PARAMETER num_ctx 4096
+PARAMETER num_predict 128
+PARAMETER temperature 0.0
+PARAMETER repeat_penalty 1.0

@@ -89,28 +89,32 @@ async def run_all():
         nb = json.loads(nb_path.read_text(encoding="utf-8"))
         check(f"notebook {meta['notebook']} valid JSON with cells", isinstance(nb.get("cells"), list) and len(nb["cells"]) >= 5)
 
-    # 3. Unconfigured worker: status returns 1-click Colab fallback + dataset summaries for all 3 targets
+    # 3. Unconfigured worker: status returns 1-click Colab fallback + dataset summaries for all 5 targets
     app, tmp = make_app()
     tr = Trainer(app, {})
     st0 = await tr.status()
-    check("unconfigured trainer reports worker.online=False and 3 targets",
+    check("unconfigured trainer reports worker.online=False and 5 targets",
           st0["worker"]["configured"] is False and st0["worker"]["online"] is False
-          and [t["id"] for t in st0["targets"]] == ["control", "persona", "memgraph", "keeper"], st0)
+          and [t["id"] for t in st0["targets"]] == ["control", "persona", "memgraph", "keeper", "brain"], st0)
     check("every target includes colab_url and relative dataset_url",
           all(t["colab_url"].startswith("https://colab.research.google.com/") and t["dataset_url"].startswith("api/trainer/dataset/")
               for t in st0["targets"]))
 
-    # Dataset builds for all 3 targets
+    # Dataset builds for all targets
     ds_ctl = await tr.build_dataset("control")
     check("control dataset bundle has train and test rows", len(ds_ctl["train"]) > 0 and len(ds_ctl["test"]) > 0, ds_ctl["stats"])
     ds_per = await tr.build_dataset("persona", n=24)
-    check("persona dataset bundle has items, prompt, style_system", len(ds_per["items"]) == 24 and bool(ds_per["prompt"]))
+    check("persona dataset bundle has items, starter pairs, prompt, style_system",
+          len(ds_per["items"]) == 24 and len(ds_per.get("pairs") or []) >= 20 and bool(ds_per["prompt"]))
     ds_mg = await tr.build_dataset("memgraph")
     raw_mg = json.dumps(ds_mg)
     check("memgraph dataset bundle embeds system prompts and scrubs secrets",
           ds_mg["stats"]["fresh"] >= 1 and ds_mg["stats"]["replay"] >= 1
           and "memory graph" in ds_mg["librarian_system"] and "Archivist" in ds_mg["archivist_system"]
           and "4417" not in raw_mg, ds_mg["stats"])
+    ds_br = await tr.build_dataset("brain", n=140)
+    check("brain dataset bundle has train, test, and compact_system",
+          len(ds_br["train"]) >= 100 and len(ds_br["test"]) >= 20 and bool(ds_br.get("compact_system")), ds_br["stats"])
 
     # Unconfigured start gives ValueError
     try:
@@ -136,11 +140,12 @@ async def run_all():
         h_ok = await tr_ok.worker_health()
         check("worker health succeeds with valid token", h_ok["online"] is True and h_ok.get("dry_run") is True, h_ok)
 
-        # Validation: bad target and bad epochs
+        # Validation: bad target, bad epochs, bad quant
         for bad_call, label in (
             (lambda: tr_ok.start("unknown"), "unknown target"),
             (lambda: tr_ok.start("memgraph", epochs=0), "epochs=0"),
             (lambda: tr_ok.start("memgraph", epochs=99), "epochs=99"),
+            (lambda: tr_ok.start("brain", quant="q2_bad"), "invalid quant"),
         ):
             try:
                 await bad_call()
@@ -148,9 +153,9 @@ async def run_all():
             except ValueError:
                 check(f"rejects {label}", True)
 
-        # End-to-end 1-click training for all 3 targets!
-        for target in ("memgraph", "persona", "control", "keeper"):
-            job = await tr_ok.start(target)
+        # End-to-end 1-click training for all 5 targets!
+        for target in ("memgraph", "persona", "control", "keeper", "brain"):
+            job = await tr_ok.start(target, quant="q4_k_m" if target == "brain" else "q8_0")
             check(f"1-click start({target}) accepted", job["target"] == target and job["id"].startswith(f"{target}-"), job)
             final = job
             for _ in range(40):
@@ -161,13 +166,13 @@ async def run_all():
             check(f"1-click {target} completes with gguf + ollama_model",
                   final.get("state") == "done" and final.get("progress") == 100
                   and Path(final.get("gguf_path") or "").exists() and bool(final.get("ollama_model")), final)
-            if target == "memgraph":
-                check("memgraph job reports regression gate promotion",
+            if target in ("memgraph", "brain"):
+                check(f"{target} job reports regression gate promotion",
                       final["metrics"]["gate"]["promote"] is True, final["metrics"])
 
         # Persisted in status()
         st_after = await tr_ok.status()
-        check("status() persists completed jobs for all 3 targets",
+        check("status() persists completed jobs for all 5 targets",
               all((t.get("job") or {}).get("state") == "done" for t in st_after["targets"]))
     finally:
         srv.shutdown()

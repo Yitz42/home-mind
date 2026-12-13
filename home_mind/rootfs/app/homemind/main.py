@@ -4523,7 +4523,7 @@ def build(app_state):
     @r.post("/api/trainer/start")
     async def trainer_start(q):
         """One-click start: build the dataset and submit a training job to the configured GPU trainer worker."""
-        b = await read_body(q, target=str, base_model=str, ollama_name=str)
+        b = await read_body(q, target=str, base_model=str, ollama_name=str, quant=str)
         target = b.get("target")
         if not target:
             raise ValueError("missing target")
@@ -4533,7 +4533,8 @@ def build(app_state):
             raise ValueError("paraphrase must be true or false")
         try:
             return J(await A.trainer.start(target, base_model=b.get("base_model"), epochs=epochs,
-                                           paraphrase=paraphrase, ollama_name=b.get("ollama_name")))
+                                           paraphrase=paraphrase, ollama_name=b.get("ollama_name"),
+                                           quant=b.get("quant")))
         except ValueError as e:
             return J({"error": str(e)}, status=400)
         except RuntimeError as e:

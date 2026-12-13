@@ -1,5 +1,5 @@
 name: Home Mind Control Model
-version: "0.1.1"
+version: "0.1.2"
 slug: home_mind_control
 description: Runs the small house-control model you trained for Home Mind (llama.cpp, on the CPU)
 url: https://github.com/Yitz42/home-mind
@@ -17,7 +17,11 @@ options:
   model_file: /share/home_mind/home-mind-control.gguf
   threads: 4
   context: 4096
+  kv_quant: true
+  flash_attn: true
 schema:
   model_file: str
   threads: int(1,64)
   context: int(1024,32768)
+  kv_quant: bool?
+  flash_attn: bool?

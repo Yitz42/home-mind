@@ -1,0 +1,13 @@
+# Tuned Ollama Modelfile preset for Persona Voice LoRA (jeeves-style)
+# Usage:
+#   ollama create jeeves-style -f Modelfile.persona
+FROM ./jeeves-style.gguf
+
+PARAMETER num_ctx 2048
+PARAMETER num_predict 120
+PARAMETER temperature 0.3
+PARAMETER top_p 0.9
+PARAMETER min_p 0.05
+PARAMETER repeat_penalty 1.05
+PARAMETER stop "<think>"
+PARAMETER stop "</think>"

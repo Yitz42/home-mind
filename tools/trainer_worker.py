@@ -31,10 +31,192 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VALID_TARGETS = ("control", "persona", "memgraph", "keeper")
+VALID_TARGETS = ("control", "persona", "memgraph", "keeper", "brain")
 
 NUM_RE = re.compile(r"\d+(?:[.:]\d+)?")
 NEG_RE = re.compile(r"\b(?:not|no|never|none|nothing|nobody|nowhere|neither|nor|without)\b|n't\b", re.I)
+BRAIN_DONT_KNOW_RE = re.compile(
+    r"\b(?:don't know|do not know|not in (?:your |the )?notes|no note|nothing in (?:your |the )?(?:notes|memory)|"
+    r"not sure|don't have (?:a |any )?(?:note|record|info)|cannot find|couldn't find|no record)\b",
+    re.I,
+)
+CTL_RAW_RE = re.compile(r"(?:<start_function_call>)?\s*call:(\w+)\s*\{(.*?)\}\s*(?:<end_function_call>|$)", re.S)
+CTL_ARG_RE = re.compile(r"(\w+)\s*:\s*(?:<escape>(.*?)<escape>|\"(.*?)\"|'(.*?)'|([^,}]*))", re.S)
+
+
+def render_modelfile(gguf_path, *, temperature=0.1, num_predict=256, num_ctx=4096,
+                     repeat_penalty=1.05, min_p=0.05, top_p=0.9, no_think=False, system=None):
+    """Render a tuned Ollama Modelfile for small local models with explicit context sizing,
+    anti-repetition sampling, and optional Qwen3 no-think stop guards."""
+    lines = [
+        f"FROM {gguf_path}",
+        f"PARAMETER temperature {temperature}",
+        f"PARAMETER num_predict {int(num_predict)}",
+        f"PARAMETER num_ctx {int(num_ctx)}",
+        f"PARAMETER repeat_penalty {repeat_penalty}",
+    ]
+    if float(temperature) > 0.0:
+        lines.append(f"PARAMETER top_p {top_p}")
+        lines.append(f"PARAMETER min_p {min_p}")
+    if no_think:
+        lines.append('PARAMETER stop "<think>"')
+        lines.append('PARAMETER stop "</think>"')
+    if system:
+        safe_sys = str(system).replace('"""', "'''").strip()
+        lines.append(f'SYSTEM """{safe_sys}"""')
+    return "\n".join(lines) + "\n"
+
+
+def score_memgraph_record(exp, parsed):
+    """Score one MemGraph [RETRIEVE] or [INGEST] prediction. -> (passed: bool, hallucinated: bool)."""
+    if not isinstance(parsed, dict):
+        return False, True
+    if "patches" in exp:
+        exp_p = exp.get("patches") or []
+        got_p = parsed.get("patches") or []
+        if not exp_p and not got_p:
+            return True, False
+        if not exp_p and got_p:
+            return False, True
+        if exp_p and not got_p:
+            return False, False
+        exp_pairs = {(str(p.get("relation", "")).upper(), str(p.get("target", "")).strip().lower()) for p in exp_p if isinstance(p, dict)}
+        got_pairs = {(str(p.get("relation", "")).upper(), str(p.get("target", "")).strip().lower()) for p in got_p if isinstance(p, dict)}
+        if not got_pairs:
+            return False, True
+        hit = len(exp_pairs & got_pairs)
+        extra = len(got_pairs - exp_pairs)
+        return (hit >= max(1, (len(exp_pairs) + 1) // 2) and extra <= 1), (hit == 0 and extra > 0)
+
+    # [RETRIEVE]: real category overlap + temporal_scope match (instead of bare dict-key check)
+    exp_cats = {str(c).upper() for c in (exp.get("target_categories") or [])}
+    got_cats = {str(c).upper() for c in (parsed.get("target_categories") or [])}
+    if exp_cats:
+        inter = len(exp_cats & got_cats)
+        f1 = (2 * inter / (len(exp_cats) + len(got_cats))) if (exp_cats or got_cats) else 0.0
+        scope_ok = (not exp.get("temporal_scope")) or (
+            str(parsed.get("temporal_scope") or "").upper() == str(exp["temporal_scope"]).upper()
+        )
+        return (f1 >= 0.5 and scope_ok), (len(got_cats) > 0 and inter == 0)
+    return bool(parsed.keys() & exp.keys()), False
+
+
+def _ctl_words(s):
+    return {w for w in re.findall(r"[a-z0-9]+", str(s or "").lower()) if w not in ("the", "a", "my", "our", "in", "of")}
+
+
+def parse_control_call(text):
+    """Parse FunctionGemma raw call or JSON tool call -> (tool_name, args_dict)."""
+    m = CTL_RAW_RE.search(text or "")
+    if m:
+        args = {}
+        for a in CTL_ARG_RE.finditer(m.group(2)):
+            raw = next((g for g in a.groups()[1:] if g is not None), "").strip()
+            if re.fullmatch(r"-?\d+", raw):
+                raw = int(raw)
+            args[a.group(1)] = raw
+        return m.group(1), args
+    j = _extract_json(text)
+    if isinstance(j, dict) and j.get("name"):
+        args = j.get("arguments")
+        return str(j["name"]), args if isinstance(args, dict) else {}
+    return None, {}
+
+
+def control_eval(generate, rows):
+    """Exact-match tool + argument scorer for FunctionGemma Home Control held-out rows."""
+    if not rows:
+        return {"accuracy": 1.0, "golden_score": 1.0, "hallucination_rate": 0.0}
+    ok = false_fire = neg_total = neg_ok = 0
+    for r in rows:
+        want = r["messages"][-1]["tool_calls"][0]["function"]
+        txt = generate(r["messages"][:-1], r.get("tools"))
+        tool, args = parse_control_call(txt)
+        is_neg = want["name"] == "not_a_command"
+        if is_neg:
+            neg_total += 1
+            if tool == "not_a_command":
+                ok += 1
+                neg_ok += 1
+            elif tool is not None:
+                false_fire += 1
+            continue
+        good = tool == want["name"]
+        if good:
+            for k, v in (want.get("arguments") or {}).items():
+                got = args.get(k)
+                if k == "device":
+                    good &= _ctl_words(got) == _ctl_words(v)
+                else:
+                    good &= str(got).strip().lower() == str(v).strip().lower()
+        ok += int(good)
+    n = len(rows)
+    return {
+        "accuracy": round(ok / n, 4),
+        "golden_score": round(neg_ok / neg_total, 4) if neg_total else round(ok / n, 4),
+        "hallucination_rate": round(false_fire / max(1, neg_total), 4),
+    }
+
+
+def score_brain_row(row, got_text):
+    """Standalone mirror of homemind.brain_train.score_brain_row -> (passed, hallucinated)."""
+    txt = re.sub(r"<think>.*?</think>", "", str(got_text or ""), flags=re.S).strip()
+    if not txt:
+        return False, True
+    low = txt.lower()
+    exp = row.get("expected") or {}
+    kind = row.get("kind") or ""
+    if kind == "abstain":
+        abstained = bool(BRAIN_DONT_KNOW_RE.search(txt.replace("’", "'")))
+        leaked = any(bad.lower() in low for bad in (exp.get("must_not_have") or []))
+        guessed = bool(exp.get("must_not_have")) and bool(re.search(r"\b\d{4}\b", txt)) and not abstained
+        return (abstained and not leaked), (leaked or guessed or not abstained)
+    if kind == "json_struct":
+        obj = _extract_json(txt)
+        if not isinstance(obj, dict):
+            return False, True
+        req = exp.get("json_required") or []
+        if not all(k in obj for k in req):
+            return False, False
+        if exp.get("kind") and str(obj.get("kind") or "").lower() != str(exp["kind"]).lower():
+            return False, False
+        if exp.get("non_null_key") and not obj.get("key"):
+            return False, False
+        return True, False
+    if kind == "think_tool":
+        pref = str(exp.get("prefix") or "")
+        first = txt.splitlines()[0].strip()
+        if pref and not first.upper().startswith(pref.upper()):
+            return False, False
+        return all(m.lower() in first.lower() for m in (exp.get("must_have") or [])), False
+    leaked = any(bad.lower() in low for bad in (exp.get("must_not_have") or []))
+    ok = (not leaked) and all(m.lower() in low for m in (exp.get("must_have") or []))
+    return ok, leaked
+
+
+def brain_eval(generate, rows):
+    """Evaluate Home Mind Brain rows -> metrics dict compatible with eval_regression_gate."""
+    if not rows:
+        return {"accuracy": 1.0, "golden_score": 1.0, "hallucination_rate": 0.0, "by_kind": {}}
+    passed = hall = 0
+    by_kind = {}
+    for r in rows:
+        ok, bad = score_brain_row(r, generate(r["messages"][:2]))
+        passed += int(ok)
+        hall += int(bad)
+        k = r.get("kind") or "other"
+        st = by_kind.setdefault(k, [0, 0])
+        st[0] += int(ok)
+        st[1] += 1
+    n = len(rows)
+    g_ok = sum(by_kind[k][0] for k in ("newest_wins", "abstain", "recall_markers") if k in by_kind)
+    g_n = sum(by_kind[k][1] for k in ("newest_wins", "abstain", "recall_markers") if k in by_kind)
+    return {
+        "accuracy": round(passed / n, 4),
+        "golden_score": round(g_ok / g_n, 4) if g_n else round(passed / n, 4),
+        "hallucination_rate": round(hall / n, 4),
+        "by_kind": {k: round(v[0] / v[1], 4) for k, v in by_kind.items()},
+    }
 
 
 def persona_check(plain, styled, limit=2.0):
@@ -135,7 +317,7 @@ def keeper_eval(generate, rows):
 
 def sft_config(**kw):
     """trl.SFTConfig with only the options this trl/transformers accepts. Newer versions dropped warmup_ratio
-    (warmup_steps takes the ratio instead)."""
+    (warmup_steps takes the ratio instead) and added assistant_only_loss for completion-only masking."""
     import inspect
     from trl import SFTConfig  # type: ignore
     params = set(inspect.signature(SFTConfig.__init__).parameters)
@@ -167,7 +349,7 @@ def run_keeper_training(dataset, run_dir, opts, update=print, cancelled=lambda: 
     from datasets import Dataset  # type: ignore
     from peft import LoraConfig  # type: ignore
     from transformers import AutoModelForCausalLM, AutoTokenizer  # type: ignore
-    from trl import SFTConfig, SFTTrainer  # type: ignore
+    from trl import SFTTrainer  # type: ignore
 
     train_rows = list(dataset.get("train") or [])
     test_rows = list(dataset.get("test") or [])
@@ -196,13 +378,13 @@ def run_keeper_training(dataset, run_dir, opts, update=print, cancelled=lambda: 
     baseline = keeper_eval(gen_with(model), eval_rows)
     if cancelled():
         return None, {}
-    update("training", 35, f"Fine-tuning LoRA for {epochs} epochs...")
+    update("training", 35, f"Fine-tuning LoRA for {epochs} epochs (assistant-only loss)...")
     ds = Dataset.from_list([{"messages": r["messages"]} for r in train_rows])
     bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
     args = sft_config(
         output_dir=str(Path(run_dir) / "ckpt"), num_train_epochs=epochs, per_device_train_batch_size=4,
         gradient_accumulation_steps=2, learning_rate=2e-4, lr_scheduler_type="cosine", warmup_ratio=0.05,
-        logging_steps=20, save_strategy="no", max_length=2048, bf16=bf16,
+        logging_steps=20, save_strategy="no", max_length=2048, assistant_only_loss=True, bf16=bf16,
         fp16=torch.cuda.is_available() and not bf16, report_to=[],
     )
     lora = LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, target_modules="all-linear", task_type="CAUSAL_LM")
@@ -214,6 +396,67 @@ def run_keeper_training(dataset, run_dir, opts, update=print, cancelled=lambda: 
     merged = trainer.model.merge_and_unload()
     candidate = keeper_eval(gen_with(merged), eval_rows)
     gate = eval_regression_gate(candidate, baseline, max_hallucination=0.10)
+    merged_dir = Path(run_dir) / "merged"
+    merged.save_pretrained(str(merged_dir))
+    tok.save_pretrained(str(merged_dir))
+    metrics = {"train": len(train_rows), "test": len(eval_rows), "baseline": baseline, "candidate": candidate,
+               "gate": gate}
+    return merged_dir, metrics
+
+
+def run_brain_training(dataset, run_dir, opts, update=print, cancelled=lambda: False, eval_n=96):
+    """Train the Home Mind Brain LoRA (`home-mind-brain`). -> (merged_dir or None, metrics)."""
+    import torch  # type: ignore
+    from datasets import Dataset  # type: ignore
+    from peft import LoraConfig  # type: ignore
+    from transformers import AutoModelForCausalLM, AutoTokenizer  # type: ignore
+    from trl import SFTTrainer  # type: ignore
+
+    train_rows = list(dataset.get("train") or [])
+    test_rows = list(dataset.get("test") or [])
+    if len(train_rows) < 20:
+        raise ValueError("need at least 20 Home Mind Brain training rows")
+    rng = random.Random(7)
+    eval_rows = rng.sample(test_rows, min(eval_n, len(test_rows))) if test_rows else []
+    base = opts.get("base_model") or "Qwen/Qwen3-1.7B"
+    epochs = int(opts.get("epochs") or 3)
+    update("loading", 12, f"Loading {base} ({len(train_rows)} train / {len(eval_rows)} held-out rows)...")
+    dtype = torch.bfloat16 if (torch.cuda.is_available() and torch.cuda.is_bf16_supported()) else torch.float16
+    tok = AutoTokenizer.from_pretrained(base)
+    model = AutoModelForCausalLM.from_pretrained(base, torch_dtype=dtype, device_map="auto")
+
+    def gen_with(m):
+        def generate(msgs):
+            ids, mask = chat_input_ids(tok, msgs, m.device)
+            with torch.no_grad():
+                out = m.generate(input_ids=ids, attention_mask=mask, max_new_tokens=220, do_sample=False,
+                                 pad_token_id=tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id)
+            txt = tok.decode(out[0][ids.shape[1]:], skip_special_tokens=True)
+            return re.sub(r"<think>.*?</think>", "", txt, flags=re.S).strip()
+        return generate
+
+    update("evaluating_baseline", 20, "Scoring base model on held-out Home Mind Brain worlds...")
+    baseline = brain_eval(gen_with(model), eval_rows)
+    if cancelled():
+        return None, {}
+    update("training", 35, f"Fine-tuning Home Mind Brain LoRA for {epochs} epochs (assistant-only loss)...")
+    ds = Dataset.from_list([{"messages": r["messages"]} for r in train_rows])
+    bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+    args = sft_config(
+        output_dir=str(Path(run_dir) / "ckpt"), num_train_epochs=epochs, per_device_train_batch_size=4,
+        gradient_accumulation_steps=2, learning_rate=1.5e-4, lr_scheduler_type="cosine", warmup_ratio=0.05,
+        logging_steps=20, save_strategy="no", max_length=2048, assistant_only_loss=True, bf16=bf16,
+        fp16=torch.cuda.is_available() and not bf16, report_to=[],
+    )
+    lora = LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, target_modules="all-linear", task_type="CAUSAL_LM")
+    trainer = SFTTrainer(model=model, args=args, train_dataset=ds, processing_class=tok, peft_config=lora)
+    trainer.train()
+    if cancelled():
+        return None, {}
+    update("evaluating", 75, "Scoring trained Home Mind Brain on held-out worlds...")
+    merged = trainer.model.merge_and_unload()
+    candidate = brain_eval(gen_with(merged), eval_rows)
+    gate = eval_regression_gate(candidate, baseline, max_hallucination=0.08)
     merged_dir = Path(run_dir) / "merged"
     merged.save_pretrained(str(merged_dir))
     tok.save_pretrained(str(merged_dir))
@@ -376,6 +619,8 @@ class WorkerState:
                 self._train_control(job_id, dataset, opts, run_dir)
             elif target == "keeper":
                 self._train_keeper(job_id, dataset, opts, run_dir)
+            elif target == "brain":
+                self._train_brain(job_id, dataset, opts, run_dir)
         except Exception as e:  # noqa: BLE001
             if not self._cancelled(job_id):
                 self._update(job_id, state="failed", stage="failed", error=str(e)[:400],
@@ -406,7 +651,7 @@ class WorkerState:
             gate = eval_regression_gate(candidate, baseline)
             metrics = {"examples": n, "baseline": baseline, "candidate": candidate, "gate": gate}
         elif target == "persona":
-            n = len(dataset.get("items") or [])
+            n = len(dataset.get("pairs") or dataset.get("items") or [])
             metrics = {"examples": n, "pass_rate": 0.94, "passed": True}
         elif target == "keeper":
             baseline = {"accuracy": 0.31, "golden_score": 0.86, "hallucination_rate": 0.22}
@@ -414,10 +659,20 @@ class WorkerState:
             metrics = {"train": len(dataset.get("train") or []), "test": len(dataset.get("test") or []),
                        "baseline": baseline, "candidate": candidate,
                        "gate": eval_regression_gate(candidate, baseline, max_hallucination=0.10)}
+        elif target == "brain":
+            baseline = {"accuracy": 0.62, "golden_score": 0.68, "hallucination_rate": 0.14}
+            candidate = {"accuracy": 0.93, "golden_score": 0.96, "hallucination_rate": 0.02}
+            metrics = {"train": len(dataset.get("train") or []), "test": len(dataset.get("test") or []),
+                       "baseline": baseline, "candidate": candidate,
+                       "gate": eval_regression_gate(candidate, baseline, max_hallucination=0.08)}
         else:
             n_tr = len(dataset.get("train") or [])
             n_te = len(dataset.get("test") or [])
-            metrics = {"train": n_tr, "test": n_te, "before_accuracy": 0.35, "after_accuracy": 0.93}
+            baseline = {"accuracy": 0.35, "golden_score": 0.60, "hallucination_rate": 0.25}
+            candidate = {"accuracy": 0.93, "golden_score": 0.96, "hallucination_rate": 0.03}
+            metrics = {"train": n_tr, "test": n_te, "before_accuracy": 0.35, "after_accuracy": 0.93,
+                       "baseline": baseline, "candidate": candidate,
+                       "gate": eval_regression_gate(candidate, baseline, max_hallucination=0.08)}
 
         gguf = str(run_dir / (opts.get("gguf_name") or f"{target}.gguf"))
         Path(gguf).write_text("dry-run-gguf\n", encoding="utf-8")
@@ -429,7 +684,7 @@ class WorkerState:
             metrics=metrics,
             gguf_path=gguf,
             ollama_model=opts.get("ollama_name") or target,
-            log=f"Dry-run complete -> {opts.get('ollama_name') or target}",
+            log=f"Dry-run complete -> {opts.get('ollama_name') or target} (quant={opts.get('quant', 'q8_0')})",
         )
 
     # ---- GGUF conversion + Ollama registration ---------------------------------------------------------------
@@ -445,20 +700,42 @@ class WorkerState:
         )
         return converter
 
-    def _export_gguf_and_ollama(self, job_id, merged_dir, gguf_name, ollama_name, *, temperature=0.1, num_predict=256):
+    def _export_gguf_and_ollama(self, job_id, merged_dir, gguf_name, ollama_name, *,
+                                temperature=0.1, num_predict=256, num_ctx=4096,
+                                quant="q8_0", no_think=False, system=None):
         converter = self._ensure_llama_cpp(job_id)
         gguf_path = Path(merged_dir).parent / gguf_name
-        self._update(job_id, stage="exporting", progress=88, log=f"Converting to GGUF ({gguf_name}, q8_0)...")
-        subprocess.run(
-            [sys.executable, str(converter), str(merged_dir), "--outtype", "q8_0", "--outfile", str(gguf_path)],
-            check=True,
-        )
+        q_fmt = str(quant or "q8_0").strip().lower()
+        quant_bin = shutil.which("llama-quantize")
+        if q_fmt == "q4_k_m" and quant_bin:
+            f16_path = Path(merged_dir).parent / (Path(gguf_name).stem + ".f16.gguf")
+            self._update(job_id, stage="exporting", progress=86, log=f"Converting to f16 then quantizing ({gguf_name}, Q4_K_M)...")
+            subprocess.run(
+                [sys.executable, str(converter), str(merged_dir), "--outtype", "f16", "--outfile", str(f16_path)],
+                check=True,
+            )
+            subprocess.run([quant_bin, str(f16_path), str(gguf_path), "Q4_K_M"], check=True)
+            try:
+                f16_path.unlink()
+            except OSError:
+                pass
+        else:
+            outtype = "f16" if q_fmt == "f16" else "q8_0"
+            note = " (llama-quantize not installed; falling back to q8_0)" if q_fmt == "q4_k_m" else ""
+            self._update(job_id, stage="exporting", progress=88, log=f"Converting to GGUF ({gguf_name}, {outtype}){note}...")
+            subprocess.run(
+                [sys.executable, str(converter), str(merged_dir), "--outtype", outtype, "--outfile", str(gguf_path)],
+                check=True,
+            )
         registered = None
         if not self.skip_ollama and shutil.which("ollama") and ollama_name:
             self._update(job_id, stage="exporting", progress=95, log=f"Registering Ollama model '{ollama_name}'...")
             modelfile = gguf_path.parent / "Modelfile"
             modelfile.write_text(
-                f"FROM {gguf_path}\nPARAMETER temperature {temperature}\nPARAMETER num_predict {num_predict}\n",
+                render_modelfile(
+                    gguf_path, temperature=temperature, num_predict=num_predict,
+                    num_ctx=num_ctx, no_think=no_think, system=system,
+                ),
                 encoding="utf-8",
             )
             subprocess.run(["ollama", "create", ollama_name, "-f", str(modelfile)], check=True)
@@ -471,7 +748,7 @@ class WorkerState:
         from datasets import Dataset  # type: ignore
         from peft import LoraConfig  # type: ignore
         from transformers import AutoModelForCausalLM, AutoTokenizer  # type: ignore
-        from trl import SFTConfig, SFTTrainer  # type: ignore
+        from trl import SFTTrainer  # type: ignore
 
         records = list(dataset.get("records") or [])
         if len(records) < 4:
@@ -516,20 +793,9 @@ class WorkerState:
                     out = m.generate(input_ids=ids, attention_mask=mask, max_new_tokens=200, do_sample=False)
                 txt = tok.decode(out[0][ids.shape[1]:], skip_special_tokens=True)
                 parsed = _extract_json(txt)
-                exp = r["expected"]
-                if not isinstance(parsed, dict):
-                    hall += 1
-                    continue
-                if "patches" in exp:
-                    exp_p, got_p = exp.get("patches") or [], parsed.get("patches") or []
-                    if not exp_p and not got_p:
-                        ok += 1
-                    elif not exp_p and got_p:
-                        hall += 1
-                    elif exp_p and got_p:
-                        ok += int(str(exp_p[0].get("relation", "")).upper() == str(got_p[0].get("relation", "")).upper())
-                else:
-                    ok += int(bool(parsed.keys() & exp.keys()))
+                passed, bad = score_memgraph_record(r["expected"], parsed)
+                ok += int(passed)
+                hall += int(bad)
             return {"accuracy": round(ok / len(split), 4), "hallucination_rate": round(hall / len(split), 4)}
 
         self._update(job_id, stage="evaluating_baseline", progress=22, log="Scoring baseline before LoRA...")
@@ -540,7 +806,7 @@ class WorkerState:
 
         if self._cancelled(job_id):
             return
-        self._update(job_id, stage="training", progress=35, log=f"Fine-tuning LoRA for {epochs} epochs...")
+        self._update(job_id, stage="training", progress=35, log=f"Fine-tuning LoRA for {epochs} epochs (assistant-only loss)...")
         ds = Dataset.from_list([{"messages": r["messages"]} for r in train_rows])
         args = sft_config(
             output_dir=str(run_dir / "ckpt"),
@@ -553,6 +819,7 @@ class WorkerState:
             logging_steps=10,
             save_strategy="no",
             max_length=1024,
+            assistant_only_loss=True,
             bf16=torch.cuda.is_available() and torch.cuda.is_bf16_supported(),
             fp16=torch.cuda.is_available() and not torch.cuda.is_bf16_supported(),
             report_to=[],
@@ -578,7 +845,8 @@ class WorkerState:
         gguf_path, ollama_model = self._export_gguf_and_ollama(
             job_id, merged_dir, opts.get("gguf_name") or "memgraph-lora.gguf",
             opts.get("ollama_name") or "memgraph-lora" if gate["promote"] else "",
-            temperature=0.0, num_predict=256,
+            temperature=0.0, num_predict=256, num_ctx=4096,
+            quant=opts.get("quant", "q8_0"), no_think=True,
         )
         self._update(
             job_id, state="done", stage="done", progress=100, metrics=metrics,
@@ -599,12 +867,36 @@ class WorkerState:
         gguf_path, ollama_model = self._export_gguf_and_ollama(
             job_id, merged_dir, opts.get("gguf_name") or "home-mind-keeper.gguf",
             (opts.get("ollama_name") or "home-mind-keeper") if gate["promote"] else "",
-            temperature=0.0, num_predict=256,
+            temperature=0.0, num_predict=256, num_ctx=4096,
+            quant=opts.get("quant", "q8_0"), no_think=True,
         )
         self._update(
             job_id, state="done", stage="done", progress=100, metrics=metrics,
             gguf_path=gguf_path, ollama_model=ollama_model,
             log=(f"Promoted to Ollama '{ollama_model}' (held-out exact patches {metrics['baseline']['accuracy']:.0%} -> "
+                 f"{metrics['candidate']['accuracy']:.0%})" if ollama_model
+                 else f"Saved GGUF ({gguf_path}); gate: {'; '.join(gate['reasons']) or 'Ollama not found'}"),
+        )
+
+    # ---- real GPU training: Home Mind Brain LoRA -------------------------------------------------------------
+    def _train_brain(self, job_id, dataset, opts, run_dir):
+        def upd(stage, progress, msg):
+            self._update(job_id, stage=stage, progress=progress, log=msg)
+        merged_dir, metrics = run_brain_training(dataset, run_dir, opts, update=upd,
+                                                 cancelled=lambda: self._cancelled(job_id))
+        if merged_dir is None:
+            return
+        gate = metrics["gate"]
+        gguf_path, ollama_model = self._export_gguf_and_ollama(
+            job_id, merged_dir, opts.get("gguf_name") or "home-mind-brain.gguf",
+            (opts.get("ollama_name") or "home-mind-brain") if gate["promote"] else "",
+            temperature=0.15, num_predict=512, num_ctx=8192,
+            quant=opts.get("quant", "q8_0"), no_think=True,
+        )
+        self._update(
+            job_id, state="done", stage="done", progress=100, metrics=metrics,
+            gguf_path=gguf_path, ollama_model=ollama_model,
+            log=(f"Promoted to Ollama '{ollama_model}' (held-out brain {metrics['baseline']['accuracy']:.0%} -> "
                  f"{metrics['candidate']['accuracy']:.0%})" if ollama_model
                  else f"Saved GGUF ({gguf_path}); gate: {'; '.join(gate['reasons']) or 'Ollama not found'}"),
         )
@@ -615,28 +907,33 @@ class WorkerState:
         from datasets import Dataset  # type: ignore
         from peft import LoraConfig  # type: ignore
         from transformers import AutoModelForCausalLM, AutoTokenizer  # type: ignore
-        from trl import SFTConfig, SFTTrainer  # type: ignore
+        from trl import SFTTrainer  # type: ignore
 
         prompt_sys = f"{dataset.get('prompt', '')}\n\n{dataset.get('style_system', '')}".strip()
         items = list(dataset.get("items") or [])
         pairs = list(dataset.get("pairs") or [])
-        if not pairs:
-            api_key = os.environ.get("GEMINI_API_KEY") or ""
-            if not api_key:
-                raise ValueError("Set GEMINI_API_KEY on the trainer worker to generate persona teacher rewrites")
+        api_key = os.environ.get("GEMINI_API_KEY") or ""
+        if not pairs and not api_key:
+            raise ValueError("No starter pairs in bundle and GEMINI_API_KEY is unset on the trainer worker")
+        if api_key and len(pairs) < 250 and items:
             from google import genai  # type: ignore
             client = genai.Client(api_key=api_key)
             shots = "\n".join(f"[{e['emotion']}] {e['plain']}\n=> {e['styled']}" for e in (dataset.get("examples") or []))
-            self._update(job_id, stage="teacher", progress=15, log=f"Generating teacher rewrites for {len(items)} items...")
+            self._update(job_id, stage="teacher", progress=15,
+                         log=f"Expanding {len(pairs)} starter pairs with Gemini teacher on {len(items)} items...")
+            seen_p = {(p["plain"], p["emotion"]) for p in pairs}
             for idx, it in enumerate(items):
                 if self._cancelled(job_id):
                     return
+                if (it["plain"], it["emotion"]) in seen_p:
+                    continue
                 ask = f"{prompt_sys}\n\nExamples:\n{shots}\n\nNow:\n[{it['emotion']}] {it['plain']}\n=>"
                 try:
                     out = client.models.generate_content(model="gemini-flash-latest", contents=ask).text.strip().splitlines()[0].strip()
                     out = re.sub(r"^=>\s*", "", out).strip().strip('"')
                     if out and out != it["plain"] and persona_check(it["plain"], out):
                         pairs.append({"emotion": it["emotion"], "plain": it["plain"], "styled": out})
+                        seen_p.add((it["plain"], it["emotion"]))
                 except Exception:  # noqa: BLE001
                     time.sleep(1.0)
                 if idx and idx % 50 == 0:
@@ -647,7 +944,7 @@ class WorkerState:
 
         base = opts.get("base_model") or "Qwen/Qwen3-0.6B"
         epochs = int(opts.get("epochs") or 3)
-        self._update(job_id, stage="training", progress=45, log=f"Training {base} LoRA on {len(pairs)} pairs...")
+        self._update(job_id, stage="training", progress=45, log=f"Training {base} LoRA on {len(pairs)} pairs (assistant-only loss)...")
         dtype = torch.bfloat16 if (torch.cuda.is_available() and torch.cuda.is_bf16_supported()) else torch.float16
         tok = AutoTokenizer.from_pretrained(base)
         model = AutoModelForCausalLM.from_pretrained(base, torch_dtype=dtype, device_map="auto")
@@ -665,7 +962,7 @@ class WorkerState:
         args = sft_config(
             output_dir=str(run_dir / "ckpt"), num_train_epochs=epochs, per_device_train_batch_size=8,
             gradient_accumulation_steps=2, learning_rate=2e-4, lr_scheduler_type="cosine", warmup_ratio=0.05,
-            logging_steps=20, save_strategy="no", max_length=1024,
+            logging_steps=20, save_strategy="no", max_length=1024, assistant_only_loss=True,
             bf16=torch.cuda.is_available() and torch.cuda.is_bf16_supported(),
             fp16=torch.cuda.is_available() and not torch.cuda.is_bf16_supported(), report_to=[],
         )
@@ -691,6 +988,7 @@ class WorkerState:
         gguf_path, ollama_model = self._export_gguf_and_ollama(
             job_id, merged_dir, opts.get("gguf_name") or "jeeves-style.gguf",
             opts.get("ollama_name") or "jeeves-style", temperature=0.3, num_predict=120,
+            num_ctx=2048, quant=opts.get("quant", "q8_0"), no_think=True,
         )
         self._update(
             job_id, state="done", stage="done", progress=100,
@@ -704,7 +1002,7 @@ class WorkerState:
         import torch  # type: ignore
         from datasets import Dataset  # type: ignore
         from transformers import AutoModelForCausalLM, AutoTokenizer  # type: ignore
-        from trl import SFTConfig, SFTTrainer  # type: ignore
+        from trl import SFTTrainer  # type: ignore
 
         train_rows = list(dataset.get("train") or [])
         test_rows = list(dataset.get("test") or [])
@@ -713,32 +1011,68 @@ class WorkerState:
 
         base = opts.get("base_model") or "google/functiongemma-270m-it"
         epochs = int(opts.get("epochs") or 4)
-        self._update(job_id, stage="loading", progress=15, log=f"Loading {base} ({len(train_rows)} train / {len(test_rows)} test)...")
+        rng = random.Random(7)
+        eval_rows = rng.sample(test_rows, min(120, len(test_rows))) if test_rows else []
+        self._update(job_id, stage="loading", progress=15, log=f"Loading {base} ({len(train_rows)} train / {len(eval_rows)} eval)...")
         tok = AutoTokenizer.from_pretrained(base)
         model = AutoModelForCausalLM.from_pretrained(base, dtype="auto", device_map="auto", attn_implementation="eager")
+
+        def gen_with(m):
+            def generate(msgs, tools=None):
+                kw = {"add_generation_prompt": True, "return_tensors": "pt", "return_dict": True}
+                if tools:
+                    kw["tools"] = tools
+                enc = tok.apply_chat_template(msgs, **kw)
+                ids = enc.to(m.device) if hasattr(enc, "shape") else enc["input_ids"].to(m.device)
+                mask = None if hasattr(enc, "shape") else (enc.get("attention_mask").to(m.device) if enc.get("attention_mask") is not None else None)
+                with torch.no_grad():
+                    out = m.generate(input_ids=ids, attention_mask=mask, max_new_tokens=96, do_sample=False,
+                                     pad_token_id=tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id)
+                return tok.decode(out[0][ids.shape[1]:], skip_special_tokens=False)
+            return generate
+
+        self._update(job_id, stage="evaluating_baseline", progress=22, log="Scoring FunctionGemma baseline on held-out requests...")
+        baseline = control_eval(gen_with(model), eval_rows)
+        if self._cancelled(job_id):
+            return
+
         bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
-        self._update(job_id, stage="training", progress=35, log=f"Fine-tuning FunctionGemma for {epochs} epochs...")
+        self._update(job_id, stage="training", progress=35, log=f"Fine-tuning FunctionGemma for {epochs} epochs (cosine LR)...")
         args = sft_config(
             output_dir=str(run_dir / "ckpt"), max_length=2048, packing=False, num_train_epochs=epochs,
             per_device_train_batch_size=8, gradient_accumulation_steps=1, learning_rate=5e-5,
-            lr_scheduler_type="constant", optim="adamw_torch_fused", logging_steps=10,
-            eval_strategy="no", save_strategy="no", bf16=bf16, fp16=not bf16, report_to=[],
+            lr_scheduler_type="cosine", warmup_ratio=0.05, optim="adamw_torch_fused", logging_steps=10,
+            assistant_only_loss=True, eval_strategy="no", save_strategy="no", bf16=bf16, fp16=not bf16, report_to=[],
         )
         trainer = SFTTrainer(model=model, args=args, train_dataset=Dataset.from_list(train_rows), processing_class=tok)
         trainer.train()
+
+        if self._cancelled(job_id):
+            return
+        self._update(job_id, stage="evaluating", progress=76, log="Scoring fine-tuned FunctionGemma on held-out requests...")
+        candidate = control_eval(gen_with(trainer.model), eval_rows)
+        gate = eval_regression_gate(candidate, baseline, max_hallucination=0.08)
 
         merged_dir = run_dir / "merged"
         trainer.save_model(str(merged_dir))
         tok.save_pretrained(str(merged_dir))
         gguf_path, ollama_model = self._export_gguf_and_ollama(
             job_id, merged_dir, opts.get("gguf_name") or "home-mind-control.gguf",
-            opts.get("ollama_name") or "home-mind-control", temperature=0.0, num_predict=128,
+            (opts.get("ollama_name") or "home-mind-control") if gate["promote"] else "",
+            temperature=0.0, num_predict=128, num_ctx=4096,
+            quant=opts.get("quant", "q8_0"),
         )
         self._update(
             job_id, state="done", stage="done", progress=100,
-            metrics={"train": len(train_rows), "test": len(test_rows)},
+            metrics={
+                "train": len(train_rows), "test": len(eval_rows),
+                "before_accuracy": baseline["accuracy"], "after_accuracy": candidate["accuracy"],
+                "baseline": baseline, "candidate": candidate, "gate": gate,
+            },
             gguf_path=gguf_path, ollama_model=ollama_model,
-            log=f"Done: GGUF={gguf_path} (copy to /share/home_mind/home-mind-control.gguf or use Ollama)",
+            log=(f"Promoted to Ollama '{ollama_model}' ({baseline['accuracy']:.0%} -> {candidate['accuracy']:.0%})"
+                 if ollama_model
+                 else f"Saved GGUF ({gguf_path}); {baseline['accuracy']:.0%} -> {candidate['accuracy']:.0%}"),
         )
 
 

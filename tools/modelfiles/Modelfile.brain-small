@@ -1,0 +1,21 @@
+# Tuned Ollama Modelfile preset for Home Mind's main small local answering model (1.7B–4B)
+# Usage (fine-tuned GGUF):
+#   sed 's|FROM .*|FROM ./home-mind-brain.gguf|' Modelfile.brain-small > Modelfile
+#   ollama create home-mind-brain -f Modelfile
+# Usage (zero-training stock model tuning):
+#   ollama create home-mind-qwen4b -f Modelfile.brain-small
+FROM qwen3:4b
+
+# Enough headroom for notes + graph + docs without blowing up KV-cache RAM
+PARAMETER num_ctx 8192
+PARAMETER num_predict 512
+
+# Low temperature + min_p keeps factual answers grounded and eliminates drift/repetition
+PARAMETER temperature 0.15
+PARAMETER top_p 0.9
+PARAMETER min_p 0.05
+PARAMETER repeat_penalty 1.05
+
+# Prevent Qwen3 reasoning models from wasting tokens on hidden <think> blocks during fast household Q&A
+PARAMETER stop "<think>"
+PARAMETER stop "</think>"
