@@ -76,7 +76,7 @@ def main():
         check("wrong token is refused", call("/api/status", tok="nope")[0] == 401)
         code, st = call("/api/status")
         check("status with token", code == 200 and st["version"], st)
-        check("bundled core pack installed", st["packs"].get("core", {}).get("version") == "0.1.0", st.get("packs"))
+        check("bundled core pack installed", st["packs"].get("core", {}).get("version") == "0.2.0", st.get("packs"))
 
         # remember / update by key / recall / browse / history
         _, a = call("/api/remember", {"text": "The garage door code is 4417.", "shelf": "house/doors",
@@ -194,7 +194,7 @@ def main():
 
         # updates
         _, u = call("/api/updates")
-        check("update check reads manifest", u.get("packs") and u["packs"][0]["latest"] == "0.1.0", u)
+        check("update check reads manifest", u.get("packs") and u["packs"][0]["latest"] == "0.2.0", u)
         _, ua = call("/api/updates/apply", {})
         check("nothing to install when current", ua.get("installed") == [] and not ua.get("errors"), ua)
 
