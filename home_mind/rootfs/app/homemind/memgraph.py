@@ -553,9 +553,14 @@ CREATE INDEX IF NOT EXISTS mg_staging_flagged ON mg_staging(flagged, audit_statu
 
 
 # ---- pure math & normalization helpers --------------------------------------------------------------------------
+_HONORIFIC_DOT = re.compile(r"\b(mr|mrs|ms|dr|prof|sr|jr|st)\.\s*", re.I)
+
+
 def normalize_name(name):
-    """Canonical node name: lowercase, collapsed whitespace, underscores to spaces."""
-    s = re.sub(r"[\s_]+", " ", str(name or "").strip().lower())
+    """Canonical node name: lowercase, collapsed whitespace, underscores to spaces, honorific dots normalized."""
+    s = str(name or "").replace("’", "'").strip().lower()
+    s = _HONORIFIC_DOT.sub(r"\1 ", s)
+    s = re.sub(r"[\s_]+", " ", s).strip(" ,.;:")
     return s.strip()
 
 
@@ -798,13 +803,56 @@ class MemGraph:
         r = self.store.db.execute("SELECT * FROM mg_nodes WHERE id=?", (node_id,)).fetchone()
         return self._node_dict(r)
 
+    def _entity_variants(self, target):
+        """Surface variants for canonical entity lookup: singular/plural forms plus known household role aliases."""
+        variants = {target}
+        from .store import singular
+        parts = target.split()
+        if parts:
+            last = parts[-1]
+            prefix = parts[:-1]
+            cands = {singular(last)}
+            if last.endswith("ies") and len(last) > 4:
+                cands.add(last[:-3] + "y")
+            elif last.endswith("oes") and len(last) > 4:
+                cands.add(last[:-2])
+            elif last.endswith(("ches", "shes", "xes", "zes", "ses")) and len(last) > 4:
+                cands.add(last[:-2])
+            elif last.endswith("y") and len(last) > 3 and last[-2] not in "aeiou":
+                cands.add(last[:-1] + "ies")
+            elif last.endswith(("o", "ch", "sh", "x", "z")) and len(last) >= 3:
+                cands.add(last + "es")
+            elif len(last) >= 4 and not last.endswith("s"):
+                cands.add(last + "s")
+            for c in cands:
+                if c and c != last:
+                    variants.add(" ".join(prefix + [c]))
+        # Strip leading "my "/"our "/"the " for alias lookup ("my partner" -> "noa")
+        bare = re.sub(r"^(?:my|our|the)\s+", "", target).strip()
+        if bare and bare != target:
+            variants.add(bare)
+        try:
+            from . import structure
+            exp = structure.expand_aliases(self.store, target)
+            if exp and exp != target:
+                added = exp[len(target):].strip()
+                if added:
+                    mapped = normalize_name(added)
+                    if mapped:
+                        variants.add(mapped)
+        except Exception:  # noqa: BLE001
+            pass
+        return variants
+
     def find_node(self, name, owner=None, scope=None, viewer=None):
-        """Resolve a node by canonical_name or any alias (respecting owner/scope visibility)."""
+        """Resolve a node by canonical_name or any alias (with singular/plural and household-alias matching,
+        respecting owner/scope visibility)."""
         target = normalize_name(name)
         if not target:
             return None
+        variants = self._entity_variants(target)
         rows = self.store.db.execute("SELECT * FROM mg_nodes ORDER BY id").fetchall()
-        # Prefer exact owner+scope match first, then household match.
+        # Prefer exact owner+scope match first, then exact canonical name, then alias/variant match.
         candidates = []
         for r in rows:
             if scope is not None and r["scope"] != scope:
@@ -813,14 +861,83 @@ class MemGraph:
                 continue
             if not visible({"scope": r["scope"], "owner": r["owner"]}, viewer if viewer is not None else owner):
                 continue
-            aliases = json.loads(r["aliases"] or "[]")
-            if r["canonical_name"] == target or target in aliases:
-                exact_owner = (r["owner"] or "").lower() == (owner or "").lower() and (scope is None or r["scope"] == scope)
-                candidates.append((0 if exact_owner else 1, 0 if r["canonical_name"] == target else 1, r))
+            aliases = set(json.loads(r["aliases"] or "[]"))
+            cname = r["canonical_name"]
+            if cname == target or target in aliases:
+                match_rank = 0 if cname == target else 1
+            elif cname in variants or (aliases & variants):
+                match_rank = 2
+            else:
+                continue
+            exact_owner = (r["owner"] or "").lower() == (owner or "").lower() and (scope is None or r["scope"] == scope)
+            candidates.append((0 if exact_owner else 1, match_rank, r))
         if not candidates:
             return None
         candidates.sort(key=lambda x: (x[0], x[1], x[2]["id"]))
         return self._node_dict(candidates[0][2])
+
+    def contested_links(self, viewer="", limit=5):
+        """Return visible CONTESTED graph links for morning curation or user confirmation."""
+        rows = self.store.db.execute(
+            "SELECT l.*, ns.canonical_name AS source_name, nt.canonical_name AS target_name "
+            "FROM mg_links l JOIN mg_nodes ns ON ns.id = l.source_id JOIN mg_nodes nt ON nt.id = l.target_id "
+            "WHERE l.status='CONTESTED' AND l.valid_to IS NULL ORDER BY l.last_stated_on DESC LIMIT ?",
+            (int(limit) * 4,),
+        ).fetchall()
+        out = []
+        for r in rows:
+            if not visible({"scope": r["scope"], "owner": r["owner"]}, viewer):
+                continue
+            d = self._link_dict(r)
+            d["source_name"] = r["source_name"]
+            d["target_name"] = r["target_name"]
+            out.append(d)
+            if len(out) >= limit:
+                break
+        return out
+
+    def demote_matching(self, text, viewer=None, reason="user correction", limit=3):
+        """Demote visible FACT/IDEA/THOUGHT graph links matching a corrected answer ('that's wrong') so stale graph
+        facts stop contradicting the newly corrected note."""
+        if not text:
+            return []
+        from .store import words as _words, STOP as _STOP
+        plan = self.route_deterministic(text, viewer=viewer)
+        ents = set(plan.get("extracted_entities") or ())
+        tw = {w for w in _words(text) if len(w) >= 3 and w not in _STOP}
+        if not ents and len(tw) < 2:
+            return []
+        rows = self.store.db.execute(
+            "SELECT l.*, ns.canonical_name AS source_name, nt.canonical_name AS target_name "
+            "FROM mg_links l JOIN mg_nodes ns ON ns.id = l.source_id JOIN mg_nodes nt ON nt.id = l.target_id "
+            "WHERE l.valid_to IS NULL AND l.status IN ('FACT','IDEA','THOUGHT') ORDER BY l.last_stated_on DESC LIMIT 300"
+        ).fetchall()
+        demoted = []
+        now = float(self.clock())
+        with self.store.lock:
+            for r in rows:
+                if not visible({"scope": r["scope"], "owner": r["owner"]}, viewer):
+                    continue
+                sn = normalize_name(r["source_name"] or "")
+                tn = normalize_name(r["target_name"] or "")
+                s_hit = sn in ents or (sn != "user" and bool(set(_words(sn)) & tw))
+                t_hit = tn in ents or (tn != "user" and bool(set(_words(tn)) & tw))
+                # Require both endpoints (or non-user target + another word overlap) to avoid collateral demotions
+                if not (t_hit and (s_hit or sn == "user")):
+                    continue
+                if sn == "user" and tn not in ents and len(set(_words(tn)) & tw) < 1:
+                    continue
+                new_s = max(0.0, abs(float(r["stability_score"])) - 0.35) * _sign(float(r["stability_score"]))
+                self.store.db.execute(
+                    "UPDATE mg_links SET status='CONTESTED', stability_score=?, anchor_stability=?, anchor_ts=?, last_stated_on=? WHERE id=?",
+                    (new_s, new_s, now, now, r["id"]),
+                )
+                demoted.append(r["id"])
+                if len(demoted) >= limit:
+                    break
+            if demoted:
+                self.store.db.commit()
+        return demoted
 
     def upsert_node(self, name, kind="concept", category="GENERAL", aliases=(),
                     owner=None, scope="household", ts=None):
@@ -1887,9 +2004,21 @@ class MemGraph:
             from .store import names_in, words
             if sec.is_cloud(model):
                 q_send = sec.mask(question, store.fix_typos(question), words, names_in)
+        from .models import chat_json
+        lib_schema = {
+            "type": "object",
+            "properties": {
+                "target_categories": {"type": "array", "items": {"type": "string", "enum": list(CATEGORIES)}},
+                "extracted_entities": {"type": "array", "items": {"type": "string"}},
+                "context_tags": {"type": "array", "items": {"type": "string"}},
+                "temporal_scope": {"type": "string", "enum": ["CURRENT_STATE", "HISTORICAL"]},
+            },
+            "required": ["target_categories", "extracted_entities"],
+        }
         try:
             r = await asyncio.wait_for(
-                model.chat(LIBRARIAN_SYSTEM, [{"role": "user", "content": q_send}], max_tokens=120, temperature=0),
+                chat_json(model, LIBRARIAN_SYSTEM, [{"role": "user", "content": q_send}],
+                          schema=lib_schema, max_tokens=120, temperature=0),
                 timeout,
             )
             plan = self._parse_json_obj(r.get("text") if isinstance(r, dict) else str(r))
@@ -3212,9 +3341,34 @@ class Archivist:
             else:
                 prompt += "Existing candidate links: (none)\n"
 
+            from .models import chat_json
+            arch_schema = {
+                "type": "object",
+                "properties": {
+                    "patches": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "op": {"type": "string", "enum": ["CREATE_LINK", "BOLSTER", "DEMOTE", "CREATE_NODE", "UPDATE"]},
+                                "target_link_id": {"type": ["integer", "null"]},
+                                "source": {"type": "string"},
+                                "relation": {"type": ["string", "null"]},
+                                "target": {"type": ["string", "null"]},
+                                "category": {"type": ["string", "null"]},
+                                "confidence": {"type": ["number", "null"]},
+                                "context_tags": {"type": "array", "items": {"type": "string"}},
+                            },
+                            "required": ["op"],
+                        },
+                    }
+                },
+                "required": ["patches"],
+            }
             try:
                 r = await asyncio.wait_for(
-                    m_obj.chat(ARCHIVIST_SYSTEM, [{"role": "user", "content": prompt}], max_tokens=450, temperature=0),
+                    chat_json(m_obj, ARCHIVIST_SYSTEM, [{"role": "user", "content": prompt}],
+                              schema=arch_schema, max_tokens=450, temperature=0),
                     timeout,
                 )
                 parsed = self.memgraph._parse_json_obj(r.get("text") if isinstance(r, dict) else str(r))
@@ -3359,9 +3513,20 @@ class Janitor:
             msg = json.dumps(payload, default=str)[:2000]
             if is_cloud(model):
                 msg = mask_all(msg)
+            from .models import chat_json
+            audit_schema = {
+                "type": "object",
+                "properties": {
+                    "verdict": {"type": "string", "enum": ["approve", "revert"]},
+                    "reason": {"type": "string"},
+                    "corrected_patch": {"type": ["object", "null"]},
+                },
+                "required": ["verdict", "reason"],
+            }
             try:
                 r = await asyncio.wait_for(
-                    model.chat(JANITOR_AUDIT_SYSTEM, [{"role": "user", "content": msg}], max_tokens=200, temperature=0),
+                    chat_json(model, JANITOR_AUDIT_SYSTEM, [{"role": "user", "content": msg}],
+                              schema=audit_schema, max_tokens=200, temperature=0),
                     timeout,
                 )
                 dec = self.memgraph._parse_json_obj(r.get("text") if isinstance(r, dict) else str(r))
@@ -3582,10 +3747,31 @@ class Janitor:
                     lines.append(f"- [{it['shelf']}] {snippet}")
                     corpus_low += " " + snippet.lower()
                 prompt = "Recent notes:\n" + "\n".join(lines)
+                from .models import chat_json
+                synth_schema = {
+                    "type": "object",
+                    "properties": {
+                        "connections": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "source": {"type": "string"},
+                                    "target": {"type": "string"},
+                                    "relation": {"type": "string", "enum": sorted(allowed_rels)},
+                                    "category": {"type": "string"},
+                                    "reason": {"type": "string"},
+                                },
+                                "required": ["source", "target", "relation"],
+                            },
+                        }
+                    },
+                    "required": ["connections"],
+                }
                 try:
                     r = await asyncio.wait_for(
-                        model.chat(self.SYNTHESIS_SYSTEM, [{"role": "user", "content": prompt}],
-                                   max_tokens=320, temperature=0.2),
+                        chat_json(model, self.SYNTHESIS_SYSTEM, [{"role": "user", "content": prompt}],
+                                  schema=synth_schema, max_tokens=320, temperature=0.2),
                         25.0,
                     )
                     parsed = self.memgraph._parse_json_obj(r.get("text") if isinstance(r, dict) else str(r))

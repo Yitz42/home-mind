@@ -35,9 +35,26 @@ EXTRACT_SYSTEM = (
     "- Skip facts that say nothing on their own (\"I want you to know this\", \"that is for my family\").\n"
     "- Write each fact in the first person, as U would say it (\"I keep the Kosk toolbox in the garage\"), never "
     "\"the user\" or \"the person\". One standalone sentence naming the thing it is about, with names spelled "
-    "exactly as U said them and any date or time U gave. Keep numbers, codes and names exact.\n"
+    "exactly as U said them and any date or time U gave. If U uses a relative date (\"yesterday\", \"tomorrow\", "
+    "\"next Tuesday\"), resolve it to the exact calendar date using the [YYYY-MM-DD] date on that line. Keep "
+    "numbers, codes and names exact.\n"
     "Reply with JSON only: {\"facts\": [{\"text\": \"...\", \"turn\": <number of the U line>}]}. If there are none, "
     "reply {\"facts\": []}.")
+
+EXTRACT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "facts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"text": {"type": "string"}, "turn": {"type": ["integer", "null"]}},
+                "required": ["text"],
+            },
+        }
+    },
+    "required": ["facts"],
+}
 
 
 class Unreadable(ValueError):
@@ -92,15 +109,27 @@ async def extract(model, turns, max_tokens=900):
     turns = keep
     if not any(t["who"] == "user" for t in turns):
         return []
-    lines, idx = [], {}
+    lines, idx, days = [], {}, []
     for i, t in enumerate(turns, 1):
+        if t.get("ts"):
+            try:
+                d_str = datetime.fromtimestamp(float(t["ts"])).strftime("%Y-%m-%d")
+                if d_str not in days:
+                    days.append(d_str)
+            except (ValueError, OSError, TypeError):
+                pass
         lines.append(f"{i}. {'U' if t['who'] == 'user' else 'A'}: {t['text']}")
         idx[i] = t
     from .privacy import is_cloud, mask_reversible, unmask
+    from .models import chat_json
     raw_prompt = "\n".join(lines)
     prompt, secret_map = mask_reversible(raw_prompt) if is_cloud(model) else (raw_prompt, {})
-    r = await model.chat(EXTRACT_SYSTEM, [{"role": "user", "content": prompt}],
-                         max_tokens=max_tokens, temperature=0)
+    sys_msg = EXTRACT_SYSTEM
+    if days:
+        span = days[0] if len(days) == 1 else f"{days[0]} to {days[-1]}"
+        sys_msg = f"{EXTRACT_SYSTEM}\nConversation date: {span} (use this to resolve relative dates like yesterday/tomorrow)."
+    r = await chat_json(model, sys_msg, [{"role": "user", "content": prompt}],
+                        schema=EXTRACT_SCHEMA, max_tokens=max_tokens, temperature=0)
     facts = parse_facts(r["text"], strict=True)
     for f in facts:
         if secret_map:
@@ -148,7 +177,9 @@ def _overlap(a, b):
 
 
 def file_facts(store, facts, source="overnight", meta=None):
-    """File extracted facts; skip ones memory already has in nearly the same words. Returns (filed ids, skipped)."""
+    """File extracted facts; skip ones memory already has in nearly the same words, and auto-file to a learned
+    shelf via Filer.place when available. Returns (filed ids, skipped)."""
+    filer = getattr(store, "filer", None)
     filed, skipped, batch = [], 0, []
     for f in facts:
         hits = store.recall(f["text"], limit=5, touch=False)
@@ -157,8 +188,18 @@ def file_facts(store, facts, source="overnight", meta=None):
             skipped += 1
             continue
         batch.append(f["text"])
-        r = store.remember(text=f["text"], kind="fact", shelf="inbox", source=source, at=f.get("ts"),
-                           meta=dict(meta or {}, learned_overnight=True))
+        shelf = "inbox"
+        m_extra = dict(meta or {}, learned_overnight=True)
+        if filer is not None:
+            try:
+                placed_shelf, placed_meta = filer.place(f["text"])
+                if placed_shelf:
+                    shelf = placed_shelf
+                if placed_meta:
+                    m_extra.update(placed_meta)
+            except Exception:  # noqa: BLE001
+                pass
+        r = store.remember(text=f["text"], kind="fact", shelf=shelf, source=source, at=f.get("ts"), meta=m_extra)
         filed.append(r["id"])
     return filed, skipped
 
@@ -432,13 +473,29 @@ class Overnight:
                 concept_links_added += int((emb.link_similar(limit=80) or {}).get("links_added") or 0)
             except Exception as e:  # noqa: BLE001
                 log.warning("semantic links: %s", e)
+        cases_rep = None
+        try:
+            from .cases import Cases, check as check_case
+            all_cases = Cases(self.store).all()
+            if all_cases:
+                passed = 0
+                for c in all_cases[:50]:
+                    hs = self.store.recall(c["question"], limit=3, touch=False, quiet=True)
+                    top_txt = f"{hs[0].get('title') or ''} {hs[0].get('body') or ''}" if hs else ""
+                    if check_case(c, top_txt):
+                        passed += 1
+                checked_n = min(len(all_cases), 50)
+                cases_rep = {"checked": checked_n, "passed": passed, "failed": checked_n - passed}
+        except Exception as e:  # noqa: BLE001
+            log.warning("cases check: %s", e)
         self.last = {"at": time.time(), "model": name, "turns": len(done), "filed": len(filed), "already_known": skipped,
                      "unknown_voices": len(guests), "keys_added": keyed, "links_moved": relinked, "tagged_languages": tagged,
                      "reshelved": len(reshelved["moved"]), "reshelve_suggested": len(reshelved["suggested"]),
                      "concept_links_added": concept_links_added,
                      "ids": filed, **({"structure_read": read} if read is not None else {}),
                      **({"phrasebook": grown} if grown is not None else {}),
-                     **({"memgraph": mg_rep} if mg_rep is not None else {})}
+                     **({"memgraph": mg_rep} if mg_rep is not None else {}),
+                     **({"cases": cases_rep} if cases_rep is not None else {})}
         self.store.kv_set("overnight_last", self.last)
         return self.last
 
@@ -447,12 +504,22 @@ class Overnight:
     TAG_SYSTEM = ("The note may be in any language. Reply with JSON only: {\"hedge\": true if the writer isn't sure "
                   "(a guess), \"correction\": true if it corrects an earlier note, \"speaker\": the name of the person "
                   "it says said it, or null, \"valid_from\": the date it became true as YYYY-MM-DD if it says one, or null}.")
+    TAG_SCHEMA = {
+        "type": "object",
+        "properties": {
+            "hedge": {"type": "boolean"},
+            "correction": {"type": "boolean"},
+            "speaker": {"type": ["string", "null"]},
+            "valid_from": {"type": ["string", "null"]},
+        },
+    }
 
     async def tag_languages(self, model, days=2, limit=30):
         """#21: notes not in English get the tags the English patterns would give (a guess, a correction, who said it,
         when it became true) from the model, so versions, guesses and disagreements work for them too."""
         import json
         from . import langs
+        from .models import chat_json
         rows = self.store.db.execute(
             "SELECT id, body, meta FROM items WHERE status='active' AND created > ? AND kind != 'procedure' AND source NOT IN "
             "('home','automations','calendar','ticktick','habits','tidy','evening') ORDER BY id DESC LIMIT 300",
@@ -465,9 +532,8 @@ class Overnight:
             if n >= limit:
                 break
             try:
-                out = await model.chat(self.TAG_SYSTEM, [{"role": "user", "content": safe_for(model, r["body"][:600])}],
-                                       max_tokens=80,
-                                       temperature=0)
+                out = await chat_json(model, self.TAG_SYSTEM, [{"role": "user", "content": safe_for(model, r["body"][:600])}],
+                                      schema=self.TAG_SCHEMA, max_tokens=80, temperature=0)
                 tags = json.loads(re.search(r"\{.*\}", out.get("text") or "", re.S).group(0))
             except Exception:  # noqa: BLE001
                 continue

@@ -113,8 +113,11 @@ async def model_keys(store, model, days=2, limit=40):
         msg = "\n".join(f"{k + 1}. {r['title']}: {(r['body'] or '')[:300]}" for k, r in enumerate(batch))
         from .overnight import safe_for
         msg = safe_for(model, msg)          # a cloud model gets no secret values
+        from .models import chat_json
+        keys_schema = {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}}
         try:
-            r = await model.chat(EXTRA_SYSTEM, [{"role": "user", "content": msg}], max_tokens=600, temperature=0)
+            r = await chat_json(model, EXTRA_SYSTEM, [{"role": "user", "content": msg}],
+                                schema=keys_schema, max_tokens=600, temperature=0)
             got = json.loads(re.search(r"\{.*\}", r.get("text") or "", re.S).group(0))
         except Exception:  # noqa: BLE001 - a bad reply skips the batch
             continue

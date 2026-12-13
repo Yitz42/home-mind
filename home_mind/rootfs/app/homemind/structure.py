@@ -997,8 +997,26 @@ def from_model(reply, text, now_ts):
     return out
 
 
+STRUCTURE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "place": {"type": ["object", "null"], "properties": {"thing": {"type": "string"}, "in": {"type": "string"}}},
+        "repeats": {"type": ["object", "null"], "properties": {
+            "weekday": {"type": ["string", "null"]}, "every_weeks": {"type": ["integer", "null"]},
+            "day_of_month": {"type": ["integer", "null"]}, "every_days": {"type": ["number", "null"]}}},
+        "chore": {"type": ["object", "null"], "properties": {
+            "verb": {"type": "string"}, "thing": {"type": "string"}, "every_days": {"type": "number"}}},
+        "fields": {"type": ["object", "null"], "properties": {k: {"type": ["string", "null"]} for k in FIELD_KEYS}},
+        "alias": {"type": ["object", "null"], "properties": {"role": {"type": "string"}, "name": {"type": "string"}}},
+        "days_ago": {"type": ["number", "null"]},
+    },
+}
+
+
 async def ask_model(model, text, now_ts):
-    r = await model.chat(MODEL_SYSTEM, [{"role": "user", "content": text}], max_tokens=300, temperature=0)
+    from .models import chat_json
+    r = await chat_json(model, MODEL_SYSTEM, [{"role": "user", "content": text}],
+                        schema=STRUCTURE_SCHEMA, max_tokens=300, temperature=0)
     return from_model(r.get("text"), text, now_ts)
 
 

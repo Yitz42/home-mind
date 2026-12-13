@@ -562,9 +562,40 @@ class Home:
                        for m in (members if isinstance(members, list) else []))
         return False
 
+    def _capabilities(self, eid, c):
+        dom = eid.split(".")[0]
+        a = (c.get("attrs") or {}) if isinstance(c, dict) else {}
+        if dom == "light":
+            modes = {str(x).lower() for x in (a.get("supported_color_modes") or ())}
+            caps = ["on", "off"]
+            if modes - {"onoff", "unknown"} or a.get("brightness") is not None:
+                caps.append("brightness")
+            if modes & {"rgb", "rgbw", "rgbww", "hs", "xy", "color_temp"}:
+                caps.append("color")
+            return caps
+        if dom == "fan":
+            return ["on", "off", "speed"]
+        if dom == "humidifier":
+            return ["on", "off", "humidity"]
+        if dom == "cover":
+            return ["open", "close"]
+        if dom == "lock":
+            return ["lock", "unlock"]
+        if dom in ("script", "scene"):
+            return ["run"]
+        return ["on", "off"]
+
     def controllable(self):
-        return [{"entity_id": e, "name": c["name"], "state": c["state"]} for e, c in sorted(self.catalog.items())
-                if self.allowed(e) and self.access_of(e) == "act"]
+        areas = getattr(self, "areas", None) or {}
+        out = []
+        for e, c in sorted(self.catalog.items()):
+            if not (self.allowed(e) and self.access_of(e) == "act"):
+                continue
+            item = {"entity_id": e, "name": c["name"], "state": c["state"], "caps": self._capabilities(e, c)}
+            if areas.get(e):
+                item["area"] = areas[e]
+            out.append(item)
+        return out
 
     async def act(self, entity_id, action, value=None, source="api", confirm=False, batch=None, why=None,
                   approved=False):
@@ -735,14 +766,43 @@ DO_SYSTEM = ("You turn a request into smart-home actions. Reply with JSON only: 
              '{"entity_id": null}.')
 
 
+DO_ACTION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "entity_id": {"type": ["string", "null"]},
+        "action": {"type": ["string", "null"], "enum": ["on", "off", "toggle", "brightness", "color", "speed",
+                                                        "humidity", "run", "open", "close", "lock", "unlock", None]},
+        "value": {"type": ["number", "string", "null"]},
+    },
+}
+DO_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "entity_id": {"type": ["string", "null"]},
+        "action": {"type": ["string", "null"], "enum": ["on", "off", "toggle", "brightness", "color", "speed",
+                                                        "humidity", "run", "open", "close", "lock", "unlock", None]},
+        "value": {"type": ["number", "string", "null"]},
+        "actions": {"type": "array", "items": DO_ACTION_SCHEMA},
+    },
+}
+
+
 async def plan_action(model, request, things):
+    from .models import chat_json
+
     def _nm(n):            # a device's name is data: one line, no instructions (red-team)
         from .store import INSTRUCTION
         n = re.sub(r"[\x00-\x1f\u2028\u2029{}<>\[\]`|]", " ", str(n or ""))[:48].strip()
         return "(name hidden: it reads like an instruction)" if INSTRUCTION.search(n) else n
-    lst = "\n".join(f"- {t['entity_id']}: {_nm(t['name'])} (now {_nm(t['state'])})" for t in things)
-    r = await model.chat(DO_SYSTEM, [{"role": "user", "content": f"Things you can control:\n{lst}\n\nRequest: {request}"}],
-                         max_tokens=400, temperature=0)
+
+    def _line(t):
+        area = f" [{_nm(t['area'])}]" if t.get("area") else ""
+        caps = f"; supports: {', '.join(t['caps'])}" if t.get("caps") else ""
+        return f"- {t['entity_id']}: {_nm(t['name'])}{area} (now {_nm(t['state'])}{caps})"
+
+    lst = "\n".join(_line(t) for t in things)
+    r = await chat_json(model, DO_SYSTEM, [{"role": "user", "content": f"Things you can control:\n{lst}\n\nRequest: {request}"}],
+                        schema=DO_SCHEMA, max_tokens=400, temperature=0)
     m = re.search(r"\{.*\}", r["text"], re.S)
     try:
         plan = json.loads(m.group(0)) if m else {}

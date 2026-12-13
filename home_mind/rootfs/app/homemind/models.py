@@ -95,6 +95,17 @@ def sends_temperature(model):
     return major < 4 or (major == 4 and minor <= 6)
 
 
+async def chat_json(model, system, messages, schema=None, **kw):
+    """Call model.chat with a JSON schema where supported (Ollama / OpenAI-compatible servers constrain decoding to
+    it), falling back cleanly when a test mock or adapter doesn't accept the schema keyword."""
+    if schema is None:
+        return await model.chat(system, messages, **kw)
+    try:
+        return await model.chat(system, messages, schema=schema, **kw)
+    except TypeError:
+        return await model.chat(system, messages, **kw)
+
+
 class Model:
     def __init__(self, cfg, session):
         self.cfg = dict(cfg)

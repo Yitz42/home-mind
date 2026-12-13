@@ -309,12 +309,27 @@ def house_lists(states, services_raw):
     return ents, svcs, names, text, svc_text
 
 
+DRAFT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "alias": {"type": "string"},
+        "description": {"type": "string"},
+        "triggers": {"type": "array", "items": {"type": "object"}},
+        "conditions": {"type": "array", "items": {"type": "object"}},
+        "actions": {"type": "array", "items": {"type": "object"}},
+        "mode": {"type": "string", "enum": ["single", "restart", "queued", "parallel"]},
+        "error": {"type": "string"},
+    },
+}
+
+
 async def draft(model, request, states, services_raw, pin=""):
     """Ask the model for an automation; returns {"config", "problems", "ms"}."""
+    from .models import chat_json
     ents, svcs, names, ent_text, svc_text = house_lists(states, services_raw)
-    r = await model.chat(DRAFT_SYSTEM, [{"role": "user", "content": f"Entities:\n{ent_text}\n\nServices:\n{svc_text}"
-                                                                  f"\n\nRequest: {request}"}],
-                         max_tokens=700, temperature=0)
+    r = await chat_json(model, DRAFT_SYSTEM, [{"role": "user", "content": f"Entities:\n{ent_text}\n\nServices:\n{svc_text}"
+                                                                           f"\n\nRequest: {request}"}],
+                        schema=DRAFT_SCHEMA, max_tokens=700, temperature=0)
     cfg = parse(r.get("text"))
     return {"config": cfg, "problems": check(cfg, ents, svcs, pin=pin, names=names) if cfg else ["the model's reply wasn't JSON"],
             "ms": r.get("ms")}

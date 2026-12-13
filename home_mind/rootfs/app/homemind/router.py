@@ -12,7 +12,8 @@ import re
 
 COMPLEX = re.compile(r"\b(?:why|explain|compare|comparison|versus|vs\.?|pros and cons|plan|planning|schedule|summari[sz]e|"
                      r"summary|analy[sz]e|analysis|recommend|suggest|should i|what if|difference between|pattern|"
-                     r"trend|overview|in detail|step by step|walk me through|write|draft|rewrite)\b", re.I)
+                     r"trend|overview|in detail|step by step|walk me through|write|draft|rewrite|"
+                     r"brainstorm|cross[- ]?reference|connect(?:ions?)?|combine|ideas? (?:for|about|on|to|from))\b", re.I)
 PRIVATE = re.compile(r"\b(?:sleep|slept|weight|weigh|body fat|protein|calories|meal|ate|diet|workout|exercise|squat|"
                      r"bench|deadlift|run|ran|steps|readiness|hrv|heart|blood|pressure|medic\w*|doctor|symptom|pain|"
                      r"sick|ill|fog|tired|mood|anxious|stress|therap\w*|pill|dose|prescription|salary|bank|money|"

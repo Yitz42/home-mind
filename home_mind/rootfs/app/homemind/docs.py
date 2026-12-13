@@ -231,6 +231,20 @@ def pages_of(name, data):
             if t:
                 first = next((x.strip() for x in t.splitlines() if len(x.strip()) > 3), "")[:80]
                 out.append((i, first, t))
+        # Preserve sentences/steps split across PDF page breaks only when a page is long/continuing
+        # (never pull page N+1's topic onto a short standalone page N)
+        if len(out) > 1:
+            overlapped = []
+            for idx, (pg_no, hd, txt) in enumerate(out):
+                mid_sentence = bool(txt) and txt[-1] not in ".!?:;"
+                if idx + 1 < len(out) and len(txt) < MAX_SECTION and (len(txt) >= 600 or mid_sentence):
+                    nxt = out[idx + 1][2][:220]
+                    if len(out[idx + 1][2]) > 220 and " " in nxt:
+                        nxt = nxt.rsplit(" ", 1)[0]
+                    if nxt:
+                        txt = f"{txt} {nxt}"
+                overlapped.append((pg_no, hd, txt))
+            out = overlapped
         return out
     if low.endswith(OFFICE):
         text = office_text(name, data)
@@ -254,6 +268,7 @@ def pages_of(name, data):
         text = re.sub(r"(?i)</h[1-4]\s*>|<br\s*/?>|</p\s*>|</li\s*>", "\n", text)
         text = html.unescape(re.sub(r"<[^>]+>", " ", text))
     sections, head, buf = [], "", []
+    overlap = 200
 
     def flush():
         body = re.sub(r"\s+", " ", " ".join(buf)).strip()
@@ -262,7 +277,15 @@ def pages_of(name, data):
             if len(body) > MAX_SECTION and ". " in cut[MAX_SECTION // 2:]:
                 cut = cut[:cut.rindex(". ") + 1]
             sections.append((len(sections) + 1, head, cut.strip()))
-            body = body[len(cut):].strip()
+            if len(cut) >= len(body):
+                break
+            rest = body[len(cut):].strip()
+            if not rest:
+                break
+            tail = cut[-overlap:].lstrip()
+            if " " in tail and len(cut) > overlap:
+                tail = tail.split(" ", 1)[1]
+            body = f"{tail} {rest}".strip() if tail and len(rest) > overlap // 2 else rest
     for line in text.splitlines():
         m = re.match(r"\s*#{1,4}\s+(.+)", line)
         if m:
@@ -278,6 +301,7 @@ class Docs:
     def __init__(self, store, folder=None):
         self.store, self.folder = store, folder
         self.encoder = None            # a callable giving the e5 encoder (wikisense) or None; set by main
+        self.ranker = None             # optional local CrossEncoder (or callable returning one) for section reranking
         self._mat = None               # (generation, section ids, matrix) of the vectors
         self._gen = 0                  # bumped by every change to sections or vectors: ids are reused after a delete
         self._bg, self.last_sense = None, None
@@ -504,18 +528,36 @@ class Docs:
                 out.append(dict(r))
         return out[:k]
 
+    def _ranker(self):
+        try:
+            return self.ranker() if callable(self.ranker) else self.ranker
+        except Exception:  # noqa: BLE001
+            return None
+
     def find(self, question, k=2):
-        """Keyword sections first, then sections near in meaning that the keywords missed."""
-        hs = self.search(question, k)
-        if len(hs) < k:
+        """Keyword sections first, then sections near in meaning that the keywords missed.
+        When a local CrossEncoder ranker is available, rerank the candidate pool for higher precision."""
+        rk = self._ranker()
+        pool_k = max(k * 3, 6) if rk is not None else k
+        hs = self.search(question, pool_k)
+        if len(hs) < pool_k:
             have = {h["id"] for h in hs}
-            hs += [h for h in self.by_meaning(question, k) if h["id"] not in have][: k - len(hs)]
-        return hs
+            hs += [h for h in self.by_meaning(question, pool_k) if h["id"] not in have][: pool_k - len(hs)]
+        if rk is not None and len(hs) > 1:
+            try:
+                passages = [f"{h.get('heading') or h.get('name') or ''}: {(h.get('text') or '')[:900]}" for h in hs]
+                ce = rk.scores(question, passages)
+                order = sorted(range(len(hs)), key=lambda i: ce[i], reverse=True)
+                hs = [dict(hs[i], ce_score=round(float(ce[i]), 3)) for i in order]
+            except Exception:  # noqa: BLE001 - cross-encoder failure keeps original order
+                pass
+        return hs[:k]
 
     def lines(self, question):
         hs = self.find(question)
         if not hs:
             return ""
+        from .mind import snippet_window
         return ("FROM YOUR DOCUMENTS (say which document and page you used):\n" +
                 "\n".join(f"- {h['name']}, {'page' if h['name'].lower().endswith('.pdf') else 'section'} {h['page']}: "
-                          f"{h['text'][:700]}" for h in hs))
+                          f"{snippet_window(h['text'], question, 700)}" for h in hs))

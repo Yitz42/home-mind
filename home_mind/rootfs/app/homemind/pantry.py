@@ -684,13 +684,23 @@ class Pantry:
         model = model or ("haiku" if "haiku" in names else names[0] if names else None)
         if not model:
             return None
-        r = await self.models.get(model).chat(
+        from .models import chat_json
+        nut_schema = {
+            "type": "object",
+            "properties": {
+                "protein_g": {"type": "number"}, "calories": {"type": "number"}, "carbs_g": {"type": "number"},
+                "fiber_g": {"type": "number"}, "sugar_g": {"type": "number"}, "fat_g": {"type": "number"},
+            },
+            "required": ["protein_g", "calories"],
+        }
+        r = await chat_json(
+            self.models.get(model),
             "Estimate the nutrition in what someone ate. Use the nutrition given in [brackets] when it fits the food, "
             "scaled to the amount eaten (portion weights are given where known); otherwise use typical values for a "
             "normal portion. Reply with JSON only: {\"protein_g\": number, \"calories\": number, \"carbs_g\": "
             "number, \"fiber_g\": number, \"sugar_g\": number, \"fat_g\": number}",
             [{"role": "user", "content": f"Ate: {text}\nWhat we know:\n{self.meal_hints(text)}"}],
-            max_tokens=200, temperature=0)
+            schema=nut_schema, max_tokens=200, temperature=0)
         m = re.search(r"\{.*?\}", r.get("text") or "", re.S)
         try:
             est = json.loads(m.group(0)) if m else {}
@@ -1344,8 +1354,17 @@ class Pantry:
                    + f"Meal wanted: {meal or 'the next meal'}" + (f" ({request})" if request else "") + "\n"
                    f"Suggest {n} options.\n\nIN THE HOUSE (soonest to expire first):\n" + ("\n".join(lines) or "- nothing recorded")
                    + ("\n\nSTUDIES THAT APPLY (from their nutrition evidence tracker):\n" + nutrition.lines(studies) if studies else ""))
-        r = await self.models.get(model).chat(MEAL_SYSTEM, [{"role": "user", "content": content}], max_tokens=3000,
-                                              temperature=0.5)
+        from .models import chat_json
+        meal_schema = {
+            "type": "object",
+            "properties": {
+                "focus": {"type": "string"},
+                "meals": {"type": "array", "items": {"type": "object"}},
+            },
+            "required": ["meals"],
+        }
+        r = await chat_json(self.models.get(model), MEAL_SYSTEM, [{"role": "user", "content": content}],
+                            schema=meal_schema, max_tokens=3000, temperature=0.5)
         plan = parse_plan(r["text"])
         plan.setdefault("meals", [])
         plan["today"] = day
@@ -1778,10 +1797,17 @@ class Pantry:
                     "for reheat/packable meals give quick reheating & assembly steps). "
                     'Reply with JSON only: {"steps": {"breakfast": ["step 1", "step 2", ...], ...}}'
                 )
+                from .models import chat_json
+                steps_schema = {
+                    "type": "object",
+                    "properties": {"steps": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}}},
+                    "required": ["steps"],
+                }
                 try:
-                    r = await self.models.get(mname).chat(
+                    r = await chat_json(
+                        self.models.get(mname),
                         sys_p, [{"role": "user", "content": f"Day: {d_obj.get('day') or ''}\n" + "\n".join(lines)}],
-                        max_tokens=900, temperature=0.2,
+                        schema=steps_schema, max_tokens=900, temperature=0.2,
                     )
                     mm = re.search(r"\{.*\}", r.get("text") or "", re.S)
                     parsed = json.loads(mm.group(0)) if mm else {}
@@ -2002,9 +2028,21 @@ class Pantry:
             content = sched_block + prior_block + shared_ctx
             n_m = sum(day_meal_counts[i] for i in d_indices)
             max_tok = min(4096, 800 + n_m * 180)
+            from .models import chat_json
+            week_schema = {
+                "type": "object",
+                "properties": {
+                    "summary": {"type": "string"},
+                    "prep_plan": {"type": "array", "items": {"type": "string"}},
+                    "days": {"type": "array", "items": {"type": "object"}},
+                },
+                "required": ["days"],
+            }
             try:
-                r = await model_obj.chat(
-                    WEEK_SYSTEM, [{"role": "user", "content": content}], max_tokens=max_tok, temperature=0.5,
+                r = await chat_json(
+                    model_obj,
+                    WEEK_SYSTEM, [{"role": "user", "content": content}],
+                    schema=week_schema, max_tokens=max_tok, temperature=0.5,
                 )
             except Exception as e:
                 if len(d_indices) > 1 and self._is_token_limit_err(e):
@@ -2288,8 +2326,21 @@ class Pantry:
             + ("\n".join(f"- {x}" for x in other_meals) or "- none")
             + "\n\nIN THE HOUSE:\n" + ("\n".join(stock_lines) or "- nothing recorded")
         )
-        r = await self.models.get(chosen).chat(
-            SWAP_SYSTEM, [{"role": "user", "content": content}], max_tokens=650, temperature=0.6,
+        from .models import chat_json
+        swap_schema = {
+            "type": "object",
+            "properties": {
+                "slot": {"type": "string"}, "name": {"type": "string"}, "minutes": {"type": "number"},
+                "effort": {"type": "string"}, "uses": {"type": "array", "items": {"type": "string"}},
+                "missing": {"type": "array", "items": {"type": "string"}},
+                "steps": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["name"],
+        }
+        r = await chat_json(
+            self.models.get(chosen),
+            SWAP_SYSTEM, [{"role": "user", "content": content}],
+            schema=swap_schema, max_tokens=650, temperature=0.6,
         )
         m_json = re.search(r"\{.*\}", r.get("text") or "", re.S)
         try:

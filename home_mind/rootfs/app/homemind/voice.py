@@ -29,11 +29,31 @@ COMMAND = re.compile(r"^\s*(?:(?:hey|ok|okay)\s+\w+[,.]?\s+)?(?:please\s+|can yo
                      r"(?:turn|switch|set|dim|brighten|open|close|shut|lock|unlock|start|stop|run|play|pause|resume|"
                      r"raise|lower|increase|decrease|activate|deactivate|toggle)\b", re.I)
 _SENT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
+_ABBREV_END = re.compile(
+    r"(?:(?i:\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|Mt|Ave|Blvd|Rd|Ln|Apt|No|vs|etc|eg|ie|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|"
+    r"Mon|Tue|Tues|Wed|Thu|Thur|Thurs|Fri|Sat|Sun|Fig|Vol|Dept|Inc|Ltd|Corp|Co))|"
+    r"\b[A-Z]\.[A-Z]|\b[A-Z])\.$",
+)
+
+
+def _split_sentences(text):
+    """Split text on sentence boundaries without breaking after honorifics, abbreviations, or initials
+    (e.g. 'Dr. Weiss', 'St. Jude', 'No. 4', 'U.S. policy'). Preserves trailing whitespace for streaming buffers."""
+    raw = _SENT.split(text or "")
+    if len(raw) <= 1:
+        return [p for p in raw if p]
+    out = [raw[0]]
+    for part in raw[1:]:
+        if _ABBREV_END.search(out[-1].rstrip()):
+            out[-1] = f"{out[-1]} {part}"
+        else:
+            out.append(part)
+    return out
 
 
 def sentences(text):
     """An answer cut at sentence ends, so speech can start on the first one."""
-    return [p.strip() for p in _SENT.split((text or "").strip()) if p.strip()]
+    return [p.strip() for p in _split_sentences(text) if p.strip()]
 
 
 class SentenceStream:
@@ -66,7 +86,7 @@ class SentenceStream:
         if not chunk:
             return
         self.buf += chunk
-        parts = _SENT.split(self.buf)
+        parts = _split_sentences(self.buf)
         if len(parts) <= 1:
             return
         for p in parts[:-1]:
