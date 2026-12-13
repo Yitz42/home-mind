@@ -670,7 +670,8 @@ _HISTORY_Q = re.compile(
 
 def prune_tail_hits(hits, question, gtext="", weak=False, now=None):
     """Drop low-signal tail notes relative to a clear top match so small LLMs aren't distracted by weakly-matching
-    notes. Preserves lists, counts, comparisons, history queries, linked hops, disagreements, and uncertain matches."""
+    notes. Preserves lists, counts, comparisons, history queries, linked hops, disagreements, uncertain matches,
+    notes covering new query terms, and multi-hop bridge notes sharing an entity with a kept note."""
     if len(hits) <= 3 or gtext or weak or _MULTI_NOTE_Q.search(question or ""):
         return hits
     if question and now and asked_time(question, now):
@@ -678,12 +679,20 @@ def prune_tail_hits(hits, question, gtext="", weak=False, now=None):
     top_score = max((float(h.get("score") or 0.0) for h in hits if not h.get("newer")), default=0.0)
     if top_score <= 0.0:
         return hits
+    from .store import STOP as _STOP
+    qw = {w for w in words(question or "") if len(w) >= 3 and w not in _STOP}
     floor = top_score * 0.30
-    out, cur_kept = [], 0
+    out, cur_kept, covered, bridge = [], 0, set(), set()
     for h in hits:
+        toks = {w for w in words(f"{h.get('title', '')} {h.get('body', '')}") if len(w) >= 3 and w not in _STOP}
+        hw = qw & toks
         special = any(h.get(k) for k in ("via", "hop", "disagrees", "newer", "unconfirmed", "meaning", "universal"))
-        if special or cur_kept < 3 or float(h.get("score") or 0.0) >= floor:
+        brings_new = bool(hw - covered)
+        bridges = bool((toks - qw) & bridge)
+        if special or brings_new or bridges or cur_kept < 3 or float(h.get("score") or 0.0) >= floor:
             out.append(h)
+            covered |= hw
+            bridge |= (toks - qw)
             if not h.get("newer"):
                 cur_kept += 1
     return out
