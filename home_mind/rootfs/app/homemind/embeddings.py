@@ -65,7 +65,101 @@ class Embeddings:
                                       (r["id"], self.name, len(v), array.array("f", v).tobytes(), now))
             self.store.db.commit()
         self._stamp = None
+        if getattr(self.store, "LINKS", False) and getattr(self.store, "CONCEPT_LINKS", False):
+            try:
+                self.link_similar(item_ids=[r["id"] for r in rows])
+            except Exception as e:  # noqa: BLE001 - semantic linking never breaks indexing
+                log.warning("semantic linking: %s", e)
         return len(rows)
+
+    LINK_MIN_SIM = 0.68     # cosine similarity floor for high-precision semantic note-to-note links
+    LINK_TOP_K = 3          # at most this many semantic neighbors linked per note
+
+    def link_similar(self, item_ids=None, *, min_sim=None, top_k=None, limit=80):
+        """Link notes whose embedding vectors are semantically close (kind='semantic', weight=cosine),
+        even when they share zero literal keywords. Strictly skips sensitive notes and respects per-owner privacy."""
+        import json as _json
+        self._load()
+        if not self._ids or len(self._ids) < 2:
+            return {"checked": 0, "links_added": 0}
+        floor = float(self.LINK_MIN_SIM if min_sim is None else min_sim)
+        k = max(1, int(self.LINK_TOP_K if top_k is None else top_k))
+        id_to_idx = {iid: idx for idx, iid in enumerate(self._ids)}
+        if item_ids is not None:
+            targets = [int(i) for i in item_ids if int(i) in id_to_idx]
+        else:
+            targets = list(reversed(self._ids))[:int(limit)]
+        if not targets:
+            return {"checked": 0, "links_added": 0}
+
+        # Load active/faded non-sensitive metadata for vectorized notes
+        qmarks = ",".join("?" for _ in self._ids)
+        meta_by = {}
+        for r in self.store.db.execute(
+            f"SELECT id, kind, status, meta FROM items WHERE id IN ({qmarks})", self._ids
+        ):
+            if r["status"] not in ("active", "faded") or r["kind"] in ("procedure", "thing"):
+                continue
+            try:
+                m = _json.loads(r["meta"] or "{}")
+            except ValueError:
+                m = {}
+            if m.get("sensitive") or m.get("secret"):
+                continue
+            meta_by[r["id"]] = m
+
+        compat = getattr(self.store, "_scopes_compatible", None)
+        added = 0
+        with self.store.lock:
+            for tid in targets:
+                tmeta = meta_by.get(tid)
+                if tmeta is None:
+                    continue
+                idx = id_to_idx[tid]
+                if np is not None:
+                    qvec = self._mat[idx]
+                    sims = self._mat @ qvec
+                    cand_n = min(len(sims), max(k * 6, 20))
+                    if cand_n < len(sims):
+                        part = np.argpartition(-sims, cand_n - 1)[:cand_n]
+                        order = part[np.argsort(-sims[part])]
+                    else:
+                        order = np.argsort(-sims)
+                    pairs = [(self._ids[j], float(sims[j])) for j in order]
+                else:
+                    qvec = self._mat[idx]
+                    sims = [sum(a * b for a, b in zip(v, qvec)) for v in self._mat]
+                    pairs = sorted(zip(self._ids, sims), key=lambda x: -x[1])[:max(k * 6, 20)]
+                picked = 0
+                for oid, sim in pairs:
+                    if oid == tid or sim < floor:
+                        continue
+                    ometa = meta_by.get(oid)
+                    if ometa is None:
+                        continue
+                    if compat is not None and not compat(tmeta, ometa):
+                        continue
+                    w = round(min(1.0, max(0.35, sim)), 3)
+                    cur = self.store.db.execute(
+                        "INSERT OR IGNORE INTO links(a, b, kind) VALUES(?,?,'semantic')", (tid, oid)
+                    )
+                    self.store.db.execute(
+                        "INSERT OR IGNORE INTO links(a, b, kind) VALUES(?,?,'semantic')", (oid, tid)
+                    )
+                    self.store.db.execute(
+                        "INSERT OR REPLACE INTO link_weights(a, b, kind, weight) VALUES(?,?,'semantic',?)", (tid, oid, w)
+                    )
+                    self.store.db.execute(
+                        "INSERT OR REPLACE INTO link_weights(a, b, kind, weight) VALUES(?,?,'semantic',?)", (oid, tid, w)
+                    )
+                    if cur.rowcount:
+                        added += 1
+                    picked += 1
+                    if picked >= k:
+                        break
+            if added:
+                self.store.db.commit()
+        return {"checked": len(targets), "links_added": added}
 
     def _load(self):
         stamp = self.store.db.execute("SELECT COUNT(*), MAX(updated) FROM vectors WHERE model=?", (self.name,)).fetchone()

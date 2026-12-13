@@ -524,6 +524,19 @@ class Brief:
                     S.append("TODAY'S EVENTS: " + "; ".join(re.sub(r"\s+", " ", e.get("title") or e.get("body") or "")
                                                             [:80] for e in today_evs[:12]) + ".")
             facts["events_today"] = ahead[0][1] if ahead else None
+
+        # memory graph: learned correlations, sensitivities, habits, and causal links (respecting viewer privacy)
+        mg = getattr(getattr(app, "mind", None), "memgraph", None)
+        if mg is not None and person != "":
+            try:
+                gres = mg.retrieve(question, viewer=person, limit=6, now=self.clock(), associative=True,
+                                   extra_entities=issues, record_access=False)
+                gtxt = gres.get("context") or ""
+                if gtxt:
+                    S.append("MEMORY GRAPH PATTERNS (learned links & sensitivities; inferred links are trends, not causes): "
+                             + "; ".join(ln.strip() for ln in gtxt.splitlines()[:6] if ln.strip()) + ".")
+            except Exception:  # noqa: BLE001
+                pass
         facts["text"] = "\n".join(S)
         return facts
 

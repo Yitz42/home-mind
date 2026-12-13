@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.75.19
+**Richer associative thinking, stronger memory links, and grounded idea synthesis.** Rebuilt how notes, synonyms,
+embeddings, things, and the Memory Graph connect and traverse across domains — lifting the held-out `links` suite to
+`1.000` while unlocking cross-note brainstorming and multi-hop connection discovery for small local LLMs.
+
+- **Weighted conceptual, synonym, & semantic note links (`store.py`, `keys.py`, `embeddings.py`):** added automatic
+  `shared_concept` linking (explicit tags, ≥2 rare concepts, and expanded lexicon/synonym keys linking cross-vocabulary
+  notes like `beagle ↔ puppy` and `Civic ↔ car`), semantic vector linking (`Embeddings.link_similar`, `kind='semantic'`,
+  cosine ≥ 0.68), and a companion `link_weights` table (keeping `links` 3-column for full compatibility).
+- **Score²-weighted PageRank, bidirectional traversal, & edit integrity (`store.py`):** weighted teleport mass in
+  `_follow_links` by `score²` so weak distractors no longer hijack 3-step entity chains (`links` suite `0.960 → 1.000`,
+  `locate` `0.922 → 0.925`); added bidirectional weight-proportional `associate()` and `bridge_notes()` (traversing
+  reverse `things.py` links like `in`/`uses`); fixed `revise()` to preserve exact link kinds, directions, and weights;
+  hardened per-owner privacy across all link creation and traversal.
+- **Multi-relation MemGraph traversal, co-occurrence linking, & clean snapshots (`memgraph.py`, `overnight.py`):**
+  expanded `_one_hop_links` from `HAS_ATTRIBUTE`-only to all 10 structural/causal/associative relations (with 2-hop
+  associative mode), added `RELATED_TO` and `PROJECTS`/`HOBBIES`/`IDEAS` categories, added 3-hop `find_connections()`,
+  added real-time zero-LLM note co-occurrence linking (`link_note_cooccurrences`) and overnight structural bridge +
+  grounded synthesis discovery (`Janitor.discover_connections`), and deduplicated symmetric note links with real weights
+  in `snapshot(include_notes=True)`.
+- **Un-strangled ideation, Note↔Graph bridging, & `CONNECT` tool (`mind.py`, `think.py`, `data/skills.json`, `connect.py`):**
+  released `butler_system`'s 1-sentence cap on open-ended/synthesis queries while keeping factual lookups byte-identical
+  for KV-cache prefix reuse; added `SYNTHESIS_Q`/`SYNTHESIS_SYSTEM`, `ASSOCIATED NOTES & CONNECTIONS`, and Note→Graph
+  entity bridging in `Mind.context_for`; added the `CONNECT` tool (`CONNECT: A | B`) and built-in `connect-ideas` skill
+  (v1.2.0) to `Thinker`; enriched `connect.Brief` with viewer-scoped MemGraph patterns.
+
 ## 0.75.18
 **Higher output quality for small local LLMs.** De-bloated and structured the system prompt, eliminated context and
 history bleed on general questions and banter, prevented silent Ollama context truncation, pruned low-signal notes,

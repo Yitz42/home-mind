@@ -18,9 +18,10 @@ bike bicycle: ebike e-bike scooter
 doctor appointment health medical: dentist pediatrician dermatologist cardiologist optometrist physio physiotherapist therapist chiropractor orthodontist gp physician surgeon vet veterinarian
 medicine health medication: ibuprofen tylenol acetaminophen advil aspirin antibiotic inhaler insulin prescription pills vitamin
 allergy health: allergic peanut gluten lactose penicillin shellfish pollen
-appliance: dishwasher washer dryer fridge refrigerator freezer oven stove microwave furnace boiler heater humidifier dehumidifier kettle toaster blender vacuum
+appliance equipment: dishwasher washer dryer fridge refrigerator freezer oven stove microwave furnace boiler heater humidifier dehumidifier kettle toaster blender vacuum
 food meal: pasta pizza salad soup curry sushi tacos burrito sandwich steak chicken salmon rice noodles lasagna risotto ramen
-drink beverage: coffee tea espresso latte wine beer juice smoothie soda
+drink beverage: coffee tea wine beer juice smoothie soda
+coffee drink beverage: espresso latte cappuccino americano mocha grinder
 exercise workout fitness: running jogging yoga pilates swimming cycling gym lifting hiking marathon 5k 10k crossfit
 hobby: guitar piano violin knitting painting drawing gardening baking photography chess pottery
 job work career: manager engineer nurse teacher developer accountant lawyer designer analyst consultant promotion salary
@@ -34,17 +35,31 @@ code password secret: pin passcode combination wifi login
 phone device: iphone android pixel galaxy tablet ipad laptop macbook
 streaming show entertainment: netflix hulu disney hbo spotify podcast series episode movie film
 book reading: novel author audiobook kindle chapter
-plant garden: fern succulent cactus orchid basil tomato tomatoes rose roses tulip monstera pothos
+plant garden: fern succulent cactus orchid basil tomato tomatoes rose roses tulip monstera pothos compost mulch soil irrigation
 music: concert band album song playlist
 birthday celebration: anniversary party wedding
+woodworking workshop diy: plywood chisel chisels cleat miter router planer workbench lumber sawdust cyclone
+baking bread kitchen: sourdough starter loaf crust proofing yeast flour dough pastry
+energy solar power: battery inverter panel wattage charger generator
+lighting electrical home: dimmer bulb led lamp switch outlet wiring
+plumbing water home: faucet sink pipe drain valve leak filter rainwater pump
 """.strip()
 
 BROADER = {}
+BROAD_HEADS = set()
 for line in LEXICON.splitlines():
     broad, narrow = line.split(":", 1)
+    heads = [b.lower() for b in broad.split()]
+    BROAD_HEADS.update(heads)
+    for h in heads:
+        if len(heads) >= 2:
+            BROADER.setdefault(h, [])
+            for other in heads:
+                if other != h and other not in BROADER[h]:
+                    BROADER[h].append(other)
     for w in narrow.split():
         BROADER.setdefault(w.lower(), [])
-        for b in broad.split():
+        for b in heads:
             if b not in BROADER[w.lower()]:
                 BROADER[w.lower()].append(b)
 
