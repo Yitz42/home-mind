@@ -279,6 +279,7 @@ class Model:
         for k in ("num_gpu", "num_ctx", "num_thread"):
             if self.cfg.get(k) is not None:
                 opts[k] = int(self.cfg[k])
+        opts.setdefault("num_ctx", 8192)
         body = {"model": self.cfg.get("model", ""), "messages": msgs, "stream": True, "think": False, "options": opts}
         ka = self._keep_alive()
         if ka is not None:
@@ -466,6 +467,7 @@ class Model:
         for k in ("num_gpu", "num_ctx", "num_thread"):      # num_gpu 0: on that computer's CPU, leaving its GPU free
             if self.cfg.get(k) is not None:
                 opts[k] = int(self.cfg[k])
+        opts.setdefault("num_ctx", 8192)
         body = {"model": self.cfg.get("model", ""), "messages": msgs, "stream": False, "think": False, "options": opts}
         if schema:
             body["format"] = schema

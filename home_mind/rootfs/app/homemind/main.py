@@ -101,7 +101,7 @@ DEFAULTS = {"models": [{"name": "haiku", "type": "ha_ai_task", "entity_id": "ai_
             "telegram_token": "", "telegram_chats": [], "web_search": "off", "web_search_url": "", "web_search_key": "",
             "email_host": "", "email_user": "", "email_password": "", "email_folder": "INBOX", "email_senders": [],
             "email_minutes": 10,
-            "answer_edges": False, "answer_notes_first": False,
+            "answer_edges": True, "answer_notes_first": False, "knowledge_wiki_cite_check": True,
             "events_keep_days": 90, "quiet_hours": True, "quiet_start": "22:00", "quiet_end": "07:00",
             "notify_daily_cap": 0, "checkin_old_facts": True, "checkin_after_days": 180,
             "overnight_structure": False, "phrasebook_grow": True, "persona_model": "", "away_alert_hours": 3, "router": True, "router_local": [], "router_cloud": [], "db_snapshots": 7,

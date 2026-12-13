@@ -94,8 +94,17 @@ def _lower_first(s):
 # stock pleasantries and guesses at feelings a small model reaches for: time-wasting, sometimes untrue (live tests)
 FILLER = re.compile(r"\b(?:I trust|I hope (?:this|that|you)|hope (?:this|that) helps|(?:is|be|was) (?:useful|helpful)|"
                     r"let me know|happy to help|glad to (?:help|assist)|sorry to hear|feel free|don'?t hesitate|"
-                    r"(?:an?|this|the) (?:scheduling )?oversight|rest assured|I am at your service|at your disposal)\b",
+                    r"(?:an?|this|the) (?:scheduling )?oversight|rest assured|I am at your service|at your disposal|"
+                    r"anything else I can (?:help|assist)|any other questions|would you like (?:to know more|me to (?:help|assist)))\b",
                     re.I)
+
+# robotic/sycophantic openers and copied few-shot prefixes a small model leaks at the start of an answer
+_OPEN_FILLER = re.compile(
+    r"^(?:(?:A|Answer):\s+|"
+    r"(?:Sure|Certainly|Of course|Absolutely|Great question|Good question)[,!.]\s+|"
+    r"(?:Based on|According to|From) (?:the )?(?:provided |given )?(?:context|information|text|passages?)[,:]?\s+)",
+    re.I,
+)
 
 
 # a small model saying its instructions out loud: "The next relevant fact you might need is that it was…" (watch, 0.75.9)
@@ -108,12 +117,19 @@ META_LEADIN = re.compile(
 
 
 def strip_filler(text):
-    """A closing sentence that's only a pleasantry ("I trust this is useful.") is dropped from an answer, and a
-    sentence that announces itself ("The next relevant fact you might need is that …") just says it."""
-    text = META_LEADIN.sub(lambda m: "", (text or "").strip())
+    """A closing sentence that's only a pleasantry ("I trust this is useful.") is dropped from an answer, robotic
+    openers ("Sure! ", "Answer: ", "Based on the provided information, ") are removed, and a sentence that announces
+    itself ("The next relevant fact you might need is that …") just says it."""
+    text = (text or "").strip()
+    while True:
+        nxt = _OPEN_FILLER.sub("", text, count=1).strip()
+        if not nxt or nxt == text:
+            break
+        text = nxt
+    text = META_LEADIN.sub(lambda m: "", text)
     text = re.sub(r"(^|[.!?]\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), text)
     parts = re.split(r"(?<=[.!?])\s+", text)
-    while len(parts) > 1 and FILLER.search(parts[-1]) and len(parts[-1]) < 90 and not NUM.search(parts[-1]):
+    while len(parts) > 1 and FILLER.search(parts[-1]) and len(parts[-1]) < 110 and not NUM.search(parts[-1]):
         parts.pop()
     return " ".join(parts)
 
@@ -129,16 +145,23 @@ def reads_stiff(text):
 
 def clean_sentence(s):
     """One streamed sentence, as strip_filler would leave it: an announced extra just said; a bare pleasantry gone."""
-    s = META_LEADIN.sub("", (s or "").strip())
+    s = (s or "").strip()
+    while True:
+        nxt = _OPEN_FILLER.sub("", s, count=1).strip()
+        if not nxt or nxt == s:
+            break
+        s = nxt
+    s = META_LEADIN.sub("", s)
     s = s[:1].upper() + s[1:]
-    return "" if FILLER.search(s) and len(s) < 90 and not NUM.search(s) else s
+    return "" if FILLER.search(s) and len(s) < 110 and not NUM.search(s) else s
 
 
 def check(plain, styled, limit=2.0, strict=False):
     """Styling may add words, never change facts. Same numbers (at least as many of each), same negations, the same
     'Say yes', not much longer. Returns (ok, reason)."""
     from collections import Counter
-    a, b = Counter(NUM.findall(plain)), Counter(NUM.findall(styled))
+    norm_num = lambda s: re.sub(r"(?<=\d),(?=\d{3}\b)", "", s)
+    a, b = Counter(NUM.findall(norm_num(plain))), Counter(NUM.findall(norm_num(styled)))
     lost = [n for n, c in a.items() if b[n] < c]
     if lost:
         return False, f"a number changed or went missing: {', '.join(lost)}"
@@ -156,8 +179,8 @@ def check(plain, styled, limit=2.0, strict=False):
         if src and src.group(0) not in styled:
             return False, "the source went missing"
         # the answer stays first: the first number of the plain answer's first sentence opens the rewrite too
-        first_p = re.split(r"(?<=[.!?])\s+", plain.strip())[0]
-        first_s = re.split(r"(?<=[.!?])\s+", styled.strip())[0]
+        first_p = norm_num(re.split(r"(?<=[.!?])\s+", plain.strip())[0])
+        first_s = norm_num(re.split(r"(?<=[.!?])\s+", styled.strip())[0])
         n1 = NUM.search(first_p)
         if n1 and n1.group(0) not in NUM.findall(first_s):
             return False, "the answer moved out of first place"
@@ -548,12 +571,12 @@ class Persona:
     # it learns. ANSWER_SHOTS show the answering model the one useful extra (taken from notes it was given);
     # STYLE_SHOTS are rewrites that add nothing, for the style model. Numbers stay as digits (check() needs them).
     ANSWER_SHOTS = [
-        ("how tall is the Eiffel Tower?", "330 metres to the tip, according to Wikipedia. It was the tallest structure "
-                                           "in the world until 1930."),
-        ("where's the drill?", "In the garage, top shelf. The bits are in the drawer beneath it."),
-        ("when's trash day?", "Thursday night. Recycling goes out with it this week."),
+        ("how tall is the Eiffel Tower?", "The Eiffel Tower is 330 metres to the tip, according to Wikipedia. It was the "
+                                           "tallest structure in the world until 1930."),
+        ("where's the drill?", "It's in the garage, top shelf. The bits are in the drawer beneath it."),
+        ("when's trash day?", "Trash goes out Thursday night. Recycling goes out with it this week."),
         ("is the back door locked?", "It is, since 9:40."),
-        ("when did I change the furnace filter?", "On March 3, 47 days ago. Rather due, if I may say so."),
+        ("when did I change the furnace filter?", "You changed it on March 3, 47 days ago. Rather due, if I may say so."),
         ("what's the wifi password?", "It's on the card in the kitchen drawer."),
         ("where's my passport?", "I'm afraid I've no note of where it went. Tell me when it turns up and I'll keep it."),
     ]

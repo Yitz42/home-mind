@@ -2219,6 +2219,11 @@ class Knowledge:
     _RE_TR = re.compile(r"<[tT][rR][^>]*>(.*?)</[tT][rR]>", re.S)
     _RE_TH = re.compile(r"<[tT][hH][^>]*>(.*?)</[tT][hH]>", re.S)
     _RE_TD = re.compile(r"<[tT][dD][^>]*>(.*?)</[tT][dD]>", re.S)
+    _RE_IPA_PAREN = re.compile(
+        r"\s*\([^()]{0,45}(?:/(?=[^/\d]*[a-zˈˌɑæɛɪɔʊʌəʃʒθðŋ])[^/\d]{2,60}/|ⓘ|\blisten\b)[^()]{0,45}\)",
+        re.I,
+    )
+    _RE_EMPTY_PAREN = re.compile(r"\s*\([;,\s]*\)")
 
     @staticmethod
     def _text(raw):
@@ -2238,6 +2243,9 @@ class Knowledge:
                     p = Knowledge._RE_TAG.sub("", p)
             if "&" in p:
                 p = html.unescape(p)
+            if "(" in p and ("/" in p or "ⓘ" in p or "listen" in p or "Listen" in p):
+                p = Knowledge._RE_IPA_PAREN.sub("", p)
+                p = Knowledge._RE_EMPTY_PAREN.sub("", p)
             t = " ".join(p.split())
             if len(t) > 40:
                 txt.append(t)
