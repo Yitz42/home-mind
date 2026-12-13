@@ -223,6 +223,19 @@ class Morning:
         if held:
             lines.append(f"Held for review {len(held)}: notes from conversations that read like instructions to the "
                          "assistant. Approve or drop them in Memory.")
+        mg = getattr(self, "memgraph", None)
+        if mg is not None and hasattr(mg, "contested_links"):
+            try:
+                contested = mg.contested_links(viewer="", limit=2)
+                if contested:
+                    from . import privacy
+                    c0 = contested[0]
+                    rel_lbl = c0["relation"].lower().replace("_", " ")
+                    desc = privacy.mask_all(f"{c0.get('source_name')} {rel_lbl} {c0.get('target_name')}")
+                    more = f" (+{len(contested) - 1} more)" if len(contested) > 1 else ""
+                    lines.append(f"Graph check: \"{desc}\"{more} is contested — confirm or reject in Memory Graph.")
+            except Exception:  # noqa: BLE001
+                pass
         self._checkin = self.pick_checkin()
         if self._checkin:
             lines.append(self._checkin_line(self._checkin))

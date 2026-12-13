@@ -420,9 +420,15 @@ class Phrasebook:
             style = random.sample(self.entries("active", limit=500), min(4, len(self.entries("active", limit=500))))
             prompt = (f"Write {n} cases about: {topic}.\nFor the style, some existing ones:\n"
                       + "\n".join(json.dumps({"said": e["said"], "plain": e["plain"]}) for e in style))
+            from .models import chat_json
+            grow_schema = {
+                "type": "array",
+                "items": {"type": "object", "properties": {"said": {"type": "string"}, "plain": {"type": "string"}},
+                          "required": ["said", "plain"]},
+            }
             try:
-                r = await asyncio.wait_for(model.chat(self.GROW_SYSTEM, [{"role": "user", "content": prompt}],
-                                                      max_tokens=1500, temperature=0.9), timeout)
+                r = await asyncio.wait_for(chat_json(model, self.GROW_SYSTEM, [{"role": "user", "content": prompt}],
+                                                     schema=grow_schema, max_tokens=1500, temperature=0.9), timeout)
             except Exception as e:  # noqa: BLE001
                 log.warning("phrasebook grow: %s", e)
                 continue

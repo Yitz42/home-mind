@@ -331,9 +331,11 @@ async def paraphrase(model, rows, k=3, limit=150, seed=7):
     for r in pick[:limit]:
         user = r["messages"][-2]["content"]
         args = r["messages"][-1]["tool_calls"][0]["function"]["arguments"]
+        from .models import chat_json
+        para_schema = {"type": "array", "items": {"type": "string"}}
         try:
-            rep = await model.chat(PARA_SYSTEM.format(k=k), [{"role": "user", "content": user}], max_tokens=200,
-                                   temperature=0.8)
+            rep = await chat_json(model, PARA_SYSTEM.format(k=k), [{"role": "user", "content": user}],
+                                  schema=para_schema, max_tokens=200, temperature=0.8)
             m = re.search(r"\[.*\]", rep.get("text") or "", re.S)
             alts = json.loads(m.group(0)) if m else []
         except Exception:  # noqa: BLE001 - a teacher hiccup only means fewer extra examples

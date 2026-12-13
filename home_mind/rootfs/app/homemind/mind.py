@@ -611,11 +611,56 @@ def thing_phrase(store, question):
     return f"the {m[-1]}" if m else None
 
 
-def followup(question, prev, store):
+_ANS_NOT_ENTITY = {
+    "yes", "no", "ok", "okay", "sure", "well", "sorry", "thanks", "thank", "you", "your", "yours", "i", "we", "our",
+    "they", "their", "it", "its", "this", "that", "these", "those", "there", "here", "the", "a", "an", "my", "mine",
+    "today", "tomorrow", "yesterday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
+    "december", "according", "based", "noted", "saved", "done", "got", "good", "low", "rough", "not", "none", "nothing",
+    "wikipedia", "usda", "home", "mind", "jeeves", "sir", "madam",
+}
+_PERSON_PRONOUN = re.compile(
+    r"\b(he|she|him|her|his|hers|they|them|their|theirs|that (?:person|doctor|dentist|place|one|restaurant|store|shop))\b",
+    re.I,
+)
+
+
+def _answer_entity(prev_answer, prev_question=""):
+    """Extract the lead named entity introduced in the assistant's previous answer (e.g. 'Dr. Weiss', 'Sam Ortiz',
+    'Denver') that wasn't already named in the previous question."""
+    if not prev_answer:
+        return None
+    prev_names = names_in(prev_question or "")
+    # Honorific + name first (e.g. "Dr. Weiss", "Mrs. Patel"), then multi-word proper names, then single proper nouns
+    for rx in (
+        r"\b(?:Dr|Mr|Mrs|Ms|Prof|Aunt|Uncle|Grandma|Grandpa)\.?\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\b",
+        r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\b",
+        r"(?<!^)(?<![.!?]\s)\b[A-Z][a-z]{2,}\b",
+    ):
+        for m in re.finditer(rx, prev_answer):
+            cand = m.group(0).strip()
+            toks = [w.lower().rstrip(".") for w in cand.split()]
+            if all(t in _ANS_NOT_ENTITY for t in toks):
+                continue
+            if set(toks) <= prev_names:
+                continue
+            return cand
+    # Fallback: sentence-initial proper noun in a very short answer ("Weiss." / "Denver.")
+    m0 = re.match(r"^\s*([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]+)?)\b", prev_answer)
+    if m0:
+        cand = m0.group(1).strip()
+        toks = [w.lower() for w in cand.split()]
+        if not any(t in _ANS_NOT_ENTITY for t in toks) and not (set(toks) <= prev_names):
+            return cand
+    return None
+
+
+def followup(question, prev, store, prev_answer=None):
     """Turn a short follow-up into a full question using the one before it:
     'And the Bexbel one?' after 'What is the code for the Kosk locker?' -> '...for the Bexbel locker?';
     'Where is it?' -> 'Where is the Kosk locker?'; 'And in the garage?' after 'Which crates are in the attic?' ->
-    'Which crates are in the garage?'. Questions that stand on their own are left alone."""
+    'Which crates are in the garage?'; 'What is her phone number?' after A: 'Dr. Weiss.' -> 'What is Dr. Weiss's phone number?'.
+    Questions that stand on their own are left alone."""
     if not prev or not question:
         return question
     q, p = question.strip(), prev.strip()
@@ -648,20 +693,35 @@ def followup(question, prev, store):
             i = fp.rfind(last[-1])
             return fp[:i] + x + fp[i + len(last[-1]):]
         return f"{fp.rstrip('?')} — and {x}?"
+    # Answer-entity pronoun resolution: "Who is Dana's dentist?" -> A: "Dr. Weiss." -> "What's her phone number?"
+    if not q_names and prev_answer:
+        ans_ent = _answer_entity(prev_answer, p)
+        pp = _PERSON_PRONOUN.search(q)
+        if ans_ent and pp:
+            pw = pp.group(1).lower()
+            if pw in ("his", "her", "hers", "their", "theirs"):
+                rep = ans_ent + ("'" if ans_ent.endswith("s") else "'s")
+            else:
+                rep = ans_ent
+            return _PERSON_PRONOUN.sub(lambda _m: rep, q, count=1)
     pm = PRONOUN_IT.search(q)
     own = [w for w in re.findall(r"\b(?:the|my|a|an|your)\s+([a-z]+)", q[:pm.start()].lower())
            if w not in ATTR_WORDS] if pm else []
-    if not q_names and thing and pm and not DUMMY_IT.search(q) and not own:
-        # "where is it?", "when did I change its code?"; but not "is it going to rain?", nor "how do I reset the
-        # boiler if it beeps?" (the question names its own thing before the "it")
-        def sub(mt):
-            w = mt.group(1).lower()
-            if w in ("its", "their"):
-                return thing + "'s"
-            if w == "there":
-                return mt.group(0)
-            return thing
-        return PRONOUN_IT.sub(sub, q, count=1)
+    if not q_names and (thing or prev_answer) and pm and not DUMMY_IT.search(q) and not own:
+        # "where is it?", "when did I change its code?"; prefer an entity introduced in prev_answer when prev asked
+        # "who/where/which" and had no specific thing_phrase (or when the answer named a specific place/entity).
+        target = thing
+        if not target and prev_answer:
+            target = _answer_entity(prev_answer, p)
+        if target:
+            def sub(mt):
+                w = mt.group(1).lower()
+                if w in ("its", "their"):
+                    return target + ("'" if target.endswith("s") else "'s")
+                if w == "there":
+                    return mt.group(0)
+                return target
+            return PRONOUN_IT.sub(sub, q, count=1)
     return question
 
 
@@ -775,6 +835,26 @@ def build_context(store, question, hits, lists=True, list_max=None):
     # a lone capital ("vitamin D", "plan B") isn't a name to look for (0.75.2)
     missing = [n for n in names_in(fixed) if len(n) > 1 and
                not any(n in words(h.get("title", "") + " " + h.get("body", "")) for h in hits)]
+    # Even if a proper name appears in some unrelated lower-ranked hit ("Milix fern"), if the top current hit
+    # ("Selsk spare key") doesn't mention that name and no hit pairs that name with any topic word from the
+    # question, treat it as a low match so the model doesn't substitute another entity's answer.
+    top_cur = next((h for h in pruned if not h.get("newer")), None)
+    if not missing and not is_weak and not gtext and top_cur is not None:
+        from .store import STOP as _STOP
+        q_names = [n for n in names_in(fixed) if len(n) > 1]
+        if len(q_names) == 1:
+            qn = q_names[0]
+            top_ws = set(words((top_cur.get("title") or "") + " " + (top_cur.get("body") or "")))
+            if qn not in top_ws and not top_cur.get("hop") and not top_cur.get("universal"):
+                topic_ws = {w for w in words(fixed) if len(w) >= 3 and w not in _STOP and w != qn
+                            and w not in {"find", "note", "notes", "where", "what", "when", "which", "who"}}
+                paired = any(
+                    qn in set(words((h.get("title") or "") + " " + (h.get("body") or "")))
+                    and (not topic_ws or bool(topic_ws & set(words((h.get("title") or "") + " " + (h.get("body") or "")))))
+                    for h in pruned
+                )
+                if not paired:
+                    is_weak = True
     if missing:
         gone = getattr(store, "_gone", set())
         ctx = (f"NOTHING in memory mentions {', '.join(n.capitalize() for n in missing)}"
@@ -829,7 +909,7 @@ def context_lines(hits, question=None, now=None):
         return bool(re.search(r"\band\b|;|\.\s+\S", body))
     cur, old, top = [], [], []
     for h in hits:
-        line = note_line(h)
+        line = note_line(h, question=question)
         if mark and h["id"] in mark:
             line += f"  <- this was the current note on {mark[h['id']]}"
             top.append(line)
@@ -858,7 +938,99 @@ def context_lines(hits, question=None, now=None):
         "it was before or on an earlier day):\n" + "\n".join(old)
 
 
-def note_line(h):
+def snippet_window(text, query=None, limit=1500):
+    """Return text up to limit chars; when text is longer and query matches appear later in the text, keep a short
+    lead plus the densest query-matching window instead of blindly truncating from char 0."""
+    t = (text or "").strip()
+    if len(t) <= limit:
+        return t
+    if query:
+        from .store import STOP as _STOP
+        qw = [w for w in words(query) if len(w) >= 3 and w not in _STOP]
+        if qw:
+            low = t.lower()
+            hits_pos = []
+            for w in dict.fromkeys(qw):
+                for m in re.finditer(rf"\b{re.escape(w)}", low):
+                    hits_pos.append(m.start())
+            if hits_pos:
+                hits_pos.sort()
+                # If all matches already sit comfortably inside the leading window, keep the normal prefix
+                if hits_pos[-1] < limit - 120:
+                    return t[:limit].rsplit(" ", 1)[0].rstrip() + " …"
+                # Pick the window of size win_len with the most query hits
+                lead_cap = min(220, limit // 4)
+                lead = t[:lead_cap]
+                if ". " in lead[60:]:
+                    lead = lead[:lead.rindex(". ") + 1]
+                elif " " in lead:
+                    lead = lead.rsplit(" ", 1)[0]
+                win_len = max(200, limit - len(lead) - 8)
+                best_start, best_cnt, j = hits_pos[0], 0, 0
+                for i, p in enumerate(hits_pos):
+                    while j < len(hits_pos) and hits_pos[j] - p <= win_len:
+                        j += 1
+                    if j - i > best_cnt:
+                        best_cnt = j - i
+                        best_start = p
+                start = max(len(lead), best_start - win_len // 3)
+                if start > len(lead) and " " in t[start - 1:start + 25]:
+                    sp = t.find(" ", start)
+                    if sp != -1 and sp - start < 25:
+                        start = sp + 1
+                end = min(len(t), start + win_len)
+                seg = t[start:end]
+                if end < len(t) and " " in seg:
+                    seg = seg.rsplit(" ", 1)[0]
+                prefix = lead.rstrip() + " … " if start > len(lead) else ""
+                suffix = " …" if end < len(t) else ""
+                return (prefix + seg.strip() + suffix).strip()
+    return t[:limit].rsplit(" ", 1)[0].rstrip() + " …"
+
+
+_BUDGET_TIER3 = ("FROM YOUR DOCUMENTS", "ASSOCIATED NOTES & CONNECTIONS", "FROM THE WEB")
+_BUDGET_TIER2 = ("CALENDAR (from your calendars", "TASKS (from TickTick", "TASKS due ", "PANTRY (", "PANTRY:",
+                 "FROM YOUR PAGES (", "ABOUT YOU AND THE HOUSE", "REPLACED (")
+
+
+def budget_context(ctx, max_chars=14000):
+    """Keep context within max_chars by trimming lower-priority blocks first while preserving block order and
+    high-signal facts (SITUATION, HOME NOW, WORKED OUT, GATHERED, primary notes, MEMORY GRAPH, REFERENCE)."""
+    if not ctx or len(ctx) <= max_chars:
+        return ctx
+    blocks = ctx.split("\n\n")
+
+    def _tier(b):
+        s = b.lstrip()
+        if s.startswith(_BUDGET_TIER3):
+            return 3
+        if s.startswith(_BUDGET_TIER2):
+            return 2
+        return 1
+
+    # Trim Tier 3 first, then Tier 2, keeping at least each block's heading + lead lines before dropping tails
+    for target_tier in (3, 2):
+        if sum(len(b) + 2 for b in blocks) <= max_chars:
+            break
+        for idx in range(len(blocks) - 1, -1, -1):
+            if _tier(blocks[idx]) != target_tier:
+                continue
+            excess = sum(len(b) + 2 for b in blocks) - max_chars
+            if excess <= 0:
+                break
+            lines = blocks[idx].split("\n")
+            if len(lines) > 2:
+                # Trim trailing lines from this block while keeping header + first entry
+                while len(lines) > 2 and sum(len(b) + 2 for b in blocks) > max_chars:
+                    lines.pop()
+                blocks[idx] = "\n".join(lines)
+            if sum(len(b) + 2 for b in blocks) > max_chars and len(blocks[idx]) > 420:
+                keep = max(320, len(blocks[idx]) - (sum(len(b) + 2 for b in blocks) - max_chars))
+                blocks[idx] = blocks[idx][:keep].rsplit(" ", 1)[0].rstrip() + " …"
+    return "\n\n".join(b for b in blocks if b.strip())
+
+
+def note_line(h, question=None):
     line = f"[{_ts(h['created'])} | {h['shelf']} | #{h['id']}] {h['title']}"
     vf = (h.get("meta") or {}).get("valid_from")
     if vf and h["created"] - float(vf) > 6 * 3600:      # a date after it was filed is not "true since"
@@ -866,7 +1038,7 @@ def note_line(h):
     body = h.get("body")
     if body and body != h["title"]:
         if len(body) > 1500:
-            body = body[:1500].rsplit(" ", 1)[0].rstrip() + " …"
+            body = snippet_window(body, question, 1500)
         line += f" — {body}"
     if h.get("newer"):
         line += f"  (replaced by #{h['newer']})"
@@ -2033,11 +2205,21 @@ LOW_MATCH = ("LOW MATCH: the notes below share few words with the question and m
              "of them plainly answers it, say you don't know.")
 
 
+_WEAK_META = {
+    "find", "note", "notes", "idea", "ideas", "thing", "things", "tell", "show", "remind", "about", "room", "holds",
+    "hold", "color", "day", "end", "up", "give", "gave", "need", "needs", "keep", "kept", "live", "lives", "use",
+    "used", "number", "opens", "open", "did", "does", "was", "were", "can", "could", "would", "should", "called",
+    "named", "located", "stored", "hidden", "bought", "started", "finished", "changed", "moved", "put", "hide",
+    "water", "watering", "get", "gets", "got", "go", "goes", "went", "run", "runs", "work", "works", "make", "makes",
+    "charge", "combination",
+}
+
+
 def weak_match(store, question, hits):
     """Is the best note a poor match for the question? Each question word counts by how rare it is in memory (a word
     in no note at all counts the most: memory has nothing about it); the share the best current note contains is its
-    cover. On the abstain suite (held out, with sound-alike repair): flags 141 of 200 never-filed answers (names alone:
-    84) and 7 of 200 answerable questions, so it is a caution for the model, never a reason to drop notes."""
+    cover. Also catches partial-topic mismatches where the distinguishing high-IDF modifier (e.g. 'pumpkin' in
+    'pumpkin curry idea') is absent from the top note (after lexicon/key synonym expansion)."""
     import math
     # the words naming when ("two weeks ago", "last month") are in no note, yet say nothing about what is asked:
     # counted, they made a plain question about an earlier value a "low match" (the model was told to say it doesn't know)
@@ -2051,11 +2233,78 @@ def weak_match(store, question, hits):
     idf, _ = store._term_stats(qw, ())
     n = max(1, store.cached("items_count", lambda: store.db.execute("SELECT COUNT(*) FROM items").fetchone()[0]))
     most = math.log(1 + (n + 0.5) / 0.5)
-    have = set(words(" ".join([top.get("title", ""), top.get("body", ""), top.get("shelf", ""),
-                               " ".join(top.get("tags") or [])])))
+    top_text = " ".join([top.get("title", ""), top.get("body", ""), top.get("shelf", ""),
+                         " ".join(top.get("tags") or []), " ".join(top.get("keys") or [])])
+    have = set(words(top_text))
+    try:
+        from .keys import lexicon_keys
+        have_exp = have | set(words(" ".join(lexicon_keys(top_text))))
+        # Credit query words whose lexicon broader keys overlap the top note's expanded words ("flower box" <-> "planter")
+        for w in qw:
+            if w not in have_exp and (set(words(" ".join(lexicon_keys(w)))) & have_exp):
+                have_exp.add(w)
+    except Exception:  # noqa: BLE001
+        have_exp = have
     total = sum(idf.get(w, most) for w in qw)
-    got = sum(idf.get(w, most) for w in qw if w in have)
-    return got / total < WEAK_COVER
+    got = sum(idf.get(w, most) for w in qw if w in have_exp)
+    if got / total < WEAK_COVER:
+        return True
+    # Distinguishing topic-word check: strip generic question/meta words ("find", "note", "idea", "thing") and check
+    # whether a high-IDF distinguishing term is completely absent from the top note (even via lexicon synonyms).
+    topic_w = [w for w in qw if w not in _WEAK_META and len(w) >= 3]
+    if len(topic_w) >= 2 and not top.get("universal"):
+        t_tot = sum(idf.get(w, most) for w in topic_w)
+        t_got = sum(idf.get(w, most) for w in topic_w if w in have_exp)
+        missing_t = [w for w in topic_w if w not in have_exp]
+        if missing_t and t_tot > 0:
+            max_idf = max(idf.get(w, most) for w in topic_w)
+            oov_miss = any(idf.get(w, most) >= most - 1e-6 for w in missing_t)
+            if oov_miss and t_got / t_tot < 0.54:
+                return True
+            if t_got / t_tot < 0.46 and any(idf.get(w, most) >= max_idf * 0.85 for w in missing_t):
+                return True
+    return False
+
+
+_GROUND_NUM = re.compile(r"\b\d{3,}\b")
+_GROUND_CODE = re.compile(r"\b(?=[A-Z0-9-]*\d)[A-Z0-9]{4,}\b")
+_YEAR_RX = re.compile(r"^(?:19\d\d|20\d\d)$")
+
+
+def grounding_issue(answer, ctx, question, hits=None):
+    """Fast deterministic grounding check for factual personal-memory answers. Returns a concise correction reason
+    string if the answer leaks a stale REPLACED value, fabricates a code/number absent from context, or answers
+    confidently when memory explicitly has NOTHING mentioning the subject; otherwise None."""
+    ans = (answer or "").strip()
+    if not ans or DONT_KNOW.search(ans.replace("’", "'")):
+        return None
+    c = ctx or ""
+    q = question or ""
+    # Skip historical/past-state questions where REPLACED notes are intentionally used
+    if _HISTORY_Q.search(q) or "TRUE ON " in c:
+        return None
+    # 1. Answered confidently despite explicit NOTHING in memory mentions X (and no external reference block)
+    if "NOTHING in memory mentions" in c and not any(
+            tag in c for tag in ("REFERENCE (", "REFERENCE DATA (", "NUTRITION (", "FROM THE WEB")):
+        return "your notes have nothing mentioning the subject asked about; say you don't know instead of answering from another note"
+    # 2. Stale value leaked from REPLACED section when asked for the current value
+    if "\nREPLACED (" in c:
+        active_part, replaced_part = c.split("\nREPLACED (", 1)
+        active_vals = set(_GROUND_NUM.findall(active_part)) | set(_GROUND_CODE.findall(active_part)) | set(_GROUND_NUM.findall(q))
+        replaced_vals = (set(_GROUND_NUM.findall(replaced_part)) | set(_GROUND_CODE.findall(replaced_part))) - active_vals
+        ans_vals = set(_GROUND_NUM.findall(ans)) | set(_GROUND_CODE.findall(ans))
+        leaked = [v for v in sorted(ans_vals & replaced_vals) if not _YEAR_RX.match(v)]
+        if leaked:
+            return (f"{', '.join(leaked)} is from a REPLACED older note, not the current note. "
+                    "Answer using the current note above REPLACED.")
+    # 3. Fabricated 3+ digit code/number on a code/password/address/phone question not present anywhere in ctx/question
+    if CODEISH_Q.search(q) and not any(tag in c for tag in ("WORKED OUT (", "REFERENCE (", "FROM THE WEB")):
+        ctx_nums = set(_GROUND_NUM.findall(c)) | set(_GROUND_NUM.findall(q))
+        ans_nums = [n for n in _GROUND_NUM.findall(ans) if n not in ctx_nums and not _YEAR_RX.match(n)]
+        if ans_nums:
+            return (f"the number {', '.join(dict.fromkeys(ans_nums))} does not appear in any note. "
+                    "Give only the exact value from the current note, or say you don't know.")
+    return None
 
 
 def nothing_close(store, question, hits):
@@ -2424,6 +2673,38 @@ class Mind:
         self.jobs = {}
 
     # ---- using the brain --------------------------------------------------------------------------------------------
+    def _local_ranker(self):
+        rk = getattr(self, "cross_encoder", None)
+        if rk is not None:
+            return rk() if callable(rk) else rk
+        kn = getattr(self, "knowledge", None)
+        return getattr(kn, "ranker", None) if kn is not None else None
+
+    async def _ce_rerank(self, ranker, question, hits, n=10):
+        """Rerank top candidate notes with the local MiniLM CrossEncoder, conservatively fused with lexical rank
+        so exact-name/recency invariants stay intact while semantic relevance lifts the right note."""
+        top, rest = hits[:n], hits[n:]
+        # Only rerank current notes; keep superseded/newer pairs in place
+        cur_idx = [i for i, h in enumerate(top) if not h.get("newer")]
+        if len(cur_idx) <= 2:
+            return hits
+        passages = [f"{top[i].get('title') or ''}: {snippet_window(top[i].get('body') or '', question, 320)}"
+                    for i in cur_idx]
+        try:
+            ce_scores = await asyncio.to_thread(ranker.scores, question, passages)
+        except Exception as e:  # noqa: BLE001
+            log.warning("local cross-encoder rerank: %s", e)
+            return hits
+        ce_rank = {idx: r for r, idx in enumerate(sorted(range(len(cur_idx)), key=lambda j: ce_scores[j], reverse=True))}
+        # Blend lexical rank and cross-encoder rank (RRF), keeping superseded notes attached below
+        blended = sorted(range(len(cur_idx)),
+                         key=lambda j: (1.0 / (j + 12) + 1.0 / (ce_rank[j] + 12)), reverse=True)
+        reordered_cur = [dict(top[cur_idx[j]], ce_score=round(float(ce_scores[j]), 3)) for j in blended]
+        out = list(top)
+        for slot, item in zip(cur_idx, reordered_cur):
+            out[slot] = item
+        return out + rest
+
     async def search(self, store, question, k=8, shelf=None, model=None, expand=False):
         """The brain's search, optionally helped by a model that suggests other words for the same things. The two
         result lists are fused by rank (each item scores 1/(rank+20) in each list). With an embedding model set
@@ -2444,10 +2725,17 @@ class Mind:
         rr = getattr(self, "rerank_model", None)
         if rr and len(hits) > 2 and not VOICE.get():
             hits = await self._rerank(rr, question, hits)
+        elif not rr and len(hits) > 2:
+            ce = self._local_ranker()
+            if ce is not None:
+                hits = await self._ce_rerank(ce, question, hits)
         if not (expand and model):
             return hits, None
-        r = await self.models.get(model).chat(EXPAND_SYSTEM, [{"role": "user", "content": question}], max_tokens=80,
-                                              temperature=0)
+        from .models import chat_json
+        expand_schema = {"type": "object", "properties": {"words": {"type": "array", "items": {"type": "string"}}},
+                         "required": ["words"]}
+        r = await chat_json(self.models.get(model), EXPAND_SYSTEM, [{"role": "user", "content": question}],
+                            schema=expand_schema, max_tokens=80, temperature=0)
         plan = parse_json(r["text"]) or {}
         extra = " ".join(str(w) for w in (plan.get("words") or []))[:300]
         if not extra.strip():
@@ -2925,6 +3213,7 @@ class Mind:
                 sl = ""
             if sl:
                 ctx = flag_instructions(sl) + "\n\n" + (ctx or "")
+        ctx = budget_context(ctx, max_chars=6000 if voice else 14000)
         return about_names(store.fix_typos(question), hits), procs, ctx
 
     async def _with_meaning(self, store, question, hits, k, near_task=None):
@@ -2946,7 +3235,12 @@ class Mind:
                 d["score"], d["meaning"] = round(sim, 3), True
                 by_meaning.append(d)
                 new = True
-        return fuse(hits, by_meaning, k) if new else hits
+        if not new:
+            return hits
+        try:
+            return fuse(hits, by_meaning, k, query=question)
+        except TypeError:
+            return fuse(hits, by_meaning, k)
 
     RERANK_SYSTEM = ("Rank the numbered memory notes by how well each answers the question, best first. A note that "
                      "only shares a word but is about something else ranks low. Reply with JSON only: {\"order\": [3, 1, 2]}.")
@@ -2968,11 +3262,19 @@ class Mind:
             return await self._guess_titles(model, question, voice, timeout=timeout, every=every,
                                             personal=personal), None
         from .knowledge import guess_worthy
+        from .models import chat_json
         if not guess_worthy(question, every, personal):
             return [], None
+        hyde_schema = {
+            "type": "object",
+            "properties": {"titles": {"type": "array", "items": {"type": "string"}}, "answer": {"type": "string"}},
+            "required": ["titles", "answer"],
+        }
         try:
-            r = await asyncio.wait_for(self.models.get(model).chat(
-                self.GUESS_HYDE_SYSTEM, [{"role": "user", "content": question}], max_tokens=140, temperature=0),
+            r = await asyncio.wait_for(chat_json(
+                self.models.get(model),
+                self.GUESS_HYDE_SYSTEM, [{"role": "user", "content": question}],
+                schema=hyde_schema, max_tokens=140, temperature=0),
                 timeout or (2.5 if voice else 8))
             j = parse_json(r["text"]) or {}
         except Exception as e:  # noqa: BLE001
@@ -2992,11 +3294,19 @@ class Mind:
         the answer is still checked against what the pages say. Search alone missed pages whose words differ from
         the question's ("first woman in space" never finds Tereshkova's article). A bad reply means no guesses."""
         from .knowledge import guess_worthy
+        from .models import chat_json
         if not guess_worthy(question, every, personal):
             return []
+        titles_schema = {
+            "type": "object",
+            "properties": {"titles": {"type": "array", "items": {"type": "string"}}},
+            "required": ["titles"],
+        }
         try:
-            r = await asyncio.wait_for(self.models.get(model).chat(
-                self.GUESS_SYSTEM, [{"role": "user", "content": question}], max_tokens=60, temperature=0),
+            r = await asyncio.wait_for(chat_json(
+                self.models.get(model),
+                self.GUESS_SYSTEM, [{"role": "user", "content": question}],
+                schema=titles_schema, max_tokens=60, temperature=0),
                 timeout or (2.5 if voice else 6))
             titles = (parse_json(r["text"]) or {}).get("titles") or []
         except Exception as e:  # noqa: BLE001
@@ -3009,13 +3319,21 @@ class Mind:
     async def _rerank(self, name, question, hits, n=10):
         """#54: a model re-orders the top notes (a cross-encoder's job, done by a small LLM: option rerank_model).
         Not used by voice, which has no time for it; a bad reply keeps the search's own order."""
+        from .models import chat_json
         top, rest = hits[:n], hits[n:]
-        msg = "\n".join(f"{i + 1}. {h['title']}: {(h.get('body') or '')[:240]}" for i, h in enumerate(top))
+        msg = "\n".join(f"{i + 1}. {h['title']}: {snippet_window(h.get('body') or '', question, 240)}"
+                        for i, h in enumerate(top))
         msg = cloud_safe(msg, question, self.models.get(name), self.store)    # the re-ranker may be in the cloud too
+        rerank_schema = {
+            "type": "object",
+            "properties": {"order": {"type": "array", "items": {"type": "integer"}}},
+            "required": ["order"],
+        }
         try:
-            r = await asyncio.wait_for(self.models.get(name).chat(
+            r = await asyncio.wait_for(chat_json(
+                self.models.get(name),
                 self.RERANK_SYSTEM, [{"role": "user", "content": f"Question: {question}\n\nNotes:\n{msg}"}],
-                max_tokens=80, temperature=0), 6)
+                schema=rerank_schema, max_tokens=80, temperature=0), 6)
             order = [int(x) - 1 for x in (parse_json(r["text"]) or {}).get("order", [])]
         except Exception as e:  # noqa: BLE001
             log.warning("rerank: %s", e)
@@ -3481,7 +3799,8 @@ class Mind:
             convs.pop(k)
         cur = convs.get(conversation_id) if conversation_id else None
         prev = cur.get("q") if cur else None
-        full = followup(question, prev, store) if prev else question
+        prev_ans = cur.get("a") if cur else None
+        full = followup(question, prev, store, prev_answer=prev_ans) if prev else question
         if conversation_id:
             turns = list((cur or {}).get("turns") or [])
             convs[conversation_id] = {"q": full, "t": now, **({"turns": turns} if turns else {})}
@@ -3547,6 +3866,23 @@ class Mind:
             # "that's wrong" right after an answer: mark the note it came from, so it ranks lower and can be fixed
             src = last["src"][0]
             store.feedback(src["id"], False, question)
+            # Also demote matching stale graph facts and downgrade any learned answer reflex tied to this note
+            mg_c = getattr(self, "memgraph", None)
+            if mg_c is not None and store is self.store and hasattr(mg_c, "demote_matching"):
+                try:
+                    from .speakers import VIEWER as _VW_C
+                    wrong_blob = f"{last.get('q') or ''} {last.get('a') or ''} {src.get('title') or ''}"
+                    mg_c.demote_matching(wrong_blob, viewer=_VW_C.get(), reason="user said that's wrong")
+                except Exception:  # noqa: BLE001
+                    pass
+            la_c = getattr(self, "learned_answers", None)
+            if la_c is not None and store is self.store:
+                try:
+                    for rec in la_c.all():
+                        if rec.get("item_id") == src["id"] and rec.get("status") == "trusted":
+                            la_c.set_status(rec["id"], "shadow", "user marked source note wrong")
+                except Exception:  # noqa: BLE001
+                    pass
             last.update(awaiting={"q": last.get("q"), "wrong": last.get("a", ""), "src": src}, t=time.time())
             if not right:
                 self._save_conversations(store)
@@ -3920,6 +4256,10 @@ class Mind:
                     _said = []
 
                     def _clean(s, _said=_said):
+                        if use_brain and system is None:
+                            s = own_notes_talk(s)
+                            if not general:
+                                s = drop_passage_talk(s)
                         s = clean_sentence(spoken(s, ids=hit_ids))
                         if _said and repeats_earlier(s, prior, question):
                             return ""       # an earlier answer said again: not streamed (watch, 0.75.12)
@@ -3939,8 +4279,14 @@ class Mind:
                     continue
                 used = m
                 last_call = (m, m_obj, sysmsg, msgs)
+                raw_ans, _ = read_answer(r.get("text") or "", notes_first)
+                g_issue = (grounding_issue(raw_ans, ctx, question, hits)
+                           if (use_brain and system is None and not general and not open_ended and not is_banter
+                               and (ss is None or not ss.emitted)) else None)
+                esc_reason = ("didn't know" if DONT_KNOW.search(raw_ans or "") else
+                              (f"failed grounding ({g_issue[:60]})" if g_issue else None))
                 nxt_cold = False
-                if can_esc and (ss is None or not ss.emitted) and DONT_KNOW.search(r.get("text") or ""):
+                if can_esc and (ss is None or not ss.emitted) and esc_reason:
                     im = getattr(self.models, "in_memory", None)
                     try:
                         nxt_cold = bool(im) and (await im(chain[i + 1])) is False
@@ -3949,12 +4295,12 @@ class Mind:
                     if nxt_cold:
                         # the next model isn't loaded: loading it takes 10 s or more and pushes this one out of the
                         # GPU, so the watch gave up waiting (live, 0.75.13). This answer stands.
-                        errors.append(f"{m}: said it didn't know; {chain[i + 1]} isn't loaded, so not asked")
-                if can_esc and not nxt_cold and (ss is None or not ss.emitted) and DONT_KNOW.search(r.get("text") or ""):
-                    # the local model didn't know although good notes were found: the next model gets one try
+                        errors.append(f"{m}: {esc_reason}; {chain[i + 1]} isn't loaded, so not asked")
+                if can_esc and not nxt_cold and (ss is None or not ss.emitted) and esc_reason:
+                    # the local model didn't know or failed grounding although good notes were found: ask the next model
                     escalated = True
-                    route_info["escalated"] = f"{m} didn't know"
-                    errors.append(f"{m}: said it didn't know; asked {chain[i + 1]}")
+                    route_info["escalated"] = f"{m} {esc_reason}"
+                    errors.append(f"{m}: {esc_reason}; asked {chain[i + 1]}")
                     kept = (r, m)
                     r = None
                     continue
@@ -3999,6 +4345,24 @@ class Mind:
                     "sources": sources_for(best["body"], [best], question) if best else []}
         self._down.pop(used, None)
         text, named = read_answer(r["text"], notes_first)
+        if (use_brain and system is None and not general and not open_ended and not is_banter and not voice
+                and not streamed and last_call and last_call[0] == used and text):
+            g_prob = grounding_issue(text, ctx, question, hits)
+            left = None if deadline is None else deadline - (time.time() - t0)
+            if g_prob and (left is None or left > 2):
+                _, g_obj, g_sys, g_msgs = last_call
+                try:
+                    gc = g_obj.chat(g_sys, g_msgs + [
+                        {"role": "assistant", "content": text},
+                        {"role": "user", "content": f"Check your answer against the MEMORY notes: {g_prob} "
+                                                    "Reply again in one short sentence."},
+                    ], max_tokens=200, temperature=0)
+                    rg = await (asyncio.wait_for(gc, left) if left is not None else gc)
+                    tg, ng = read_answer(rg.get("text") or "", notes_first)
+                    if tg and not grounding_issue(tg, ctx, question, hits):
+                        r, text, named = rg, tg, ng
+                except (asyncio.TimeoutError, Exception) as e:  # noqa: BLE001 - first answer stands
+                    log.info("grounding check: %s", e)
         loop_back_used = False
         loop_back_ids = set()
         mg = getattr(self, "memgraph", None)
@@ -4231,14 +4595,28 @@ class Mind:
         return out
 
     async def organize(self, text, model, store=None, source="organize"):
+        from .models import chat_json
         store = store or self.store
         shelves = [s["path"] for s in store.browse()["shelves"]]
         deeper = []
         for s in shelves[:20]:
             deeper += [x["path"] for x in store.browse(s)["shelves"]]
-        r = await self.models.get(model).chat(
+        org_schema = {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string"},
+                "shelf": {"type": "string"},
+                "tags": {"type": "array", "items": {"type": "string"}},
+                "kind": {"type": "string", "enum": ["fact", "note"]},
+                "key": {"type": ["string", "null"]},
+            },
+            "required": ["title", "shelf", "tags", "kind"],
+        }
+        r = await chat_json(
+            self.models.get(model),
             ORGANIZE_SYSTEM, [{"role": "user", "content": f"Existing shelves: {', '.join(shelves + deeper) or '(none)'}"
-                                                         f"\n\nNote: {text}"}], max_tokens=200, temperature=0)
+                                                         f"\n\nNote: {text}"}],
+            schema=org_schema, max_tokens=200, temperature=0)
         plan = parse_json(r["text"]) or {}
         # the model's reply is only a suggestion: a field of the wrong type is dropped, not passed on to fail the save
         s_ = lambda v: v if isinstance(v, str) else None

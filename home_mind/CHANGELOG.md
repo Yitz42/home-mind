@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.75.20
+**System-wide quality upgrade (Waves A, B, and C).** Rolled out schema-constrained JSON decoding across all 25 structured
+LLM call sites, deterministic personal-memory grounding checks with fallback escalation/retry, tighter distinguishing-modifier
+abstention (`abstain` `0.845 → 0.872`), local `CrossEncoder` reranking for notes and documents, query-centered snippets,
+token budgeting, asymmetric embedding prefixes, entity canonicalization, `"that's wrong"` graph/reflex demotion,
+abbreviation-safe voice streaming, and upgrades across ToolLoop, web search, smart home, and morning briefs.
+
+- **Wave A — Constrained JSON, grounding, abstention, reranking, & context (`models.py`, `mind.py`, `docs.py`, `router.py`, +10 modules):**
+  added `chat_json(..., schema=...)` across 25 structured JSON call sites in 12 modules (`mind`, `memgraph`, `pantry`,
+  `overnight`, `projects`, `structure`, `keys`, `autodraft`, `localctl`, `phrasebook`, `home`, `think`); added
+  `grounding_issue()` catching stale `REPLACED` leaks, fabricated codes, and confident answers over `NOTHING in memory`
+  with warm fallback escalation / corrective retry; tightened `weak_match()` for missing high-IDF distinguishing modifiers
+  with lexicon synonym credit (`abstain` `0.872`, control FP ≤ `0.06`); reused the local numpy `CrossEncoder` on personal
+  notes and uploaded docs; added `snippet_window()`, tier-based `budget_context()`, answer-entity follow-up resolution,
+  synthesis routing cues, and chunk overlap in `docs.pages_of()`.
+- **Wave B — Embeddings, overnight, MemGraph, tidy, voice, & Thinker (`embeddings.py`, `overnight.py`, `memgraph.py`, `tidy.py`, `voice.py`, `think.py`):**
+  added model-aware asymmetric prefixes (`nomic`/`e5`/`bge`/`mxbai`), shelf/tags vector indexing, and query-adaptive RRF;
+  anchored overnight extraction with conversation dates, auto-filed facts via `Filer.place()`, and added read-only nightly
+  `Cases` regression checks; added honorific/plural/alias entity canonicalization in `MemGraph.find_node()` and wired
+  `"that's wrong"` to demote matching graph links and learned reflexes; expanded `tidy` with simultaneous plain
+  self-contradictions and high-similarity semantic duplicates; made `voice.SentenceStream` abbreviation-safe with note-talk
+  cleanup; cleaned `think.RECALL`, added synonym skill scoring, and blocked duplicate tool calls.
+- **Wave C — ToolLoop, web search, smart home, & morning curation (`toolloop.py`, `weblook.py`, `home.py`, `morning.py`, `main.py`):**
+  conditionally exposed `connect` (Memory Graph) and `search_docs` in `ToolLoop` with `snippet_window` + shelf/tags in
+  `recall`; added `weblook.clean_query()` and domain-deduplicated `_select_results()`; enriched `home.plan_action()` with
+  room areas, device capabilities, and JSON schema; surfaced contested Memory Graph edges in `Morning`.
+
 ## 0.75.19
 **Richer associative thinking, stronger memory links, and grounded idea synthesis.** Rebuilt how notes, synonyms,
 embeddings, things, and the Memory Graph connect and traverse across domains — lifting the held-out `links` suite to

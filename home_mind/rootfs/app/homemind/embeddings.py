@@ -27,6 +27,19 @@ def _norm(v):
     return [x / n for x in v]
 
 
+def _embed_prefixes(model):
+    """Model-aware asymmetric prefixes for popular embedding models (nomic-embed-text, e5, bge, mxbai)."""
+    cfg = getattr(model, "cfg", None) or {}
+    m = str(cfg.get("embed_model") or cfg.get("model") or getattr(model, "name", "") or "").lower()
+    if "nomic" in m:
+        return "search_document: ", "search_query: "
+    if "e5" in m:
+        return "passage: ", "query: "
+    if "bge" in m or "mxbai" in m:
+        return "", "Represent this sentence for searching relevant passages: "
+    return "", ""
+
+
 class Embeddings:
     def __init__(self, store, model, is_up=None):
         self.store, self.model = store, model
@@ -45,18 +58,34 @@ class Embeddings:
 
     @staticmethod
     def text_of(r):
-        return f"{r['title']}\n{(r['body'] or '')[:1200]}"
+        import json as _json
+        keys = r.keys() if hasattr(r, "keys") else ()
+        shelf = r["shelf"] if "shelf" in keys and r["shelf"] and r["shelf"] != "inbox" else ""
+        raw_tags = r["tags"] if "tags" in keys else ""
+        tags = ""
+        if isinstance(raw_tags, list):
+            tags = ", ".join(str(t) for t in raw_tags if t)
+        elif isinstance(raw_tags, str) and raw_tags.strip():
+            try:
+                tl = _json.loads(raw_tags)
+                tags = ", ".join(str(t) for t in tl if t) if isinstance(tl, list) else raw_tags.strip()
+            except ValueError:
+                tags = raw_tags.strip()
+        meta_bits = " | ".join(x for x in (shelf, tags) if x)
+        head = f"{r['title']} ({meta_bits})" if meta_bits else f"{r['title']}"
+        return f"{head}\n{(r['body'] or '')[:1200]}"
 
     async def index(self, batch=32):
         """Embed notes with no vector (or an older one, or another model's). Returns how many."""
         rows = self.store.db.execute(
-            f"SELECT i.id, i.title, i.body FROM items i LEFT JOIN vectors v ON v.item_id = i.id "
+            f"SELECT i.id, i.title, i.body, i.shelf, i.tags FROM items i LEFT JOIN vectors v ON v.item_id = i.id "
             f"WHERE i.status IN ('active','faded') AND i.source NOT IN ({','.join('?' * len(SKIP_SOURCES))}) "
             f"AND (v.item_id IS NULL OR v.updated < i.updated OR v.model != ?) ORDER BY i.id DESC LIMIT ?",
             (*SKIP_SOURCES, self.name, batch)).fetchall()
         if not rows or not self.is_up():
             return 0
-        vecs = await self.model.embed([self.text_of(r) for r in rows])
+        doc_pfx, _ = _embed_prefixes(self.model)
+        vecs = await self.model.embed([doc_pfx + self.text_of(r) for r in rows])
         now = time.time()
         with self.store.lock:
             for r, v in zip(rows, vecs):
@@ -186,7 +215,8 @@ class Embeddings:
         if q is None and not self.is_up():
             return []
         if q is None:
-            q = _norm((await self.model.embed([question]))[0])
+            _, q_pfx = _embed_prefixes(self.model)
+            q = _norm((await self.model.embed([q_pfx + question]))[0])
             if np is not None:
                 q = np.asarray(q, dtype=np.float32)
             if len(self._cache) > 200:
@@ -216,12 +246,24 @@ class Embeddings:
         self._stamp = None
 
 
-def fuse(keyword_hits, vector_hits, k, rank_k=20):
-    """Rank fusion: each note scores 1/(rank+rank_k) in each list; keyword order breaks ties."""
+def fuse(keyword_hits, vector_hits, k, rank_k=20, query=None):
+    """Query-adaptive Reciprocal Rank Fusion: exact-identifier queries (proper names, codes, multi-digit numbers)
+    favor lexical rank so vector neighbors don't outrank exact hits; descriptive paraphrases slightly favor dense
+    semantic hits. With query=None, uses balanced 1.0 / 1.0 weights."""
+    kw_w, vec_w = 1.0, 1.0
+    if query:
+        import re as _re
+        from .store import names_in
+        has_exact = bool(names_in(query)) or bool(_re.search(
+            r"\b\d{3,}\b|\b(?:code|password|pin|combo|combination|serial|phone|address)\b", query, _re.I))
+        if has_exact:
+            kw_w, vec_w = 1.35, 0.80
+        else:
+            kw_w, vec_w = 1.0, 1.15
     score, byid = {}, {}
-    for lst in (keyword_hits, vector_hits):
+    for w, lst in ((kw_w, keyword_hits), (vec_w, vector_hits)):
         for rank, h in enumerate(lst):
-            score[h["id"]] = score.get(h["id"], 0) + 1 / (rank + rank_k)
+            score[h["id"]] = score.get(h["id"], 0.0) + w / (rank + rank_k)
             byid.setdefault(h["id"], h)
     order = sorted(score, key=lambda i: -score[i])
     return [byid[i] for i in order[:k]]

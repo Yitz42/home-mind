@@ -63,6 +63,23 @@ def duplicates(store, limit=20):
             if share >= DUP_SHARE and frozenset((rid, rj)) not in done:
                 pairs.append((rid, rj))
                 done.add(frozenset((rid, rj)))
+    # Also surface high-similarity paraphrased duplicates (same kind, numbers, names) linked by semantic embeddings
+    if len(pairs) < limit:
+        info_by = {rid: (kind, ws, nums, nms) for rid, kind, ws, nums, nms in info}
+        for r in store.db.execute(
+            "SELECT l.a, l.b, COALESCE(w.weight, 0.0) AS wt FROM links l "
+            "LEFT JOIN link_weights w ON w.a = l.a AND w.b = l.b AND w.kind = l.kind "
+            "WHERE l.kind='semantic' AND l.a < l.b AND COALESCE(w.weight, 0.0) >= 0.90 "
+            "ORDER BY wt DESC LIMIT ?", (limit * 2,)
+        ):
+            ia, ib = info_by.get(r["a"]), info_by.get(r["b"])
+            if not ia or not ib:
+                continue
+            if ia[0] == ib[0] and ia[2] == ib[2] and ia[3] == ib[3] and frozenset((r["a"], r["b"])) not in done:
+                pairs.append((r["a"], r["b"]))
+                done.add(frozenset((r["a"], r["b"])))
+                if len(pairs) >= limit:
+                    break
     return pairs[:limit]
 
 
@@ -71,46 +88,80 @@ def _nums(text):
 
 
 def contradictions(store, limit=20):
-    """Pairs (a, b, why) of current notes that the search would show side by side as disagreeing: what two people said
-    differently about one thing ("Dana says ... 4417" / "Sam said ... 9002"), and a guess whose values differ from what
-    was stated. Each such note is searched for by its own title, so the pairs are exactly what answers would see."""
+    """Pairs (a, b, why) of current notes that disagree: what two people said differently ("Dana says ... 4417" /
+    "Sam said ... 9002"), a guess differing from what was stated, and two plain active notes about the same named
+    thing/subject that state conflicting numbers or codes."""
     rows = store.db.execute(
-        f"SELECT id, title, body FROM items WHERE status='active' AND kind != 'procedure' AND source NOT IN "
+        f"SELECT id, key, title, body, created FROM items WHERE status='active' AND kind != 'procedure' AND source NOT IN "
         f"({','.join('?' * len(SKIP))}) AND source NOT LIKE 'pack:%' ORDER BY id DESC LIMIT 3000", SKIP).fetchall()
     out, seen = [], set()
+    by_subj = {}
+    _upd_rx = re.compile(r"\b(?:now|changed|new|updated?|moved|switched|replaced|as of|instead)\b", re.I)
     for r in rows:
         text = (r["title"] or "") + " " + (r["body"] or "")
         said, guess = SPEAKER.search(text), HEDGE.search(r["body"] or "")
-        if not (said or guess):
-            continue
-        hits = store.recall(r["title"] or r["body"], limit=6, touch=False, quiet=True)
-        me = next((h for h in hits if h["id"] == r["id"]), None)
-        if not me:
-            continue
-        if me.get("disagrees"):
-            other = store.get(me["disagrees"])
-            pair = frozenset((r["id"], me["disagrees"]))
-            if other and _nums(other["body"]) == _nums(r["body"]):
-                continue            # two people saying the same thing agree
-            if pair not in seen:
-                seen.add(pair)
-                out.append((min(pair), max(pair), "two people said different things"))
-            continue
-        if me.get("guess"):
-            mine = _nums(r["body"])
-            for h in hits:
-                if h["id"] == r["id"] or h.get("guess") or not mine:
-                    continue
-                theirs = _nums(h["body"])
-                shared = names_in(text) & names_in(h["title"] + " " + h["body"])
-                if theirs and shared and theirs != mine:
-                    pair = frozenset((r["id"], h["id"]))
+        if said or guess:
+            hits = store.recall(r["title"] or r["body"], limit=6, touch=False, quiet=True)
+            me = next((h for h in hits if h["id"] == r["id"]), None)
+            if me:
+                if me.get("disagrees"):
+                    other = store.get(me["disagrees"])
+                    pair = frozenset((r["id"], me["disagrees"]))
+                    if other and _nums(other["body"]) == _nums(r["body"]):
+                        continue            # two people saying the same thing agree
                     if pair not in seen:
                         seen.add(pair)
-                        out.append((h["id"], r["id"], "a guess differs from what was said"))
-                    break
+                        out.append((min(pair), max(pair), "two people said different things"))
+                    continue
+                if me.get("guess"):
+                    mine = _nums(r["body"])
+                    for h in hits:
+                        if h["id"] == r["id"] or h.get("guess") or not mine:
+                            continue
+                        theirs = _nums(h["body"])
+                        shared = names_in(text) & names_in(h["title"] + " " + h["body"])
+                        if theirs and shared and theirs != mine:
+                            pair = frozenset((r["id"], h["id"]))
+                            if pair not in seen:
+                                seen.add(pair)
+                                out.append((h["id"], r["id"], "a guess differs from what was said"))
+                            break
+        else:
+            # Index plain active notes with numbers/codes by subject signature for simultaneous self-contradictions
+            nums = _nums(r["body"] or "")
+            if nums and not _upd_rx.search(text):
+                from .store import STOP as _STOP
+                ws = [w for w in words(r["body"] or r["title"] or "") if len(w) >= 3 and w not in _STOP and not w.isdigit()]
+                key_sig = (r["key"] or "").strip().lower()
+                if key_sig:
+                    by_subj.setdefault(("key", key_sig), []).append((r["id"], nums, set(ws), float(r["created"] or 0)))
+                elif len(ws) >= 2:
+                    attrs = set(ws) & {"code", "password", "pin", "combo", "combination", "wifi", "router",
+                                       "locker", "safe", "gate", "garage", "alarm", "phone", "number", "port"}
+                    nms = frozenset(names_in(text))
+                    if attrs and (nms or len(ws) <= 6):
+                        sig = (nms, frozenset(attrs), frozenset(ws[:3]) if not nms else frozenset())
+                        by_subj.setdefault(("sig", sig), []).append((r["id"], nums, set(ws), float(r["created"] or 0)))
         if len(out) >= limit:
             break
+    if len(out) < limit:
+        for _, grp in by_subj.items():
+            if len(grp) < 2:
+                continue
+            for i in range(len(grp)):
+                id_a, nums_a, ws_a, ts_a = grp[i]
+                for j in range(i + 1, len(grp)):
+                    id_b, nums_b, ws_b, ts_b = grp[j]
+                    pair = frozenset((id_a, id_b))
+                    # Notes filed hours/days apart are temporal updates, not simultaneous contradictions
+                    if pair in seen or nums_a == nums_b or abs(ts_a - ts_b) >= 3600:
+                        continue
+                    overlap = len(ws_a & ws_b) / max(1, min(len(ws_a), len(ws_b)))
+                    if overlap >= 0.65:
+                        seen.add(pair)
+                        out.append((min(pair), max(pair), "two notes give different values"))
+                        if len(out) >= limit:
+                            return out
     return out
 
 

@@ -215,6 +215,7 @@ class App:
         self.mind.docs = self.docs = Docs(self.mind.store, self.opts.get("docs_folder") or None)
         self.docs.encoder = lambda: (self.knowledge.sense.encoder
                                      if getattr(getattr(self, "knowledge", None), "sense", None) else None)
+        self.docs.ranker = lambda: getattr(getattr(self, "knowledge", None), "ranker", None)
         if getattr(self, "maintenance", None) is not None:
             self.maintenance.docs = self.docs
         from .drive import Drive
@@ -451,6 +452,7 @@ class App:
         _ppl = self.people() or []
         mg_owner = _ppl[0]["name"] if len(_ppl) == 1 else None
         self.home.memgraph = self.memgraph
+        self.morning.memgraph = self.memgraph
         self.patterns.memgraph = self.memgraph
         self.patterns.memgraph_owner = mg_owner
         self.fitness.memgraph = self.memgraph

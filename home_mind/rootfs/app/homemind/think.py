@@ -344,6 +344,15 @@ class Skills:
             elif c in tl:
                 sc += 1.0
         sc += 0.4 * len(tw & _words(s.get("when", "") + " " + s.get("title", "")))
+        if sc < MATCH_MIN and tw:
+            try:
+                from .keys import lexicon_keys
+                t_syn = set(lexicon_keys(task or ""))
+                s_syn = set(lexicon_keys((s.get("when") or "") + " " + (s.get("title") or "") + " " +
+                                         " ".join(s.get("cues") or ())))
+                sc += 0.5 * min(3, len(t_syn & s_syn))
+            except Exception:  # noqa: BLE001
+                pass
         best = 0.0
         for ex in s.get("examples") or []:
             ew = _words(ex)
@@ -765,7 +774,10 @@ class Thinker:
             if any(((h.get("meta") or {}).get("scope") == "personal") or "body/" in (h.get("shelf") or "")
                    for h in hits or []):
                 run["personal"] = True
-            ctx = re.sub(r"\n{3,}", "\n\n", ctx or "").strip()
+            # Strip global ambient headers so the 1,600-char budget carries actual matched notes/facts
+            _BOILER = ("SITUATION (right now):", "NOW (current", "ABOUT YOU AND THE HOUSE")
+            blocks = [b for b in (ctx or "").split("\n\n") if b.strip() and not b.lstrip().startswith(_BOILER)]
+            ctx = re.sub(r"\n{3,}", "\n\n", "\n\n".join(blocks) if blocks else (ctx or "")).strip()
             if not ctx or not hits:
                 return "nothing in memory matches that"
             if privacy.is_cloud(m_obj):
@@ -944,7 +956,22 @@ class Thinker:
                 msgs += [{"role": "assistant", "content": kept},
                          {"role": "user", "content": "RESULT: tools are off for this task; ANSWER directly."}]
                 continue
+            call_sig = (act, re.sub(r"\s+", " ", (arg or "").strip().lower()))
+            prev_res = next((r_out for (t_act, t_in, r_out) in run.get("_seen_calls", ()) if (t_act, t_in) == call_sig), None)
+            if prev_res is not None:
+                note = ""
+                main = (skill or {}).get("tools") or []
+                if main and not reminded and not any(t == main[0] for t, _ in results):
+                    reminded = True
+                    note = f"\nNOTE: this kind of task is done with {main[0]}. {TOOL_HINT.get(main[0], '')}".rstrip()
+                    run["trace"].append({"check": f"reminded to use {main[0]}"})
+                run["trace"].append({"check": f"duplicate {act} call blocked"})
+                msgs += [{"role": "assistant", "content": kept},
+                         {"role": "user", "content": f"RESULT: You already ran {act}: {arg} (result: {prev_res[:240]}). "
+                                                     f"Do not repeat the same call; try different words or write ANSWER: now.{note}"}]
+                continue
             res = await self.tool(act, arg, task, m_obj, run)
+            run.setdefault("_seen_calls", []).append((call_sig[0], call_sig[1], res))
             results.append((act, res))
             run["trace"].append({"tool": act, "in": arg[:200], "out": res[:300]})
             note = ""
@@ -1155,8 +1182,21 @@ class Thinker:
             "(answered without tools)"
         content = f"TASK: {cloud_safe(task, task, m_obj, self.store)}\nTOOL CALLS THAT SOLVED IT:\n{steps}\n" \
                   f"FINAL ANSWER: {run['answer'][:300]}"
+        from .models import chat_json
+        skill_schema = {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string"},
+                "when": {"type": "string"},
+                "cues": {"type": "array", "items": {"type": "string"}},
+                "steps": {"type": "array", "items": {"type": "string"}},
+                "check": {"type": "string", "enum": ["number", "date", "list", "text"]},
+            },
+            "required": ["title", "when", "cues", "steps", "check"],
+        }
         try:
-            r = await m_obj.chat(SKILL_SYSTEM, [{"role": "user", "content": content}], max_tokens=500, temperature=0.2)
+            r = await chat_json(m_obj, SKILL_SYSTEM, [{"role": "user", "content": content}],
+                                schema=skill_schema, max_tokens=500, temperature=0.2)
         except Exception as e:  # noqa: BLE001
             log.warning("skill writing: %s", e)
             return None
