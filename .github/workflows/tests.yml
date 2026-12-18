@@ -82,6 +82,8 @@ jobs:
         run: python tests/test_drive.py
       - name: Obsidian (sync into Files, edit notes, links, sign-in without leaking passwords)
         run: python tests/test_obsidian.py
+      - name: Wake alarm from the calendar (obligations, travel, free days)
+        run: python tests/test_wakealarm.py
       - name: The Bambu Lab A1 (its AMS lite over the network, read-only)
         run: python tests/test_bambu.py
       - name: The plate's layer view draws arcs (G2 / G3) as arcs

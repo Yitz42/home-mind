@@ -21,6 +21,7 @@ from .approval import Approvals
 from .automations import Engine
 from .journal import Journal
 from .calendars import Calendars
+from .wakealarm import WakeAlarm
 from .morning import Morning
 from .evening import Evening
 from .overnight import ConvLog, Overnight
@@ -389,6 +390,7 @@ class App:
                                       self.opts.get("tool_daily_limit") if self.opts.get("tool_daily_limit") is not None else 50)
         self.journal = Journal(self.mind.store, self.models, mind=self.mind)
         self.calendars = Calendars(self.mind.store, self.ha, self.opts.get("calendar_quiet"))
+        self.wake_alarm = WakeAlarm(self.ha, self.opts)      # the watch alarm from the calendar (0.77)
         from .ticktick import TickTick
         self.ticktick = TickTick(self.mind.store, self.opts, lambda: self.models.session,
                                  os.path.join(DATA, "ticktick.json"))
@@ -2476,6 +2478,12 @@ class App:
                 log.info("calendars: %s", await self.calendars.sync())
             except Exception:  # noqa: BLE001
                 log.exception("calendars")
+        if self.ha.available and now - last.get("wake_alarm", 0) > 900:
+            last["wake_alarm"] = now
+            try:
+                await self.wake_alarm.tick()
+            except Exception:  # noqa: BLE001
+                log.exception("wake alarm")
         if self.ha.available and not last.get("backfilled") and self.home.catalog and \
                 getattr(self.engine, "_ws", None):
             last["backfilled"] = True
