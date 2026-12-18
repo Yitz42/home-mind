@@ -286,12 +286,9 @@ class Model:
         import json
         url = (self.cfg.get("url") or "http://localhost:11434").rstrip("/")
         msgs = ([{"role": "system", "content": system}] if system else []) + messages
-        opts = {"num_predict": max_tokens, "temperature": temperature}
-        for k in ("num_gpu", "num_ctx", "num_thread"):
-            if self.cfg.get(k) is not None:
-                opts[k] = int(self.cfg[k])
-        opts.setdefault("num_ctx", 8192)
-        body = {"model": self.cfg.get("model", ""), "messages": msgs, "stream": True, "think": False, "options": opts}
+        opts = self._ollama_options(max_tokens, temperature)
+        body = {"model": self.cfg.get("model", ""), "messages": msgs, "stream": True,
+                "think": bool(self.cfg.get("think", False)), "options": opts}
         ka = self._keep_alive()
         if ka is not None:
             body["keep_alive"] = ka
@@ -403,12 +400,38 @@ class Model:
             return int(v)
         return v
 
+    _THINKING_MODELS = re.compile(r"\b(?:qwen3|deepseek[-_]?r1|qwq)\b", re.I)
+
+    def _ollama_options(self, max_tokens, temperature):
+        """Sampling & context defaults tuned for small local Ollama models (honoring per-model cfg overrides)."""
+        opts = {"num_predict": max_tokens, "temperature": temperature}
+        for k in ("num_gpu", "num_ctx", "num_thread", "top_k"):
+            if self.cfg.get(k) is not None:
+                opts[k] = int(self.cfg[k])
+        for k in ("top_p", "min_p", "repeat_penalty"):
+            if self.cfg.get(k) is not None:
+                opts[k] = float(self.cfg[k])
+        opts.setdefault("num_ctx", 8192)
+        if float(temperature or 0.0) > 0.0:
+            opts.setdefault("top_p", 0.9)
+            opts.setdefault("min_p", 0.05)
+            opts.setdefault("repeat_penalty", 1.05)
+        else:
+            opts.setdefault("repeat_penalty", 1.02)
+        return opts
+
     # ---- OpenAI-compatible (Ollama /v1, LM Studio, llama.cpp server, vLLM, OpenAI) ------------------------------
     def _openai_body(self, body):
         """think: false turns a thinking model's reasoning off (Qwen-style chat templates on llama.cpp server, vLLM,
-        LM Studio), as Ollama models already run: reasoning eats the token budget and a cut-off reply is empty."""
-        if self.cfg.get("think") is False:
+        LM Studio), as Ollama models already run: reasoning eats the token budget and a cut-off reply is empty.
+        Also disables thinking automatically for known thinking-by-default model names unless think: true is set."""
+        think = self.cfg.get("think")
+        mname = str(self.cfg.get("model") or "")
+        if think is False or (think is None and mname and self._THINKING_MODELS.search(mname)):
             body["chat_template_kwargs"] = {"enable_thinking": False}
+        for k in ("top_p", "min_p", "repeat_penalty"):
+            if self.cfg.get(k) is not None:
+                body[k] = float(self.cfg[k])
         return body
 
     async def _chat_openai(self, system, messages, max_tokens, temperature, schema=None):
@@ -474,12 +497,9 @@ class Model:
     async def _chat_ollama(self, system, messages, max_tokens, temperature, schema=None):
         url = (self.cfg.get("url") or "http://localhost:11434").rstrip("/")
         msgs = ([{"role": "system", "content": system}] if system else []) + messages
-        opts = {"num_predict": max_tokens, "temperature": temperature}
-        for k in ("num_gpu", "num_ctx", "num_thread"):      # num_gpu 0: on that computer's CPU, leaving its GPU free
-            if self.cfg.get(k) is not None:
-                opts[k] = int(self.cfg[k])
-        opts.setdefault("num_ctx", 8192)
-        body = {"model": self.cfg.get("model", ""), "messages": msgs, "stream": False, "think": False, "options": opts}
+        opts = self._ollama_options(max_tokens, temperature)
+        body = {"model": self.cfg.get("model", ""), "messages": msgs, "stream": False,
+                "think": bool(self.cfg.get("think", False)), "options": opts}
         if schema:
             body["format"] = schema
         ka = self._keep_alive()

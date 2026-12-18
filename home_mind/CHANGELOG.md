@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.75.22
+**Live small-LLM answer-quality fixes.** Eliminated contradictory prompt rules, bloated system prefixes, misrouted
+troubleshooting/open-ended questions, buried retrieval notes, and unguarded small-model sampling or deflections.
+
+- **Clean general & banter prompts (`mind.py`, `persona.py`):** added compact `GENERAL_BASE_SYSTEM`, `GENERAL_EMPTY`,
+  and `butler_system(..., general=True)` so general-knowledge questions drop contradictory memory-note rules and
+  household Q/A shots (cutting voiced general prompts by 56–62%); trimmed `Persona.ANSWER_SHOTS` from 7 to 3 concise
+  examples and disabled `NOTES_FIRST` formatting on general queries.
+- **Smarter open-ended & personal-advice routing (`mind.py`):** broadened `OPEN_ENDED_Q` (explanations, comparisons,
+  troubleshooting, advice) with a 1000-token typed budget; added `_personal_advice_q` so personal-phrased advice
+  (*"Why did my sourdough bread come out dense?"*) answers helpfully on low memory match while keeping codes, health,
+  schedules, people, and stored locations strictly grounded; guarded Note→Graph expansion on general low-match queries.
+- **Notes-first context ordering (`mind.py`):** kept `SITUATION` + `NOW` at the top for ambient/schedule/home queries
+  (`_AMBIENT_Q`) while placing primary matching notes before `SITUATION` on direct fact lookups.
+- **Small-LLM sampling & thinking-model guards (`models.py`):** added `_ollama_options` (`num_ctx=8192`, `top_p=0.9`,
+  `min_p=0.05`, `repeat_penalty=1.05` / `1.02` with per-model config overrides) and automatic `enable_thinking: false`
+  for Qwen3/DeepSeek-R1/QwQ on OpenAI-compatible servers unless `think: true` is set.
+- **Runtime answer-quality guard & conversational polish (`mind.py`):** added `answer_quality_issue` catching prompt
+  leaks, vague deflections (*"It's in your notes"*), question echoes, and mid-sentence cutoffs with warm-fallback
+  escalation and a single corrective retry; added `_strip_conv_leadin` in `weak_match` and elaboration anchoring
+  (*"Tell me more"*, *"Elaborate?"*) in `followup`.
+
 ## 0.75.21
 **Custom small-LLM training & runtime resource suite.** Upgraded all existing small-LLM datasets and training pipelines,
 added completion-only loss, optional `Q4_K_M` quantization, real evaluation gates, tuned Ollama `Modelfile` presets,

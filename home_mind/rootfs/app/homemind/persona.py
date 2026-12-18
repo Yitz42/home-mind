@@ -714,11 +714,7 @@ class Persona:
         ("how tall is the Eiffel Tower?", "The Eiffel Tower is 330 metres to the tip, according to Wikipedia. It was the "
                                            "tallest structure in the world until 1930."),
         ("where's the drill?", "It's in the garage, top shelf. The bits are in the drawer beneath it."),
-        ("when's trash day?", "Trash goes out Thursday night. Recycling goes out with it this week."),
-        ("is the back door locked?", "It is, since 9:40."),
-        ("when did I change the furnace filter?", "You changed it on March 3, 47 days ago. Rather due, if I may say so."),
-        ("what's the wifi password?", "It's on the card in the kitchen drawer."),
-        ("where's my passport?", "I'm afraid I've no note of where it went. Tell me when it turns up and I'll keep it."),
+        ("where's the Kestrel manual?", "I'm afraid I've no note of where it is. Tell me when it turns up and I'll keep it."),
     ]
     STYLE_SHOTS = [
         ("neutral", "The drill is in the garage on the top shelf.", "In the garage, on the top shelf."),
