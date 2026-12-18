@@ -80,6 +80,8 @@ jobs:
         run: python tests/test_sketch.py
       - name: Files, your own drive (keep, find by name or the words inside, send to the phone)
         run: python tests/test_drive.py
+      - name: Obsidian (sync into Files, edit notes, links, sign-in without leaking passwords)
+        run: python tests/test_obsidian.py
       - name: The Bambu Lab A1 (its AMS lite over the network, read-only)
         run: python tests/test_bambu.py
       - name: The plate's layer view draws arcs (G2 / G3) as arcs
@@ -210,3 +212,18 @@ jobs:
         run: python tests/test_tiles.py
       - name: 3D printer and slicer client (fake Flashforge and fake slicer)
         run: python tests/test_print.py
+  image:
+    # the add-on image as Home Assistant builds it: Obsidian's sync client (Node, better-sqlite3 on musl) installs and runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t home-mind home_mind
+      - name: Obsidian's client runs in the image
+        run: |
+          docker run --rm --entrypoint ob home-mind --help | head -n 20
+          docker run --rm --entrypoint sh home-mind -c 'cd "$(npm root -g)/obsidian-headless" && node -e "require(\"better-sqlite3\")(\":memory:\"); console.log(\"better-sqlite3 ok\")"'
+          docker run --rm -e XDG_CONFIG_HOME=/tmp/c --entrypoint sh home-mind -c 'ob sync-list-remote --json; echo "exit $?"' | tee /tmp/out.txt
+          grep -q "No account logged in" /tmp/out.txt
+      - name: Home Mind starts in the image
+        run: docker run --rm --entrypoint python home-mind -c "import homemind.obsidian as o; a = o.Obsidian(None, '/tmp', '/tmp').available; print('ob found:', a); assert a"

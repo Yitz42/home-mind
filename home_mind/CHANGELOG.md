@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.76.0
+**Obsidian in Home Mind.** Your Obsidian vault syncs into Files with Obsidian Sync (both ways), so notes are searched,
+answered from, opened and edited in Home Mind.
+
+- **Obsidian Sync (`obsidian.py`, Dockerfile):** Home Mind runs Obsidian's official headless client (`obsidian-headless`
+  0.0.14, Node) as a device called Home Mind, continuously, restarting with a back-off when it drops. Sign-in (with 2FA)
+  and the vault's encryption password are typed on **Settings › Obsidian** and go to the client on its input, never
+  on a command line, in a log or on disk; its token lives in `/data/obsidian`, left out of backups. The vault lands
+  in `docs_folder/Obsidian/<vault>`; a sync that brought changes rescans Files at once. New option `obsidian`.
+- **Notes in Files (`drive.py`, `main.py`):** `GET`/`POST /api/files/{id}/text` edit a note or text file, with its
+  version so a note changed elsewhere isn't overwritten (409); `POST /api/files/note` makes one; `GET
+  /api/files/{id}/link` follows a `[[link]]` within the vault. Notes are also found by their aliases and `#tags`.
+  Writes go in whole (written beside the trash, then moved in), so a half-written file never syncs.
+- **Viewer (`index.html`):** Markdown shows Obsidian's properties, `#tags`, `==highlights==` and clickable `[[links]]`;
+  **Edit** / **Save** on notes and `.txt` files; **New note** in the Files menu; the Obsidian card in Settings.
+- **Tests:** `tests/test_obsidian.py` (a fake `ob`: sign-in with and without 2FA, encrypted vaults, sync bringing a
+  note in, editing and conflicts, links, the routes, no passwords in the log); CI builds the add-on image and runs `ob`.
+
 ## 0.75.24
 **Smarter proactive briefs & cross-life synthesis.** Connected upcoming calendar load, active household projects,
 expiring pantry items, due upkeep, and overnight insights into concise, grounded morning/evening briefs and deep
