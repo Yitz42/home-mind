@@ -181,7 +181,8 @@ ISSUES = {
 }
 ISSUE_RX = {k: re.compile(v["words"], re.I) for k, v in ISSUES.items()}
 OVERALL = re.compile(r"\b(?:health|body|recovery|how am i|how i'?m doing|vitals|numbers|readings|doing lately)\b", re.I)
-SCHEDULE = re.compile(r"\b(?:schedule|calendar|busy|packed|week ahead|plans|appointments?|too much on)\b", re.I)
+SCHEDULE = re.compile(r"\b(?:schedule|calendar|busy|packed|week ahead|plans|appointments?|too much on|"
+                      r"overwhelmed|swamped|behind|on my plate|juggling|focus on|going on this week)\b", re.I)
 
 
 def issues_in(text, extra=None):
@@ -525,6 +526,60 @@ class Brief:
                                                             [:80] for e in today_evs[:12]) + ".")
             facts["events_today"] = ahead[0][1] if ahead else None
 
+        # Cross-life workload & household signals for schedule / overall questions (tasks, due upkeep, projects, pantry)
+        if schedule or overall:
+            task_lines = []
+            tt = getattr(app, "ticktick", None) or getattr(getattr(app, "mind", None), "ticktick", None)
+            if tt is not None and hasattr(tt, "brief_lines"):
+                try:
+                    task_lines.extend(tt.brief_lines() or [])
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
+                from . import structure
+                due_it = [it["text"] for it in structure.due_items(app.mind.store, self.clock()) if it.get("text")]
+                if due_it:
+                    task_lines.append("Due upkeep: " + "; ".join(due_it[:4]))
+            except Exception:  # noqa: BLE001
+                pass
+            if task_lines:
+                S.append("OPEN TASKS & DUE UPKEEP: " + "; ".join(task_lines[:5]) + ".")
+
+            proj_mgr = getattr(getattr(app, "thinker", None), "projects", None) or getattr(app, "projects", None)
+            if proj_mgr is not None and hasattr(proj_mgr, "all"):
+                try:
+                    plines = []
+                    for p in proj_mgr.all():
+                        if str(p.get("status") or "active").lower() in ("done", "completed", "archived", "closed"):
+                            continue
+                        pname = str(p.get("name") or "").strip()
+                        if not pname:
+                            continue
+                        nxt = ""
+                        for key in ("next", "open", "todo", "waiting", "steps"):
+                            vals = p.get(key)
+                            if isinstance(vals, list) and vals:
+                                v0 = vals[0].get("text") if isinstance(vals[0], dict) else str(vals[0])
+                                nxt = f" ({key}: {str(v0).strip()[:50]})"
+                                break
+                        plines.append(f"{pname}{nxt}")
+                    if plines:
+                        S.append("ACTIVE PROJECTS: " + "; ".join(plines[:3]) + ".")
+                except Exception:  # noqa: BLE001
+                    pass
+
+            pantry = getattr(app, "pantry", None) or getattr(getattr(app, "mind", None), "pantry", None)
+            if pantry is not None and hasattr(pantry, "soon"):
+                try:
+                    exp = [i for i in (pantry.soon(2) or []) if i.get("days_left", 99) >= 0]
+                    if exp:
+                        S.append("PANTRY EXPIRING SOON: " + ", ".join(
+                            f"{i['name']} ({'today' if i['days_left'] < 1 else str(round(i['days_left'])) + 'd'})"
+                            for i in exp[:4]
+                        ) + ".")
+                except Exception:  # noqa: BLE001
+                    pass
+
         # memory graph: learned correlations, sensitivities, habits, and causal links (respecting viewer privacy)
         mg = getattr(getattr(app, "mind", None), "memgraph", None)
         if mg is not None and person != "":
@@ -685,9 +740,36 @@ def numbers_ok(answer, brief, question=""):
     return bad
 
 
+_WEEKDAYS = (
+    ("monday", "mon"), ("tuesday", "tue"), ("wednesday", "wed"), ("thursday", "thu"),
+    ("friday", "fri"), ("saturday", "sat"), ("sunday", "sun"),
+)
+_WEEKDAY_RX = re.compile(r"\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", re.I)
+
+
+def brief_grounding_issues(answer, brief, question=""):
+    """Check a connected/brief reply for invented numbers (via numbers_ok) or invented weekday names not backed
+    by the brief or question. Returns None when clean, else {'bad_numbers': [...], 'bad_days': [...]}."""
+    bad_nums = numbers_ok(answer, brief, question)
+    src = f"{brief or ''}\n{question or ''}".lower()
+    bad_days = []
+    seen = set()
+    for m in _WEEKDAY_RX.finditer(answer or ""):
+        day_full = m.group(1).lower()
+        if day_full in seen:
+            continue
+        seen.add(day_full)
+        abbr = dict(_WEEKDAYS)[day_full]
+        if not re.search(rf"\b(?:{day_full}|{abbr})\b", src):
+            bad_days.append(m.group(1))
+    if not bad_nums and not bad_days:
+        return None
+    return {"bad_numbers": bad_nums, "bad_days": bad_days}
+
+
 def answer_text(r):
     return (r or {}).get("text") or (r or {}).get("content") or (r if isinstance(r, str) else "")
 
 
 __all__ = ["wants_deep", "window_days", "issues_in", "food_flags", "Symptoms", "KnownIssues", "Brief",
-           "personal_links", "numbers_ok", "DEEP_SYSTEM", "VOICE_DEEP", "ISSUES", "FOOD"]
+           "personal_links", "numbers_ok", "brief_grounding_issues", "DEEP_SYSTEM", "VOICE_DEEP", "ISSUES", "FOOD"]

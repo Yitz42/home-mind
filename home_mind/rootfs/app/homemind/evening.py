@@ -70,18 +70,77 @@ class Evening:
                 lines += fit.evening_lines()
             except Exception:  # noqa: BLE001
                 pass
+
+        # Tomorrow look-ahead & quiet evening prep (only when calendar/pantry/upkeep has real signals)
+        from datetime import timedelta
+        tomorrow_d = datetime.fromtimestamp(now).date() + timedelta(days=1)
+        cal = getattr(self, "cal", None)
+        tmr_events = []
+        if cal is not None:
+            try:
+                tmr_events = cal.events_on(tomorrow_d) or []
+            except Exception:  # noqa: BLE001
+                tmr_events = []
+        timed_tmr = []
+        if tmr_events:
+            parts = []
+            for e in tmr_events[:5]:
+                meta = e.get("meta") or {}
+                title = mask_all(str(meta.get("summary") or e.get("title") or "")).strip()[:50]
+                if meta.get("all_day") or not meta.get("start"):
+                    parts.append(f"{title} (all day)")
+                else:
+                    try:
+                        s = datetime.fromisoformat(meta["start"])
+                        timed_tmr.append((s, title))
+                        parts.append(f"{s:%I:%M %p}".lstrip("0") + f" {title}")
+                    except ValueError:
+                        parts.append(title)
+            first_note = ""
+            if timed_tmr:
+                timed_tmr.sort(key=lambda x: x[0])
+                first_note = f", first at {timed_tmr[0][0]:%I:%M %p}".replace(" 0", " ").replace("at 0", "at ")
+            lines.append(
+                f"Tomorrow ({len(tmr_events)} event{'s' if len(tmr_events) != 1 else ''}{first_note}): "
+                + "; ".join(parts) + (" …" if len(tmr_events) > 5 else "")
+            )
+
+        prep = []
+        if timed_tmr and timed_tmr[0][0].hour < 9:
+            prep.append(f"early start ({timed_tmr[0][0]:%I:%M %p}".replace("(0", "(") + f" {timed_tmr[0][1]})")
+        elif len(timed_tmr) >= 4:
+            prep.append(f"busy day ahead ({len(timed_tmr)} timed events)")
+        pantry = getattr(self, "pantry", None)
+        if pantry is not None:
+            try:
+                exp_tmr = [i for i in (pantry.soon(1) or []) if 0 <= i.get("days_left", 99) <= 1]
+                if exp_tmr:
+                    prep.append("use tomorrow: " + ", ".join(mask_all(str(i["name"])) for i in exp_tmr[:3]))
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            due_tmr = [it["text"] for it in structure.due_items(self.store, now) if it.get("stage") == "tomorrow"]
+            if due_tmr:
+                prep.append("due tomorrow: " + "; ".join(mask_all(t)[:50] for t in due_tmr[:2]))
+        except Exception:  # noqa: BLE001
+            pass
+        if prep:
+            lines.append("Prep tonight: " + "; ".join(prep[:3]))
         return "\n".join(lines)
 
     async def _framed(self, text):
-        """The persona's opening and closing lines around the brief (the facts in between stay as they are)."""
+        """The persona's opening and closing lines around the brief (the facts in between stay as they are,
+        verified so no numbers or appointment times are dropped or invented)."""
         pe = getattr(self, "persona", None)
         if pe is None:
             return text
         try:
+            from .morning import verify_brief_grounding
             tired = bool(await self.tired()) if getattr(self, "tired", None) else False
             ppl = self.people() if getattr(self, "people", None) else []
             who = (ppl[0].get("name") or "").title() or None if len(ppl) == 1 else None   # one person: by name
-            return pe.frame(text, "evening", who, tired=tired)
+            framed = pe.frame(text, "evening", who, tired=tired)
+            return framed if verify_brief_grounding(text, framed) else text
         except Exception:  # noqa: BLE001 - a brief is never lost to styling
             return text
 

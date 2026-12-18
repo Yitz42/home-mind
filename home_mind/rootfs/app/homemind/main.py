@@ -446,6 +446,10 @@ class App:
         self.thinker = Thinker(self.mind, self.opts, knowledge=self.knowledge)   # general tasks (think.py)
         self.mind.thinker = self.thinker
         self.morning.pantry = self.pantry
+        self.morning.projects = getattr(self.thinker, "projects", None)
+        self.evening.cal = self.calendars
+        self.evening.pantry = self.pantry
+        self.evening.projects = getattr(self.thinker, "projects", None)
         self.patterns = Patterns(self.mind.store, self.ha, self.calendars, self.opts, phone=self.morning._phone)
         self.fitness = Fitness(self.mind.store, self.patterns, self.pantry)
         self.mind.patterns = self.patterns
@@ -459,6 +463,9 @@ class App:
         self.fitness.calendars = self.calendars
         self.overnight.patterns = self.patterns
         self.overnight.memgraph_owner = mg_owner
+        self.overnight.projects = getattr(self.thinker, "projects", None)
+        self.overnight.pantry = self.pantry
+        self.overnight.calendars = self.calendars
         from .trainer import Trainer
         self.trainer = Trainer(self, self.opts)
         from .recipes import Recipes
@@ -1617,16 +1624,22 @@ class App:
                     msgs.append({"role": "user", "content": content})
                     r = await m_obj.chat(system, msgs, max_tokens=500 if not voice else 200, temperature=0.2)
                     text = (r.get("text") or "").strip()
-                    bad = CN.numbers_ok(text, facts["text"] + "\n" + (ctx or ""), q)
-                    if bad:     # once more, told which numbers aren't in the brief
+                    src_blob = facts["text"] + "\n" + (ctx or "")
+                    g_iss = CN.brief_grounding_issues(text, src_blob, q)
+                    if g_iss:     # once more, told which numbers or weekdays aren't in the brief
+                        parts_fix = []
+                        if g_iss.get("bad_numbers"):
+                            parts_fix.append(f"These numbers aren't in the brief: {', '.join(g_iss['bad_numbers'])}.")
+                        if g_iss.get("bad_days"):
+                            parts_fix.append(f"These weekdays aren't in the brief: {', '.join(g_iss['bad_days'])}.")
                         r = await m_obj.chat(system, msgs + [
                             {"role": "assistant", "content": text},
-                            {"role": "user", "content": f"These numbers aren't in the brief: {', '.join(bad)}. "
-                                                        "Answer again using only numbers from the brief."}],
+                            {"role": "user", "content": " ".join(parts_fix) +
+                                                        " Answer again using only numbers and dates from the brief."}],
                             max_tokens=500 if not voice else 200, temperature=0)
                         text = (r.get("text") or "").strip()
-                        if CN.numbers_ok(text, facts["text"] + "\n" + (ctx or ""), q):
-                            log.info("deep answer from %s used numbers not in the brief: quick path instead", m)
+                        if CN.brief_grounding_issues(text, src_blob, q):
+                            log.info("deep answer from %s failed brief grounding: quick path instead", m)
                             continue
                     if text:
                         return {"answer": text, "hits": hits, "model": m, "deep": True, "personal": True,

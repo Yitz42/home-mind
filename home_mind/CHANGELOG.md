@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.75.24
+**Smarter proactive briefs & cross-life synthesis.** Connected upcoming calendar load, active household projects,
+expiring pantry items, due upkeep, and overnight insights into concise, grounded morning/evening briefs and deep
+connected answers.
+
+- **Morning cross-life briefs & grounding guard (`morning.py`):** added active household project highlights
+  (`Projects: ...`), deterministic cross-life `Heads-up:` connections (busy day + expiring pantry, calendar events
+  overlapping active projects or due items, and fresh <24h overnight digest insights), and `verify_brief_grounding()`
+  so persona framing falls back safely if it invents numbers or drops clock times.
+- **Look-ahead Evening briefs (`evening.py`):** added `Tomorrow (...):` event preview with first timed start and quiet
+  `Prep tonight:` nudges for early starts (`< 9:00 AM`), heavy days (`>= 4` events), pantry items expiring tomorrow, or
+  upkeep due tomorrow (while keeping quiet days silent), plus `verify_brief_grounding()` in `_framed()`.
+- **Cross-life Connected Answers & weekday+number grounding (`connect.py`, `main.py`):** expanded `SCHEDULE` to catch
+  workload/focus questions (*"overwhelmed"*, *"on my plate"*, *"focus on"*), added `OPEN TASKS & DUE UPKEEP`,
+  `ACTIVE PROJECTS`, and `PANTRY EXPIRING SOON` blocks to `Brief.build()`, and upgraded `deep_answer()` with
+  `brief_grounding_issues()` verifying both invented numbers and invented weekdays.
+- **Overnight cross-life digest (`overnight.py`, `main.py`):** added PII-masked `synthesize_overnight_digest()` at the
+  end of `Overnight.run()` persisted to `overnight_digest` KV for the morning brief, and wired `calendars`, `pantry`,
+  and `thinker.projects` into `Morning`, `Evening`, and `Overnight`.
+
 ## 0.75.23
 **Agentic & voice small-LLM hardening, PII-safe answer inspector, and live evaluation CLI.**
 
