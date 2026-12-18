@@ -3921,6 +3921,128 @@ class Mind:
         convs[conversation_id] = cur
         self._save_conversations(store)
 
+    @staticmethod
+    def _redact_trace_text(text, lim=600):
+        """Defense-in-depth PII & secret redaction for diagnostic traces (privacy.mask_all + tokens/emails/phones)."""
+        from . import privacy
+        s = privacy.mask_all(str(text or ""))
+        s = re.sub(r"\b(?:sk|pk|ghp|gho|ghu|ghs|xox[baprs]|AIza)[-_A-Za-z0-9]{12,}\b", "[REDACTED_TOKEN]", s)
+        s = re.sub(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b", "[REDACTED_EMAIL]", s)
+        s = re.sub(r"\b\d{3}-\d{2}-\d{4}\b", "[REDACTED_ID]", s)
+        s = re.sub(r"(?<!\w)(?:\+?\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}(?!\w)", "[REDACTED_PHONE]", s)
+        s = re.sub(r"\b(?:\d[ -]?){13,19}\b", "[REDACTED_NUMBER]", s)
+        return s[:lim]
+
+    def _record_ask_trace(self, trace):
+        """Store a bounded, PII-redacted diagnostic snapshot of an ask turn for bad-answer inspection."""
+        red = self._redact_trace_text
+        item = {
+            "id": f"ask-{int(time.time() * 1000)}-{len(getattr(self, '_ask_traces', []))}",
+            "ts": round(time.time(), 2),
+            "conversation_id": trace.get("conversation_id"),
+            "question": red(trace.get("question"), 260),
+            "understood_as": red(trace.get("understood_as"), 260) if trace.get("understood_as") else None,
+            "answer": red(trace.get("answer"), 500),
+            "model": trace.get("model"),
+            "asked_model": trace.get("asked_model"),
+            "voice": bool(trace.get("voice")),
+            "routing": {
+                "general": bool(trace.get("general")),
+                "open_ended": bool(trace.get("open_ended")),
+                "synthesis": bool(trace.get("is_synthesis")),
+                "banter": bool(trace.get("is_banter")),
+                "weak": bool(trace.get("weak")),
+                "escalated": bool(trace.get("escalated")),
+                "retried": bool(trace.get("retried")),
+            },
+            "prompt": {
+                "sys_words": int(trace.get("sys_words") or 0),
+                "user_words": int(trace.get("user_words") or 0),
+                "temperature": trace.get("temperature"),
+                "max_tokens": trace.get("max_tokens"),
+                "system_preview": red(trace.get("system"), 700),
+                "context_preview": red(trace.get("context"), 1000),
+            },
+            "retrieval": {
+                "hit_count": int(trace.get("hit_count") or 0),
+                "hit_titles": [red(t, 80) for t in (trace.get("hit_titles") or [])[:6]],
+            },
+            "checks": {
+                "grounding_issue": trace.get("grounding_issue"),
+                "quality_issue": trace.get("quality_issue"),
+            },
+            "ms": int(trace.get("ms") or 0),
+            "timing": trace.get("timing") or {},
+            "errors": [red(e, 160) for e in (trace.get("errors") or [])[:5]],
+            "flagged": False,
+            "feedback": None,
+        }
+        buf = getattr(self, "_ask_traces", None)
+        if buf is None:
+            buf = []
+            self._ask_traces = buf
+        buf.append(item)
+        if len(buf) > 30:
+            del buf[:-30]
+        return item
+
+    def _flag_last_trace(self, conversation_id=None, reason="that's wrong", store=None):
+        """Mark the most recent matching ask trace as flagged and persist the last 15 flagged redacted traces."""
+        buf = getattr(self, "_ask_traces", None) or []
+        target = None
+        if conversation_id:
+            for item in reversed(buf):
+                if item.get("conversation_id") == conversation_id:
+                    target = item
+                    break
+        if target is None and buf:
+            target = buf[-1]
+        if target is None:
+            return None
+        target["flagged"] = True
+        target["feedback"] = self._redact_trace_text(reason or "that's wrong", 160)
+        st = store or self.store
+        if st is not None and hasattr(st, "kv_get") and hasattr(st, "kv_set"):
+            try:
+                saved = list(st.kv_get("bad_answer_traces") or [])
+                saved = [x for x in saved if isinstance(x, dict) and x.get("id") != target["id"]]
+                saved.append(dict(target))
+                st.kv_set("bad_answer_traces", saved[-15:])
+            except Exception:  # noqa: BLE001
+                pass
+        return target
+
+    def inspect_answers(self, limit=10, flagged_only=False):
+        """Return a PII-redacted diagnostic bundle of recent or flagged ('that's wrong') ask turns."""
+        limit = max(1, min(50, int(limit or 10)))
+        by_id = {}
+        try:
+            for x in (self.store.kv_get("bad_answer_traces") or []):
+                if isinstance(x, dict) and x.get("id"):
+                    by_id[x["id"]] = x
+        except Exception:  # noqa: BLE001
+            pass
+        for x in (getattr(self, "_ask_traces", None) or []):
+            if isinstance(x, dict) and x.get("id"):
+                by_id[x["id"]] = x
+        all_items = sorted(by_id.values(), key=lambda x: x.get("ts") or 0, reverse=True)
+        chosen = [x for x in all_items if x.get("flagged")] if flagged_only else all_items
+        sys_ws = [(x.get("prompt") or {}).get("sys_words", 0) for x in all_items if (x.get("prompt") or {}).get("sys_words")]
+        mss = [x.get("ms", 0) for x in all_items if x.get("ms")]
+        return {
+            "redacted": True,
+            "count": len(chosen[:limit]),
+            "summary": {
+                "total_recorded": len(all_items),
+                "flagged": sum(1 for x in all_items if x.get("flagged")),
+                "retried": sum(1 for x in all_items if (x.get("routing") or {}).get("retried")),
+                "escalated": sum(1 for x in all_items if (x.get("routing") or {}).get("escalated")),
+                "avg_sys_words": round(sum(sys_ws) / len(sys_ws), 1) if sys_ws else 0,
+                "avg_ms": round(sum(mss) / len(mss), 1) if mss else 0,
+            },
+            "items": chosen[:limit],
+        }
+
     def resolve(self, question, conversation_id, store=None, save=True):
         """Rewrite a follow-up ("and the shed?") into a full question using the last one in the same conversation."""
         store = store or self.store
@@ -3995,6 +4117,7 @@ class Mind:
             right = None                # "No, it's not right": just "that's wrong"
         if fresh and last.get("src") and (self.WRONG.search(said) or right):
             # "that's wrong" right after an answer: mark the note it came from, so it ranks lower and can be fixed
+            self._flag_last_trace(conversation_id, reason=said, store=store)
             src = last["src"][0]
             store.feedback(src["id"], False, question)
             # Also demote matching stale graph facts and downgrade any learned answer reflex tied to this note
@@ -4318,6 +4441,7 @@ class Mind:
             open_ended = False
             general = False
             is_banter = False
+            is_synthesis = False
         proc_text = "\n".join(f"- {p['title']}: {p['body']}" for p in procs)
         notes_first = bool(use_brain and self.NOTES_FIRST and not voice and system is None
                            and not open_ended and not is_banter and not general)
@@ -4487,12 +4611,14 @@ class Mind:
                     "sources": sources_for(best["body"], [best], question) if best else []}
         self._down.pop(used, None)
         text, named = read_answer(r["text"], notes_first)
+        retried, trace_g_prob, trace_q_prob = False, None, None
         if (use_brain and system is None and not is_banter and not voice
                 and not streamed and last_call and last_call[0] == used and text):
             g_prob = (grounding_issue(text, ctx, question, hits)
                       if (not general and not open_ended) else None)
             q_prob = answer_quality_issue(text, question, hits, general=general, open_ended=open_ended,
                                           voice=voice, weak=weak)
+            trace_g_prob, trace_q_prob = g_prob, q_prob
             prob = g_prob or q_prob
             left = None if deadline is None else deadline - (time.time() - t0)
             if prob and (left is None or left > 2):
@@ -4513,7 +4639,7 @@ class Mind:
                     q_ok = not answer_quality_issue(tg, question, hits, general=general, open_ended=open_ended,
                                                     voice=voice, weak=weak)
                     if tg and g_ok and q_ok:
-                        r, text, named = rg, tg, ng
+                        r, text, named, retried = rg, tg, ng, True
                 except (asyncio.TimeoutError, Exception) as e:  # noqa: BLE001 - first answer stands
                     log.info("grounding/quality check: %s", e)
         loop_back_used = False
@@ -4745,6 +4871,38 @@ class Mind:
             out.update(asked_model=model, errors=errors, fallback=used)
         if route_info is not None:
             out["route"] = route_info            # why this model: simple/complex, private, escalated
+        if store is self.store:
+            _sys_used = last_call[2] if last_call else sysmsg
+            _usr_used = (last_call[3][-1]["content"] if (last_call and last_call[3]) else content)
+            self._record_ask_trace({
+                "conversation_id": conversation_id,
+                "question": original,
+                "understood_as": question if question != original else None,
+                "answer": out.get("answer") or "",
+                "model": used,
+                "asked_model": model if used != model else None,
+                "voice": voice,
+                "general": general,
+                "open_ended": open_ended,
+                "is_synthesis": is_synthesis,
+                "is_banter": is_banter,
+                "weak": weak,
+                "escalated": escalated,
+                "retried": retried,
+                "sys_words": len(str(_sys_used or "").split()),
+                "user_words": len(str(_usr_used or "").split()),
+                "temperature": 0.7 if is_banter else (0.35 if open_ended else 0.1),
+                "max_tokens": (200 if (voice and not open_ended) else (1000 if (open_ended and not voice) else None)),
+                "system": _sys_used,
+                "context": ctx,
+                "hit_count": len(hits),
+                "hit_titles": [h.get("title") or "" for h in hits[:6]],
+                "grounding_issue": trace_g_prob,
+                "quality_issue": trace_q_prob,
+                "ms": out.get("ms") or 0,
+                "timing": out.get("timing") or {},
+                "errors": errors,
+            })
         return out
 
     async def organize(self, text, model, store=None, source="organize"):

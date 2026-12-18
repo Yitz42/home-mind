@@ -1564,6 +1564,7 @@ note), 502 (a model failed) or 500.
 | GET | `/api/status` | read | version, counts, models, bridge state |
 | GET | `/api/recall` | read | search for a caller that writes its own answer (`q`, `limit`, `shelf`, `kind`, `old=1`, `raw=1`); secrets not asked for are masked |
 | POST | `/api/ask` | read | answer a question (`question`, `model?`, `use_brain`, `voice`, `deadline`, `conversation_id`, `user`/`speaker`) |
+| GET | `/api/ask/inspect` | read | PII-redacted diagnostic bundle of recent or flagged ("that's wrong") answers (`limit`, `flagged=1`) |
 | POST | `/api/think/solve` | read | work a task out on the think path alone (`question`): answer, who solved it, the skill, each tool step |
 | GET | `/api/think` | read | the think path: on or off, which models, stats per day (`days`), every skill with its record |
 | GET | `/api/think/projects` | admin | every long-term project's notes, with the text the model reads |

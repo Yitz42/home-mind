@@ -153,6 +153,7 @@ ROUTES = [
     ("POST", "/api/converse", ["text", "conversation_id", "user_id", "device_id", "area", "language", "front_end"]),
     ("POST", "/api/ask", ["front_end", "question", "model", "use_brain", "expand", "voice", "deadline", "fallback",
                           "conversation_id", "speaker"]),
+    ("GET", "/api/ask/inspect", ["limit", "flagged"]),
     ("POST", "/api/organize", ["text", "model"]),
     ("GET", "/api/suites", []),
     ("POST", "/api/tests", ["suite", "arm", "model", "seed", "n", "ingest", "keyed", "expand", "order", "notes_first"]),
