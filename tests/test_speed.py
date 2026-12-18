@@ -111,18 +111,28 @@ async def main():
     check("each answer says where its time went", "search" in t or "context" in t, t)
     check("... the model's share by name", t.get("model f", 0) >= 40, t)
 
-    # KV-cache prefix stability: personal vs general question share the static prompt + butler prefix
+    # KV-cache prefix stability: personal queries share the static personal + butler prefix, and general queries
+    # share their own compact, contradiction-free general + butler prefix.
     from homemind.persona import Persona
     m.PERSONA = Persona(m.store)
+    m.store.remember(text="The passport is in the blue safe.", kind="fact")
     ms2.models["f"].sysmsgs.clear()
     await m.ask("where's the drill?", "f", fallback=False)
+    await m.ask("where's the passport?", "f", fallback=False)
     await m.ask("how tall is the Empire State Building?", "f", fallback=False)
-    s1, s2 = ms2.models["f"].sysmsgs
-    shared = 0
-    while shared < min(len(s1), len(s2)) and s1[shared] == s2[shared]:
-        shared += 1
-    check("system prompt keeps >=80% shared static prefix across personal and general questions",
-          shared / max(len(s1), 1) >= 0.80, f"{round(100 * shared / max(len(s1), 1), 1)}%")
+    await m.ask("what is the capital of Australia?", "f", fallback=False)
+    s1, s2, g1, g2 = ms2.models["f"].sysmsgs
+    def _prefix_ratio(a, b):
+        n = 0
+        while n < min(len(a), len(b)) and a[n] == b[n]:
+            n += 1
+        return n / max(len(a), 1)
+    p_ratio = _prefix_ratio(s1, s2)
+    g_ratio = _prefix_ratio(g1, g2)
+    check("personal system prompt keeps >=80% shared static prefix across questions",
+          p_ratio >= 0.80, f"{round(100 * p_ratio, 1)}%")
+    check("general system prompt keeps >=80% shared static prefix and stays compact",
+          g_ratio >= 0.80 and len(g1) < len(s1), f"{round(100 * g_ratio, 1)}%, len={len(g1)} vs {len(s1)}")
 
     # Banter fast path skips all retrieval in context_for
     called = []
