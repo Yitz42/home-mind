@@ -488,6 +488,17 @@ class Overnight:
                 cases_rep = {"checked": checked_n, "passed": passed, "failed": checked_n - passed}
         except Exception as e:  # noqa: BLE001
             log.warning("cases check: %s", e)
+        digest = synthesize_overnight_digest(
+            self.store,
+            filed_ids=filed,
+            mg_rep=mg_rep,
+            cases_rep=cases_rep,
+            concept_links=concept_links_added,
+            projects=getattr(self, "projects", None),
+            pantry=getattr(self, "pantry", None),
+            calendars=getattr(self, "calendars", None),
+            now=time.time(),
+        )
         self.last = {"at": time.time(), "model": name, "turns": len(done), "filed": len(filed), "already_known": skipped,
                      "unknown_voices": len(guests), "keys_added": keyed, "links_moved": relinked, "tagged_languages": tagged,
                      "reshelved": len(reshelved["moved"]), "reshelve_suggested": len(reshelved["suggested"]),
@@ -495,7 +506,8 @@ class Overnight:
                      "ids": filed, **({"structure_read": read} if read is not None else {}),
                      **({"phrasebook": grown} if grown is not None else {}),
                      **({"memgraph": mg_rep} if mg_rep is not None else {}),
-                     **({"cases": cases_rep} if cases_rep is not None else {})}
+                     **({"cases": cases_rep} if cases_rep is not None else {}),
+                     **({"digest": digest} if digest else {})}
         self.store.kv_set("overnight_last", self.last)
         return self.last
 
@@ -665,3 +677,76 @@ class Overnight:
             return              # tried again in RETRY_MIN minutes, or when the computer wakes
         self.done_for = night
         self.store.kv_set("overnight_done_for", str(night))
+
+
+def synthesize_overnight_digest(store, *, filed_ids=(), mg_rep=None, cases_rep=None, concept_links=0,
+                                projects=None, pantry=None, calendars=None, now=None):
+    """Build a compact, strictly PII-masked cross-life digest at the end of an overnight run and save it to KV
+    ('overnight_digest') so Morning briefs can surface high-signal overnight discoveries without noise."""
+    from . import privacy
+    now = float(now or (store.clock() if store is not None else time.time()))
+    highlights = []
+
+    if isinstance(mg_rep, dict):
+        promoted = int(mg_rep.get("promoted") or 0)
+        links_added = int(mg_rep.get("links_added") or mg_rep.get("consolidated") or 0)
+        if promoted > 0:
+            highlights.append(f"{promoted} learned household pattern{'s' if promoted != 1 else ''} promoted overnight")
+        elif links_added > 0:
+            highlights.append(f"{links_added} new memory graph connection{'s' if links_added != 1 else ''} consolidated overnight")
+
+    if int(concept_links or 0) >= 2:
+        highlights.append(f"{int(concept_links)} cross-note links connected related memories overnight")
+
+    if isinstance(cases_rep, dict) and int(cases_rep.get("failed") or 0) > 0:
+        f_n = int(cases_rep["failed"])
+        c_n = int(cases_rep.get("checked") or f_n)
+        highlights.append(f"memory check: {f_n} of {c_n} saved correction case{'s' if c_n != 1 else ''} drifted")
+
+    # 48h look-ahead overlap: busy day + expiring pantry item
+    if calendars is not None and pantry is not None:
+        try:
+            d0 = datetime.fromtimestamp(now).date()
+            busy = []
+            for off in (0, 1):
+                d = d0 + timedelta(days=off)
+                evs = [e for e in (calendars.events_on(d) or []) if not (e.get("meta") or {}).get("all_day")]
+                if len(evs) >= 3:
+                    busy.append((d, len(evs)))
+            exp = [i for i in (pantry.soon(2) or []) if 0 <= i.get("days_left", 99) <= 2]
+            if busy and exp:
+                item_s = ", ".join(privacy.mask_all(str(i["name"])) for i in exp[:2])
+                day_lbl = "today" if busy[0][0] == d0 else "tomorrow"
+                highlights.append(f"heavy schedule {day_lbl} ({busy[0][1]} events) with {item_s} expiring soon")
+        except Exception:  # noqa: BLE001
+            pass
+
+    if projects is not None and hasattr(projects, "all") and len(highlights) < 3:
+        try:
+            stalled = []
+            for p in projects.all():
+                if str(p.get("status") or "active").lower() in ("done", "completed", "archived", "closed"):
+                    continue
+                if p.get("waiting"):
+                    pname = privacy.mask_all(str(p.get("name") or "")).strip()
+                    if pname and not privacy.is_sensitive(pname):
+                        stalled.append(pname[:40])
+            if stalled:
+                highlights.append("project waiting on items: " + ", ".join(stalled[:2]))
+        except Exception:  # noqa: BLE001
+            pass
+
+    clean_hl = [privacy.mask_all(h)[:120] for h in highlights[:3] if h]
+    digest = {
+        "at": now,
+        "highlights": clean_hl,
+        "filed": len(filed_ids or ()),
+        "concept_links": int(concept_links or 0),
+    }
+    if store is not None and hasattr(store, "kv_set"):
+        try:
+            store.kv_set("overnight_digest", digest)
+        except Exception:  # noqa: BLE001
+            pass
+    return digest
+

@@ -237,12 +237,49 @@ class Morning:
             except Exception:  # noqa: BLE001
                 pass
         self._checkin = self.pick_checkin()
+        # Cross-life synthesis: active household projects + deterministic connections + fresh overnight digest
+        projs = getattr(self, "projects", None)
+        active_projects = []
+        if projs is not None and hasattr(projs, "all"):
+            try:
+                from . import privacy
+                for p in projs.all():
+                    st_p = str(p.get("status") or "active").lower()
+                    if st_p in ("done", "completed", "archived", "closed"):
+                        continue
+                    pname = privacy.mask_all(str(p.get("name") or "")).strip()
+                    if not pname or privacy.is_sensitive(pname):
+                        continue
+                    nxt = None
+                    for key in ("next", "open", "todo", "waiting", "steps"):
+                        vals = p.get(key)
+                        if isinstance(vals, list) and vals:
+                            first_v = vals[0]
+                            txt_v = first_v.get("text") if isinstance(first_v, dict) else str(first_v)
+                            txt_v = privacy.mask_all(str(txt_v or "")).strip()
+                            if txt_v and not privacy.is_sensitive(txt_v):
+                                nxt = (key, txt_v[:55])
+                                break
+                    if nxt:
+                        active_projects.append({"name": pname[:45], "kind": nxt[0], "detail": nxt[1]})
+            except Exception:  # noqa: BLE001
+                pass
+        if active_projects:
+            lines.append("Projects: " + "; ".join(
+                f"{p['name']} ({p['kind']}: {p['detail']})" for p in active_projects[:2]
+            ))
+
+        heads_up = _cross_life_connections(today, pantry, due, active_projects, self.store)
+        if heads_up:
+            lines.append("Heads-up: " + "; ".join(heads_up[:2]))
+
         if self._checkin:
             lines.append(self._checkin_line(self._checkin))
         return "\n".join(lines)
 
     async def _framed(self, text):
-        """The persona's opening and closing lines around the brief (the facts in between stay as they are)."""
+        """The persona's opening and closing lines around the brief (the facts in between stay as they are,
+        verified so no numbers or appointment times are dropped or invented)."""
         pe = getattr(self, "persona", None)
         if pe is None:
             return text
@@ -250,7 +287,8 @@ class Morning:
             tired = bool(await self.tired()) if getattr(self, "tired", None) else False
             ppl = self.people() if getattr(self, "people", None) else []
             who = (ppl[0].get("name") or "").title() or None if len(ppl) == 1 else None   # one person: by name
-            return pe.frame(text, "morning", who, tired=tired)
+            framed = pe.frame(text, "morning", who, tired=tired)
+            return framed if verify_brief_grounding(text, framed) else text
         except Exception:  # noqa: BLE001 - a brief is never lost to styling
             return text
 
@@ -325,3 +363,88 @@ def _short(d):
         cut = re.sub(rf"(\b{privacy.SECRET_WORDS}\b).*$", r"\1 [hidden]", t, flags=re.I)
         t = cut if cut != t else privacy.mask(t, "", lambda x: [], lambda x: set())
     return t if len(t) <= 60 else t[:57] + "…"
+
+
+_BRIEF_STOP = {
+    "today", "tomorrow", "meeting", "call", "with", "about", "home", "house", "check", "update",
+    "weekly", "daily", "morning", "evening", "work", "time", "from", "into", "this", "that", "your",
+}
+
+
+def _distinct_words(text):
+    return {w for w in re.findall(r"[a-z]{4,}", (text or "").lower()) if w not in _BRIEF_STOP}
+
+
+def _cross_life_connections(today_events, pantry, due, active_projects, store):
+    """Pure-code cross-life connections linking calendar load, expiring pantry, due upkeep, active projects,
+    and fresh overnight insights — zero LLM hallucination and strictly masked for shared phones."""
+    from . import privacy
+    notes = []
+    timed = [e for e in (today_events or []) if not (e.get("meta") or {}).get("all_day")]
+
+    # 1. Busy calendar day + food expiring today/tomorrow
+    if len(timed) >= 3 and pantry is not None:
+        try:
+            exp_now = [i for i in (pantry.soon(1) or []) if 0 <= i.get("days_left", 99) <= 1]
+            if exp_now:
+                names = ", ".join(privacy.mask_all(str(i["name"])) for i in exp_now[:2])
+                notes.append(f"busy day ({len(timed)} events) and {names} expiring soon — plan a quick meal")
+        except Exception:  # noqa: BLE001
+            pass
+
+    # 2. Today's calendar event overlaps an active project or due item
+    for e in (today_events or [])[:8]:
+        etitle = privacy.mask_all(str((e.get("meta") or {}).get("summary") or e.get("title") or "")).strip()
+        ew = _distinct_words(etitle)
+        if not ew:
+            continue
+        matched = False
+        for p in (active_projects or []):
+            if ew & _distinct_words(p.get("name") or ""):
+                notes.append(f"today's \"{etitle[:36]}\" ties into project {p['name']}")
+                matched = True
+                break
+        if matched:
+            break
+        for d in (due or []):
+            if ew & _distinct_words(d):
+                notes.append(f"today's \"{etitle[:36]}\" overlaps due item \"{privacy.mask_all(d)[:40]}\"")
+                matched = True
+                break
+        if matched:
+            break
+
+    # 3. Fresh overnight cross-life digest (within last 24h)
+    try:
+        dig = store.kv_get("overnight_digest") if store is not None else None
+        if isinstance(dig, dict) and (time.time() - float(dig.get("at") or 0)) <= 24 * 3600:
+            for item in (dig.get("highlights") or []):
+                clean = privacy.mask_all(str(item or "")).strip()
+                if clean and clean not in notes:
+                    notes.append(clean[:110])
+                    break
+    except Exception:  # noqa: BLE001
+        pass
+    return notes
+
+
+_CLOCK_RX = re.compile(r"\b(\d{1,2}:\d{2})(?:\s*(?:am|pm))?\b", re.I)
+
+
+def verify_brief_grounding(plain, framed):
+    """Verify a framed or LLM-polished brief neither invented numbers nor dropped clock times or core content."""
+    p = (plain or "").strip()
+    f = (framed or "").strip()
+    if not p:
+        return True
+    if not f or len(f) < int(len(p) * 0.7):
+        return False
+    from .connect import numbers_ok
+    if numbers_ok(f, p):
+        return False
+    plain_times = {t.lstrip("0") or "0" for t in _CLOCK_RX.findall(p)}
+    framed_times = {t.lstrip("0") or "0" for t in _CLOCK_RX.findall(f)}
+    if plain_times and not (plain_times <= framed_times):
+        return False
+    return True
+
