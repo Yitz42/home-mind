@@ -16,6 +16,7 @@ Deleting moves a file to the folder's .trash, kept TRASH_DAYS days, and it can b
 """
 import base64
 import hashlib
+import json
 import mimetypes
 import os
 import re
@@ -527,7 +528,12 @@ class Drive:
         t = os.path.join(self.root, TRASH)
         os.makedirs(t, exist_ok=True)
         stamp = time.strftime("%Y%m%d-%H%M%S")
-        dst = os.path.join(t, f"{stamp}__{d['rel'].replace('/', '__')}")
+        name = f"{stamp}__{d['rel'].replace('/', '__')}"
+        if len(name.encode()) > 240:          # a note deep in a vault: too long for one file name, so the path is kept aside
+            base = os.path.basename(d["rel"])[-120:]
+            name = f"{stamp}__{hashlib.sha256(d['rel'].encode()).hexdigest()[:10]}__{base}"
+            self._long_names(name, d["rel"])
+        dst = os.path.join(t, name)
         if os.path.exists(src):
             os.replace(src, dst)
             os.utime(dst)                    # the trash clock starts now
@@ -560,14 +566,37 @@ class Drive:
         return {"removed": True, "folder": f, "files": len(trashed), "trash": trashed, "kept": kept,
                 "gone": not os.path.isdir(base)}
 
+    def _long_names(self, name=None, rel=None, drop=None):
+        """Trash names whose path was too long to spell out (0.76): {trash name: path}, in the trash's .names.json."""
+        p = os.path.join(self.root, TRASH, ".names.json")
+        try:
+            with open(p) as fh:
+                m = json.load(fh)
+        except (OSError, ValueError):
+            m = {}
+        if name or drop:
+            if name:
+                m[name] = rel
+            m.pop(drop, None)
+            m = {k: v for k, v in m.items() if os.path.exists(os.path.join(self.root, TRASH, k)) or k == name}
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w") as fh:
+                json.dump(m, fh)
+        return m
+
+    def _trash_rel(self, f, names=None):
+        names = self._long_names() if names is None else names
+        return names.get(f) or f.split("__", 1)[1].replace("__", "/")
+
     def trash(self):
         t = os.path.join(self.root, TRASH)
         out = []
         if os.path.isdir(t):
+            names = self._long_names()
             for f in sorted(os.listdir(t), reverse=True):
                 p = os.path.join(t, f)
                 if os.path.isfile(p) and "__" in f:
-                    rel = f.split("__", 1)[1].replace("__", "/")
+                    rel = self._trash_rel(f, names)
                     out.append({"trash": f, "name": os.path.basename(rel), "folder": os.path.dirname(rel),
                                 "size_text": nice_size(os.path.getsize(p)),
                                 "removed": os.path.getmtime(p),
@@ -579,11 +608,13 @@ class Drive:
         p = os.path.join(self.root, TRASH, f)
         if "__" not in f or not os.path.isfile(p):
             raise KeyError("not in the trash")
-        rel = f.split("__", 1)[1].replace("__", "/")
+        rel = self._trash_rel(f)
         rel = self._free(self._rel(os.path.dirname(rel), os.path.basename(rel)))
         dst = self._abs(rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         os.replace(p, dst)
+        if f in self._long_names():
+            self._long_names(drop=f)
         return self.index(rel)
 
     def _remove_empty(self, d):
@@ -622,7 +653,9 @@ class Drive:
 
     def new_note(self, folder, name, text=""):
         """A new Markdown note in a folder: 'Groceries' -> 'Groceries.md'. An existing name gets ' (2)'."""
-        n = clean_name(name or "Untitled")
+        if not str(name or "").strip():
+            raise ValueError("give the note a name")
+        n = clean_name(name)
         if not n.lower().endswith((".md", ".markdown", ".txt")):
             n += ".md"
         rel = self._free(self._rel(folder, n))

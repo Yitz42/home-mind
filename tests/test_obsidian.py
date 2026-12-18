@@ -172,6 +172,18 @@ check("a new note is Markdown in its folder", n["name"] == "Watering.md" and
 n2 = drive.new_note("Obsidian/Second Brain/Garden", "Watering")
 check("a second one with the name doesn't replace it", n2["name"] != "Watering.md", n2)
 check("a tag finds notes", any(f["name"] == "Watering.md" for f in drive.search("garden")), drive.search("garden"))
+deep = "Obsidian/Second Brain/" + "/".join(["A long folder name for projects and areas " + str(i) for i in range(5)])
+dn = drive.new_note(deep, "A note with a long name about the garden beds and the watering plan")
+gone = drive.remove(dn["id"])
+check("a note deep in a vault goes to the trash", len(gone["trash"].encode()) <= 255 and
+      any(t["trash"] == gone["trash"] and t["folder"] == deep for t in drive.trash()), gone)
+back = drive.restore(gone["trash"])
+check("and comes back to its own folder", back["folder"] == deep and back["name"] == dn["name"], back)
+try:
+    drive.new_note("Misc", "  ")
+    check("a new note needs a name", False)
+except ValueError:
+    check("a new note needs a name", True)
 try:
     pdf = drive.add("x.pdf", b"%PDF-1.4", "Misc")
     drive.read_text(pdf["id"])

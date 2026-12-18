@@ -1494,6 +1494,7 @@ you turn them on are listed after the tables.
 | option | default | what |
 |---|---|---|
 | `docs_folder` | `/share/home-mind/docs` | Documents and Files folder (the Files page keeps its files here) |
+| `obsidian` | `true` | keep the Obsidian vault you picked on Settings › Obsidian in step in Files (off stops syncing; the notes stay) |
 | `markdown_folder` | empty | Markdown folder (two-way sync) |
 | `markdown_minutes` | 10 | Markdown sync every (minutes) |
 | `homebox_url` | empty | Homebox URL |
@@ -1655,7 +1656,7 @@ note), 502 (a model failed) or 500.
 | POST | `/api/obsidian/logout` | admin | sign out (syncing stops; the notes stay) |
 | GET | `/api/obsidian/vaults` | admin | the account's Sync vaults |
 | POST | `/api/obsidian/connect` | admin | sync a vault into Files: `{vault, password?}`; `{need_password: true}` for an encrypted vault |
-| POST | `/api/obsidian/sync` | admin | `{on: true|false}`: start or pause |
+| POST | `/api/obsidian/sync` | admin | start syncing, or pause with `{on: false}` |
 | POST | `/api/obsidian/unlink` | admin | stop syncing the vault (its notes stay in Files) |
 | POST | `/api/files/folder/remove` | write | a folder and everything in it to the trash: `{folder}`; answers the trash names to put back |
 | GET | `/files/{fid}` | read | the panel with that file shown (the link a phone notification opens) |
