@@ -223,7 +223,7 @@ jobs:
         run: |
           docker run --rm --entrypoint ob home-mind --help | head -n 20
           docker run --rm --entrypoint sh home-mind -c 'cd "$(npm root -g)/obsidian-headless" && node -e "require(\"better-sqlite3\")(\":memory:\"); console.log(\"better-sqlite3 ok\")"'
-          docker run --rm -e XDG_CONFIG_HOME=/tmp/c --entrypoint sh home-mind -c 'ob sync-list-remote --json; echo "exit $?"' | tee /tmp/out.txt
+          docker run --rm -e XDG_CONFIG_HOME=/tmp/c --entrypoint sh home-mind -c 'ob sync-list-remote --json 2>&1; echo "exit $?"' | tee /tmp/out.txt
           grep -q "No account logged in" /tmp/out.txt
       - name: Home Mind starts in the image
         run: docker run --rm --entrypoint python home-mind -c "import homemind.obsidian as o; a = o.Obsidian(None, '/tmp', '/tmp').available; print('ob found:', a); assert a"
