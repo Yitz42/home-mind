@@ -28,12 +28,30 @@ ACKS = ("One moment.", "Let me check.", "Just a second.")
 COMMAND = re.compile(r"^\s*(?:(?:hey|ok|okay)\s+\w+[,.]?\s+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?"
                      r"(?:turn|switch|set|dim|brighten|open|close|shut|lock|unlock|start|stop|run|play|pause|resume|"
                      r"raise|lower|increase|decrease|activate|deactivate|toggle)\b", re.I)
-_SENT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
+_SENT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])|\n+")
 _ABBREV_END = re.compile(
     r"(?:(?i:\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|Mt|Ave|Blvd|Rd|Ln|Apt|No|vs|etc|eg|ie|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|"
     r"Mon|Tue|Tues|Wed|Thu|Thur|Thurs|Fri|Sat|Sun|Fig|Vol|Dept|Inc|Ltd|Corp|Co))|"
     r"\b[A-Z]\.[A-Z]|\b[A-Z])\.$",
 )
+_MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+_MD_BOLD = re.compile(r"\*\*([^*\n]+)\*\*|__([^_\n]+)__")
+_MD_ITAL = re.compile(r"(?<!\w)\*([^*\n]+)\*(?!\w)|(?<!\w)_([^_\n]+)_(?!\w)")
+_MD_CODE = re.compile(r"`([^`\n]+)`")
+_MD_PREFIX = re.compile(r"^\s*(?:#{1,6}\s+|[-*•]\s+)", re.M)
+
+
+def speakable(text):
+    """Strip markdown syntax (bold, italic, inline code, links, bullet/heading prefixes) so TTS reads clean prose."""
+    s = (text or "").strip()
+    if not s:
+        return ""
+    s = _MD_LINK.sub(r"\1", s)
+    s = _MD_BOLD.sub(lambda m: m.group(1) or m.group(2) or "", s)
+    s = _MD_ITAL.sub(lambda m: m.group(1) or m.group(2) or "", s)
+    s = _MD_CODE.sub(r"\1", s)
+    s = _MD_PREFIX.sub("", s)
+    return re.sub(r"[ \t]{2,}", " ", s).strip()
 
 
 def _split_sentences(text):
@@ -53,7 +71,7 @@ def _split_sentences(text):
 
 def sentences(text):
     """An answer cut at sentence ends, so speech can start on the first one."""
-    return [p.strip() for p in _split_sentences(text) if p.strip()]
+    return [speakable(p) for p in _split_sentences(text) if speakable(p)]
 
 
 class SentenceStream:
@@ -61,14 +79,14 @@ class SentenceStream:
 
     def __init__(self, emit, clean=None, hold_first_if=None):
         self.emit = emit
-        self.clean = clean or (lambda s: s.strip())
+        self.clean = clean or speakable
         self.hold_first_if = hold_first_if
         self.buf = ""
         self.held = []
         self.emitted = []
 
     def _send(self, raw):
-        s = self.clean(raw)
+        s = speakable(self.clean(raw))
         if not s:
             return
         if not self.emitted and not self.held and self.hold_first_if and self.hold_first_if(s):
@@ -245,9 +263,10 @@ async def converse(app, body, scope="admin", ack_seconds=ACK_SECONDS):
     ans = (r.get("answer") or "").strip()
     if emitted:
         # emit any trailing sentence appended after streaming (such as the daily check-in question)
-        spoken_so_far = " ".join(emitted).strip()
-        if ans.startswith(spoken_so_far):
-            tail = ans[len(spoken_so_far):].strip()
+        spoken_so_far = re.sub(r"\s+", " ", " ".join(emitted)).strip()
+        ans_norm = re.sub(r"\s+", " ", speakable(ans)).strip()
+        if ans_norm.startswith(spoken_so_far):
+            tail = ans_norm[len(spoken_so_far):].strip()
             for s in sentences(tail):
                 yield {"type": "delta", "text": s}
     else:

@@ -158,7 +158,10 @@ class Talk:
                     s = str(x).strip()
                     if s and s.lower() not in {y.lower() for y in missing}:
                         missing.append(s)
-        out = {"answer": res.get("answer") or "", "choices": choices, "expects": expects, "via": res.get("via"),
+        ans_text = (res.get("answer") or "").strip()
+        if not ans_text and res.get("error"):
+            ans_text = "Sorry, something went wrong answering that."
+        out = {"answer": ans_text, "choices": choices, "expects": expects, "via": res.get("via"),
                "conversation_id": cid}
         for k in ("deep", "model", "quick", "compare_id", "red_flag", "checkin", "checkin_asked", "confirm_needed",
                   "private", "handoff", "error", "sources", "pantry", "meals", "week_plan", "automation_draft",

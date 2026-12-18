@@ -612,6 +612,11 @@ def check_answer(task, answer, kind, results, tools_used):
         lines = [ln for ln in a.split("\n") if ln.strip()]
         if len(lines) != 3:
             return f"A haiku has 3 lines; your ANSWER has {len(lines)}. ANSWER again with 3 lines."
+    if re.search(r"(?:^|\n)\s*(?:RESULT:|TASK:|METHOD for this kind of task)", a):
+        return "Your ANSWER included internal prompt headers (RESULT/TASK/METHOD). Reply with the plain ANSWER only."
+    if len(a) >= 40 and a[-1] not in ".!?\"'”’)]`0123456789%" and re.search(
+            r"(?:\b(?:and|or|but|the|a|an|to|of|in|for|with|from|that|which|because|if|when)\s*|[:,;\-–—])$", a, re.I):
+        return "Your ANSWER cut off mid-sentence. Give a complete, concise ANSWER."
     return None
 
 
@@ -627,6 +632,10 @@ def strip_echo(answer, task, today):
     return a2.strip() or a
 
 
+_PAREN_TOOL = re.compile(r"^\s*[*_#>`-]*\s*(CALC|DATE|CONVERT|RECALL|CONNECT|LOOKUP)\s*\((.+)\)\s*[.;]?\s*$", re.I)
+_CALC_EQ_TAIL = re.compile(r"(?<!=)=(?!=)\s*-?\d[\d.,\s]*$")
+
+
 def parse_step(text):
     """(kind, arg, the text kept for the conversation): the first action line in a reply. A reply with no keyword at
     all is taken as the answer."""
@@ -636,6 +645,12 @@ def parse_step(text):
     for i, ln in enumerate(lines):
         m = ACTION.match(ln)
         if not m:
+            pm = _PAREN_TOOL.match(ln)
+            if pm:
+                kind, arg = pm.group(1).upper(), pm.group(2).strip().strip("\"'` ")
+                if kind == "CALC":
+                    arg = _CALC_EQ_TAIL.sub("", arg).strip()
+                return kind, arg, "\n".join(kept + [f"{kind}: {arg}"])
             if re.match(r"^\s*RESULT\s*:", ln, re.I):
                 break                       # it started writing the result itself: everything from here is a guess
             kept.append(ln)
@@ -646,15 +661,18 @@ def parse_step(text):
             continue
         if kind in ("ANSWER", "FINAL ANSWER"):
             rest = "\n".join([arg] + lines[i + 1:]).strip()
-            rest = re.split(r"\n\s*(?:RESULT|CALC|DATE|CONVERT|RECALL|LOOKUP|THINK)\s*:", rest)[0].strip()
+            rest = re.split(r"\n\s*(?:RESULT|CALC|DATE|CONVERT|RECALL|CONNECT|LOOKUP|THINK)\s*:", rest)[0].strip()
             rest = re.sub(r"^[*_`]+|[*_`]+$", "", rest).strip()
             return "ANSWER", rest, "\n".join(kept + [ln])
         arg = arg.strip("`*_ ").strip()
         for _ in range(3):          # "CALC: DATE: weekday of ...": the inner keyword is the tool meant
-            inner = re.match(r"^(CALC|DATE|CONVERT|RECALL|LOOKUP)\s*[:：]\s*(.*)$", arg, re.I)
+            inner = re.match(r"^(CALC|DATE|CONVERT|RECALL|CONNECT|LOOKUP)\s*[:：]\s*(.*)$", arg, re.I)
             if not inner:
                 break
             kind, arg = inner.group(1).upper(), inner.group(2).strip("`*_ ").strip()
+        if kind == "CALC":
+            # Small LLMs sometimes write "CALC: 24 * 3 = 72" instead of "CALC: 24 * 3"
+            arg = _CALC_EQ_TAIL.sub("", arg).strip()
         return kind, arg, "\n".join(kept + [ln])
     body = "\n".join(kept).strip()
     if any(ACTION.match(ln) for ln in lines):
@@ -913,6 +931,8 @@ class Thinker:
         run = {"answer": None, "ok": False, "problem": None, "steps": 0, "trace": [], "ms": 0, "personal": False,
                "model": name, "skill": skill["id"] if skill else None}
         results, nudged, last_answer, reminded = [], 0, None, False
+        step_max = 220 if voice else self.STEP_TOKENS
+        step_temp = 0.35 if direct_mode else 0.1
         t0 = time.monotonic()
         for step in range(self.MAX_STEPS):
             left = None if deadline is None else deadline - time.monotonic()
@@ -920,17 +940,25 @@ class Thinker:
                 run["problem"] = "out of time"
                 break
             try:
-                coro = m_obj.chat(sysmsg, msgs, max_tokens=self.STEP_TOKENS, temperature=0.2)
+                coro = m_obj.chat(sysmsg, msgs, max_tokens=step_max, temperature=step_temp)
                 r = await (asyncio.wait_for(coro, left) if left is not None else coro)
             except (asyncio.TimeoutError, Exception) as e:  # noqa: BLE001
                 run["problem"] = f"{type(e).__name__}: {e}"[:200]
                 run["error"] = run["steps"] == 0          # it never answered at all
                 break
             run["steps"] = step + 1
-            act, arg, kept = parse_step(r.get("text") or "")
+            raw_text = (r.get("text") or "").strip()
+            if not raw_text:
+                if step == 0:
+                    run["problem"] = "empty reply"
+                    run["error"] = True
+                    break
+                msgs += [{"role": "user", "content": "Your previous reply was empty. Write the next action or ANSWER: line."}]
+                continue
+            act, arg, kept = parse_step(raw_text)
             if direct_mode and act not in ("ANSWER", None):
-                act, arg, kept = "ANSWER", re.sub(r"^\s*ANSWER\s*:\s*", "", r.get("text") or "", flags=re.I).strip(), \
-                    r.get("text") or ""       # no tools for this kind of task: the whole reply is the answer
+                act, arg, kept = "ANSWER", re.sub(r"^\s*ANSWER\s*:\s*", "", raw_text, flags=re.I).strip(), raw_text
+                # no tools for this kind of task: the whole reply is the answer
             if act is None:
                 msgs += [{"role": "assistant", "content": kept or "THINK:"},
                          {"role": "user", "content": "Now write the next action line (CALC, DATE, CONVERT, RECALL, "

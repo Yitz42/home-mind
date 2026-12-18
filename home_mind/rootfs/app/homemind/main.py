@@ -3281,6 +3281,12 @@ def build(app_state):
                                      front_end=str))
         return J(await A.answer(b, q.get("scope", "admin")))
 
+    @r.get("/api/ask/inspect")
+    async def ask_inspect(q):
+        limit = num(q.query.get("limit"), "limit", 10, 1, 50)
+        flagged = str(q.query.get("flagged") or "").lower() in ("1", "true", "yes")
+        return J(A.mind.inspect_answers(limit=limit, flagged_only=flagged))
+
     @r.post("/api/organize")
     async def organize(q):
         b = model_ok(await read_body(q, text=str, model=str))

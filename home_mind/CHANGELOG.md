@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.75.23
+**Agentic & voice small-LLM hardening, PII-safe answer inspector, and live evaluation CLI.**
+
+- **Think & tool-loop hardening (`think.py`, `toolloop.py`):** fixed `parse_step` to strip trailing `CONNECT:` after
+  `ANSWER:`, unwrap nested `RECALL: CONNECT:` calls, normalize parenthesized small-LLM tool calls (`CALC(24*3)`,
+  `CONVERT("350 F to C")`), and strip hallucinated `= <guess>` tails on `CALC:` expressions; extended `check_answer`
+  to catch leaked protocol headers (`RESULT:`/`TASK:`/`METHOD`) and mid-sentence cutoffs; calibrated `Thinker.run_model`
+  sampling (`0.1` tool steps / `0.35` direct mode, `220` voice token cap) and fast-fail step-0 empty-reply handling;
+  added duplicate tool-call deduplication and per-step `deadline` timeout to `ToolLoop.answer`.
+- **Voice & Talk polish (`voice.py`, `talk.py`):** added `speakable()` to strip markdown before TTS, enabled newline
+  flushing in `SentenceStream` for lower first-sentence latency on multi-line replies, normalized whitespace in
+  `converse()` trailing-sentence checks so check-ins aren't dropped, and added a clean error fallback in `Talk.turn`.
+- **PII-safe "Inspect Bad Answer" bundle (`mind.py`, `main.py`, `DOCS.md`):** added `GET /api/ask/inspect` and
+  `Mind.inspect_answers()` recording bounded, defense-in-depth redacted traces (`privacy.mask_all` + tokens, emails,
+  phones, SSNs, card numbers) with automatic persistence of the last 15 `"that's wrong"` flagged answers.
+- **Live small-LLM benchmark CLI (`tools/live_eval.py`):** 16-case, 7-category live evaluation runner (`lookup`,
+  `recency`, `abstain`, `advice`, `open_ended`, `think`, `injection`) for any Ollama or OpenAI-compatible server,
+  with `--mock` offline verification and `--compare A.json B.json` side-by-side diffs.
+
 ## 0.75.22
 **Live small-LLM answer-quality fixes.** Eliminated contradictory prompt rules, bloated system prefixes, misrouted
 troubleshooting/open-ended questions, buried retrieval notes, and unguarded small-model sampling or deflections.
