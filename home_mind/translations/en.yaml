@@ -319,6 +319,24 @@ configuration:
   calendar_quiet:
     name: Calendars to leave out
     description: Calendars kept in memory but left out of answers and the morning summary unless a question is about them.
+  wake_alarm:
+    name: Wake alarm from the calendar
+    description: Works out each morning's watch alarm from your first obligation (an hour and a half before you leave), and no alarm on free days. Home Mind's watch app picks it up when it syncs.
+  wake_alarm_calendars:
+    name: Calendars for the wake alarm
+    description: Calendars whose events count as obligations.
+  wake_alarm_ready:
+    name: Getting ready (minutes)
+    description: Time between the alarm and leaving.
+  wake_alarm_work_minutes:
+    name: Travel to work and other places (minutes)
+    description: Added for an in-person event that isn't a class. Online and remote events get none.
+  wake_alarm_class_minutes:
+    name: Walk to class (minutes)
+    description: Added for a class (a course code like ENME 403 in the title, or UMBC as the place).
+  wake_alarm_ignore:
+    name: Events that don't count
+    description: An event whose title, place or notes contain one of these words doesn't set an alarm.
   overnight_time:
     name: Overnight learning time
     description: When a local model reads the day's conversations with your assistant and files what you stated (HH:MM).

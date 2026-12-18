@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.77.0
+**Wake alarm from the calendar.** The watch alarm rings an hour and a half before you leave for the first obligation
+of the day, and stays off on days with nothing on the calendar.
+
+- **`wakealarm.py`:** every 15 minutes reads the next five days from `wake_alarm_calendars`. A day's obligation is its
+  first timed event from 4 AM to 2 PM; travel is 0 for online or remote events, `wake_alarm_class_minutes` (12) for a
+  class, `wake_alarm_work_minutes` (20) for anything else in person; then `wake_alarm_ready` (90) more, rounded down
+  to 5 minutes. Events with a `wake_alarm_ignore` word don't count. Writes `input_text.calendar_alarm_days`
+  (`YYYYMMDD=minutes,...`, -1 = no alarm), `input_text.calendar_alarm_reason`, `input_datetime.calendar_alarm_next`
+  and `sensor.home_mind_wake_alarm`. If a calendar doesn't answer nothing changes, so a missed work shift never
+  becomes a free day. Home Mind's watch app reads the days when it syncs (watch app build of Dec 18).
+- **Options:** `wake_alarm`, `wake_alarm_calendars`, `wake_alarm_ready`, `wake_alarm_work_minutes`,
+  `wake_alarm_class_minutes`, `wake_alarm_ignore`.
+- **Tests:** `tests/test_wakealarm.py`.
+
 ## 0.76.1
 - Obsidian: a note whose name has "Error" or "Failed" in it no longer shows as a sync error on Settings › Obsidian while the vault syncs.
 

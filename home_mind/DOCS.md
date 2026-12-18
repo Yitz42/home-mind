@@ -1395,6 +1395,12 @@ you turn them on are listed after the tables.
 | `comfort` | on | Bedroom comfort brain |
 | `comfort_rooms` | empty | Comfort rooms |
 | `calendar_quiet` | 4 entries | Calendars to leave out |
+| `wake_alarm` | on | Wake alarm from the calendar: an hour and a half (`wake_alarm_ready`) before you leave for the day's first obligation (4 AM to 2 PM), none on free days; written to `input_text.calendar_alarm_days` for the watch app |
+| `wake_alarm_calendars` | UMBC + Gmail | Calendars whose events count |
+| `wake_alarm_ready` | 90 | Minutes between the alarm and leaving |
+| `wake_alarm_work_minutes` | 20 | Travel to an in-person event that isn't a class (online/remote: none) |
+| `wake_alarm_class_minutes` | 12 | Walk to a class (course code in the title, or UMBC as the place) |
+| `wake_alarm_ignore` | 6 words | Events with one of these words don't count (study time, office hours, ...) |
 | `ticktick_client_id` | empty | TickTick app Client ID |
 | `ticktick_client_secret` | empty | TickTick app Client Secret |
 | `ticktick_redirect` | empty | TickTick redirect URL, if not `http://localhost/` |
