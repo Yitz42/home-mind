@@ -743,6 +743,11 @@
   .fv-pg { margin:0 auto 10px; background:#fff; max-width:none; box-shadow:0 2px 10px rgba(0,0,0,.35) } .fv-pg canvas { display:block; width:100%; height:100% }
   .fv-book { position:absolute; inset:0; background:var(--card) }
   .fv[data-k="ebook"] .fv-body, .fv[data-k="text"] .fv-body { background:var(--card) }
+  .fv-edit { position:absolute; inset:0; width:100%; height:100%; border:0; margin:0; padding:16px 18px 40px; resize:none; background:var(--card); color:var(--ink); font:15px/1.6 ui-monospace, Menlo, Consolas, monospace; box-sizing:border-box; outline:none }
+  .fv-props { max-width:760px; margin:0 auto 14px; padding:10px 12px; border-radius:12px; background:var(--card2); font-size:13px; display:grid; grid-template-columns:auto 1fr; gap:4px 12px }
+  .fv-props dt { color:var(--mute); } .fv-props dd { margin:0; word-break:break-word }
+  .fv-tag { display:inline-block; padding:0 7px; border-radius:999px; background:var(--card2); color:var(--acc-ink); font-size:.9em }
+  .fv-doc a.fv-wl { text-decoration:underline dotted; cursor:pointer } .fv-doc mark { background:rgba(255,214,10,.35); color:inherit; border-radius:3px; padding:0 2px }
   .fv-text { position:absolute; inset:0; overflow:auto; margin:0; padding:16px; background:var(--card); color:var(--ink); font:13px/1.55 ui-monospace, Menlo, Consolas, monospace; white-space:pre-wrap; word-break:break-word }
   .fv-3d { position:absolute; inset:0 } .fv-3d canvas { display:block; touch-action:none }
   .fv-gc { display:flex; flex-direction:column; align-items:stretch; gap:12px; width:min(440px, 92%); max-height:100%; overflow:auto; padding:20px; border-radius:24px; background:var(--card); color:var(--ink) }
@@ -1294,6 +1299,11 @@
         <div class="ck-card" id="tt_card"><div class="hrow"><h2>TickTick</h2><span class="mute" id="tt_sub" style="font-size:12px"></span></div>
           <div class="mute" style="font-size:12px;margin-bottom:8px">Your tasks in Home Mind: ask what's due, hear them in the morning summary, add and check off tasks by voice.</div>
           <div id="tt_body" style="font-size:13px"></div>
+        </div>
+        <div class="ck-card" id="ob_card"><div class="hrow"><h2>Obsidian</h2><span class="mute" id="ob_sub" style="font-size:12px"></span></div>
+          <div class="mute" style="font-size:12px;margin-bottom:8px">Your Obsidian vault in Files, kept in step with Obsidian Sync both ways: search your notes, ask about them, open and edit them here, and changes show up in Obsidian on your phone and computer.</div>
+          <div id="ob_body" style="font-size:13px"></div>
+          <div id="ob_msg" class="mute" style="font-size:12px;margin-top:6px" aria-live="polite"></div>
         </div>
         <div class="ck-card" data-adv><h2>Offline reference</h2><div id="mo_ref" class="feed"></div></div>
         <div class="ck-card" data-adv><h2>Latest test results</h2><table id="latest"></table></div>
@@ -2552,6 +2562,81 @@ async function ttConnect() {
 }
 async function ttSync() { $('#tt_msg').textContent = 'Syncing…'; const r = await api('api/ticktick/sync', {}); if (r.error) { $('#tt_msg').textContent = r.error; return; } loadTT(); }
 async function ttOff() { if (!confirm('Disconnect TickTick? Home Mind forgets the tasks it copied; they stay in TickTick.')) return; await api('api/ticktick/disconnect', {}); loadTT(); }
+// ---- Obsidian (0.76): sign in once, pick the vault, and it syncs into Files › Obsidian. Passwords go straight to
+// Home Mind (which hands them to Obsidian's own sync client) and are never kept or shown. ----
+const OB = {vaults: null, pick: ''};
+const obAgo = t => { if (!t) return ''; const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+async function loadOB() {
+  const b = $('#ob_body'), sub = $('#ob_sub'); if (!b) return;
+  const s = await api('api/obsidian');
+  if (s.error) { b.innerHTML = `<span class="bad">${esc(s.error)}</span>`; sub.textContent = ''; return; }
+  if (s.why) { sub.textContent = 'not available'; b.innerHTML = `<span class="mute">${esc(s.why)}</span>`; return; }
+  if (!s.signed_in) {
+    sub.textContent = 'not signed in'; OB.vaults = null;
+    b.innerHTML = `<div class="mute" style="font-size:12px;margin-bottom:6px">Sign in with your Obsidian account (the one with Sync). Home Mind shows up in Obsidian as a device called Home Mind.</div>
+      <div style="display:grid;gap:6px;max-width:360px"><input id="ob_email" type="email" autocomplete="username" placeholder="Email" aria-label="Obsidian email">
+      <input id="ob_pw" type="password" autocomplete="current-password" placeholder="Password" aria-label="Obsidian password">
+      <input id="ob_mfa" class="hide" inputmode="numeric" autocomplete="one-time-code" placeholder="2FA code" aria-label="Two-factor code">
+      <div class="row" style="gap:6px"><button class="go" id="ob_in" onclick="obLogin()">Sign in</button></div></div>`;
+    return;
+  }
+  if (!s.folder) {
+    sub.textContent = 'signed in' + (s.account ? ` as ${s.account}` : '');
+    b.innerHTML = `<div style="margin-bottom:6px">Pick the vault to keep in Files:</div><div id="ob_vaults" class="mute">Looking up your vaults…</div>
+      <div id="ob_e2e" class="hide" style="display:grid;gap:6px;max-width:360px;margin-top:8px"><div class="mute" style="font-size:12px">This vault has end-to-end encryption. Type its encryption password (the one you set for the vault, not your account password).</div>
+      <input id="ob_vpw" type="password" autocomplete="off" placeholder="Vault encryption password" aria-label="Vault encryption password"></div>
+      <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button class="go" id="ob_go" onclick="obConnect()" disabled>Sync this vault</button><button class="soft" onclick="obLogout()">Sign out</button></div>`;
+    obVaults();
+    return;
+  }
+  const state = s.running ? (s.synced ? `synced ${obAgo(s.synced)}` : 'syncing…') : 'paused';
+  sub.textContent = `${s.vault} · ${state}`;
+  b.innerHTML = `<div><b>${esc(s.vault)}</b> is in Files › <a href="#" onclick="flGoTo(${jsq(s.folder)});return false">${esc(s.folder.replace('/', ' › '))}</a></div>
+    <div class="mute" style="font-size:12px;margin-top:2px">${s.running ? (s.synced ? `Up to date ${obAgo(s.synced)}${s.activity ? ` · last change ${obAgo(s.activity)}` : ''}` : 'Syncing now…') : 'Not syncing right now.'}${s.account ? ` · ${esc(s.account)}` : ''}</div>
+    ${s.error ? `<div class="bad" style="font-size:12px;margin-top:4px">${esc(s.error)}</div>` : ''}
+    <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">${s.running ? '<button class="soft" onclick="obSync(false)">Pause</button>' : '<button class="go" onclick="obSync(true)">Sync now</button>'}
+      <button class="soft" onclick="obUnlink()">Stop syncing this vault</button><button class="soft" onclick="obLogout()">Sign out</button></div>`;
+}
+function flGoTo(folder) { go('files'); setTimeout(() => flGo(folder), 50); }
+async function obLogin() {
+  const pw = $('#ob_pw'), mfa = $('#ob_mfa'), btn = $('#ob_in');
+  btn.disabled = true; $('#ob_msg').textContent = 'Signing in…';
+  const r = await api('api/obsidian/login', {email: $('#ob_email').value, password: pw.value, mfa: mfa.value});
+  btn.disabled = false;
+  if (r.need_mfa) { mfa.classList.remove('hide'); mfa.focus(); $('#ob_msg').textContent = 'Type the code from your authenticator app, then Sign in again.'; return; }
+  if (r.error) { $('#ob_msg').textContent = r.error; return; }
+  pw.value = ''; mfa.value = ''; $('#ob_msg').textContent = ''; loadOB();
+}
+async function obVaults() {
+  const r = await api('api/obsidian/vaults'), box = $('#ob_vaults'); if (!box) return;
+  if (r.error) { box.innerHTML = `<span class="bad">${esc(r.error)}</span>`; return; }
+  OB.vaults = r.vaults || [];
+  if (!OB.vaults.length) { box.textContent = 'There are no Sync vaults on this account yet. Turn on Sync for a vault in Obsidian, then come back.'; return; }
+  box.classList.remove('mute');
+  box.innerHTML = OB.vaults.map((v, i) => `<label style="display:flex;gap:8px;align-items:center;padding:3px 0;cursor:pointer"><input type="radio" name="ob_v" value="${esc(v.id)}" onchange="OB.pick=this.value;$('#ob_go').disabled=false"${OB.vaults.length === 1 && !i ? ' checked' : ''}>
+    <span>${esc(v.name)}${v.shared ? ' <span class="mute">(shared with you)</span>' : ''}</span></label>`).join('');
+  if (OB.vaults.length === 1) { OB.pick = OB.vaults[0].id; $('#ob_go').disabled = false; }
+}
+async function obConnect() {
+  const pw = $('#ob_vpw'), btn = $('#ob_go'); if (!OB.pick) return;
+  btn.disabled = true; $('#ob_msg').textContent = 'Setting up the vault…';
+  const r = await api('api/obsidian/connect', {vault: OB.pick, password: pw ? pw.value : ''});
+  btn.disabled = false;
+  if (r.need_password) { $('#ob_e2e').classList.remove('hide'); pw.focus(); $('#ob_msg').textContent = 'This vault needs its encryption password.'; return; }
+  if (r.error) { $('#ob_msg').textContent = r.error; return; }
+  if (pw) pw.value = '';
+  $('#ob_msg').textContent = `Syncing ${r.vault} into Files › ${String(r.folder || '').replace('/', ' › ')}. A big vault takes a few minutes the first time.`;
+  loadOB(); setTimeout(loadOB, 8000); setTimeout(loadOB, 30000);
+}
+async function obSync(on) { $('#ob_msg').textContent = ''; const r = await api('api/obsidian/sync', {on}); if (r.error) $('#ob_msg').textContent = r.error; loadOB(); if (on) setTimeout(loadOB, 8000); }
+async function obUnlink() {
+  if (!confirm('Stop syncing this vault? Its notes stay in Files as they are, and nothing changes in Obsidian.')) return;
+  const r = await api('api/obsidian/unlink', {}); $('#ob_msg').textContent = r.error || ''; loadOB();
+}
+async function obLogout() {
+  if (!confirm('Sign Home Mind out of Obsidian? Syncing stops; the notes already in Files stay.')) return;
+  const r = await api('api/obsidian/logout', {}); $('#ob_msg').textContent = r.error || ''; loadOB();
+}
 // the other offline databases on the System card: one row each, with what's in it or why it isn't there
 function refParts(k) {
   const n = v => Number(v || 0).toLocaleString();
@@ -2585,6 +2670,7 @@ function refParts(k) {
 async function loadMore() {
   loadPersona();
   loadTT();
+  loadOB();
   const s = await api('api/status');
   if (s.error) { $('#start').classList.remove('hide'); $('#start').innerHTML = `<h2 class="bad">Home Mind isn't answering</h2><p>${esc(s.error)}</p><p class="mute">Check the app's Log tab (Settings › Apps › Home Mind › Log).</p>`; return; }
   $('#ver').textContent = 'v' + s.version;
@@ -5761,7 +5847,15 @@ function flRowKey(e, id) {
   pg.addEventListener('dragleave', e => { if (e.target === pg || e.target === d) d.classList.remove('on'); });
   pg.addEventListener('drop', e => { if (!e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); d.classList.remove('on'); flUpload(e.dataTransfer.files); });
 })();
-const FL_MENU = [['New sketch', () => skOpen()], ['Add files', () => flPick()], ['New folder', () => flMkdir()], ['Trash', () => flTrash()]];
+const FL_MENU = [['New note', () => flNewNote()], ['New sketch', () => skOpen()], ['Add files', () => flPick()], ['New folder', () => flMkdir()], ['Trash', () => flTrash()]];
+// a new Markdown note (0.76): in the folder that's open (in an Obsidian vault's folder, it syncs to Obsidian), opened to write
+async function flNewNote() {
+  const base = FL.win === 'folder' ? FL.folder : '';
+  const n = (prompt(base ? `New note in ${base}:` : 'New note name:') || '').trim(); if (!n) return;
+  const r = await api('api/files/note', {folder: base, name: n, text: ''});
+  if (r.error) { $('#fl_out').textContent = r.error; return; }
+  FL.files[+r.id] = r; flLoad(); fvOpen(r.id).then(() => fvEdit());
+}
 async function flOpenFolder(id) {
   const r = await api('api/files/' + (+id)); FL.folder = (r && r.folder) || ''; FL.open = +id; go('files');
 }
@@ -5816,6 +5910,8 @@ async function fvOpen(id) {
 }
 function fvTidy() { FV.tidy.splice(0).forEach(fn => { try { fn(); } catch (e) {} }); }
 function fvClose() {
+  const ed = $('#fv_ed');
+  if (ed && FV.note && ed.value.replace(/\r\n/g, '\n') !== FV.note.text && !confirm('Close without saving your changes?')) return;
   fvTidy();
   $('#fv').classList.add('hide'); document.body.classList.remove('fv-on');
   $('#fv_body').innerHTML = ''; $('#fv_bar').innerHTML = ''; $('#fv_tools').innerHTML = '';
@@ -5907,6 +6003,7 @@ async function fvText(f) {
   const r = await fetch(fvRaw(f)); if (!r.ok) throw new Error('the file did not load');
   let t = await r.text(); const cut = t.length > 2000000; if (cut) t = t.slice(0, 2000000);
   $('#fv_body').innerHTML = `<pre class="fv-text">${esc(t)}${cut ? '\n\n… (the rest is in the download)' : ''}</pre>`;
+  if (/\.txt$/i.test(f.name) && !cut) { FV.note = null; fvEditBar(f); }
 }
 // PDF: every page in a column, drawn as it scrolls into view, at the screen's sharpness; − and + zoom
 async function fvPdf(f) {
@@ -6116,7 +6213,23 @@ function fvSheet(i) {
 }
 // Markdown: a small, safe renderer (everything is escaped first; links only http, https and mailto)
 function fvMarkdown(src) {
+  let props = '';
+  const fm = /^---\n([\s\S]*?)\n---\n?/.exec(src.replace(/\r/g, ''));
+  if (fm) {                                      // Obsidian's properties block: shown as a small table, not as text
+    src = src.replace(/\r/g, '').slice(fm[0].length);
+    const rows = []; let key = null;
+    for (const l of fm[1].split('\n')) {
+      const li = /^\s+-\s+(.*)/.exec(l), kv = /^([^\s:][^:]*):\s*(.*)$/.exec(l);
+      if (li && key) rows[rows.length - 1][1].push(li[1].replace(/^["']|["']$/g, ''));
+      else if (kv) { key = kv[1]; rows.push([kv[1], kv[2] ? [kv[2].replace(/^\[|\]$/g, '')] : []]); }
+    }
+    if (rows.length) props = `<dl class="fv-props">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${/^tags?$/i.test(k) ? v.join(',').split(/[,\s]+/).filter(Boolean).map(t => `<span class="fv-tag">#${esc(t.replace(/^#/, ''))}</span>`).join(' ') : esc(v.join(', '))}</dd>`).join('')}</dl>`;
+  }
   const inline = t => esc(t)
+    .replace(/(!?)\[\[([^\]|#\n]+)(#[^\]|\n]*)?(?:\|([^\]\n]+))?\]\]/g, (m, emb, to, sec, shown) =>
+      `<a class="fv-wl" href="#" data-to="${to.trim()}">${emb ? '📎 ' : ''}${shown || (to.trim() + (sec ? ' › ' + sec.slice(1) : ''))}</a>`)
+    .replace(/==([^=\n]+)==/g, '<mark>$1</mark>')
+    .replace(/(^|\s)#([A-Za-z_][\w\/-]*)/g, '$1<span class="fv-tag">#$2</span>')
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
     .replace(/\[([^\]]+)\]\(((?:https?:|mailto:)[^)\s]+)\)/g, (m, a, u) => `<a href="${u.replace(/"/g, '%22')}" target="_blank" rel="noopener">${a}</a>`);
@@ -6146,11 +6259,59 @@ function fvMarkdown(src) {
     if (!buf.length) buf.push(lines[i++]);
     out += `<p>${inline(buf.join(' '))}</p>`;
   }
-  return out;
+  return props + out;
 }
 async function fvMd(f) {
-  const r = await fetch(fvRaw(f)); if (!r.ok) throw new Error('the file did not load');
-  fvPaper(fvMarkdown((await r.text()).slice(0, 1000000)));
+  const r = await api(`api/files/${+f.id}/text`);
+  if (r.error) { const x = await fetch(fvRaw(f)); if (!x.ok) throw new Error(r.error); fvPaper(fvMarkdown((await x.text()).slice(0, 1000000))); return; }
+  if (FV.f !== f || FV.editing) return;
+  FV.note = r;
+  fvPaper(fvMarkdown(r.text));
+  $('#fv_body').querySelectorAll('a.fv-wl').forEach(a => a.onclick = e => { e.preventDefault(); fvFollow(f, a.dataset.to); });
+  fvEditBar(f);
+}
+// editing a note or a text file (0.76): the whole text in a box; Save keeps the version it opened, so a note changed
+// meanwhile (in Obsidian on the phone, say) isn't overwritten
+function fvEditBar(f) {
+  $('#fv_bar').innerHTML = `<button class="go" onclick="fvEdit()">${'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>'}Edit</button>`
+    + (/^Obsidian\//.test(f.folder || '') ? '<span class="fv-hint">Saves sync to Obsidian</span>' : '');
+}
+async function fvEdit() {
+  const f = FV.f; if (!f) return;
+  const r = FV.note && FV.note.id === f.id ? FV.note : await api(`api/files/${+f.id}/text`);
+  if (r.error) { hmBar(`<span style="flex:1">${esc(r.error)}</span><a onclick="hmBar('')">OK</a>`); return; }
+  FV.note = r; FV.editing = true;
+  $('#fv_body').innerHTML = `<textarea class="fv-edit" id="fv_ed" spellcheck="true" aria-label="${esc(f.name)}"></textarea>`;
+  const ta = $('#fv_ed'); ta.value = r.text; ta.focus();
+  ta.onkeydown = e => { if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); fvSave(); } };
+  $('#fv_bar').innerHTML = `<button class="go" id="fv_save" onclick="fvSave()">Save</button><button class="soft" onclick="fvEditDone()">Cancel</button><span class="fv-hint" id="fv_ed_msg"></span>`;
+  FV.tidy.push(() => { FV.editing = false; });
+}
+async function fvSave() {
+  const f = FV.f, ta = $('#fv_ed'); if (!f || !ta) return;
+  const b = $('#fv_save'); b.disabled = true; $('#fv_ed_msg').textContent = 'Saving…';
+  const r = await api(`api/files/${+f.id}/text`, {text: ta.value, sha: FV.note.sha});
+  b.disabled = false;
+  if (r.error) { $('#fv_ed_msg').textContent = r.error; return; }
+  FV.note = {id: f.id, text: ta.value.replace(/\r\n/g, '\n'), sha: r.sha || ''};
+  if (r.size_text) f.size_text = r.size_text;
+  fvEditDone(true);
+}
+function fvEditDone(saved) {
+  FV.editing = false;
+  if (!saved) FV.note = null;
+  const f = FV.f; if (!f) return;
+  if (fvKind(f.name) === 'markdown') {
+    if (saved) { fvPaper(fvMarkdown(FV.note.text)); $('#fv_body').querySelectorAll('a.fv-wl').forEach(a => a.onclick = e => { e.preventDefault(); fvFollow(f, a.dataset.to); }); fvEditBar(f); }
+    else fvShow();
+  } else fvShow();
+  if (saved) $('#fv_sub').textContent = 'Saved' + (f.size_text ? ' · ' + f.size_text : '');
+}
+async function fvFollow(f, to) {
+  const r = await api(`api/files/${+f.id}/link?to=${encodeURIComponent(to)}`);
+  if (r.error) { hmBar(`<span style="flex:1">${esc(r.error)}</span><a onclick="hmBar('')">OK</a>`); return; }
+  FL.files[+r.id] = r;
+  if (fvKind(r.name)) { FV.list = [+r.id]; FV.i = 0; fvShow(); } else { try { window.open(fvRaw(r), '_blank'); } catch (e) {} }
 }
 async function fvEmail(f) {
   fvMsg('Opening…');

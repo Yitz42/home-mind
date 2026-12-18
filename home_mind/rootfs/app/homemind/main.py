@@ -93,7 +93,7 @@ DEFAULTS = {"models": [{"name": "haiku", "type": "ha_ai_task", "entity_id": "ai_
             "personal_rule": "first_person", "unknown_caller": "admin", "embed_model": "",
             "encrypt_secrets": False, "backup_target": "", "backup_url": "", "backup_user": "", "backup_password": "",
             "backup_passphrase": "", "backup_every_hours": 6, "backup_keep": 14, "backup_region": "",
-            "learn_filing": True, "docs_folder": "/share/home-mind/docs", "homebox_url": "", "homebox_token": "",
+            "learn_filing": True, "docs_folder": "/share/home-mind/docs", "obsidian": True, "homebox_url": "", "homebox_token": "",
             "ticktick_client_id": "", "ticktick_client_secret": "", "ticktick_redirect": "", "ticktick_reminders": True,
             "paperless_url": "", "paperless_token": "", "rerank_model": "", "librarian_model": "", "archivist_model": "", "control_model": "", "trainer_url": "", "trainer_token": "", "rule_planner": True,
             "markdown_folder": "", "markdown_minutes": 10, "compare_models": [], "compare_days": 0,
@@ -220,6 +220,9 @@ class App:
             self.maintenance.docs = self.docs
         from .drive import Drive
         self.drive = Drive(self.mind.store, self.opts.get("docs_folder") or None, self.docs)    # Files (0.56)
+        from .obsidian import Obsidian        # the Obsidian vault in Files, kept in step by Obsidian Sync (0.76)
+        self.obsidian = Obsidian(self.mind.store, self.opts.get("docs_folder") or None, DATA,
+                                 on_change=lambda: self._spawn("obsidian_scan", self._obsidian_scan))
         self.mind.apps = Apps(self.opts, lambda: self.models.session)
         if self.opts.get("learn_filing", True) is not False:
             from .filing import Filer
@@ -570,7 +573,19 @@ class App:
         if getattr(self, "warm", None) is not None:
             self.tasks.append(asyncio.create_task(self.warm.run_forever(
                 lambda: [self.modes.local_planner(), self.modes.local_chat()])))
+        if self.opts.get("obsidian", True) is not False and self.obsidian.start():
+            log.info("obsidian: syncing %s", self.obsidian.vault().get("name"))
         log.info("Home Mind %s up on port %s (bridge: %s)", VERSION, PORT, self.bridge)
+
+    async def _obsidian_scan(self):
+        """Notes Obsidian Sync just brought in (or changed, or removed): into Files and the documents now, not at the
+        next five-minute look."""
+        r = await asyncio.to_thread(self.drive.scan)
+        await asyncio.sleep(6)                  # Files leaves a file changed in the last 5 s for the next look
+        r2 = await asyncio.to_thread(self.drive.scan)
+        r = {k: r.get(k, 0) + r2.get(k, 0) for k in r2}
+        if any(r.values()):
+            log.info("obsidian: files %s", r)
 
     async def keep_warm(self, every=600):
         """The first answering model stays loaded: Ollama unloads an idle model after 5 minutes by default, and
@@ -611,6 +626,11 @@ class App:
         return None
 
     async def on_stop(self, _app):
+        if getattr(self, "obsidian", None) is not None:
+            try:
+                await asyncio.wait_for(self.obsidian.stop(), 8)    # ob lets go of the vault's lock
+            except Exception:  # noqa: BLE001
+                pass
         live = self.tasks + list(self._bg.values())
         for t in live:
             t.cancel()
@@ -4792,6 +4812,13 @@ def build(app_state):
         b = await read_body(q, trash=str)
         return J(await asyncio.to_thread(drive_ok().restore, b.get("trash")))
 
+    @r.post("/api/files/note")
+    async def files_note(q):
+        """A new note (Markdown) in a folder: {folder, name, text?}. In an Obsidian vault's folder it syncs out."""
+        b = await read_body(q, folder=str, name=str, text=str)
+        return J(await asyncio.to_thread(drive_ok().new_note, b.get("folder") or "", b.get("name") or "",
+                                         b.get("text") or ""))
+
     @r.post("/api/files/folder")
     async def files_mkdir(q):
         b = await read_body(q, folder=str)
@@ -5053,6 +5080,84 @@ def build(app_state):
         if b.get("name") or "folder" in b:
             d = await asyncio.to_thread(dv.move, fid, b.get("folder") if "folder" in b else None, b.get("name"))
         return J(d)
+
+    @r.get("/api/files/{fid}/text")
+    async def files_text(q):
+        """A note's text and its version (sha) for the editor."""
+        try:
+            return J(await asyncio.to_thread(drive_ok().read_text, q.match_info["fid"]))
+        except KeyError:
+            raise web.HTTPNotFound(text=json.dumps({"error": "no such file"}), content_type="application/json")
+
+    @r.post("/api/files/{fid}/text")
+    async def files_text_save(q):
+        """Save a note: {text, sha (the version opened)}. 409 when it changed meanwhile (edited in Obsidian)."""
+        b = await read_body(q, text=str, sha=str)
+        if "text" not in b:
+            raise ValueError("send the note's text")
+        try:
+            return J(await asyncio.to_thread(drive_ok().write_text, q.match_info["fid"], b["text"], b.get("sha")))
+        except KeyError:
+            raise web.HTTPNotFound(text=json.dumps({"error": "no such file"}), content_type="application/json")
+        except ValueError as e:
+            if str(e) != "changed":
+                raise
+            return J({"error": "This note changed since you opened it (in Obsidian, maybe). Your text wasn't saved: "
+                               "copy it, open the note again, and add it back.", "changed": True}, status=409)
+
+    @r.get("/api/files/{fid}/link")
+    async def files_link(q):
+        """Where an Obsidian [[link]] in a note goes: ?to=Note name."""
+        try:
+            return J(await asyncio.to_thread(drive_ok().resolve, q.match_info["fid"], q.query.get("to") or ""))
+        except KeyError:
+            return J({"error": f"There's no note called {(q.query.get('to') or '').strip()[:80]} yet.",
+                      "missing": True}, status=404)
+
+    # ---- Obsidian (0.76, obsidian.py): the vault kept in step by Obsidian Sync, in Files ----
+    def obs():
+        if getattr(A, "obsidian", None) is None:
+            raise ValueError("Obsidian isn't started yet")
+        return A.obsidian
+
+    @r.get("/api/obsidian")
+    async def obsidian_status(_q):
+        return J(obs().status())
+
+    @r.post("/api/obsidian/login")
+    async def obsidian_login(q):
+        """Sign in to Obsidian: {email, password, mfa?}. {need_mfa: true} when the account wants its 2FA code."""
+        b = await read_body(q, email=str, password=str, mfa=str)
+        return J(await obs().login(b.get("email"), b.get("password"), b.get("mfa") or ""))
+
+    @r.post("/api/obsidian/logout")
+    async def obsidian_logout(_q):
+        return J(await obs().logout())
+
+    @r.get("/api/obsidian/vaults")
+    async def obsidian_vaults(_q):
+        return J({"vaults": await obs().remotes()})
+
+    @r.post("/api/obsidian/connect")
+    async def obsidian_connect(q):
+        """Sync a vault into Files: {vault (its id), password? (its end-to-end encryption password)}."""
+        b = await read_body(q, vault=str, password=str)
+        return J(await obs().connect(b.get("vault") or "", b.get("password") or ""))
+
+    @r.post("/api/obsidian/sync")
+    async def obsidian_sync(q):
+        """{on: true|false}: start or stop syncing (it starts by itself when Home Mind starts)."""
+        b = await read_body(q, optional=True)
+        o = obs()
+        if b.get("on") is False:
+            await o.stop()
+        elif not o.start():
+            raise ValueError("sign in and pick a vault first")
+        return J(o.status())
+
+    @r.post("/api/obsidian/unlink")
+    async def obsidian_unlink(_q):
+        return J(await obs().unlink())
 
     @r.post("/api/files/{fid}/send")
     async def files_send(q):

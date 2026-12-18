@@ -1,5 +1,5 @@
 name: Home Mind
-version: "0.75.24"
+version: "0.76.0"
 slug: home_mind
 description: A brain for small models — memory, model connections, updates and tests
 url: https://github.com/Yitz42/home-mind
@@ -21,6 +21,7 @@ backup_exclude:
   - "knowledge/*"
   - "vault.key"
   - "sandbox/*"
+  - "obsidian/*"
 map:
   - type: homeassistant_config
     read_only: false
@@ -110,6 +111,7 @@ options:
   backup_keep: 14
   learn_filing: true
   docs_folder: /share/home-mind/docs
+  obsidian: true
   homebox_url: ""
   homebox_token: ""
   ticktick_client_id: ""
@@ -291,6 +293,7 @@ schema:
   backup_keep: int(1,365)
   learn_filing: bool
   docs_folder: str?
+  obsidian: bool?
   homebox_url: str?
   homebox_token: password?
   ticktick_client_id: str?

@@ -16,6 +16,7 @@ Deleting moves a file to the folder's .trash, kept TRASH_DAYS days, and it can b
 """
 import base64
 import hashlib
+import json
 import mimetypes
 import os
 import re
@@ -29,6 +30,8 @@ CREATE TABLE IF NOT EXISTS drive_files (id INTEGER PRIMARY KEY, rel TEXT UNIQUE,
 CREATE VIRTUAL TABLE IF NOT EXISTS drive_fts USING fts5(name, folder, note, body, tokenize='porter unicode61');
 """
 TRASH = ".trash"
+TEXT_EXTS = (".md", ".markdown", ".txt")   # what Files' editor opens (0.76)
+TEXT_MAX = 2 * 1024 * 1024
 TRASH_DAYS = 30
 READ_MAX = 60 * 1024 * 1024      # files bigger than this are found by name only (their words aren't read)
 BODY_MAX = 200_000               # characters of a file's words kept in the search index
@@ -231,6 +234,12 @@ class Drive:
             sha = hashlib.sha256(data).hexdigest() if data is not None else self._sha(p)
         secs = self._words(name, data) if data is not None else []
         body = " ".join(t for _, _, t in secs)[:BODY_MAX]
+        if data is not None and name.lower().endswith((".md", ".markdown")):
+            from .obsidian import search_words      # an Obsidian note is found by its aliases and #tags too
+            try:
+                body = (search_words(data.decode("utf-8", "replace")) + " " + body)[:BODY_MAX]
+            except Exception:  # noqa: BLE001
+                pass
         old = self.store.db.execute("SELECT id, note, added, sha FROM drive_files WHERE rel=?", (rel,)).fetchone()
         keep_note = (old[1] if old else "") if note is None else note
         with self.store.lock:
@@ -519,7 +528,12 @@ class Drive:
         t = os.path.join(self.root, TRASH)
         os.makedirs(t, exist_ok=True)
         stamp = time.strftime("%Y%m%d-%H%M%S")
-        dst = os.path.join(t, f"{stamp}__{d['rel'].replace('/', '__')}")
+        name = f"{stamp}__{d['rel'].replace('/', '__')}"
+        if len(name.encode()) > 240:          # a note deep in a vault: too long for one file name, so the path is kept aside
+            base = os.path.basename(d["rel"])[-120:]
+            name = f"{stamp}__{hashlib.sha256(d['rel'].encode()).hexdigest()[:10]}__{base}"
+            self._long_names(name, d["rel"])
+        dst = os.path.join(t, name)
         if os.path.exists(src):
             os.replace(src, dst)
             os.utime(dst)                    # the trash clock starts now
@@ -552,14 +566,37 @@ class Drive:
         return {"removed": True, "folder": f, "files": len(trashed), "trash": trashed, "kept": kept,
                 "gone": not os.path.isdir(base)}
 
+    def _long_names(self, name=None, rel=None, drop=None):
+        """Trash names whose path was too long to spell out (0.76): {trash name: path}, in the trash's .names.json."""
+        p = os.path.join(self.root, TRASH, ".names.json")
+        try:
+            with open(p) as fh:
+                m = json.load(fh)
+        except (OSError, ValueError):
+            m = {}
+        if name or drop:
+            if name:
+                m[name] = rel
+            m.pop(drop, None)
+            m = {k: v for k, v in m.items() if os.path.exists(os.path.join(self.root, TRASH, k)) or k == name}
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w") as fh:
+                json.dump(m, fh)
+        return m
+
+    def _trash_rel(self, f, names=None):
+        names = self._long_names() if names is None else names
+        return names.get(f) or f.split("__", 1)[1].replace("__", "/")
+
     def trash(self):
         t = os.path.join(self.root, TRASH)
         out = []
         if os.path.isdir(t):
+            names = self._long_names()
             for f in sorted(os.listdir(t), reverse=True):
                 p = os.path.join(t, f)
                 if os.path.isfile(p) and "__" in f:
-                    rel = f.split("__", 1)[1].replace("__", "/")
+                    rel = self._trash_rel(f, names)
                     out.append({"trash": f, "name": os.path.basename(rel), "folder": os.path.dirname(rel),
                                 "size_text": nice_size(os.path.getsize(p)),
                                 "removed": os.path.getmtime(p),
@@ -571,17 +608,101 @@ class Drive:
         p = os.path.join(self.root, TRASH, f)
         if "__" not in f or not os.path.isfile(p):
             raise KeyError("not in the trash")
-        rel = f.split("__", 1)[1].replace("__", "/")
+        rel = self._trash_rel(f)
         rel = self._free(self._rel(os.path.dirname(rel), os.path.basename(rel)))
         dst = self._abs(rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         os.replace(p, dst)
+        if f in self._long_names():
+            self._long_names(drop=f)
         return self.index(rel)
 
     def _remove_empty(self, d):
         """A folder left empty by a move or delete is kept (folders are made on purpose); nothing to do. Kept as a
         hook so the behaviour is in one place."""
         return None
+
+    # ---------------------------------------------------------------- notes written here (0.76)
+    def read_text(self, fid):
+        """{text, sha} of a text file (a note), for editing."""
+        d = self.get(fid)
+        if not d["name"].lower().endswith(TEXT_EXTS):
+            raise ValueError("only text files and notes can be edited here")
+        p = self._abs(d["rel"])
+        if os.path.getsize(p) > TEXT_MAX:
+            raise ValueError("this file is too big to edit here")
+        with open(p, "rb") as fh:
+            data = fh.read()
+        return {"id": d["id"], "name": d["name"], "folder": d["folder"], "sha": hashlib.sha256(data).hexdigest(),
+                "text": data.decode("utf-8", "replace")}
+
+    def write_text(self, fid, text, sha=None):
+        """Save a note's new text. With sha (the version you opened), a file changed meanwhile (in Obsidian on another
+        device, say) isn't overwritten: ValueError('changed') and nothing is written."""
+        d = self.get(fid)
+        if not d["name"].lower().endswith(TEXT_EXTS):
+            raise ValueError("only text files and notes can be edited here")
+        data = str(text if text is not None else "").replace("\r\n", "\n").encode()
+        if len(data) > TEXT_MAX:
+            raise ValueError("that's too long to save here (over 2 MB)")
+        p = self._abs(d["rel"])
+        if sha and os.path.exists(p) and self._sha(p) != sha:
+            raise ValueError("changed")
+        self._write(p, data)
+        return self.index(d["rel"], data=data)
+
+    def new_note(self, folder, name, text=""):
+        """A new Markdown note in a folder: 'Groceries' -> 'Groceries.md'. An existing name gets ' (2)'."""
+        if not str(name or "").strip():
+            raise ValueError("give the note a name")
+        n = clean_name(name)
+        if not n.lower().endswith((".md", ".markdown", ".txt")):
+            n += ".md"
+        rel = self._free(self._rel(folder, n))
+        p = self._abs(rel)
+        data = str(text or "").encode()
+        if len(data) > TEXT_MAX:
+            raise ValueError("that's too long to save here (over 2 MB)")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        self._write(p, data)
+        return self.index(rel, data=data)
+
+    def _write(self, p, data):
+        """Written whole or not at all: a temporary file next to the trash (outside any synced vault), then moved in."""
+        tmp = self.upload_tmp()
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, p)
+
+    def resolve(self, fid, target):
+        """The note an Obsidian [[link]] in file fid points to: the same name in the same vault (a top folder under
+        Obsidian/), else anywhere in Files; the nearest folder first, as Obsidian does."""
+        d = self.get(fid)
+        t = str(target or "").split("#", 1)[0].split("|", 1)[0].strip().replace("\\", "/")
+        if not t:
+            raise KeyError("no such note")
+        want = t.split("/")[-1].lower()
+        names = (want, want + ".md") if not want.endswith(".md") else (want,)
+        parts = d["folder"].split("/")
+        scope = "/".join(parts[:2]) if parts[0] == "Obsidian" and len(parts) > 1 else ""
+        rows = self.store.db.execute("SELECT id, rel, folder FROM drive_files WHERE lower(name) IN (%s)"
+                                     % ",".join("?" * len(names)), names).fetchall()
+        if "/" in t:                          # [[Folder/Note]]: that path inside the vault
+            tail = (t if t.lower().endswith(".md") else t + ".md").lower()
+            rows = [r for r in rows if r[1].lower().endswith("/" + tail) or r[1].lower() == tail] or rows
+        if scope:
+            inside = [r for r in rows if r[2] == scope or r[2].startswith(scope + "/")]
+            rows = inside or rows
+        if not rows:
+            raise KeyError("no such note")
+
+        def near(r):                          # folders shared with the linking note, most first
+            f = r[2].split("/")
+            n = 0
+            while n < min(len(f), len(parts)) and f[n] == parts[n]:
+                n += 1
+            return (-n, len(f), r[1])
+        return self.get(sorted(rows, key=near)[0][0])
 
     def text_of(self, fid, limit=4000):
         """The words read from a file (for a model or a Claude chat), cut to limit."""

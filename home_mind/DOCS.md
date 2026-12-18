@@ -1060,6 +1060,34 @@ folders you make, so the Samba share and the File Explorer app show the same one
 - **Storage.** The bubble at the top shows how much of the whole Home Assistant drive is free and how much is used of
   its total, and the circle how full it is (0.71.0). The count of Home Mind's own files and their size is under the page's title.
 
+## Obsidian (0.76)
+Your Obsidian vault in Files, kept in step with Obsidian Sync both ways. Home Mind runs Obsidian's own headless sync
+client (`ob`, from Obsidian's official `obsidian-headless` package) as a device called **Home Mind**, so it needs an
+Obsidian account with Sync.
+
+1. Open **Settings › Obsidian** and sign in with your Obsidian email and password (and your 2FA code if your account
+   has one). Type them only there: Home Mind hands them to Obsidian's client on its input and keeps neither. What it
+   keeps is what the client keeps, a sign-in token and the vault's key, in `/data/obsidian`, which is left out of
+   Home Assistant backups.
+2. Pick the vault. If it has end-to-end encryption, type its encryption password too (the vault's own, not your
+   account's). It lands in **Files › Obsidian › (vault name)**; a big vault takes a few minutes the first time.
+
+Then:
+- **Search and ask.** Notes are found by name, by the words inside, and by their aliases and `#tags`, and the brain
+  answers from them with the note named, like any document in Files. A note Obsidian brings in is in Files about
+  ten seconds after it lands.
+- **Read.** A note shows its properties as a small table, `#tags`, `==highlights==` and `[[links]]`: a tap on a link
+  opens that note (found by name in the same vault, the nearest folder first, as Obsidian does).
+- **Edit.** **Edit** on a note (or a `.txt` file) opens its text; **Save** writes it and Obsidian Sync takes it to
+  your other devices. If the note changed in the meantime (you edited it on your phone), it isn't overwritten: you're
+  told, and your text stays in the box to copy. **⋯ › New note** in Files makes a Markdown note in the folder that's
+  open. Deleting, renaming and moving work as for any file and sync too (Obsidian keeps its own version history).
+- **Pause / Stop syncing / Sign out** on the same card. Stopping or signing out leaves the notes in Files as they are
+  and changes nothing in Obsidian. The `obsidian` option (on by default) turns syncing off without signing out.
+
+Obsidian's own settings folder (`.obsidian`) syncs too but stays hidden in Files. Don't also point the Obsidian
+desktop app at this same folder over the network: one sync client per folder.
+
 ## Documents, filing and your other apps
 
 - **Documents.** Put manuals, warranties, recipes and other PDF, text, Markdown, HTML, Word, Excel, PowerPoint, CSV or
@@ -1466,6 +1494,7 @@ you turn them on are listed after the tables.
 | option | default | what |
 |---|---|---|
 | `docs_folder` | `/share/home-mind/docs` | Documents and Files folder (the Files page keeps its files here) |
+| `obsidian` | `true` | keep the Obsidian vault you picked on Settings › Obsidian in step in Files (off stops syncing; the notes stay) |
 | `markdown_folder` | empty | Markdown folder (two-way sync) |
 | `markdown_minutes` | 10 | Markdown sync every (minutes) |
 | `homebox_url` | empty | Homebox URL |
@@ -1618,6 +1647,17 @@ note), 502 (a model failed) or 500.
 | GET | `/api/files/trash` | read | files in the trash |
 | POST | `/api/files/trash` | write | put a file back: `{trash}` |
 | POST | `/api/files/folder` | write | make a folder: `{folder}` (`Taxes/2025` for one inside another) |
+| POST | `/api/files/note` | write | a new Markdown note: `{folder, name, text?}` |
+| GET | `/api/files/{fid}/text` | read | a note's or text file's text and its version (`sha`), for editing |
+| POST | `/api/files/{fid}/text` | write | save it: `{text, sha}`; 409 when it changed since that version |
+| GET | `/api/files/{fid}/link` | read | where an Obsidian `[[link]]` in that note goes: `?to=Note name` |
+| GET | `/api/obsidian` | admin | Obsidian Sync: signed in, which vault, syncing, last synced, last error |
+| POST | `/api/obsidian/login` | admin | sign in: `{email, password, mfa?}`; `{need_mfa: true}` when the account wants its 2FA code |
+| POST | `/api/obsidian/logout` | admin | sign out (syncing stops; the notes stay) |
+| GET | `/api/obsidian/vaults` | admin | the account's Sync vaults |
+| POST | `/api/obsidian/connect` | admin | sync a vault into Files: `{vault, password?}`; `{need_password: true}` for an encrypted vault |
+| POST | `/api/obsidian/sync` | admin | start syncing, or pause with `{on: false}` |
+| POST | `/api/obsidian/unlink` | admin | stop syncing the vault (its notes stay in Files) |
 | POST | `/api/files/folder/remove` | write | a folder and everything in it to the trash: `{folder}`; answers the trash names to put back |
 | GET | `/files/{fid}` | read | the panel with that file shown (the link a phone notification opens) |
 | GET | `/api/docs` | read | documents |
