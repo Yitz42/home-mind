@@ -115,6 +115,15 @@ check("a note is found by its aliases and tags", "Seed list" in O.search_words(n
       "todo spring" in O.search_words(note), O.search_words(note))
 check("a vault's folder is safe on disk", O.vault_folder('My: "Vault"/x') == "Obsidian/My Vaultx" and
       O.vault_folder("..") == "Obsidian/Vault", O.vault_folder('My: "Vault"/x'))
+_o = O.Obsidian(None, "", tempfile.mkdtemp(), ob="/bin/true")
+_o.last, _o.tail, _o.changed = {}, [], False
+_o._line("Accepted Notes/Probability of Error Type 2.md")
+_o._line("Downloaded Notes/Failed experiments.md")
+check("a note named Error or Failed isn't a sync error", not _o.last.get("error") and _o.changed, _o.last)
+_o._line("Sync error: Disconnected")
+check("a real sync error is shown", _o.last.get("error") == "Sync error: Disconnected", _o.last)
+_o._line("Fully synced")
+check("and cleared once fully synced", not _o.last.get("error"), _o.last)
 check("only an admin reaches the Obsidian account", needed("POST", "/api/obsidian/login") == "admin" and
       needed("GET", "/api/obsidian") == "admin")
 
