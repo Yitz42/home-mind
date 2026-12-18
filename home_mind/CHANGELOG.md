@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.76.1
+- Obsidian: a note whose name has "Error" or "Failed" in it no longer shows as a sync error on Settings › Obsidian while the vault syncs.
+
 ## 0.76.0
 **Obsidian in Home Mind.** Your Obsidian vault syncs into Files with Obsidian Sync (both ways), so notes are searched,
 answered from, opened and edited in Home Mind.

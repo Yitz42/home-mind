@@ -273,8 +273,13 @@ class Obsidian:
             return
         self.tail.append(ln[:300])
         now = time.time()
-        if ln.startswith(("Downloaded", "Downloading", "Uploading", "Deleting", "Merge", "Renaming", "Removing",
-                          "Restoring", "Reverting")) or re.match(r"\s*[+~-] ", ln):
+        if ln.startswith(FILE_LINES):
+            # "<what> <path>": the path is the note's name, so a note called "Error analysis" is not an error
+            if ln.startswith(CHANGE_LINES):
+                self.last["activity"] = now
+                self.changed = True
+            return
+        if re.match(r"\s*[+~-] ", ln):
             self.last["activity"] = now
             self.changed = True
         if "Fully synced" in ln:
@@ -286,8 +291,18 @@ class Obsidian:
                     self.on_change()
                 except Exception as e:  # noqa: BLE001
                     log.warning("obsidian: after sync: %s", e)
-        elif re.search(r"error|failed|disconnected", ln, re.I):
+        elif SYNC_ERROR.match(ln):
             self.last["error"] = ln[:200]
+
+
+# What ob sync prints about one file: the verb, then the file's path.
+CHANGE_LINES = ("Downloaded", "Downloading", "Uploading", "Upload complete", "Deleting", "Merge successful",
+                "Merging conflicted file", "Conflicted copy stored", "Renaming conflicted file", "Removing local-only",
+                "Restoring", "Reverting")
+FILE_LINES = CHANGE_LINES + ("Accepted", "Checking", "Ignoring", "Rejected server change", "Skipped",
+                             "File too large")
+SYNC_ERROR = re.compile(r"(Sync error|Sync failed|Disconnected from server|Merge failed|Encryption key|"
+                        r"End-to-end encryption|Another sync instance|The connected remote vault|Failed|Error)\b", re.I)
 
 
 # ---------------------------------------------------------------- Obsidian's Markdown
