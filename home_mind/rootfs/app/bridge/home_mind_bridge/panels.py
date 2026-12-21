@@ -1,4 +1,4 @@
-"""Home Mind's pages as their own sidebar entries (Home Mind, Fitness, Food, Health, House, 3D Print, Slicer, Files, System).
+"""Home Mind's pages as their own sidebar entries (Home Mind, Fitness, Food, Health, House, 3D Print, Slicer, Files, Databases, System).
 
 Each entry is an app panel like the one Home Assistant makes for the add-on itself: it opens the add-on through
 ingress, and the page reads which entry it was opened from (/hm-print and so on) and shows just that page."""
@@ -16,6 +16,7 @@ PAGES = (
     ("hm-print", "3D Print", "mdi:printer-3d"),
     ("hm-slicer", "Slicer", "mdi:layers-triple-outline"),
     ("hm-files", "Files", "mdi:folder-outline"),
+    ("hm-data", "Databases", "mdi:database-search-outline"),
     ("hm-system", "System", "mdi:cog-outline"),
 )
 

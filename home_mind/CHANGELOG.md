@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.78.0
+**Databases page.** Every reference database Home Mind keeps can now be searched and read from its own page, in the
+sidebar as **Databases** (and in the app's menu).
+
+- **One search box, every database:** Wikipedia, Food (USDA), Science (Wikidata, NIST, ProofWiki), Places & words
+  (GeoNames, WordNet, Wiktionary, ConceptNet), Emergency guides, Travel (Wikivoyage), Nearby (OpenStreetMap
+  Maryland), Books (Gutenberg) and Papers (arXiv). **All** searches every downloaded one; a chip searches one, with
+  more results. No trigger words needed: "lisbon" in Travel or "pharmacy" in Nearby is enough.
+- **Read in full:** Wikipedia and Wikivoyage pages open on the page; a downloaded Gutenberg book opens a page at a time.
+  Papers and books link to arXiv and Gutenberg.
+- **API (`dbsearch.py`):** `GET /api/db` (the databases and which are downloaded), `GET /api/db/search?q=&db=&n=`,
+  `GET /api/db/open?db=&id=&offset=`. Read-only; one result shape for every database; a database that fails is
+  reported on its own. Your own notes and files aren't in it: they keep their own pages and privacy rules.
+- **Bridge 0.4.2** adds the Databases sidebar item (restart Home Assistant once after updating).
+- **Tests:** `tests/test_dbsearch.py`.
+
 ## 0.77.0
 **Wake alarm from the calendar.** The watch alarm rings an hour and a half before you leave for the first obligation
 of the day, and stays off on days with nothing on the calendar.

@@ -629,6 +629,23 @@
   .pg-pop { position:fixed; z-index:70; min-width:190px; padding:6px; border-radius:16px; background:var(--card); border:1px solid var(--line); box-shadow:0 14px 36px rgba(0,0,0,.18); display:flex; flex-direction:column }
   .pg-pop button { min-height:44px; padding:0 14px; border:0; border-radius:10px; background:none; color:var(--ink); font:inherit; font-size:15px; text-align:left; cursor:pointer } .pg-pop button:hover { background:var(--card2) }
   /* Files */
+  /* the Databases page (0.78.0) */
+  .db-chips { display:flex; flex-wrap:wrap; gap:6px; margin:12px 0 4px }
+  .db-chips button { border:1px solid var(--line); background:var(--card); color:var(--ink); font:600 13px/1 inherit; padding:8px 12px; border-radius:999px; cursor:pointer; min-height:34px }
+  .db-chips button.on { background:var(--mem); border-color:var(--mem); color:#fff }
+  .db-chips button.off { color:var(--mute); opacity:.6 }
+  .db-grp { margin-top:18px } .db-grp h2 { font:700 15px var(--head); margin:0 0 8px; display:flex; gap:8px; align-items:baseline }
+  .db-grp h2 .ck-sub { font-weight:500 }
+  .db-list { display:grid; gap:8px }
+  .db-r { background:var(--card); border:1px solid var(--line); border-radius:var(--pg-r,14px); padding:12px 14px }
+  .db-r b { display:block; font-size:15px } .db-r .ck-sub { display:block; margin-top:2px }
+  .db-r p { margin:6px 0 0; font-size:14px; line-height:1.45; color:var(--ink) }
+  .db-facts { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px } .db-facts span { font-size:12px; padding:3px 8px; border-radius:999px; background:var(--mem-bg); border:1px solid var(--mem-line) }
+  .db-acts { display:flex; gap:14px; margin-top:8px; font-size:13px; font-weight:600 } .db-acts a, .db-acts button { color:var(--acc-ink); background:none; border:0; padding:0; font:inherit; cursor:pointer; text-decoration:none }
+  .db-read h2 { font:800 22px/1.2 var(--head); margin:10px 0 2px } .db-read h3 { font:700 15px var(--head); margin:16px 0 4px }
+  .db-read p, .db-read pre { font-size:15px; line-height:1.55; margin:0 0 10px; white-space:pre-wrap; font-family:inherit }
+  .db-nav { display:flex; gap:10px; align-items:center; margin:12px 0 }
+  .db-nav button:disabled { opacity:.4; cursor:default } .db-read pre, .db-read p { overflow-wrap:anywhere }
   .fl-search { display:flex; align-items:center; gap:10px; min-height:52px; padding:0 16px; border-radius:var(--pg-r); background:var(--card); border:2px solid var(--mem-line); color:var(--mute) }
   .fl-search input { flex:1; min-width:0; border:0; background:transparent; padding:0; font-size:16px; outline:none; color:var(--ink) }
   .fl-store { display:flex; align-items:center; gap:16px; margin-top:14px; padding:16px 18px; border-radius:var(--pg-r); background:var(--mem-bg); border:1px solid var(--mem-line) }
@@ -933,6 +950,7 @@
   <div class="grp">HOME</div>
   <button data-t="house" style="--tint:var(--house)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 11l9-7 9 7M5 10v10h14V10"/></svg><span>House</span></button>
   <button data-t="files"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Files</span></button>
+  <button data-t="data"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></svg><span>Databases</span></button>
   <div class="grp">SYSTEM</div>
   <button data-t="more"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg><span>System</span><b class="badge hide" id="nav_review"></b></button>
   <div class="foot"><span class="dot"></span><span id="ver"></span></div>
@@ -1803,6 +1821,15 @@
       <div class="row" style="margin-bottom:0"><input id="g_avoid" style="flex:1" placeholder="foods to avoid, comma separated"> <button class="go" onclick="saveGoals()">Save</button> <span id="g_out" class="mute"></span></div>
     </div>
   </div>
+</section>
+<section id="data" class="hide" style="--tint:var(--mem)">
+  <div class="ck-head">
+    <div class="pg-top"><button class="pg-ib pg-menu" onclick="hostMenu()" aria-label="Open the sidebar" title="Sidebar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button><div class="pg-t"><h1>Databases</h1><span class="ck-sub" id="db_stats"></span></div></div>
+  </div>
+  <label class="fl-search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="db_q" type="search" enterkeyhint="search" placeholder="Search Wikipedia, food, science, books…" aria-label="Search the databases" onkeydown="if (event.key === 'Enter') dbSearch()" oninput="dbType()"></label>
+  <div class="db-chips" id="db_chips" role="group" aria-label="Which database"></div>
+  <div id="db_out" aria-live="polite"></div>
+  <div id="db_read" class="db-read hide"></div>
 </section>
 <section id="files" class="hide">
   <div class="ck-head">
@@ -3217,6 +3244,7 @@ async function load(t) {
   if (t === 'graph') { graphLoad(); }
   if (t === 'house') { homeLoad(); if (HTAB === 'u') upLoad(); else if (HTAB === 'd') embLoad(); else if (HTAB !== 'c') houseTab(); const ms = await api('api/models'); $('#ad_model').innerHTML = ms.map(m => `<option>${esc(m.name)}</option>`).join(''); }
   if (t === 'files') flLoad();
+  if (t === 'data') dbLoad();
   if (t === 'pantry') { pantry(); if (FD_TAB === 'recipes') rcLoad(); }
   if (t === 'tests') {
     const s = await api('api/suites'); $('#t_suite').innerHTML = Object.keys(s).map(k => `<option>${esc(k)}</option>`).join(''); $('#t_info').textContent = Object.entries(s).map(([k, v]) => k + ': ' + v).join(' · ');
@@ -7666,13 +7694,81 @@ document.addEventListener && document.addEventListener('click', e => {
 (function () { let q = ''; try { q = window.top.location.search; } catch (e) { q = location.search; }
   const m = /[?&]hm_thing=([^&]+)/.exec(q); let name = null; try { name = m && decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) {}
   if (name) setTimeout(() => thingPage(name), 300); })();
+// ---- the Databases page (0.78.0): every reference database Home Mind keeps, searched and read from one page ----
+let DB = { list: [], pick: 'all', timer: null, item: null };
+async function dbLoad() {
+  const r = await api('api/db');
+  DB.list = (r && r.databases) || [];
+  const have = DB.list.filter(d => d.ready).length;
+  $('#db_stats').textContent = DB.list.length ? `${have} of ${DB.list.length} on this machine` : '';
+  dbChips();
+  if (!$('#db_q').value.trim()) dbIntro();
+}
+function dbChips() {
+  $('#db_chips').innerHTML = [{ key: 'all', name: 'All', ready: true }].concat(DB.list).map(d =>
+    `<button class="${d.key === DB.pick ? 'on' : ''}${d.ready ? '' : ' off'}" aria-pressed="${d.key === DB.pick}" title="${esc(d.about || '')}${d.ready ? '' : ' (not downloaded yet)'}" onclick="dbPick(${jsq(d.key)})">${esc(d.name)}</button>`).join('');
+}
+function dbPick(k) { DB.pick = k; dbChips(); if ($('#db_q').value.trim()) dbSearch(); else dbIntro(); }
+function dbIntro() {
+  dbBack(true);
+  const ds = DB.pick === 'all' ? DB.list : DB.list.filter(d => d.key === DB.pick);
+  $('#db_out').innerHTML = '<div class="db-list" style="margin-top:14px">' + ds.map(d =>
+    `<div class="db-r"><b>${esc(d.name)}</b><span class="ck-sub">${esc(d.about)}</span>${d.ready ? '' : '<span class="ck-sub">Not downloaded yet: Home Mind fetches it in the download window (System › Overview).</span>'}</div>`).join('') + '</div>';
+}
+function dbType() { clearTimeout(DB.timer); DB.timer = setTimeout(() => { if ($('#db_q').value.trim().length >= 3) dbSearch(); else if (!$('#db_q').value.trim()) dbIntro(); }, 450); }
+async function dbSearch() {
+  clearTimeout(DB.timer);
+  const q = $('#db_q').value.trim();
+  if (!q) return dbIntro();
+  dbBack(true);
+  const ok = fresh('db');
+  $('#db_out').innerHTML = '<p class="mute" style="margin-top:14px">Searching…</p>';
+  const r = await api(`api/db/search?q=${encodeURIComponent(q)}&db=${encodeURIComponent(DB.pick)}&n=${DB.pick === 'all' ? 4 : 15}`);
+  if (!ok()) return;
+  if (!r || r.error) { $('#db_out').innerHTML = `<p class="bad" style="margin-top:14px">${esc((r && r.error) || 'The search failed.')}</p>`; return; }
+  const gs = r.groups || [];
+  const shown = gs.filter(g => g.results.length || (DB.pick !== 'all' && g.error));
+  if (!gs.length) { $('#db_out').innerHTML = '<p class="mute" style="margin-top:14px">None of the databases is downloaded yet.</p>'; return; }
+  if (!shown.length) { $('#db_out').innerHTML = `<p class="mute" style="margin-top:14px">Nothing found for “${esc(q)}”.</p>`; return; }
+  DB.res = {};
+  $('#db_out').innerHTML = shown.map(g => `<div class="db-grp"><h2>${esc(g.name)}${DB.pick === 'all' && g.results.length >= 4 ? ` <button class="soft" onclick="dbPick(${jsq(g.key)})">More</button>` : ''}</h2>`
+    + (g.error ? `<p class="mute">${esc(g.error)}</p>` : '<div class="db-list">' + g.results.map((x, i) => {
+      const k = g.key + i; DB.res[k] = x;
+      return `<div class="db-r"><b>${esc(x.title)}</b>${x.sub ? `<span class="ck-sub">${esc(x.sub)}</span>` : ''}`
+        + (x.facts && x.facts.length ? `<div class="db-facts">${x.facts.map(f => `<span>${esc(f)}</span>`).join('')}</div>` : '')
+        + (x.text ? `<p>${esc(x.text)}</p>` : '')
+        + (x.open || x.link ? `<div class="db-acts">${x.open ? `<button onclick="dbOpen(${jsq(k)})">Read</button>` : ''}${x.link ? `<a href="${esc(x.link)}" target="_blank" rel="noopener">Online ↗</a>` : ''}</div>` : '')
+        + '</div>';
+    }).join('') + '</div>') + '</div>').join('');
+}
+async function dbOpen(k, offset) {
+  const x = DB.res && DB.res[k]; if (!x) return;
+  DB.item = k;
+  const r = await api(`api/db/open?db=${encodeURIComponent(x.db)}&id=${encodeURIComponent(x.id)}&offset=${offset || 0}`);
+  if (!r || r.error) { hmBar(esc((r && r.error) || "Couldn't open it.")); setTimeout(() => hmBar(''), 3000); return; }
+  let body = '';
+  if (r.paras) body = r.paras.map(p => `<p>${esc(p)}</p>`).join('');
+  else if (r.sections) body = r.sections.map(s => `<h3>${esc(s.name)}</h3><pre>${esc(s.text)}</pre>`).join('');
+  else if (r.text != null) {
+    const pg = Math.floor(r.offset / 6000) + 1, of = Math.max(1, Math.ceil(r.total / 6000));
+    const nav = `<div class="db-nav"><button class="soft" ${r.offset <= 0 ? 'disabled' : ''} onclick="dbOpen(${jsq(k)}, ${Math.max(0, r.offset - 6000)})">‹ Back</button><span class="mute">Page ${pg} of ${of}</span><button class="soft" ${r.offset + 6000 >= r.total ? 'disabled' : ''} onclick="dbOpen(${jsq(k)}, ${r.offset + 6000})">Next ›</button></div>`;
+    body = nav + `<pre>${esc(r.text)}</pre>` + nav;
+  }
+  $('#db_read').innerHTML = `<div class="db-nav"><button class="soft" onclick="dbBack()">‹ Results</button></div><h2>${esc(r.title)}</h2><span class="ck-sub">${esc(r.sub || '')}</span><div style="margin-top:12px">${body}</div>`;
+  $('#db_read').classList.remove('hide'); $('#db_out').classList.add('hide'); $('#db_chips').classList.add('hide');
+  if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
+}
+function dbBack(quiet) {
+  $('#db_read').classList.add('hide'); $('#db_out').classList.remove('hide'); $('#db_chips').classList.remove('hide');
+  DB.item = null;
+}
 // Home Mind's pages as their own Home Assistant sidebar items (0.67). The bridge integration adds /hm-home … /hm-system,
 // each showing this app; the app shows the page for the sidebar item it is under, and its own menu steps aside.
 const HOST_PAGES = { home: ['today'], fitness: ['fitness'], food: ['pantry'], health: ['health'], house: ['house', 'c'],
-                     print: ['house', 'p'], files: ['files'], system: ['more'] };
+                     print: ['house', 'p'], files: ['files'], data: ['data'], system: ['more'] };
 // The full slicer has no item of its own (0.70): it opens inside 3D Print, so hm-slicer stays hidden.
 const HOST_ORDER = ['hm-home', 'hm-fitness', 'hm-food', 'hm-health', 'hm-house', 'hm-print', 'hm-files',
-                    'hm-system', 'lovelace'];
+                    'hm-data', 'hm-system', 'lovelace'];
 let HOST = null;
 function hostPage() {
   try { const m = /^\/hm-([a-z]+)(?:\/|$)/.exec(window.top.location.pathname); return m && HOST_PAGES[m[1]] ? m[1] : null; }
