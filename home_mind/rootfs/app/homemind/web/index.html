@@ -4779,14 +4779,19 @@ async function prLoad() {
 }
 // The print's picture beside its name (0.71.5): from the slice it came from, or the picture inside the file. Looked up
 // once per file; a file with no picture shows none.
-const PRPIC = { name: null, src: null };
+const PRPIC = { name: null, img: null };
 function prPic(file) {
-  const fill = () => { const s = $('#pr_pic'); if (s && PRPIC.name === file) s.innerHTML = PRPIC.src ? `<img class="pr-pic" src="${esc(PRPIC.src)}" alt="Picture of ${esc(file)}">` : ''; };
+  // the loaded picture itself goes in the card (0.78.0): a second <img> with the same address made the browser fetch
+  // it again where its cache didn't keep it
+  const fill = () => { const s = $('#pr_pic'); if (!s || PRPIC.name !== file) return;
+    if (!PRPIC.img) { s.innerHTML = ''; return; }
+    if (s.firstChild !== PRPIC.img) { s.innerHTML = ''; s.appendChild(PRPIC.img); } };
   if (PRPIC.name === file) return fill();
-  PRPIC.name = file; PRPIC.src = null;
-  const src = 'api/print/picture?name=' + encodeURIComponent(file), im = new Image();
-  im.onload = () => { if (PRPIC.name === file) { PRPIC.src = src; fill(); } };
-  im.src = src;
+  PRPIC.name = file; PRPIC.img = null;
+  const im = new Image();
+  im.className = 'pr-pic'; im.alt = 'Picture of ' + file;
+  im.onload = () => { if (PRPIC.name === file) { PRPIC.img = im; fill(); } };
+  im.src = 'api/print/picture?name=' + encodeURIComponent(file);
 }
 async function prFiles() {
   const f = await api('api/print/files');

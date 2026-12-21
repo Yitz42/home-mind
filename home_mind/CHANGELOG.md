@@ -14,6 +14,7 @@ sidebar as **Databases** (and in the app's menu).
   `GET /api/db/open?db=&id=&offset=`. Read-only; one result shape for every database; a database that fails is
   reported on its own. Your own notes and files aren't in it: they keep their own pages and privacy rules.
 - **Bridge 0.4.2** adds the Databases sidebar item (restart Home Assistant once after updating).
+- **3D Print:** the print's picture is fetched once, not again when the card shows it.
 - **Tests:** `tests/test_dbsearch.py`.
 
 ## 0.77.0
