@@ -269,7 +269,7 @@ class DaySheet:
                           (r"\b(?:lost|lose|losing|drop\w*|gain\w*|weigh\w*|scales?)\b", "WEIGH-INS"), (r"\b(?:slept|sleep\w*|nights?\b.*\bhours?)\b", "SLEEP"), (r"\bprint", "PRINTER"),
                           (MEAL, "MEALS"),
                           (r"\b(?:fridge|use up|using up|gone off|going off|off already|pantry)\b", "FOOD AT HOME"), (r"\b(?:overdue|due|to do|tasks?|sort\w*)\b", "TASKS")):
-            if re.search(rx, q) and not (start == "EARLIEST" and mine):
+            if re.search(rx, q) and not (start == "EARLIEST" and mine) and not (start == "SLEEP" and any("night's sleep" in x for x in out)):
                 if start == "MEALS" and "last night" in q:
                     out.append(f"\"Last night\" is the evening of {_day(today - timedelta(days=1), today)}.")
                 out += [x for x in page if x.startswith(start)]
