@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.84.0
+**Ask about your day the way you'd say it.** "Uh whens that boiler guy coming", "which day this week is my longest", "how long
+between the dentist and choir", "what's overdue and has anything gone off". Code writes one page with your calendar, work,
+forecast and tasks (food, weigh-ins and sleep only when asked about), with the sums already done, and the house's own model
+answers from that page. A time or number that isn't on the page is never said. See "Your own days" in the docs.
+- **A question with "it" in it could be garbled.** "How many days is it since..." was read as a follow-up to itself before the
+  model saw it. Fixed.
+- **Shorter waits where a model fills in a form.** Small models padded those replies with blank lines, about 3 s for a
+  one-line answer. They're now told the format as well as held to it.
+- **A paused print** no longer comes with a finish time.
+- "The day after...", "how many are left" and "time for..." are no longer answered from the wrong day.
+- An answer whose sources had no score could crash the reply. Fixed.
+
 ## 0.83.5
 - `/api/models/try` can run in the background (`job`), and stops when whoever asked has gone instead of keeping the GPU busy.
 

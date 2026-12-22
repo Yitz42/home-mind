@@ -352,7 +352,7 @@ class Persona:
                 out = rx.sub(rep, out, count=1)
         if emotion == "corrected" and out.startswith(("Corrected:", "Very good. I've removed")):
             out = _pick(OPENERS["corrected"], key) + out
-        elif emotion == "apologetic" and not re.match(r"^(?:I'?m afraid|Sorry|Apologies)", out, re.I):
+        elif emotion == "apologetic" and not re.match(r"^(?:I'?m afraid|Sorry|Apologies|No\b|Yes\b|You\b.*\bnot? )", out, re.I):
             out = OPENERS["apologetic"][0] + _lower_first(out)
         elif emotion == "alert" and STATE_ALERT.match(out):
             out = "I regret to say " + _lower_first(out)

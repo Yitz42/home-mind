@@ -540,6 +540,9 @@ class Model:
     # ---- Ollama native ---------------------------------------------------------------------------------------------
     async def _chat_ollama(self, system, messages, max_tokens, temperature, schema=None):
         url = (self.cfg.get("url") or "http://localhost:11434").rstrip("/")
+        if schema and "json" not in ((system or "") + " ".join(str(m.get("content")) for m in messages)).lower():
+            # held to a schema it wasn't told about, a small model pads with blank lines: 107 tokens for a 16-token answer
+            system = ((system or "") + "\nReply with JSON only, on one line.").strip()
         msgs = ([{"role": "system", "content": system}] if system else []) + messages
         opts = self._ollama_options(max_tokens, temperature)
         body = {"model": self.cfg.get("model", ""), "messages": msgs, "stream": False,
