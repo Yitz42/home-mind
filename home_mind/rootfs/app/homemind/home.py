@@ -351,6 +351,7 @@ class Home:
             out["routine"] = True
         if odd:
             out["unusual"] = house.unusual_text(c["name"], st, c["unit"], odd[0], odd[1])
+            out["measures"] = kind
             if kind in house.DANGER:
                 out["danger"] = True
         if s >= house.NOTIFY and self.noticed.get(eid) != datetime.now().date():

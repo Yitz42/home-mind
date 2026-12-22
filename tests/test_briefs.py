@@ -265,6 +265,14 @@ def readings():
     asyncio.run(M.App.tell_house_notices(app))
     check("carbon monoxide is told now, humidity in the morning", sent == [
         ("Hall Carbon Monoxide", "important", True, False), ("Attic Humidity", "routine", False, True)], sent)
+    # flagged by the old rules, before the update: not said tonight either
+    st = fresh()
+    for eid, extra in (("sensor.gadget", {}), ("sensor.attic", {"measures": "humidity"})):
+        st.remember("x", title=f"{eid}: 9", source="home", shelf="home/readings", meta=dict(
+            entity_id=eid, state="9", unusual=f"{eid} is 9, higher than usual", salience=9, **extra))
+    b = briefs.Brief(briefs.Said(st))
+    Evening(st, Phone(), notify="notify.p")._house(b, time.time() - 600, time.time() + 60)
+    check("a reading flagged before the update isn't repeated", "attic" in b.text() and "gadget" not in b.text(), b.text())
     # said in the evening: not again the next morning
     ph = Phone()
     ph.batcher = AskBatch(st, clock=lambda: T["now"])

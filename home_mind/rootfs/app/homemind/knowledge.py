@@ -2128,9 +2128,12 @@ class Knowledge:
     def warm(self):
         """Read the models' weights in now: half a gigabyte from the disk, which the first question used to wait for."""
         try:
+            from .wikisense import read_ahead
             if self.ranker is not None:
+                read_ahead(self.ranker.path)
                 self.ranker.scores("warm", ["up"])
             if self.sense is not None:
+                read_ahead(self.sense.encoder.path)
                 self.sense.encoder.embed(self.sense.prefix + "warm")
         except Exception as e:  # noqa: BLE001 - the first question reads them then
             log.info("models not read in ahead: %s", e)

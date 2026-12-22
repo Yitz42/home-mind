@@ -86,7 +86,8 @@ class Evening:
             if house.is_access(eid, name):
                 open_now[eid] = (name, state, t)
             if m.get("unusual"):
-                odd[eid] = m
+                if m.get("measures"):       # (without: filed before 0.82, when any reading could be "unusual")
+                    odd[eid] = m
             elif house.worth_telling(eid, name, state, m.get("why"), m.get("salience") or 0):
                 why = ", ".join(x for x in (m.get("why") or []) if x != "habit")
                 told[eid] = f"{t} {r['title']}" + (f" ({why})" if why else "")

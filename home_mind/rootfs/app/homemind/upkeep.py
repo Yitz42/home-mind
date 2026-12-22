@@ -34,6 +34,7 @@ import shutil
 import sqlite3
 import tempfile
 import time
+from urllib.parse import quote
 
 NAME_WORDS = 4
 LEARNED_TABLES = ("learned", "learned_templates", "learned_answers")
@@ -207,13 +208,26 @@ def scrub(store, ids, values):
 
 
 # ---- the check ---------------------------------------------------------------------------------------------------
+def _quick_check(st):
+    """The database file, read through on a connection of its own: on the shared one everything that asks the notes
+    anything waits until it is done (live: 9 seconds after every restart)."""
+    path = str(getattr(st, "path", "") or "")
+    if not os.path.exists(path):
+        return st.db.execute("PRAGMA quick_check").fetchone()[0]
+    c = sqlite3.connect("file:" + quote(os.path.abspath(path)) + "?mode=ro", uri=True, timeout=10)
+    try:
+        return c.execute("PRAGMA quick_check").fetchone()[0]
+    finally:
+        c.close()
+
+
 def check(app):
     """Every store, cross-checked. {"ok": bool, "problems": [...], "checks": {...}}"""
     from . import dbguard
     probs, checks = [], {}
     st = app.mind.store
     try:
-        r = st.db.execute("PRAGMA quick_check").fetchone()[0]
+        r = _quick_check(st)
         checks["database"] = r
         if r != "ok":
             probs.append(f"the database check says: {r}")
