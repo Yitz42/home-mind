@@ -150,7 +150,8 @@ ROUTES = [
     ("POST", "/api/models/check", []),
     ("GET", "/api/models/loaded", []),
     ("POST", "/api/models/unload", ["name"]),
-    ("POST", "/api/models/try", ["model", "items", "set", "from", "count"]),
+    ("POST", "/api/models/try", ["model", "items", "set", "from", "count", "job", "stop"]),
+    ("GET", "/api/models/try", ["id", "from"]),
     ("POST", "/api/converse", ["text", "conversation_id", "user_id", "device_id", "area", "language", "front_end"]),
     ("POST", "/api/ask", ["front_end", "question", "model", "use_brain", "expand", "voice", "deadline", "fallback",
                           "conversation_id", "speaker"]),
@@ -625,6 +626,17 @@ def contracts(app, A):
         {"role": "user", "content": "again"}], "max_tokens": 5}]})
     check("models/try: one answer for each prompt", s == 200 and len(d["out"]) == 2 and all("text" in o or "error" in o for o in d["out"]), d)    # (the stand-in model has no answers)
     check("models/try: nothing is kept", len(call(app, "GET", "/api/events?limit=1000")[1]) == n0)
+    s, d = call(app, "POST", "/api/models/try", {"model": "mock", "items": [{"prompt": "a"}, {"prompt": "b"}], "job": True})
+    check("models/try: a job gives an id at once", s == 200 and d.get("id") and d["of"] == 2, d)
+    jid = d.get("id")
+    for _ in range(20):
+        s, d = call(app, "GET", f"/api/models/try?id={jid}")
+        if s != 200 or not d["running"]:
+            break
+    check("models/try: its answers are there when it's done", s == 200 and d["done"] == 2 and len(d["out"]) == 2 and not d["running"], d)
+    check("models/try: only the ones after", len(call(app, "GET", f"/api/models/try?id={jid}&from=1")[1]["out"]) == 1)
+    check("models/try: an unknown run is a 400", call(app, "GET", "/api/models/try?id=zz")[0] == 400 and
+          call(app, "POST", "/api/models/try", {"stop": "zz"})[0] == 400)
     for bad in ({"items": [{"prompt": "x"}]}, {"model": "nope", "items": [{"prompt": "x"}]}, {"model": "mock", "items": []},
                 {"model": "mock", "items": [{"messages": "x"}]}, {"model": "mock", "items": ["x"]}, {"model": "mock", "items": [{}] * 61},
                 {"model": "mock", "set": "https://example.com/x.json"}, {"model": "mock", "set": "main/bench/a.json"},

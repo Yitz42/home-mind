@@ -1721,7 +1721,8 @@ note), 502 (a model failed) or 500.
 | GET | `/api/models` | read | configured models |
 | POST | `/api/models/check` | read | try every model, with each one's error |
 | GET | `/api/models/loaded` | read | what each Ollama computer has in memory, and how much of each model is on its GPU |
-| POST | `/api/models/try` | write | prompts straight to one of your own (Ollama) models, for grading it: `{model, items: [{system?, messages or prompt, schema?, max_tokens?, temperature?}]}`, up to 60, or `set: "<commit>/bench/<name>.json"` (with `from`, `count`) to read them from this app's repository; nothing is kept |
+| POST | `/api/models/try` | write | prompts straight to one of your own (Ollama) models, for grading it: `{model, items: [{system?, messages or prompt, schema?, max_tokens?, temperature?}]}`, up to 60, or `set: "<commit>/bench/<name>.json"` (with `from`, `count`) to read them from this app's repository; `job: true` runs it in the background and gives an id, `stop: id` ends it; nothing is kept |
+| GET | `/api/models/try` | read | a background run's answers so far (`id`, `from`) |
 | POST | `/api/models/unload` | write | unload from memory: `{name}` (a Home Mind model name or Ollama model id), or no name for everything; nothing is deleted |
 | GET | `/api/usage` | read | model calls, tokens and cost per day (`days`) |
 | GET | `/api/suites` | read | test suites |
