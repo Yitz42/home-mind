@@ -54,7 +54,9 @@ check("a damaged file is still a problem", any("database" in p for p in U.check(
 
 quick = U._quick_check
 U._quick_check = lambda s: (time.sleep(0.6), quick(s))[1]           # a big file on a slow disk
-fl = types.SimpleNamespace(apply=lambda: 0, matches=lambda *a: [])
+told = []
+fl = types.SimpleNamespace(apply=lambda ids=None: told.append(ids) or 0, matches=lambda *a: [],
+                           matches_beside=lambda: (time.sleep(0.6), [])[1])       # the forget list, thousands of notes
 
 
 async def nothing():
@@ -63,8 +65,27 @@ app = types.SimpleNamespace(mind=types.SimpleNamespace(store=st), forget=fl, ha=
     retry_failed=nothing, available=False), models=None, store_check=None)
 U.retest_if_swapped, keep = (lambda a: None), U.retest_if_swapped
 gap, _ = asyncio.run(worst_gap(M.App._upkeep9(app, time.time(), {"check_night": time.time()})))
-check("the check after a restart leaves the loop running", app.store_check["checks"]["database"] == "ok" and gap < 0.3, (gap, app.store_check))
+check("the check after a restart leaves the loop running", app.store_check["checks"]["database"] == "ok" and gap < 0.3 and
+      told == [[]], (gap, told, app.store_check))
 U._quick_check, U.retest_if_swapped = quick, keep
+
+# ---- the forget list: only what can match is fingerprinted, and the same notes are found ----
+st2 = Store(os.path.join(d, "forget.db"))
+fl2 = U.ForgetList(st2, os.path.join(d, "f"))
+ids = {}
+for key, text, created in (("old", "The safe code is 4417-AB.", 100), ("new", "The safe code is 4417-AB again.", 900),
+                           ("name", "Lunch with Omar Pell.", 100), ("other", "Water the plants.", 100)):
+    x = st2.remember(text, title=key)
+    ids[key] = x if isinstance(x, int) else x["id"]
+    st2.db.execute("UPDATE items SET created=? WHERE id=?", (created, ids[key]))
+fl2.record_notes([], values=["4417-AB"])
+st2.db.execute("UPDATE forget_list SET ts=500")
+st2.db.commit()
+os.remove(fl2.file)
+check("forget list: a value, in the note from before only", fl2.matches() == fl2.matches_beside() == [ids["old"]], fl2.matches())
+st2.db.execute("INSERT INTO forget_list VALUES (?, 'name', 500)", (fl2.h("omar pell"),))
+st2.db.commit()
+check("forget list: a name too", fl2.matches() == fl2.matches_beside() == sorted([ids["old"], ids["name"]]), fl2.matches())
 
 # ---- files read ahead ----
 p = os.path.join(d, "weights")

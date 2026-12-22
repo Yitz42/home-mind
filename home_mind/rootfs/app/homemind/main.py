@@ -2255,7 +2255,7 @@ class App:
         if not last.get("check_first"):
             last["check_first"] = True       # at startup: after a restore the list goes first, then the check
             try:
-                n = fl.apply()
+                n = fl.apply(await asyncio.to_thread(fl.matches_beside))
                 if n:
                     log.warning("forget list: %d note(s) you had deleted for good were back and are deleted again", n)
                 U.retest_if_swapped(self)
@@ -2265,7 +2265,7 @@ class App:
         if datetime.now().hour == 4 and now - last.get("check_night", 0) > 20 * 3600:
             last["check_night"] = now
             try:
-                fl.apply()
+                fl.apply(await asyncio.to_thread(fl.matches_beside))
                 self.store_check = await asyncio.to_thread(U.check, self)
                 if not self.store_check["ok"] and self.ha.available:
                     await self.ha.notify("Home Mind: a check found something", "\n".join(self.store_check["problems"]),

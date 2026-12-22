@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.82.3
+- **The rest of the standstill after a restart (7 s), found by `freeze.py`:** looking for notes you had deleted for good
+  (in case a restore brought them back) fingerprinted every word of every note in the main loop, twice. It now runs beside
+  everything else and skips what can't match. It finds the same notes.
+
 ## 0.82.2
 **No more standing still after a restart.**
 
