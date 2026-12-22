@@ -153,6 +153,44 @@ for q in ("how did Priya sleep last night?", "how do alarms work", "when is the 
           "what happened yesterday?", "what day is it tomorrow?", "tell me about rain", "when did the war start?", "is the rent due?",
           "how warm is it in here", "remind me to call the dentist tomorrow", "cancel my dentist appointment", "what is a fever temperature?"):
     check(f"left to the brain: {q}", ask(q) is None, ask(q))
+# printers: the one Home Mind talks to, and those in Home Assistant
+def printers(own=None, **ents):
+    async def states():
+        return [{"entity_id": f"sensor.{k}", "state": v, "attributes": {"unit_of_measurement": "min"}} for k, v in ents.items()]
+
+    async def status():
+        if own == "asleep":
+            raise TimeoutError
+        return own
+    p = types.SimpleNamespace(configured=own is not None, status=status, load=lambda: {"name": "Forge"})
+    o = OwnFacts(types.SimpleNamespace(printing=p, ha=types.SimpleNamespace(states=states)))
+    return lambda q: (asyncio.run(o.answer(q, "Sam", T0)) or {}).get("answer")
+
+
+DONE = {"b2_print_status": "finish", "b2_print_progress": "100"}
+RUN = {"b2_print_status": "running", "b2_print_progress": "40", "b2_task_name": "vase", "b2_remaining_time": "90"}
+a = printers("asleep", **DONE)("is the printer still going?")
+check("two printers: one asleep doesn't hide the other", "Forge isn't answering" in a and "B2 printer has finished" in a, a)
+a = printers("asleep", **RUN)("is the printer still going?")
+check("two printers: the one that is printing is the answer", a.startswith("The B2 printer is printing vase, 40% done, about 1 hour 30 min") and "Forge" not in a, a)
+a = printers({"online": True, "name": "Forge", "status": "ready", "status_text": "Ready"}, **DONE)("is the B2 done?")
+check("two printers: the B2 isn't asked about by 'printer', so the brain", a is None, a)
+a = printers({"online": True, "name": "Forge", "status": "ready", "status_text": "Ready"}, **DONE)("is the B2 printer done?")
+check("two printers: the one that is named", a == "The B2 printer has finished and is idle.", a)
+check("no printer at all: the brain", printers()("is the printer still going?") is None)
+check("a printer nobody has: the brain", printers("asleep", **DONE)("is the office printer done?") is None)
+
+# just after a restart the alarm plan isn't made yet: make it, don't guess
+plan0 = OWN.app.wake_alarm.days
+OWN.app.wake_alarm.days = None
+
+
+async def tick():
+    OWN.app.wake_alarm.days = plan0
+OWN.app.wake_alarm.tick = tick
+says("when does my alarm go off?", "6:40 AM")
+check("... and it was made", OWN.app.wake_alarm.days is plan0)
+
 from homemind import main as M  # noqa: E402
 PINNED = types.SimpleNamespace(answer=lambda q, who=None: OWN.answer(q, who, T0))
 GA = types.SimpleNamespace(own=PINNED, mind=types.SimpleNamespace(), OWN_FOR_ANYONE=M.App.OWN_FOR_ANYONE)

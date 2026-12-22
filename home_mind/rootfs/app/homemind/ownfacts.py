@@ -312,7 +312,7 @@ class OwnFacts:
         plan = getattr(wa, "days", None)
         return [d for d in plan if d["date"] >= now.date()] if plan else None
 
-    def _alarm(self, q, f, who):
+    async def _alarm(self, q, f, who):
         if f.past and not re.search(r"\blast\b.*\bset\b", q, re.I):
             return None
         if not re.search(r"\b(?:alarms?|wak(?:e|ing) (?:me )?up|woken(?: up)?|wake me|get(?:ting)? up|be up|up by)\b", q, re.I) or \
@@ -322,6 +322,9 @@ class OwnFacts:
                           "tomorrow", "work"})
         if left:                                            # "the alarm company", "the smoke alarm", "Dana's alarm"
             return None
+        wa = getattr(self.app, "wake_alarm", None)
+        if getattr(wa, "enabled", False) and getattr(wa, "days", 0) is None:      # just started: the plan isn't made yet
+            await wa.tick()
         days = self._alarm_days(f.now)
         if not days:
             return None
@@ -861,29 +864,42 @@ degrees gonna be should leave leaving head heading get work going chance winter 
         if f.past or not re.search(r"\b(?:printer|printing|print)\b", q, re.I) or \
                 not re.search(r"^(?:what|what's|how|how's|is|when|are)\b", q, re.I):
             return None
-        if f.content({"printer", "print", "printing", "3d", "doing", "done", "ready", "progress", "far", "along", "finished", "finish", "idle", "busy",
-                      "status", "running", "take", "job", "percent", "remaining", "complete", "completed", "going", "my", "will"}):
-            return None
+        left = {w.lower() for w in f.content({
+            "printer", "printers", "print", "printing", "prints", "3d", "doing", "done", "ready", "progress", "far", "along", "finished",
+            "finish", "idle", "busy", "status", "running", "take", "job", "percent", "remaining", "complete", "completed", "going", "my", "will"})}
+        found = [x for x in (await self._printer_own(f), *await self._printers_ha(f)) if x]    # (name, is it printing, what to say)
+        if left:                                            # "is the A1 done?": the one named; any other word is for the brain
+            found = [x for x in found if left <= set(re.findall(r"[a-z0-9]+", x[0].lower()))]
+        busy = [x for x in found if x[1]]
+        return {"answer": " ".join(x[2] for x in busy or found)} if found else None
+
+    async def _printer_own(self, f):
+        """The printer Home Mind talks to itself (printing.py)."""
         pr = next((getattr(self.app, n) for n in ("printer", "printing", "prints") if hasattr(getattr(self.app, n, None), "status")), None)
         if pr is None or not (pr.configured() if callable(getattr(pr, "configured", None)) else getattr(pr, "configured", False)):
-            return await self._printer_ha(f)
+            return None
         import asyncio
-        s = await asyncio.wait_for(pr.status(), 4)
-        n = s.get("name") or "printer"
+        try:
+            s = await asyncio.wait_for(pr.status(), 4)
+        except Exception as e:  # noqa: BLE001 - asleep or off: say so, and still ask about the others
+            log.info("own facts: the printer: %s", type(e).__name__)
+            s = {}
+        n = s.get("name") or (s.get("settings") or {}).get("name") or getattr(pr, "load", dict)().get("name") or "3D printer"
         if not s.get("online"):
-            return {"answer": f"The {n} isn't answering; it's probably off."}
+            return n, False, f"The {n} isn't answering; it's probably off."
         if s.get("printing") or s.get("starting"):
             left = s.get("left_s") or 0
             pc = round(s.get("progress") or 0)
             fin = f.now + timedelta(seconds=left)
-            return {"answer": f"The {n} is {str(s.get('status_text') or 'printing').lower()}{' ' + s['file'] if s.get('file') else ''}: {pc}% done" + (f", about {_span(left / 60)} left (done around {clock(fin)})." if left else ".")}
+            return n, True, (f"The {n} is {str(s.get('status_text') or 'printing').lower()}{' ' + s['file'] if s.get('file') else ''}: {pc}% done" +
+                             (f", about {_span(left / 60)} left (done around {clock(fin)})." if left else "."))
         err = f" It reports error {s['error_code']}." if s.get("error_code") else ""
-        return {"answer": f"The {n} is {str(s.get('status_text') or s.get('status') or 'idle').lower()}, not printing.{err}"}
+        return n, False, f"The {n} is {str(s.get('status_text') or s.get('status') or 'idle').lower()}, not printing.{err}"
 
     PRINT_ENT = re.compile(r"^sensor\.(.+?)_(print_status|current_stage|print_progress|remaining_time|time_remaining|task_name|print_state|job_state)$")
 
-    async def _printer_ha(self, f):
-        """A printer that an integration put in Home Assistant: its status, progress and time left sensors."""
+    async def _printers_ha(self, f):
+        """The printers that integrations put in Home Assistant: their status, progress and time left sensors."""
         ha = getattr(self.app, "ha", None)
         got = {}
         for s in (await ha.states() if ha is not None else None) or []:
@@ -891,19 +907,20 @@ degrees gonna be should leave leaving head heading get work going chance winter 
             if m:
                 got.setdefault(m.group(1), {})[m.group(2)] = s
         got = {k: v for k, v in got.items() if any(x in v for x in ("print_status", "print_state", "job_state", "print_progress"))}
-        if len(got) != 1:
-            return None
-        name, v = next(iter(got.items()))
+        return [self._printer_said(f, k, v) for k, v in sorted(got.items())]
+
+    @staticmethod
+    def _printer_said(f, name, v):
         val = lambda *ks: next((v[k]["state"] for k in ks if k in v and v[k].get("state") not in ("unknown", "unavailable", "", None)), None)      # noqa: E731
         name = name.replace("_", " ").title() + " printer"
         st = str(val("print_status", "print_state", "job_state") or "").replace("_", " ").lower()
         if not st:
-            return {"answer": f"The {name} isn't reporting right now."}
+            return name, False, f"The {name} isn't reporting right now."
         task = val("task_name")
         if not re.search(r"\b(?:running|printing|prepare|preparing|heating|pause|paused)\b", st):
             done = re.search(r"\b(?:finish\w*|success|complete\w*)\b", st)
-            return {"answer": f"The {name} has finished{' ' + task if task else ' and is idle'}." if done else
-                    f"The {name} is {st}, not printing."}
+            return name, False, (f"The {name} has finished{' ' + task if task else ' and is idle'}." if done else
+                    f"The {name} is {st}, not printing.")
         s = f"The {name} is {'paused on' if 'pause' in st else 'printing'} {task or 'something'}"
         try:
             s += f", {round(float(val('print_progress')))}% done"
@@ -916,7 +933,7 @@ degrees gonna be should leave leaving head heading get work going chance winter 
                 s += f", about {_span(left)} left (done around {clock(f.now + timedelta(minutes=left))})"
         except (StopIteration, TypeError, ValueError):
             pass
-        return {"answer": s + "."}
+        return name, True, s + "."
 
     # ---- how warm it got ---------------------------------------------------------------------------------------------------------
     ROOM_KIND = {"temperature": (re.compile(r"\b(?:temperature|temp|warm|hot|cold|cool)\b", re.I), ("°F", "°C", "°"), "temperature"),

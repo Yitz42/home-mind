@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.82.1
+From checking 0.82.0 on a real house.
+
+- **"Is the printer done?" covers every printer:** the one Home Mind talks to itself and those in Home Assistant. One that is
+  off no longer hides the others; name one to ask about only that.
+- **The alarm in the first minute after a restart:** the plan is made when asked for, not guessed at.
+- **Learned answers:** an answer that was only true at the time ("... today", "currently ..."), or that came from a log or
+  summary Home Mind filed itself, is never learned, nor given again if it was learned before.
+- **Message previews** show the weather and when to leave, like the message that is sent.
+
 ## 0.82.0
 **Your own day, worked out instead of guessed.**
 
