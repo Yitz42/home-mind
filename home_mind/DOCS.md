@@ -758,8 +758,8 @@ filed (replacing the old value) and the question is kept as a case. The **correc
 again of your real memory, read-only, and fails if the old mistake comes back. `GET/POST /api/cases`.
 
 **Duplicates are flagged, never merged.** Once a day Home Mind looks for notes that say the same thing (same words, or
-almost all the same words with exactly the same numbers and names) and lists them in the morning summary to forget
-one by hand. `GET /api/tidy` (`?now=1` to look again).
+almost all the same words with exactly the same numbers and names) and lists them on the Worked out tab to forget one
+by hand. Logs, copies of your calendar and things that simply happened twice aren't duplicates. `GET /api/tidy` (`?now=1` to look again).
 
 New suites: recurring, chores, places, typed, valid, profile, tidy (brain arm; tidy is brain only) and corrections
 (brain only, on your real memory).
@@ -768,8 +768,8 @@ New suites: recurring, chores, places, typed, valid, profile, tidy (brain arm; t
 (`/api/recall`) and Claude's `mind_recall`, as the first results (id 0), so "Hey Jeeves, where's the drill?" gets
 the answer and not only the notes. Notes filed before 0.19 were read once at start-up with the same rules.
 
-**Due today.** The morning summary starts with **Due:** chores that are overdue or due by tomorrow, and repeating
-things happening today or tomorrow. The **Worked out** tab of the panel shows the profile, chores, repeating things,
+**Due today.** The morning summary has a **Due:** line: chores that are overdue or due by tomorrow, and repeating
+things happening today (the evening brief says them the night before; with it off, the morning says tomorrow's too). The **Worked out** tab of the panel shows the profile, chores, repeating things,
 where things are, things with details, possible duplicates and kept corrections.
 
 **What the patterns miss** (option *Overnight, read what the patterns missed*, off). The overnight model reads
@@ -794,7 +794,7 @@ the other suites don't get worse. Turn it on only if both hold.
   them).
 - **Old facts.** Once a day the morning summary asks about one old fact you told it ("Still true?"): a current fact
   older than *Ask about facts older than* (default 180 days), not confirmed or asked about within that time, most
-  used first. The phone notification has **Still true** (confirmed, strengthened) and **It changed** (weakened, and a
+  used first, and once a week after three in a row went unanswered. The phone notification has **Still true** (confirmed, strengthened) and **It changed** (weakened, and a
   notification asks for the new value) buttons. Secret values are never shown, there or in the summary's lists.
 - **Not done: prompt caching.** Claude only caches a prompt prefix of at least 1,024 to 4,096 tokens (by model);
   Home Mind's longest fixed instruction is about 500 tokens, so marking it for caching would change nothing. Most
@@ -850,7 +850,8 @@ the other suites don't get worse. Turn it on only if both hold.
   shows a To review card with held and unconfirmed notes (Approve / Confirm, Drop). Also `GET /api/review` and
   `mind_review`. Notes you type yourself are never held; if one reads like an instruction it is only marked.
 - **Disagreeing notes.** Each night the tidy pass looks for two people saying different values about one thing and
-  for guesses that differ from what was said. They are listed in the morning summary and on the Worked out tab.
+  for guesses that differ from what was said. They are listed on the Worked out tab, and the morning summary asks
+  about each pair once, a week later, and a month after that.
 - **Monthly roll-ups.** Comfort actions, house actions and automation runs older than 90 days become one note per
   month (on `comfort/actions/monthly` and so on); the originals are archived and can be restored.
 - **Reminders in the morning summary.** Besides chores with their own interval: things that usually need doing,
@@ -886,10 +887,29 @@ All of this comes from the dated house notes, worked out each night with rules a
 
 ## Evening brief
 
-At 21:00 (option evening_time): today's notable house changes, automation runs and failures, comfort changes, what
-was remembered, and suggested automations waiting. It goes to the same phone as the morning summary unless
-evening_notify names another. Nothing is sent on a day with nothing notable. A switch, a time and a "send now" button
-are on the Home Mind device in Home Assistant.
+At 21:00 (option evening_time): doors still open, what happened in the house that you'd want to know, automations that
+failed, tomorrow's calendar with the alarm, snow, what is due tomorrow, food to use up, and a suggested automation the
+first time. It goes to the same phone as the morning summary unless evening_notify names another. Nothing is sent on a
+day with nothing to say. A switch, a time and a "send now" button are on the Home Mind device in Home Assistant.
+
+## What the morning and evening messages leave out
+
+- **The same thing every day** (`briefs.py`). A line is said when it is new or has changed, then less and less often:
+  food past its date twice, food more than 30 days past it once ever; an overdue task, a failed automation or a note
+  held for review again after 3 days, then weekly until it's settled; a suggested automation once more after a week. If
+  the phone didn't get the message (a rough day, travel, the daily limit), it counts as not said yet.
+- **Home Mind's own bookkeeping:** notes it files itself (logs, weather, calendar copies), links made overnight, runs
+  that worked, comfort steps, possible duplicates.
+- **Readings that matter to nobody** (`house.MATTERS`). Any reading can be far outside its usual range; only the air,
+  water, heat and power of the home, and the body, are mentioned, and only when far enough outside it. The kind comes from
+  Home Assistant's `device_class`, or the unit and name when there is none: an accelerometer, a signal strength, a
+  data rate or a battery level never is.
+- **A message with nothing in it.** What you told Home Mind yourself ("Remembered 1: …") comes along with other news
+  but never brings a message by itself. The good / low / rough question isn't asked again after three mornings without
+  an answer; its buttons stay.
+
+Added: when to leave for today's first commitment and tomorrow's alarm (from the wake alarm, when it's on), and rain,
+snow, bitter cold or great heat on the days they come. At most seven lines; what must be said always is, the rest waits.
 
 ## Who is speaking
 

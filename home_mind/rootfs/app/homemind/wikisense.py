@@ -142,14 +142,50 @@ _GELU_A4 = np.float32(-1.453152027)
 _GELU_A5 = np.float32(1.061405429)
 
 
+GELU_BLOCK = 32768       # values worked on at a time: they and the scratch copies stay in the processor's cache
+
+
 def _gelu(x):
-    # BERT's exact gelu (erf); numpy has no erf, so the Abramowitz-Stegun 7.1.26 form (error < 1.5e-7)
-    z = x * _SQRT1_2
-    s = np.sign(z)
-    a = np.abs(z)
-    t = _ONE / (_ONE + _GELU_P * a)
-    y = _ONE - (((((_GELU_A5 * t + _GELU_A4) * t + _GELU_A3) * t + _GELU_A2) * t + _GELU_A1) * t) * np.exp(-a * a)
-    return _HALF * x * (_ONE + s * y)
+    # BERT's exact gelu (erf); numpy has no erf, so the Abramowitz-Stegun 7.1.26 form (error < 1.5e-7). In blocks and
+    # in place (0.82): over a whole layer each step wrote a new 9 MB array, and memory was most of the time. The same
+    # steps in the same order, so the same numbers to the last bit.
+    x = np.ascontiguousarray(x)
+    out = np.empty_like(x)
+    fx, fo = x.reshape(-1), out.reshape(-1)
+    n = min(GELU_BLOCK, fx.size)
+    s_, a_, t_, y_ = (np.empty(n, dtype=x.dtype) for _ in range(4))
+    for i in range(0, fx.size, n):
+        v = fx[i:i + n]
+        k = v.size
+        s, a, t, y = s_[:k], a_[:k], t_[:k], y_[:k]
+        np.multiply(v, _SQRT1_2, out=a)
+        np.sign(a, out=s)
+        np.abs(a, out=a)
+        np.multiply(a, _GELU_P, out=t)
+        t += _ONE
+        np.divide(_ONE, t, out=t)
+        np.multiply(t, _GELU_A5, out=y)
+        for c in (_GELU_A4, _GELU_A3, _GELU_A2, _GELU_A1):
+            y += c
+            y *= t
+        a *= a
+        np.negative(a, out=a)
+        np.exp(a, out=a)
+        y *= a
+        np.subtract(_ONE, y, out=y)
+        y *= s
+        y += _ONE
+        np.multiply(v, _HALF, out=t)
+        np.multiply(t, y, out=fo[i:i + n])
+    return out
+
+
+def _softmax(s):
+    """Softmax over the last axis, in place."""
+    s -= s.max(-1, keepdims=True)
+    np.exp(s, out=s)
+    s /= s.sum(-1, keepdims=True)
+    return s
 
 
 def _ln(x, g, b, eps=1e-12):
@@ -248,8 +284,7 @@ class Encoder:
             k = qkv[:, d:2 * d].reshape(n, h, dk).transpose(1, 0, 2)
             v = qkv[:, 2 * d:].reshape(n, h, dk).transpose(1, 0, 2)
             s = (q @ k.transpose(0, 2, 1)) * scale
-            s = np.exp(s - s.max(-1, keepdims=True))
-            s /= s.sum(-1, keepdims=True)
+            s = _softmax(s)
             a = (s @ v).transpose(1, 0, 2).reshape(n, d)
             a = a @ ao_w + ao_b
             x = _ln(a + x, aln_g, aln_b)

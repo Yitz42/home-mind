@@ -710,7 +710,7 @@ def _places(store):
     "where" question and every picture; don't change what it returns)."""
     from .speakers import sql as _vis
     vs, va = _vis()
-    return store.cached(("places", vs, tuple(va)), lambda: _places_now(store))
+    return store.cached(("places", vs, tuple(va)), lambda: _places_now(store), notes=True)
 
 
 def _places_now(store):
@@ -834,7 +834,7 @@ def profile(store):
     every question: kept until a note changes (the query reads every note)."""
     from .speakers import sql as _vis
     vs, va = _vis()
-    return list(store.cached(("profile", vs, tuple(va)), lambda: _profile_now(store)))
+    return list(store.cached(("profile", vs, tuple(va)), lambda: _profile_now(store), notes=True))
 
 
 def _profile_now(store):
@@ -873,7 +873,7 @@ def expand_aliases(store, question):
     roles = {}
     same = {"partner", "wife", "husband", "spouse", "girlfriend", "boyfriend"}
     from .speakers import visible
-    for m in store.cached("alias_rows", _load_aliases):
+    for m in store.cached("alias_rows", _load_aliases, notes=True):
         a = m.get("alias") if visible(m) else None     # "my partner" is the speaker's, not someone else's
         if a:
             roles[a["role"]] = a["name"]

@@ -116,6 +116,46 @@ def about_user(question):
     return bool(ABOUT_USER.search((question or "").replace("’", "'")))
 
 
+# Questions only this home can answer (0.82): what the weather, a room, the calendar, the alarm or the tasks were, are or
+# will be on a day named from today ("will it rain tomorrow?", "what tasks are due?", "when's the next day off?"). They
+# don't say "my", so each one searched Wikipedia by name, by words and by meaning (0.7 to 2.5 s) for nothing.
+_WHEN_HERE = re.compile(r"\b(?:today|tonight|tomorrow|yesterday|last night|overnight|right now|this (?:morning|afternoon|"
+                        r"evening|week|weekend)|in the morning|next week|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b", re.I)
+_SENSED = r"rain|raining|snow|snowing|weather|forecast|humid|humidity|temperature|windy|hot|cold|warm|chilly"
+_ONLY_HERE = re.compile(rf"\b(?:{_SENSED}|calendar|schedule|agenda|appointments?|class|classes|meetings?|events?|alarm|"
+                        r"tasks?|to-?dos?|due|reminders?|leave|wake up|busy|free|day off|"
+                        r"(?:bed|living |bath|dining )?room|kitchen|office|basement|garage)\b", re.I)
+_ALWAYS_HERE = re.compile(r"\bnext day off\b|\btasks? (?:is |are )?(?:due|overdue|left)\b|\b(?:food|groceries) (?:is |are )?"
+                          r"(?:about to |going to )?expir\w+|^\W*(?:when|what time)(?:'?s| is) (?:my|the|our) (?:next )?alarm\b|"
+                          r"\bexpiring (?:soon|today|tomorrow|this week)\b|\bon the calendar\b", re.I)
+# ... but not one that asks how things are in general, about another place or time, or about two things at once
+_NOT_HERE = re.compile(r"\b(?:why|average|normal(?:ly)?|usual(?:ly)?|typical(?:ly)?|record|ever|history|historical|explain|"
+                       r"means?|meaning|causes?|caused|difference|safe|should be|of|recipe|cook|holiday|national|"
+                       r"international|world|country|year|century|zone|who|whose|person|near\w*|\d{4})\b|[,;]|\band\b|[.?!]\s+\S", re.I)
+# answered by a sensor, the forecast, the alarm or the calendar itself: no paper or note file holds it either
+_READ_LIVE = re.compile(rf"\b(?:{_SENSED}|alarm)\b|\bon (?:the|my|our) calendar\b", re.I)
+# "is Rover on the charger?", "is the garage door still open?": a state (whether it is one of the house's things is for
+# the caller to say: "is Chernobyl still running?" has the same shape)
+STATE_Q = re.compile(r"^\W*(?:(?:hey|ok|okay|so|and|please)\W+)*(?:is|are|isn'?t|aren'?t|was|were) (?:\S+ ){1,5}?(?:still )?"
+                     r"(?:on|off|open|closed|shut|locked|unlocked|charging|charged|plugged in|running|printing|home|away|"
+                     r"(?:on|in|at) (?:the|its|his|her) (?:charger|dock|base))(?: (?:right now|now|still|yet|at the moment))?"
+                     r"\W*$", re.I)
+
+
+def only_here(question):
+    """A question about this home's own day, readings or plans that no reference work can answer."""
+    q = (question or "").replace("\u2019", "'")
+    if _NOT_HERE.search(q.strip().rstrip("?!. ")) or re.search(r"(?<!^)(?<![.!?] )\b(?!I\b|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|"
+                                                             r"Sun)day\b)[A-Z]\w+", q):
+        return False
+    return bool(_ALWAYS_HERE.search(q) or (_WHEN_HERE.search(q) and _ONLY_HERE.search(q)))
+
+
+def read_live(question):
+    """... and that no document of the household's answers either: the weather, a room, the alarm, the calendar."""
+    return only_here(question) and bool(_READ_LIVE.search(question))
+
+
 GUESS_Q = re.compile(r"^\s*(?:who|what|which|where|when|in (?:what|which)|how (?:many|tall|long|big|old|deep|high|far|fast))\b",
                      re.I)
 _HOMEISH = re.compile(r"\b(?:turn(?:ed)?|lights|light (?:is |was )?(?:on|off)|lamp|thermostat|temperature in|door|lock|sensor|kitchen|bedroom|"
@@ -2084,6 +2124,16 @@ class Knowledge:
             log.warning("wikipedia reranker: %s", e)
             self.ranker = None
             self.status.setdefault("wiki_rerank", {}).update(state="error", error=str(e)[:200])
+
+    def warm(self):
+        """Read the models' weights in now: half a gigabyte from the disk, which the first question used to wait for."""
+        try:
+            if self.ranker is not None:
+                self.ranker.scores("warm", ["up"])
+            if self.sense is not None:
+                self.sense.encoder.embed(self.sense.prefix + "warm")
+        except Exception as e:  # noqa: BLE001 - the first question reads them then
+            log.info("models not read in ahead: %s", e)
 
     async def get_ranker(self, force_window=False):
         """Download the cross-encoder (config, vocabulary, weights; each resumable)."""

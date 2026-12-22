@@ -13,6 +13,15 @@
   said aloud with others in the room. They are now, and a voice nobody knows isn't told them, nor anyone's schedule,
   alarm or tasks by the new code.
 - **"All the lights" with one offline (`planner.py`):** the offline one is left out instead of failing.
+- **Morning and evening messages (`briefs.py`, `morning.py`, `evening.py`):** what matters today first (events and when to
+  leave, tomorrow's alarm, rain, snow, great cold or heat, what's due), then only what is new or changed; repeats back off.
+  Home Mind's own bookkeeping (links made, automations run, possible duplicates, "remembered 13") stays in the panel. An
+  accelerometer or a disk rate is never "unusual"; a door left open is said.
+- **Fewer empty links (`store.py`):** notes Home Mind files itself are no longer linked to each other. Links made before
+  stay as they are.
+- **Less work before the model:** a question only the home can answer ("will it rain tomorrow?", "is the garage door still
+  open?") doesn't open Wikipedia or the reference databases; what is worked out from the notes is kept when the house
+  writes its log; the passage reranker scores small groups side by side and keeps scores; its weights are read at start.
 - **House scorecard (`replay.py`):** a plan is right when it does the same thing to the same devices, whether through a
   group or one by one. Requests about a device that is now offline are counted apart. Don't compare with figures from
   before.

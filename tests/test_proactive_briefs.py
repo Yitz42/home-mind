@@ -141,11 +141,10 @@ class ProactiveBriefsTest(unittest.TestCase):
         })
         ev.pantry = _FakePantry([{"name": "salmon fillets", "days_left": 1}])
         txt = ev.build(now=now)
-        self.assertIn("Tomorrow (2 events, first at 8:15 AM):", txt)
-        self.assertIn("8:15 AM Dentist", txt)
-        self.assertIn("Prep tonight:", txt)
-        self.assertIn("early start (8:15 AM Dentist)", txt)
-        self.assertIn("use tomorrow: salmon fillets", txt)
+        # said once: the first event used to be in the line three times (its header, the list, "early start")
+        self.assertIn("Tomorrow: 8:15 AM Dentist; 1:00 PM Architecture review.", txt)
+        self.assertEqual(txt.count("8:15"), 1)
+        self.assertIn("Use up: salmon fillets (tomorrow)", txt)
 
     def test_4_connect_cross_life_brief_and_weekday_grounding(self):
         self.assertTrue(CN.wants_deep("Why am I feeling so overwhelmed on my plate this week?"))
@@ -213,8 +212,11 @@ class ProactiveBriefsTest(unittest.TestCase):
         self.assertEqual(dig["filed"], 2)
         self.assertEqual(dig["concept_links"], 3)
         self.assertLessEqual(len(dig["highlights"]), 3)
-        self.assertTrue(any("promoted overnight" in h for h in dig["highlights"]))
-        self.assertNotIn("7741", " ".join(dig["highlights"]))
+        # what the memory did for itself is kept apart: it isn't for the phone
+        self.assertTrue(any("promoted overnight" in h for h in dig["upkeep"]))
+        self.assertFalse(any("overnight" in h or "drifted" in h for h in dig["highlights"]))
+        self.assertTrue(any("avocados" in h for h in dig["highlights"]))
+        self.assertNotIn("7741", " ".join(dig["highlights"] + dig["upkeep"]))
         saved = st.kv_get("overnight_digest")
         self.assertEqual(saved["highlights"], dig["highlights"])
 

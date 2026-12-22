@@ -12,11 +12,10 @@ import re
 import time
 from datetime import datetime
 
-from .store import HEDGE, SPEAKER, names_in, words
+from .store import HEDGE, MACHINE_SOURCES, SPEAKER, names_in, words
 
 DUP_SHARE = 0.85
-SKIP = ("home", "calendar", "automations", "journal", "scale", "morning", "patterns", "check-in", "nutrition", "pantry",
-        "habits", "tidy", "evening")
+SKIP = (*MACHINE_SOURCES, "journal", "nutrition", "pantry")
 
 
 def _norm(s):
@@ -25,7 +24,9 @@ def _norm(s):
 
 def duplicates(store, limit=20):
     rows = store.db.execute(
-        f"SELECT id, kind, title, body, source FROM items WHERE status='active' AND kind != 'procedure' AND source NOT IN "
+        # things that happened (episodes, meals, medicines, workouts) say the same words again when they happen again
+        f"SELECT id, kind, title, body, source FROM items WHERE status='active' AND kind NOT IN ('procedure','episode') "
+        "AND shelf NOT LIKE 'body/%' AND shelf NOT LIKE 'journal%' AND source NOT IN "
         f"({','.join('?' * len(SKIP))}) AND source NOT LIKE 'pack:%' ORDER BY id", SKIP).fetchall()
     seen, pairs = {}, []
     info = []
@@ -204,8 +205,8 @@ def roll_up(store, days=ROLL_DAYS, now=None):
 
 
 def run(store):
-    """Find duplicate pairs and contradictions (kept for the morning summary and the Worked out tab), and roll up
-    old logs."""
+    """Find duplicate pairs (for the Worked out tab) and contradictions (also asked about in the morning summary), and
+    roll up old logs."""
     pairs = duplicates(store)
     store.kv_set("tidy_pairs", pairs)
     conf = contradictions(store)
@@ -220,11 +221,13 @@ def _shown(d):
     return visible(d.get("meta"))      # the morning summary is built for anyone: no one's personal notes
 
 
-def conflict_line(store, short=lambda d: d["title"][:40]):
+def conflict_line(store, short=lambda d: d["title"][:40], pick=None):
+    """pick(a, b): only these pairs (the morning summary leaves out the ones it already asked about)."""
     live = []
     for a, b, why in store.kv_get("tidy_conflicts") or []:
         da, db = store.get(a), store.get(b)
-        if da and db and da["status"] == "active" and db["status"] == "active" and _shown(da) and _shown(db):
+        if da and db and da["status"] == "active" and db["status"] == "active" and _shown(da) and _shown(db) \
+                and (pick is None or pick(a, b)):
             live.append((da, db, why))
     if not live:
         return None

@@ -300,7 +300,9 @@ class Home:
                     pv, pt = prev
                     if now - pt < 1800:
                         continue
-                    if v is not None and _f(pv) is not None and abs(v - _f(pv)) < max(self._step(c), 1e-9):
+                    # (an unusual reading that stays put is looked at a second time: two in a row make it unusual)
+                    if v is not None and _f(pv) is not None and abs(v - _f(pv)) < max(self._step(c), 1e-9) and \
+                            self.odd.get(eid) != 1:
                         continue
                     if v is None and pv == st:
                         continue
@@ -336,8 +338,9 @@ class Home:
         if c["kind"] == "reading":
             odd = house.unusual(self.model.get("baselines"), eid, st, now)
             self.odd[eid] = self.odd.get(eid, 0) + 1 if odd else 0
-            if odd and self.odd[eid] < 2:
-                odd = None      # one odd reading can be a glitch
+            kind = house.matters(c["name"], c["unit"], c["attrs"], st, *odd) if odd and eid.startswith("sensor.") else None
+            if not kind or self.odd[eid] < 2:
+                odd = None      # one odd reading can be a glitch, and most kinds of reading matter to nobody
         s, why = house.score(self.model, eid, st, now, anomaly=odd)
         out = {"salience": s}
         if why:
@@ -346,8 +349,18 @@ class Home:
             out["routine"] = True
         if odd:
             out["unusual"] = house.unusual_text(c["name"], st, c["unit"], odd[0], odd[1])
+            if kind in house.DANGER:
+                out["danger"] = True
         if s >= house.NOTIFY and self.noticed.get(eid) != datetime.now().date():
             self.noticed[eid] = datetime.now().date()
+            if odd and not out.get("danger"):
+                # a reading that stays high (a new season, a new heater) is news once, not every day for a month
+                from .briefs import Said
+                said = Said(self.store, now)
+                if not said.due(f"notice:{eid}", odd[0], gaps=(3, 7)):
+                    return out
+                said.mark(f"notice:{eid}", odd[0])
+                said.commit()
             msg = out.get("unusual") or f"{self.describe(eid)} ({', '.join(why)})."
             self.notices.append(("Home Mind: something unusual", msg))
         return out

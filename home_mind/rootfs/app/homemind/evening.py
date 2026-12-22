@@ -1,13 +1,17 @@
-"""The evening home brief (#51): what happened in the house today, at 21:00 (option evening_time) on the phone and
-in Home Assistant's notifications. Notable house changes (house.NOTABLE and up: locks, garage doors, things at an
-unusual hour, unusual readings), automations that ran or failed, what the comfort brain did, what was learned, and
-suggested automations waiting. Routine changes are left out. Nothing is sent on a day with nothing to say.
+"""The evening home brief (#51): at 21:00 (option evening_time) on the phone and in Home Assistant's notifications,
+what still needs something tonight and what tomorrow asks: doors left open, what happened in the house that a person
+would want to know (house.worth_telling, readings that matter), automations that failed, tomorrow's calendar with the
+alarm, what is due, food to use up, and a suggested automation the first time. Routine changes,
+runs that worked and the comfort brain's own steps are left out. Nothing is sent on a day with nothing to say.
 """
 import json
 import logging
-from datetime import datetime
+import re
+from datetime import datetime, timedelta
 
+from . import briefs
 from .privacy import mask_all
+from .store import MACHINE_SOURCES
 
 log = logging.getLogger("homemind.evening")
 
@@ -19,114 +23,148 @@ class Evening:
         self.notify, self.phone = notify, phone
         self.enabled = True
         self.done_for = None
+        self._info = None            # tomorrow's alarm, when to leave, the forecast (briefs.live), read before each send
+        self.worth, self._pressing = True, False
 
     def _rows(self, where, args=()):
-        return [dict(r) for r in self.store.db.execute(f"SELECT * FROM items WHERE {where} ORDER BY created", args)]
+        return [dict(r, meta=json.loads(r["meta"] or "{}")) for r in
+                self.store.db.execute(f"SELECT * FROM items WHERE {where} ORDER BY created", args)]
 
-    def build(self, now=None):
-        from . import house, structure
-        now = now or self.store.clock()
-        start = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-        lines = []
-        notable = []
-        for r in self._rows("source='home' AND created >= ? AND created <= ? AND shelf IN ('home/devices','home/readings')",
-                            (start, now)):
-            m = json.loads(r["meta"] or "{}")
-            if (m.get("salience") or 0) >= house.NOTABLE:
-                t = datetime.fromtimestamp(r["created"]).strftime("%I:%M %p").lstrip("0")
-                why = ", ".join(x for x in (m.get("why") or []) if x != "habit")
-                notable.append(m.get("unusual") or f"{t} {r['title']}" + (f" ({why})" if why else ""))
-        if notable:
-            lines.append(f"House ({len(notable)}): " + "; ".join(notable[:6]) + (" …" if len(notable) > 6 else ""))
-        runs = self._rows("created >= ? AND created <= ? AND source='automations' AND shelf='home/automations' AND "
-                          "title LIKE 'Ran %'", (start, now))
-        if runs:
-            failed = [r for r in runs if "fail" in (r["body"] or "").lower() or "error" in (r["body"] or "").lower()]
-            names = sorted({r["title"][4:].split(" (")[0] for r in runs})
-            lines.append(f"Automations ran {len(runs)} times ({', '.join(names[:5])}{' …' if len(names) > 5 else ''})"
-                         + (f", {len(failed)} failed" if failed else ""))
-        comfort = self._rows("created >= ? AND created <= ? AND shelf='comfort/actions'", (start, now))
-        if comfort:
-            lines.append(f"Comfort: {len(comfort)} change{'s' if len(comfort) != 1 else ''}, last: "
-                         + mask_all(comfort[-1]["body"] or comfort[-1]["title"])[:90])
-        learned = self._rows("created >= ? AND created <= ? AND status='active' AND kind != 'procedure' AND source NOT IN "
-                             "('home','calendar','ticktick','automations','journal','scale','morning','evening','habits','tidy',"
-                             "'patterns','comfort','weather') AND source NOT LIKE 'pack:%' AND shelf NOT LIKE 'summaries%'",
-                             (start, now))
+    def build(self, now=None, commit=False):
+        from . import structure
         from .speakers import visible
-        learned = [r for r in learned if structure.wanted(r["source"], r["shelf"])     # not meals, check-ins, summaries
-                   and visible(json.loads(r["meta"] or "{}"), "")]                       # shared phone: household only
-        if learned:
-            lines.append(f"Remembered {len(learned)}: " + "; ".join(mask_all(r["title"])[:50] for r in learned[:4])
-                         + (" …" if len(learned) > 4 else ""))
-        model = self.store.kv_get("house_model") or {}
-        sug = [s for s in model.get("suggestions") or [] if s["id"] not in (self.store.kv_get("suggestions_done") or [])]
-        if sug:
-            lines.append(f"Suggested automations {len(sug)}: " + "; ".join(s["config"]["alias"] for s in sug[:2])
-                         + ". Create or dismiss them in Home Mind › House.")
+        now = now or self.store.clock()
+        said = briefs.Said(self.store, now)
+        b = briefs.Brief(said)
+        start = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        self._house(b, start, now)
+        briefs.add_failed(b, self._rows("created >= ? AND created <= ? AND source='automations' AND shelf='home/automations' "
+                                        "AND title LIKE 'Ran %'", (start, now)))
+        due_said = self._tomorrow(b, now)
         fit = getattr(self, "fitness", None)
         if fit and any(v not in (None, "") for v in fit.goals().values()):
             try:                                   # only once fitness goals are set (0.28)
-                lines += fit.evening_lines()
+                for ln in fit.evening_lines():
+                    b.add(ln, must=True)
             except Exception:  # noqa: BLE001
                 pass
+        # a suggested automation is offered once, once more a week later, and then only waits on the House page
+        model = self.store.kv_get("house_model") or {}
+        done = self.store.kv_get("suggestions_done") or []
+        sug = [x for x in model.get("suggestions") or [] if x["id"] not in done and
+               said.due(f"suggest:{x['id']}", gaps=(7,))][:2]
+        if sug:
+            b.add("Suggested automations: " + "; ".join(x["config"]["alias"] for x in sug)
+                  + ". Create or dismiss in Home Mind › House.", [(f"suggest:{x['id']}", "") for x in sug])
+        marks = ",".join("?" * len(MACHINE_SOURCES))
+        learned = [x for x in self._rows(f"created >= ? AND created <= ? AND status='active' AND kind != 'procedure' AND source "
+                                         f"NOT IN ({marks},'journal') AND source NOT LIKE 'pack:%'", (start, now, *MACHINE_SOURCES))
+                   if structure.wanted(x["source"], x["shelf"])          # not meals, check-ins, summaries
+                   and visible(x["meta"], "")]                           # shared phone: household only
+        if learned:
+            b.add(f"Remembered {len(learned)}: " + "; ".join(mask_all(x["title"])[:50] for x in learned[:3])
+                  + (" …" if len(learned) > 3 else ""), aside=True)
+        text = "\n".join(b.lines())
+        self._pressing = b.pressing
+        self.worth = b.worth            # only "Remembered 1: ...": shown in a preview, never sent by itself
+        if commit and self.worth:
+            said.commit()
+            if due_said:
+                self.store.kv_set("due_said", dict(self.store.kv_get("due_said") or {}, **due_said))
+        return text
 
-        # Tomorrow look-ahead & quiet evening prep (only when calendar/pantry/upkeep has real signals)
-        from datetime import timedelta
-        tomorrow_d = datetime.fromtimestamp(now).date() + timedelta(days=1)
-        cal = getattr(self, "cal", None)
-        tmr_events = []
+    def _house(self, b, start, now):
+        """What still stands open, then what happened that a person would want to know (house.worth_telling), once per
+        thing. A reading that stays unusual is said when it starts, 3 days on and a week later; a dangerous one daily."""
+        from . import house
+        open_now, told, odd = {}, {}, {}
+        for r in self._rows("source='home' AND created >= ? AND created <= ? AND shelf IN ('home/devices','home/readings')",
+                            (start, now)):
+            m = r["meta"]
+            eid, state = str(m.get("entity_id") or ""), str(m.get("state") or "")
+            name, t = (r["title"] or "").split(":")[0], briefs.clock(datetime.fromtimestamp(r["created"]))
+            if house.is_access(eid, name):
+                open_now[eid] = (name, state, t)
+            if m.get("unusual"):
+                odd[eid] = m
+            elif house.worth_telling(eid, name, state, m.get("why"), m.get("salience") or 0):
+                why = ", ".join(x for x in (m.get("why") or []) if x != "habit")
+                told[eid] = f"{t} {r['title']}" + (f" ({why})" if why else "")
+        still = []
+        for eid, (name, state, t) in open_now.items():
+            if state not in ("open", "opening", "unlocked"):
+                b.said.clear(f"open:{eid}")
+            elif eid in told:
+                told[eid] += ", still open"
+            elif b.said.due(f"open:{eid}", gaps=(1, 3, 7), forever=True):
+                still.append((f"{name} (since {t})", (f"open:{eid}", "")))
+        if still:
+            b.add("Still open: " + ", ".join(x for x, _ in still), [k for _, k in still], must=True, pressing=True)
+        am = self.store.kv_get("morning_notices") or {}         # what the morning summary said happened last night
+        am = am.get("said") or [] if float(am.get("at") or 0) >= start else []
+        lines, marks = [x for x in told.values() if x.endswith("still open") or not any(briefs.said_in(m, x) for m in am)], []
+        for eid, m in odd.items():
+            sig = "high" if "higher" in m["unusual"] else "low"
+            if m.get("danger") or b.said.due(f"odd:{eid}", sig, (3, 7)):
+                lines.append(m["unusual"].rstrip("."))
+                marks.append((f"odd:{eid}", sig))
+        if lines:
+            b.add("House: " + "; ".join(lines[:6]) + (f" (+{len(lines) - 6})" if len(lines) > 6 else ""), marks, must=True, pressing=True)
+
+    def _tomorrow(self, b, now):
+        """Tomorrow's calendar with the alarm, snow, and what to do about it tonight. Returns the
+        due reminders used ({key: stage}), so the morning doesn't say them again."""
+        from . import structure
+        from .speakers import VIEWER
+        day = datetime.fromtimestamp(now).date() + timedelta(days=1)
+        info, cal = self._info or {}, getattr(self, "cal", None)
+        events, parts = [], []
         if cal is not None:
             try:
-                tmr_events = cal.events_on(tomorrow_d) or []
+                events = cal.events_on(day) or []
             except Exception:  # noqa: BLE001
-                tmr_events = []
-        timed_tmr = []
-        if tmr_events:
-            parts = []
-            for e in tmr_events[:5]:
-                meta = e.get("meta") or {}
-                title = mask_all(str(meta.get("summary") or e.get("title") or "")).strip()[:50]
-                if meta.get("all_day") or not meta.get("start"):
-                    parts.append(f"{title} (all day)")
-                else:
-                    try:
-                        s = datetime.fromisoformat(meta["start"])
-                        timed_tmr.append((s, title))
-                        parts.append(f"{s:%I:%M %p}".lstrip("0") + f" {title}")
-                    except ValueError:
-                        parts.append(title)
-            first_note = ""
-            if timed_tmr:
-                timed_tmr.sort(key=lambda x: x[0])
-                first_note = f", first at {timed_tmr[0][0]:%I:%M %p}".replace(" 0", " ").replace("at 0", "at ")
-            lines.append(
-                f"Tomorrow ({len(tmr_events)} event{'s' if len(tmr_events) != 1 else ''}{first_note}): "
-                + "; ".join(parts) + (" …" if len(tmr_events) > 5 else "")
-            )
-
-        prep = []
-        if timed_tmr and timed_tmr[0][0].hour < 9:
-            prep.append(f"early start ({timed_tmr[0][0]:%I:%M %p}".replace("(0", "(") + f" {timed_tmr[0][1]})")
-        elif len(timed_tmr) >= 4:
-            prep.append(f"busy day ahead ({len(timed_tmr)} timed events)")
-        pantry = getattr(self, "pantry", None)
-        if pantry is not None:
+                events = []
+        for e in events:
+            meta = e.get("meta") or {}
+            title = mask_all(str(meta.get("summary") or e.get("title") or "")).strip()[:50]
             try:
-                exp_tmr = [i for i in (pantry.soon(1) or []) if 0 <= i.get("days_left", 99) <= 1]
-                if exp_tmr:
-                    prep.append("use tomorrow: " + ", ".join(mask_all(str(i["name"])) for i in exp_tmr[:3]))
-            except Exception:  # noqa: BLE001
-                pass
+                s = None if meta.get("all_day") or not meta.get("start") else datetime.fromisoformat(meta["start"])
+            except ValueError:
+                parts.append(title)
+                continue
+            if s is None:
+                parts.append(f"{title} (all day)")
+                continue
+            parts.append(f"{briefs.clock(s)} {title}")
+        if parts:
+            at = briefs.alarm(info, day)
+            b.add("Tomorrow: " + "; ".join(parts[:5]) + (f" (+{len(parts) - 5})" if len(parts) > 5 else "") + "."
+                  + (f" Alarm {at}." if at else ""), must=True)
+        briefs.add_weather(b, info.get("weather"), day, only="snow")
+        prep, marks, used = [], [], {}
+        tok = VIEWER.set("")                # a shared phone: household reminders only
         try:
-            due_tmr = [it["text"] for it in structure.due_items(self.store, now) if it.get("stage") == "tomorrow"]
-            if due_tmr:
-                prep.append("due tomorrow: " + "; ".join(mask_all(t)[:50] for t in due_tmr[:2]))
+            was = self.store.kv_get("due_said") or {}
+            due = [i for i in structure.due_items(self.store, now) if i["stage"] in ("soon", "1") and was.get(i["key"]) != i["stage"]]
+            again = [x for x in structure.due_lines(self.store, now) if x.endswith(" (tomorrow)")]
+            chores = {i["text"] for i in structure.due_items(self.store, now)}
+            used = {i["key"]: i["stage"] for i in due}
+            prep += [mask_all(re.sub(r"\s*\(?tomorrow\b.*$", "", i["text"]))[:60] for i in due]
+            prep += [mask_all(x[:-len(" (tomorrow)")])[:60] for x in again if x not in chores]
+        except Exception:  # noqa: BLE001
+            log.exception("due tomorrow")
+        finally:
+            VIEWER.reset(tok)
+        if prep:
+            b.add("Due tomorrow: " + "; ".join(prep), must=True, pressing=True)
+        try:
+            use, _, _ = briefs.food(getattr(self, "pantry", None), b.said, now, ahead=1)
+            if use:
+                b.add("Use up: " + briefs.names([f"{mask_all(str(i['name']))} ({'tonight' if d == 0 else 'tomorrow'})"
+                                                 for i, d, _, _ in use]), [(k, st) for _, _, k, st in use[:4]])
         except Exception:  # noqa: BLE001
             pass
-        if prep:
-            lines.append("Prep tonight: " + "; ".join(prep[:3]))
-        return "\n".join(lines)
+        return used
 
     async def _framed(self, text):
         """The persona's opening and closing lines around the brief (the facts in between stay as they are,
@@ -145,7 +183,13 @@ class Evening:
             return text
 
     async def send(self, text=None):
-        text = text if text is not None else self.build()
+        before = {k: self.store.kv_get(k) for k in (briefs.Said.KV, "due_said")}
+        seen = dict(self.store.kv_get("evening_brief") or {}, at=self.store.clock())     # the morning leaves some to this
+        self.store.kv_set("evening_brief", seen)
+        if text is None:
+            self._info = await briefs.live(self.ha)
+            text = self.build(commit=True)
+            text = text if self.worth else ""
         if not text:
             return {"sent_to": None, "text": "", "skipped": "nothing to say today"}
         text = await self._framed(text)
@@ -155,12 +199,28 @@ class Evening:
         pushed = None
         if target:
             try:
-                pushed = await self.ha.push(target, {"title": title, "message": text})
+                pushed = await briefs.push(self.ha, target, {"title": title, "message": text}, self._pressing)
             except Exception as e:  # noqa: BLE001
                 log.warning("evening notify %s: %s", target, e)
+        if pushed in briefs.NOT_SEEN:         # a rough day, travel, the daily limit: it hasn't been said yet
+            for k, v in before.items():
+                self.store.kv_set(k, v or {})
+        else:
+            self.store.kv_set("evening_brief", dict(seen, told=seen["at"]))
+            self._drop_held(text)
         self.store.remember(text=text, title=f"Evening brief {datetime.now():%a %b %d %Y}", kind="note",
                             shelf="summaries/evening", tags=["summary"], source="evening")
         return {"sent_to": target or "Home Assistant notifications", "text": text, "phone": pushed}
+
+    def _drop_held(self, text):
+        """House notices waiting for the morning that this brief has just said."""
+        b = getattr(self.ha, "batcher", None)
+        if b is None:
+            return
+        held = self.store.kv_get(b.KV) or []
+        left = [i for i in held if not briefs.said_in(i.get("message"), text)]
+        if len(left) < len(held):
+            self.store.kv_set(b.KV, left)
 
     async def tick(self):
         now = datetime.now()

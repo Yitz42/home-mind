@@ -11,6 +11,8 @@ import logging
 import math
 import time
 
+from .store import MACHINE_SOURCES
+
 log = logging.getLogger("homemind.embeddings")
 
 try:
@@ -125,8 +127,10 @@ class Embeddings:
         qmarks = ",".join("?" for _ in self._ids)
         meta_by = {}
         for r in self.store.db.execute(
-            f"SELECT id, kind, status, meta FROM items WHERE id IN ({qmarks})", self._ids
+            f"SELECT id, kind, status, source, meta FROM items WHERE id IN ({qmarks})", self._ids
         ):
+            if r["source"] in MACHINE_SOURCES:
+                continue        # logs and copies all read alike: linking them to each other is noise
             if r["status"] not in ("active", "faded") or r["kind"] in ("procedure", "thing"):
                 continue
             try:

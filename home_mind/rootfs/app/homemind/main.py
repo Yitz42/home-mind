@@ -600,6 +600,7 @@ class App:
         self.control.load()
         # build the word list for typo/sound repair now, so the first question doesn't wait for it
         await asyncio.get_running_loop().run_in_executor(None, self.mind.store.vocab)
+        asyncio.get_running_loop().run_in_executor(None, self.mind.warm)       # the rest while everything else starts
         self.tasks = [asyncio.create_task(self.upkeep()), asyncio.create_task(self.one_sidebar_item()),
                       asyncio.create_task(self.keep_warm())]
         if self.telegram.on:
