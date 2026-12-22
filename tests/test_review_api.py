@@ -378,6 +378,7 @@ ROUTES = [
     ("GET", "/api/library/book", ["id", "offset", "chars"]),
     ("POST", "/api/knowledge/{op}", []),
     ("GET", "/api/patterns", ["days"]),
+    ("GET", "/api/trends", ["days"]),
     ("POST", "/api/patterns/{op}", ["days", "stop", "factor", "what", "action"]),
     ("POST", "/api/journal/summarize", ["day", "model"]),
     ("GET", "/api/journal", ["day"]),

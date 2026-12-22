@@ -564,6 +564,16 @@ def normalize_name(name):
     return s.strip()
 
 
+_NOT_IN_A_NAME = re.compile(r"[{}\[\]<>|`\\]")
+
+
+def is_name(text):
+    """Could this be the name of a thing or an idea? A small model cut off in the middle of its answer has put the rest of
+    it (brackets, tags, whole sentences) where a name belongs (0.83)."""
+    s = normalize_name(text)
+    return bool(s) and len(s) <= 80 and len(s.split()) <= 12 and not _NOT_IN_A_NAME.search(s)
+
+
 def normalize_relation_key(raw):
     s = re.sub(r"[^A-Za-z0-9]+", "_", str(raw or "").strip().upper()).strip("_")
     return s
@@ -1081,6 +1091,9 @@ class MemGraph:
         if gamma <= 0.0:
             # Hypothetical / sarcasm / question: zero mutation!
             return {"changed": False, "reason": "zero_certainty", "link": None, "contested_links": []}
+
+        if evidence == EVIDENCE_INFERRED and not (is_name(source) and is_name(target)):
+            return {"changed": False, "reason": "not_a_name", "link": None, "contested_links": []}
 
         src_node = self.upsert_node(source, kind="entity", category=cat, owner=link_owner, scope=scope, ts=now)
         tgt_node = self.upsert_node(target, kind="concept", category=cat, owner=link_owner, scope=scope, ts=now)
@@ -2827,6 +2840,17 @@ class MemGraph:
         updated = self.store.db.execute("SELECT * FROM mg_links WHERE id=?", (int(link_id),)).fetchone()
         return self._link_dict(updated, now=t)
 
+    def retire_unnamed(self, now=None):
+        """Links a model guessed whose end isn't a name (is_name): kept, but marked past, so nothing uses them."""
+        n = 0
+        for r in self.store.db.execute(
+                "SELECT l.id, a.canonical_name AS a, b.canonical_name AS b FROM mg_links l JOIN mg_nodes a ON a.id=l.source_id "
+                "JOIN mg_nodes b ON b.id=l.target_id WHERE l.evidence=? AND l.valid_to IS NULL", (EVIDENCE_INFERRED,)).fetchall():
+            if not (is_name(r["a"]) and is_name(r["b"])):
+                self.retire_link(r["id"], reason="not a name: a cut-off model answer", now=now)
+                n += 1
+        return n
+
     def retire_link(self, link_id, *, superseded_by=None, reason="", viewer=None, now=None):
         """Mark a link as historical (sets valid_to=now and dormant=1) while preserving its truth & evidence
         for HISTORICAL queries ('where did I used to live?', 'what filter did the old house use?')."""
@@ -4172,6 +4196,7 @@ class Janitor:
         associative connection discovery."""
         t = float(self.memgraph.clock() if now is None else now)
         decay = self.memgraph.decay_sweep(now=t)
+        self.memgraph.retire_unnamed(now=t)
         cap = self.memgraph.enforce_storage_cap(
             max_episodes=self.DEFAULT_MAX_EPISODES if max_episodes is None else int(max_episodes),
             max_links=self.DEFAULT_MAX_LINKS if max_links is None else int(max_links),

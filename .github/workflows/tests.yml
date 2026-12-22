@@ -108,6 +108,10 @@ jobs:
         run: python tests/test_localctl.py
       - name: House words (misheard names, live state, units, the scorer)
         run: python tests/test_house_words.py
+      - name: Trends (the right day, gaps, pairs that move together) and how often it is fooled
+        run: |
+          python tests/test_trends.py
+          python tests/sims/trend_sim.py --gate
       - name: The app never stands still (database check, model files, freezes named)
         run: python tests/test_freeze.py
       - name: Your own day (alarm, calendar, forecast, tasks, meals, printer), the scorer by effect

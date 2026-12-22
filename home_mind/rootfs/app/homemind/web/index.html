@@ -525,6 +525,15 @@
   .ck-head-l { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
   .ck-head h1 { margin:0; font:700 22px/1.15 var(--head) }
   .ck-sub { font-size:12px; color:var(--mute) }
+  #hl_p_tr { --tr-a:var(--acc); --tr-b:#d97706 }
+  .tr-pick { display:flex; flex-wrap:wrap; gap:8px; align-items:center } .tr-pick label { flex:1 1 220px; min-width:0; display:flex; align-items:center; gap:8px } .tr-pick select { flex:1; min-width:0; width:100%; min-height:44px; text-overflow:ellipsis }
+  .tr-k { flex:none; width:16px; height:3px; border-radius:2px; background:var(--tr-a) } .tr-k.b { background:var(--tr-b) }
+  .tr-rng { display:flex; gap:4px } .tr-rng button { border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:99px; padding:0 14px; min-height:44px; font:600 13px inherit; cursor:pointer } .tr-rng button.on { border-color:var(--tint); color:var(--health-ink) }
+  .tr-when { font-size:12px; color:var(--mute); min-height:18px } .tr-leg { display:flex; flex-wrap:wrap; gap:4px 22px; margin:2px 0 8px } .tr-leg > div { display:grid; grid-template-columns:16px auto; column-gap:8px; align-items:center }
+  .tr-leg b { font:600 20px var(--head); font-variant-numeric:tabular-nums } .tr-leg span { grid-column:2; font-size:12px; color:var(--mute) }
+  .tr-plots { position:relative; touch-action:pan-y; outline-offset:4px; cursor:crosshair } .tr-plots svg { display:block; width:100%; overflow:visible } .tr-plots text { fill:var(--mute); font-size:11px; font-variant-numeric:tabular-nums }
+  .tr-plots.old { opacity:.5 } .tr-empty { padding:28px 0; text-align:center; color:var(--mute) } .tr-note { font-size:12px; margin-top:8px } .tr-tab { margin-top:8px; font-size:13px } .tr-tab summary { cursor:pointer; min-height:32px; display:flex; align-items:center; color:var(--acc-ink) } .tr-tab > div { max-height:320px; overflow:auto } .tr-tab td, .tr-tab th { font-variant-numeric:tabular-nums }
+  .tr-pairs { display:flex; flex-direction:column; gap:8px } .tr-pairs button { text-align:left; border:1px solid var(--line); background:var(--card2); color:var(--ink); border-radius:12px; padding:10px 12px; font:inherit; min-height:44px; cursor:pointer } .tr-pairs button span { display:block; font-size:12px; color:var(--mute); margin-top:2px }
   .ck-tabs { display:inline-flex; flex-wrap:wrap; gap:2px; padding:3px; border-radius:10px; background:var(--card); border:1px solid var(--line) }
   .ck-tabs button { border:0; background:none; color:var(--mute); font:600 12px/1.2 inherit; padding:6px 11px; border-radius:7px; cursor:pointer; min-height:28px }
   .ck-tabs button.on { background:var(--tint,var(--acc)); color:var(--tint-on,#fff) }
@@ -1006,6 +1015,7 @@
     <div class="pg-top"><button class="pg-ib pg-menu" onclick="hostMenu()" aria-label="Open the sidebar" title="Sidebar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button><div class="pg-t"><h1>Health</h1></div><button class="pg-ib" onclick="sendReport()" aria-label="Send report" title="Send report"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button></div>
     <div class="ck-tabs pg-tabs" role="tablist" aria-label="Health views">
         <button id="hl_t_pat" class="on" onclick="hlTab('pat')">Patterns</button>
+        <button id="hl_t_tr" onclick="hlTab('tr')">Trends</button>
         <button id="hl_t_meds" onclick="hlTab('meds')">Meds &amp; Habits</button>
         <button id="hl_t_logs" onclick="hlTab('logs')">Logs &amp; Sleep</button>
         <button id="hl_t_pb" data-adv onclick="hlTab('pb')">Voice Learning</button>
@@ -1030,6 +1040,21 @@
       </div>
     </div>
     <div class="ck-card"><div class="hrow"><h2>Suspects being watched</h2><span class="mute" style="font-size:12px">tested once there are enough days on both sides</span></div><div id="hl_find" style="display:flex;flex-direction:column;gap:6px"></div></div>
+  </div>
+  <div id="hl_p_tr" class="ck-col hide">
+    <div class="tr-pick">
+      <label><i class="tr-k a" aria-hidden="true"></i><select id="tr_a" aria-label="First measure" onchange="trPick('a', this.value)"></select></label>
+      <label><i class="tr-k b" aria-hidden="true"></i><select id="tr_b" aria-label="Second measure" onchange="trPick('b', this.value)"></select></label>
+      <div class="tr-rng" role="group" aria-label="Time range"><button data-d="30" onclick="trDays(30)">30 days</button><button data-d="90" onclick="trDays(90)">90 days</button><button data-d="365" onclick="trDays(365)">1 year</button></div>
+    </div>
+    <div class="ck-card" id="tr_card">
+      <div class="tr-when" id="tr_when" aria-live="polite"></div>
+      <div class="tr-leg" id="tr_leg"></div>
+      <div class="tr-plots" id="tr_plots" tabindex="0" role="group" aria-label="Chart. Left and right arrow keys move from day to day."></div>
+      <div class="mute tr-note" id="tr_note"></div>
+      <details class="tr-tab"><summary>Show the numbers</summary><div id="tr_table"></div></details>
+    </div>
+    <div class="ck-card"><h2>Worth a look</h2><div id="tr_pairs" class="tr-pairs"></div></div>
   </div>
   <div id="hl_p_meds" class="hide">
     <div class="ck-grid">
@@ -1939,6 +1964,7 @@ const SUB_TAB = {
   tests: ['more', () => sysTab('tests')],
   models: ['more', () => sysTab('models')],
   updates: ['more', () => sysTab('access')],
+  trends: ['health', () => { load('health'); hlTab('tr'); }],
 };
 // Simple view (0.38): hides the rarely used tabs and cards marked data-adv; on unless turned off on this device
 let SIMPLE = true;
@@ -1970,7 +1996,8 @@ function go(t) {
 let HL_TAB = 'pat', FD_TAB = 'today', BR_TAB = 'notes', SY_TAB = 'over';
 function hlTab(t) {
   HL_TAB = t;
-  ['pat', 'meds', 'logs', 'pb'].forEach(k => { $('#hl_t_' + k).classList.toggle('on', k === t); $('#hl_p_' + k).classList.toggle('hide', k !== t); });
+  ['pat', 'tr', 'meds', 'logs', 'pb'].forEach(k => { $('#hl_t_' + k).classList.toggle('on', k === t); $('#hl_p_' + k).classList.toggle('hide', k !== t); });
+  if (t === 'tr') trLoad();
   if (t === 'meds') mhLoad();
   if (t === 'logs') loadLogs();
   if (t === 'pb') loadPhrasebook();
@@ -2058,6 +2085,105 @@ async function loadHealth() {
   loadHealthFit(); loadPhrasebook(); loadLogs();
   $('#hl_exp').innerHTML = e && e.factor ? `<b style="color:var(--ink)">${esc(e.change || e.factor)}</b><br>${esc(e.start)} to ${esc(e.end)}` : 'None running. One unlocks when a suspect holds up, like keeping the same bedtime within 30 minutes every night.';
 }
+// ---- Trends: one or two measures of the daily record over time -------------------------------------------------------
+// Two measures share a chart only when they share a unit; otherwise two charts, one above the other, on the same days
+// (two scales on one chart make any two lines look related).
+let TR = null, TR_A = '', TR_B = '', TR_DAYS = 90, TR_AT = null, TR_SEQ = 0;
+try { if (typeof localStorage !== 'undefined') { const s = JSON.parse(localStorage.getItem('hm_trends') || '{}'); TR_A = String(s.a || ''); TR_B = String(s.b || ''); TR_DAYS = [30, 90, 365].includes(s.d) ? s.d : 90; } } catch (e) {}
+const trM = k => TR && (TR.measures || []).find(m => m.key === k);
+const trDay = iso => new Date(iso + 'T12:00').toLocaleDateString([], {weekday: 'short', month: 'short', day: 'numeric'});
+function trNum(m, v) {
+  if (v == null) return 'no reading';
+  if (m.kind === 'clock') { const t = Math.round(v * 60), h = Math.floor(t / 60) % 24; return `${h % 12 || 12}:${String(t % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; }
+  const d = m.unit === 'inHg' ? 2 : Math.abs(v) < 1 && v !== 0 ? 2 : Math.abs(v) >= 100 ? 0 : 1;
+  return Number(v).toLocaleString([], {maximumFractionDigits: d}) + (m.unit ? (/^[%/]|^°/.test(m.unit) ? '' : ' ') + m.unit : '');
+}
+function trSave() { try { if (typeof localStorage !== 'undefined') localStorage.setItem('hm_trends', JSON.stringify({a: TR_A, b: TR_B, d: TR_DAYS})); } catch (e) {} }
+async function trLoad() {
+  const seq = ++TR_SEQ; $('#tr_plots').classList.add('old');
+  const r = await api('api/trends?days=' + TR_DAYS);
+  if (seq !== TR_SEQ) return;                       // a later pick is on its way
+  $('#tr_plots').classList.remove('old');
+  if (r.error || !r.measures) { TR = null; $('#tr_when').textContent = ''; $('#tr_leg').innerHTML = ''; $('#tr_note').textContent = ''; $('#tr_table').innerHTML = ''; $('#tr_plots').innerHTML = `<div class="tr-empty">${esc(r.error || 'The daily record can’t be read right now.')}</div>`; return; }
+  TR = r; TR_AT = null;
+  if (!trM(TR_A)) { TR_A = trM('room_night_temp') ? 'room_night_temp' : (r.measures[0] || {}).key || ''; if (!TR_B && trM('temp_min')) TR_B = 'temp_min'; }
+  if (TR_B === TR_A) TR_B = '';
+  trRender();
+}
+function trPick(which, key) { if (which === 'a') TR_A = key; else TR_B = key; if (TR_A === TR_B) TR_B = ''; TR_AT = null; trSave(); trRender(); }
+function trPair(i) { const p = TR && TR.pairs[i]; if (!p) return; TR_A = p.a; TR_B = p.b; TR_AT = null; trSave(); trRender(); $('#tr_card').scrollIntoView({behavior: 'smooth', block: 'nearest'}); }
+function trDays(d) { TR_DAYS = d; trSave(); trLoad(); }
+function trTicks(lo, hi, clock) {
+  const span = (hi - lo) || 1, raw = span / 3, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const st = clock ? ([0.25, 0.5, 1, 2, 3, 6].find(x => x >= raw) || 6) : [1, 2, 2.5, 5, 10].map(x => x * p).find(x => x >= raw - 1e-9);
+  const out = []; for (let v = Math.floor(lo / st) * st; v < hi + st - 1e-9; v += st) out.push(Math.round(v * 1e6) / 1e6);
+  return out;
+}
+function trPlot(ms, w, h, last) {
+  const L = 52, R = 12, T = 8, B = last ? 22 : 8, n = TR.days.length, all = ms.flatMap(m => TR.values[m.key].filter(v => v != null));
+  const tk = trTicks(Math.min(...all), Math.max(...all), ms[0].kind === 'clock'), lo = tk[0], hi = tk[tk.length - 1] > lo ? tk[tk.length - 1] : lo + 1;
+  const X = i => L + (n < 2 ? .5 : i / (n - 1)) * (w - L - R), Y = v => T + (1 - (v - lo) / (hi - lo)) * (h - T - B);
+  let s = tk.map(v => `<line x1="${L}" x2="${w - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)"/><text x="${L - 8}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${esc(trNum({kind: ms[0].kind, unit: ms[0].unit === '°F' || ms[0].unit === '°C' ? '°' : ms[0].unit === '%' || ms[0].unit === 'h' ? ms[0].unit : ''}, v).replace(':00 ', ' '))}</text>`).join('');
+  if (last) { const st = Math.max(1, Math.ceil(n / Math.max(1, Math.floor((w - L - R) / 84)))); for (let i = n - 1; i >= 0; i -= st) { if (i < n - 1 && X(i) < L + 14) break; s += `<text x="${X(i).toFixed(1)}" y="${h - 5}" text-anchor="${i === n - 1 && n > 1 ? 'end' : 'middle'}">${esc(new Date(TR.days[i] + 'T12:00').toLocaleDateString([], {month: 'short', day: 'numeric'}))}</text>`; } }
+  for (const m of ms) {
+    const v = TR.values[m.key], col = m.key === TR_A ? 'var(--tr-a)' : 'var(--tr-b)'; let d = '', dots = '';
+    v.forEach((y, i) => {
+      if (y == null) return;
+      const pv = i > 0 && v[i - 1] != null, nx = i < n - 1 && v[i + 1] != null;
+      d += `${pv ? 'L' : 'M'}${X(i).toFixed(1)},${Y(y).toFixed(1)}`;
+      if (!pv && !nx) dots += `<circle cx="${X(i).toFixed(1)}" cy="${Y(y).toFixed(1)}" r="3" fill="${col}"/>`;      // a day on its own
+    });
+    s += `<path d="${d}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${dots}`;
+  }
+  if (TR_AT != null) {
+    s += `<line x1="${X(TR_AT).toFixed(1)}" x2="${X(TR_AT).toFixed(1)}" y1="${T}" y2="${h - B}" stroke="var(--mute)"/>`;
+    for (const m of ms) { const y = TR.values[m.key][TR_AT]; if (y != null) s += `<circle cx="${X(TR_AT).toFixed(1)}" cy="${Y(y).toFixed(1)}" r="4.5" fill="${m.key === TR_A ? 'var(--tr-a)' : 'var(--tr-b)'}" stroke="var(--card)" stroke-width="2"/>`; }
+  }
+  return `<svg viewBox="0 0 ${w} ${h}" height="${h}" role="img" aria-label="${esc(ms.map(m => m.label).join(' and '))}">${s}</svg>`;
+}
+function trDraw() {
+  if (!TR) return;
+  const ms = [trM(TR_A), trM(TR_B)].filter(Boolean), box = $('#tr_plots'), n = TR.days.length;
+  const w = Math.max(280, Math.round(box.clientWidth || 600)), one = ms.length < 2 || (ms[0].unit === ms[1].unit && ms[0].kind === ms[1].kind);
+  box.innerHTML = !ms.length ? '<div class="tr-empty">No daily readings in this time yet.</div>' : one ? trPlot(ms, w, 240, true) : trPlot([ms[0]], w, 150, false) + trPlot([ms[1]], w, 164, true);
+  $('#tr_when').textContent = !n ? '' : TR_AT == null ? `${trDay(TR.days[0])} to ${trDay(TR.days[n - 1])}` : trDay(TR.days[TR_AT]);
+  $('#tr_leg').innerHTML = ms.map(m => {
+    const v = TR.values[m.key], have = v.filter(x => x != null), avg = have.reduce((a, b) => a + b, 0) / (have.length || 1);
+    return `<div><i class="tr-k ${m.key === TR_A ? 'a' : 'b'}"></i><b>${esc(TR_AT == null ? trNum(m, avg) : trNum(m, v[TR_AT]))}</b><span>${esc(m.label)}${TR_AT == null ? ', average' : ''}</span></div>`;
+  }).join('');
+}
+function trRender() {
+  if (!TR) return;
+  const ms = [trM(TR_A), trM(TR_B)].filter(Boolean), n = TR.days.length, groups = [...new Set(TR.measures.map(m => m.group))];
+  const opts = sel => groups.map(g => `<optgroup label="${esc(g)}">${TR.measures.filter(m => m.group === g).map(m => `<option value="${esc(m.key)}"${m.key === sel ? ' selected' : ''}>${esc(m.label)} (${m.n} day${m.n === 1 ? '' : 's'})</option>`).join('')}</optgroup>`).join('');
+  $('#tr_a').innerHTML = opts(TR_A);
+  $('#tr_b').innerHTML = `<option value="">Nothing else</option>` + opts(TR_B);
+  document.querySelectorAll('.tr-rng button').forEach(b => { const on = +b.dataset.d === TR_DAYS; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  trDraw();
+  const miss = ms.filter(m => m.n < n);
+  $('#tr_note').textContent = !n ? '' : (miss.length ? miss.map(m => `${m.label}: ${m.n} of ${n} days have a reading`).join('. ') + '. Days without one are left as gaps.' : 'Every day has a reading.');
+  $('#tr_table').innerHTML = !ms.length ? '' : `<table><tr><th>Day</th>${ms.map(m => `<th>${esc(m.label)}</th>`).join('')}</tr>${TR.days.map((d, i) => `<tr><td>${esc(trDay(d))}</td>${ms.map(m => `<td>${TR.values[m.key][i] == null ? '<span class="mute">–</span>' : esc(trNum(m, TR.values[m.key][i]))}</td>`).join('')}</tr>`).reverse().join('')}</table>`;
+  $('#tr_pairs').innerHTML = (TR.pairs || []).length ? TR.pairs.map((p, i) => `<button onclick="trPair(${i})">${esc(p.text)}<span>${esc(p.from === 'patterns' ? 'From Patterns' : `Seen over ${p.days} days`)}. A hint, not proof. Tap to chart it.</span></button>`).join('')
+    : `<span class="mute">${TR.tried ? 'No two measures move together clearly enough yet. Home Mind only shows a pair when chance is an unlikely explanation.' : 'Pairs are compared once two measures have about 20 days in common.'}</span>`;
+}
+function trMove(x) {
+  if (!TR || !TR.days.length || !trM(TR_A)) return;
+  const r = $('#tr_plots').getBoundingClientRect(), n = TR.days.length, i = Math.max(0, Math.min(n - 1, Math.round((x - r.left - 52) / Math.max(1, r.width - 64) * (n - 1))));
+  if (i !== TR_AT) { TR_AT = i; trDraw(); }
+}
+(() => {
+  const b = $('#tr_plots'); if (!b || !b.addEventListener) return;
+  b.addEventListener('pointermove', e => trMove(e.clientX));
+  b.addEventListener('pointerdown', e => trMove(e.clientX));
+  b.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && TR_AT != null) { TR_AT = null; trDraw(); } });
+  b.addEventListener('keydown', e => {
+    if (!TR || !TR.days.length || !['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Escape'].includes(e.key)) return;
+    e.preventDefault(); const n = TR.days.length - 1;
+    TR_AT = e.key === 'Escape' ? null : e.key === 'Home' ? 0 : e.key === 'End' ? n : Math.max(0, Math.min(n, (TR_AT == null ? n + (e.key === 'ArrowLeft' ? 1 : 0) : TR_AT) + (e.key === 'ArrowLeft' ? -1 : 1)));
+    trDraw();
+  });
+  let t = 0; if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (HL_TAB === 'tr') trDraw(); }, 120); });
+})();
 async function loadHealthFit() {
   const f = await api('api/fitness');
   if (f.error) { $('#hl_fit').innerHTML = `<span class="bad">${esc(f.error)}</span>`; return; }
@@ -3234,7 +3360,7 @@ if (typeof addEventListener === 'function') {   // (not in the test sandbox)
 }
 async function load(t) {
   if (t === 'today') hubLoad();
-  if (t === 'health') { loadHealth(); if (HL_TAB === 'meds') mhLoad(); }
+  if (t === 'health') { loadHealth(); if (HL_TAB === 'meds') mhLoad(); if (HL_TAB === 'tr') trLoad(); }
   if (t === 'fitness') fitLoad();
   if (t === 'more') {
     await loadMore();
@@ -7929,7 +8055,7 @@ const TAB_ICONS = {
   book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7M8 11h5"/>',
   jar: '<path d="M8 3h8v3H8zM6 6h12l-1 15H7zM9 12h6"/>',
   sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h10M18 18h2"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>'};
-const TAB_FOR = {ft_tab_today: 'cal', ft_tab_progress: 'chart', ft_tab_goals: 'target', hl_t_pat: 'spark', hl_t_meds: 'pill',
+const TAB_FOR = {ft_tab_today: 'cal', ft_tab_progress: 'chart', ft_tab_goals: 'target', hl_t_pat: 'spark', hl_t_tr: 'chart', hl_t_meds: 'pill',
   hl_t_logs: 'moon', hl_t_pb: 'wave', sy_t_over: 'person', sy_t_brain: 'nodes', sy_t_models: 'chip', sy_t_tests: 'flask',
   sy_t_access: 'key', hs_c: 'toggle', hs_u: 'wrench', hs_a: 'bolt', hs_s: 'gauge', hs_d: 'grid', hs_p: 'cube',
   fd_t_today: 'cal', fd_t_plan: 'fork', fd_t_recipes: 'book', fd_t_pantry: 'jar', fd_t_rules: 'sliders'};

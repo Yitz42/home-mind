@@ -475,6 +475,11 @@ and suggests a line.
 robot on the charger?") is read straight from Home Assistant's live state, with no search and no model. Questions about the
 past, reasons or anything the house doesn't have go to the brain as before.
 
+**Trends** (0.83.0, Health › Trends). One or two measures of the daily record as lines over 30 days, 90 days or a year. A day
+without a reading is a gap. Two measures with different units get a chart each, one above the other, because two scales on one
+chart make any two lines look related. "Worth a look" lists pairs that move together from day to day; it takes about 20 days in
+common and a clear match, and it is a hint, not proof.
+
 **Your own day** (0.82.0). "When's my alarm?", "what's on Friday?", "am I free on Thursday at 3?", "when did I last see the
 dentist?", "do I need an umbrella?", "what did I eat yesterday?", "how much longer on my print?" are worked out from your
 calendars, wake alarm, forecast, tasks, pantry and logs, with no model. If any word of the question isn't accounted for,
@@ -1922,6 +1927,7 @@ note), 502 (a model failed) or 500.
 | GET | `/api/maintenance` | read | home maintenance items, recurring chores, warranties, and linked manual docs |
 | POST | `/api/maintenance/{op}` | write | `add` (`name`, `category?`, `every_days?`, `next_due?`, `warranty_until?`, `doc_name?`, `notes?`), `done` (`id`, `note?`), `delete` (`id`) |
 | GET | `/api/patterns` | read | brain-fog report, findings, experiment and daily rows (`days`) |
+| GET | `/api/trends` | read | the daily record as lines: each measure's value per day (`days`, 7 to 730; null is no reading) and the pairs that move together |
 | POST | `/api/patterns/{op}` | write | `refresh`, `send`, `experiment`, `ask`, `answer`, `weather` |
 | GET | `/api/journal` | read | daily journal summaries |
 | POST | `/api/journal/summarize` | write | summarize a day now |
