@@ -42,6 +42,21 @@ check("someone nobody knows sees the house and the weather, nothing about a pers
 check("every stored name in the list is one the record keeps", all(k in open(os.path.join(os.path.dirname(T.__file__), "patterns.py")).read()
                                                                    for k in [T.STORED.get(m[0], m[0]) for m in T.MEASURES]))
 
+# ---- the watch's old numbers, sent again ----
+from homemind.patterns import without_carried as WC  # noqa: E402
+w = [{"day": day(5), "hrv": 43, "recovery": 85, "night_low_hr": 52, "resting_hr": 60, "wakeups": 1, "steps_prev": 5000, "calm_prev": 90},
+     {"day": day(4)},
+     {"day": day(3), "hrv": 43, "recovery": 85, "night_low_hr": 52, "resting_hr": 71, "wakeups": 1, "steps_prev": 5000, "calm_prev": 90, "temp_min": 40},
+     {"day": day(2), "hrv": 43, "recovery": 60, "night_low_hr": 58, "resting_hr": 66, "wakeups": 1, "steps_prev": 5100, "calm_prev": 90},
+     {"day": day(1), "hrv": 43, "recovery": 60, "steps_prev": 5100, "edited": ["steps_prev", "hrv", "recovery"]}]
+c = WC(w)
+check("a night sent again isn't a reading; what is new that day stays", [c[2][k] for k in ("hrv", "recovery", "night_low_hr", "resting_hr", "wakeups", "temp_min")] ==
+      [None, None, None, 71, None, 40], c[2])
+check("the same step count again isn't a reading", c[2]["steps_prev"] is None and c[2]["calm_prev"] is None, c[2])
+check("one number that happens to be the same stays", c[3]["hrv"] == 43 and c[3]["calm_prev"] == 90 and c[3]["wakeups"] == 1, c[3])
+check("what someone typed in stays", c[4]["steps_prev"] == 5100 and c[4]["hrv"] == 43, c[4])
+check("the record itself isn't changed", w[2]["hrv"] == 43)
+
 # ---- moving together ----
 rnd = random.Random(3)
 

@@ -135,6 +135,29 @@ def _hours(dt, day):
 BUTTONS = ("bedtime", "wake", "nap_start", "nap_end", "lights_off", "vote_cold", "vote_hot")
 
 
+NIGHT = ("hrv", "recovery", "resting_hr", "night_low_hr", "readiness")
+
+
+def without_carried(rows):
+    """The rows (oldest first) without the watch's old numbers sent again. On a day it didn't sync, Home Assistant repeats
+    the last ones after a restart, and they looked like new readings. The very same step count, or
+    two or more of a night's readings the same as the last time, is a repeat. What someone typed in stays."""
+    last, out = {}, []
+    for r in rows:
+        r, typed = dict(r), r.get("edited") or []
+        same = [k for k in NIGHT if k not in typed and r.get(k) is not None and r[k] == last.get(k)]
+        gone = same + [k for k in ("wakeups",) if k not in typed and r.get(k) == last.get(k)] if len(same) >= 2 else []
+        if r.get("steps_prev") and "steps_prev" not in typed and r["steps_prev"] == last.get("steps_prev"):
+            gone += ["steps_prev"] + [k for k in ("calm_prev", "stress_prev") if r.get(k) == last.get(k)]
+        for k in (*NIGHT, "wakeups", "steps_prev", "calm_prev", "stress_prev"):
+            if r.get(k) is not None:
+                last[k] = r[k]
+        for k in gone:
+            r[k] = None
+        out.append(r)
+    return out
+
+
 class Series:
     """One entity's history as (time, value) pairs. For buttons the state is the press time itself, which is used
     instead of last_changed (history stamps the state in force at the window start with the start time)."""
@@ -531,7 +554,7 @@ class Patterns:
         return (hit + 1) / (SHUFFLES + 1)
 
     def analyze(self, rows=None):
-        rows = rows if rows is not None else self.rows()
+        rows = without_carried(rows if rows is not None else self.rows())
         out = []
         for key, label, split, hunch, exp in FACTORS:
             risk, base = self._split(rows, key, split)

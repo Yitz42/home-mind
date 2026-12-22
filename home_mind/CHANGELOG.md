@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.83.1
+- **Trends and Patterns leave out the watch's old numbers sent again.** On a day it didn't sync, the last HRV, recovery, heart
+  rate or step count came back after a restart and looked like a new reading. The record itself isn't changed, and what you
+  typed in always stays.
+
 ## 0.83.0
 **Trends (Health › Trends).**
 
