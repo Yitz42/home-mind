@@ -27,7 +27,8 @@ NOT_DATA = re.compile(r"\b(?:why|should|could|can i|how (?:do|can|to|should)|tip
                       r"worse|help me|normal|healthy|enough)\b", re.I)
 WANTS_NUMBER = re.compile(r"\b(?:average|avg|mean|typical|usual|total|how (?:much|many|long|far|often)|most|max|"
                           r"highest|best|longest|least|min|lowest|shortest|worst|latest|last|trend|chang\w*|lost|gained|"
-                          r"what (?:was|were|is|'?s) my|what'?s my|my\s+\w+\s+(?:this|last))\b", re.I)
+                          r"what (?:was|were|is|'?s) my|what'?s my|what (?:do|did) i weigh|how heavy|(?:tell|show|give) me my|"
+                          r"my\s+\w+\s+(?:this|last))\b", re.I)
 
 # "is my workout plan due for a change?", "where's my gym bag?": a thing named after the measure
 NOT_THE_DATA = re.compile(r"\b(?:workout|training|gym|sleep|sleeping|diet|protein|weight|step|exercise)\s+(?:plan|plans|routine|program|programme|"
@@ -38,7 +39,7 @@ METRICS = [
     ("readiness", r"\breadiness\b"),
     ("steps", r"\bsteps?\b"),
     ("body_fat", r"\bbody ?fat\b"),
-    ("weight", r"\b(?:weigh|weight|weighed|pounds|lbs?)\b"),
+    ("weight", r"\b(?:weigh|weight|weighed|pounds|lbs?)\b|\bhow heavy (?:am|was) i\b(?=\W*$| (?:right |now|today|yesterday|this|last|in|on|at the moment))"),
     ("protein", r"\bprotein\b"),
     ("calories", r"\b(?:calories|kcal|cals?)\b"),
     ("distance", r"\bhow far\b|\b(?:miles|km|kilomet(?:er|re)s)\b"),
