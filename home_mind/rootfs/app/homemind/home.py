@@ -271,10 +271,15 @@ class Home:
         return 0.0
 
     def log_changes(self, first=False):
-        """File what changed since last time. On the first pass, file the current state of everything once (so the
-        brain knows how things stand) unless it was already filed today."""
+        """File what changed since last time. On the first pass, file the current state of everything that has no log
+        line yet, or whose newest one says something else."""
         now = time.time()
         filed = 0
+        if first:
+            # after a restart: carry on from what is already filed. Without this every restart on a new day filed the
+            # whole house again, and one later the same day skipped what changed while the add-on was down
+            for eid, last in self._last_filed().items():
+                self.seen.setdefault(eid, last)
         for eid, c in self.catalog.items():
             if c["kind"] == "run":
                 continue
@@ -307,6 +312,8 @@ class Home:
             when = datetime.now().strftime("%a %b %d %Y %I:%M %p").replace(" 0", " ")
             text = f"{when}: {self.describe(eid)}."
             meta = {"series": "home:" + eid, "entity_id": eid, "state": st}
+            if c["kind"] == "device" and sig != st:
+                meta["sig"] = sig
             if not first:
                 meta.update(self._salience(eid, c, st, now))
             self.store.remember(text=text, title=f"{c['name']}: {self.describe(eid).split(': ', 1)[1]}",
@@ -343,6 +350,20 @@ class Home:
             self.noticed[eid] = datetime.now().date()
             msg = out.get("unusual") or f"{self.describe(eid)} ({', '.join(why)})."
             self.notices.append(("Home Mind: something unusual", msg))
+        return out
+
+    def _last_filed(self):
+        """entity_id -> (state, time) of the newest log line of each thing, as log_changes() keeps it in `seen`."""
+        out = {}
+        for r in self.store.db.execute("SELECT meta, MAX(created) AS t FROM items WHERE source='home' AND shelf IN "
+                                       "('home/devices','home/readings') AND status IN ('active','faded') "
+                                       "GROUP BY json_extract(meta, '$.series')"):
+            try:
+                m = json.loads(r["meta"] or "{}")
+            except ValueError:
+                continue
+            if m.get("entity_id") and m.get("state") is not None:
+                out[m["entity_id"]] = (m.get("sig") or m["state"], r["t"])
         return out
 
     def _filed_today(self, eid):

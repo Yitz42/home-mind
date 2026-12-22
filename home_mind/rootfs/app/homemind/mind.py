@@ -1572,6 +1572,18 @@ def find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=Fa
     return _find(store, question, k, shelf, touch, kind, include_old)
 
 
+def _log_window(question, at, now):
+    """The stretch of time a question is about, for the house's logs: "last night" (6 pm to 9 am), "this week",
+    "yesterday", "on Dec 3"; None when it names none."""
+    if re.search(r"\b(?:last night|overnight)\b", question or "", re.I):
+        d0 = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        return d0 - 6 * 3600, d0 + 9 * 3600
+    span = asked_range(question, now)
+    if span:
+        return span[0], span[1]
+    return (at[0] - 86400, at[0]) if at else None
+
+
 def _find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=False):
     """The brain's search. A question about a past day ("yesterday", "last Tuesday", "on Mar 3") also gets replaced
     versions, and the version current that day comes first, so even a brain-only answer gives the right one."""
@@ -1605,7 +1617,8 @@ def _find(store, question, k=8, shelf=None, touch=True, kind=None, include_old=F
             r"\b(?:to|out|back|home|when|where|tomorrow|next|week|month)\b", q2, re.I):
         q2 += " flight"                  # "when do I fly out?": the calendar says "Flight to Denver" (0.75.2)
     hits = store.recall(q2, shelf=shelf, kind=kind, limit=k, include_old=bool(at) or include_old, touch=touch,
-                        one_per_series=not wants_history(question, bool(at)))
+                        one_per_series=not wants_history(question, bool(at)),
+                        window=_log_window(question, at, store.clock()))
     if q2 != question and not re.search(r"\bwho(?:'s| is| are)\b", question, re.I):
         # "Where does my partner work?": the who-is-who note is always shown anyway; the note about Dana answers
         alias = lambda h: bool((h.get("meta") or {}).get("alias"))
