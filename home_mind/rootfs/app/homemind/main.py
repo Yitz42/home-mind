@@ -1013,7 +1013,7 @@ class App:
                     if got:
                         break
                 if got:
-                    res = {"answer": got, "hits": [], "model": name, "ms": r.get("ms"), "via": "sheet", "personal": body}
+                    res = {"answer": got, "hits": [], "model": name, "ms": r.get("ms"), "via": "sheet", "personal": body, "page_chars": len(page)}
         except Exception as e:  # noqa: BLE001 - the usual path answers instead
             log.info("day sheet: %s", type(e).__name__)
         if res is None:
@@ -3772,6 +3772,14 @@ def build(app_state):
                                      front_end=str))
         b.pop("t_start", None)              # the clock is ours
         return J(await A.answer(b, q.get("scope", "admin")))
+
+    @r.get("/api/daysheet")
+    async def daysheet_get(q):
+        """The page a question about your day is answered from (daysheet.py): ?q=, &who="""
+        from . import daysheet
+        text = (q.query.get("q") or "").strip()[:400]
+        page, body = await daysheet.DaySheet(A, A.own).text(text, q.query.get("who") or "")
+        return J({"page": page, "personal": body, "used": daysheet.wants(text, A.own), "chars": len(page)})
 
     @r.get("/api/ask/inspect")
     async def ask_inspect(q):

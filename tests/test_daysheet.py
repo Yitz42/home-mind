@@ -124,6 +124,10 @@ has("the page: late tasks", p, "Return library books (due Mon Mar 8, yesterday, 
 check("the page: meals and body data only when asked about", not body and "MEALS" not in p and "WEIGH" not in p and page("did i eat yesterday")[1])
 check("the page fits a small model", len(p) < 7000, len(p))
 
+A.calendars.quiet = {"calendar.sam"}
+check("a background calendar is off the page", "Dentist" not in page("whats on this week")[0] and "nothing, the whole day is free" in page("whats on this week")[0].split("Tue Mar 9, today:")[1][:40])
+check("... unless it's asked about", "Dentist" in page("when does shabbat start")[0])
+A.calendars.quiet = set()
 EVENTS.append(ev("Phone call with the bank", 1, 16, 0.5))
 asyncio.run(A.calendars.sync())
 has("a clash is found, on its day and in the list", page("hm")[0], "CLASH: Phone call with the bank starts before Work ends.", "CLASHES in the next 7 days: Work (8:30 AM to 4:30 PM) and Phone call with the bank")
