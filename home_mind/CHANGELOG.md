@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.83.2
+**Recalls find your car the way you write it.** NHTSA spells models its own way: "RX450H" in some years, "RX HYBRID"
+in others, "RX350" with no space. A recall search that names a make now matches the model against the models NHTSA
+actually lists for that make and year, ignoring spaces and dashes, with a hybrid's "h" matching "Hybrid" either way
+and a model's start matching its versions ("RX" finds RX350 and RX Hybrid). When nothing matches, the Databases page
+and Jeeves say so and list the models NHTSA does have for that make and year. Words that aren't a model ("honda
+airbag inflator") are still searched within the make. A decoded VIN uses the same matching.
+
 ## 0.83.1
 - **Trends and Patterns leave out the watch's old numbers sent again.** On a day it didn't sync, the last HRV, recovery, heart
   rate or step count came back after a restart and looked like a new reading. The record itself isn't changed, and what you

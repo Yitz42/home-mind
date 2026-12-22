@@ -96,6 +96,15 @@ RCL_A = [rcl_line("20V005000", "HONDA", "CIVIC", "2016", "AIR BAGS:FRONTAL:DRIVE
          "garbage line without tabs\r\n"]
 RCL_B = [rcl_line("05V123000", "FORD", "F-150", "2004", "SERVICE BRAKES, HYDRAULIC", mfr="Ford Motor Company",
                   defect="Brake fluid may leak.", rcdate="20050601")]
+# NHTSA's own spellings, as in the real file: hybrids as "RX HYBRID" some years and "RX450H" others, no spaces
+RCL_B += [rcl_line("14V054000", "LEXUS", "RX350", "2012", "SERVICE BRAKES, HYDRAULIC:ANTILOCK", mfr="Toyota Motor "
+                   "Engineering & Manufacturing", defect="The skid control ECU may fail.", rcdate="20140205"),
+          rcl_line("15V100000", "LEXUS", "RX HYBRID", "2012", "FUEL SYSTEM, GASOLINE", mfr="Toyota Motor Engineering "
+                   "& Manufacturing", defect="A fuel line may crack.", rcdate="20150301"),
+          rcl_line("16V200000", "LEXUS", "RX450H", "2013", "ELECTRICAL SYSTEM", mfr="Toyota Motor Engineering & "
+                   "Manufacturing", defect="A wire may short.", rcdate="20160301"),
+          rcl_line("17V300000", "LEXUS", "LX570", "2012", "AIR BAGS", mfr="Toyota Motor Engineering & Manufacturing",
+                   defect="An inflator may rupture.", rcdate="20170301")]
 
 MP_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <health-topics total="3" date-generated="12/19/2026 02:30:00">
@@ -129,7 +138,7 @@ check("Open Food Facts keeps the named US products only", n == 2, n)
 rcl_fixture(os.path.join(tmp, "a.zip"), RCL_A)
 rcl_fixture(os.path.join(tmp, "b.zip"), RCL_B)
 n = X.parse_recalls([os.path.join(tmp, "a.zip"), os.path.join(tmp, "b.zip")], os.path.join(tmp, "recalls.db"))
-check("the recall files give their campaigns (a bad line skipped)", n == 3, n)
+check("the recall files give their campaigns (a bad line skipped)", n == 7, n)
 rows = X.wger_rows(WGER_PAGE1) + X.wger_rows(WGER_PAGE2)
 check("wger keeps the exercises with an English name", [r[1] for r in rows] == ["Bench Press", "Squats"], rows)
 check("wger muscles and equipment read as names", rows[0][4] == "Chest" and rows[0][5] == "Triceps, Shoulders" and
@@ -208,6 +217,20 @@ check("one result per campaign", len(rc) == 1, rc)
 rc = first("recalls", "honda airbag inflator")
 check("recalls by component words", rc and rc[0]["id"] == "20V005000" and "2016–2017 Honda Civic" in rc[0]["title"],
       rc and rc[0]["title"])
+ids = lambda q: [r["id"] for r in first("recalls", q, 10)]  # noqa: E731
+check("'RX 450h' with a space is NHTSA's RX HYBRID that year", ids("2012 Lexus RX 450h") == ["15V100000"],
+      ids("2012 Lexus RX 450h"))
+check("…and its RX450H in another year", ids("2013 lexus rx 450h") == ["16V200000"], ids("2013 lexus rx 450h"))
+check("'RX hybrid' finds RX450H too", ids("2013 lexus rx hybrid") == ["16V200000"], ids("2013 lexus rx hybrid"))
+check("a model's start finds its versions", set(ids("2012 lexus rx")) == {"14V054000", "15V100000"}, ids("2012 lexus rx"))
+check("'RX 350' isn't the hybrid or the LX", ids("2012 Lexus RX 350") == ["14V054000"], ids("2012 Lexus RX 350"))
+check("a make alone lists its recalls that year", set(ids("2012 lexus")) == {"14V054000", "15V100000", "17V300000"},
+      ids("2012 lexus"))
+nr = first("recalls", "2012 lexus is 250")
+check("a model NHTSA doesn't list says which ones it does", nr and nr[0]["title"].startswith("No recalls listed for "
+      "that 2012 Lexus model") and "Rx Hybrid" in nr[0]["text"] and "Lx570" in nr[0]["text"], nr)
+check("component words within a make still work", ids("honda airbag inflator") == ["20V005000"],
+      ids("honda airbag inflator"))
 rc = first("recalls", "23V100000")
 check("a recall by campaign number", rc and rc[0]["id"] == "23V100000" and "DO NOT DRIVE" in rc[0]["facts"], rc)
 rc = first("recalls", "1HGCM82633A004352")
@@ -244,6 +267,12 @@ os.remove(ex.vin_cache_path)
 def L(q, car=""):
     return ex.lines(q, car)
 
+
+got = L("any recalls on my car?", "2012 Lexus RX 450h")
+check("Jeeves: my_car 'RX 450h' finds the 2012 RX Hybrid recall", got and "15V100000" in got[0], got)
+got = L("any recalls on a 2012 lexus is 250?")
+check("Jeeves: an unlisted model says so, with NHTSA's models", got and "no recall campaigns found" in got[0] and
+      "Rx Hybrid" in got[0], got)
 
 got = L("Are there any recalls on a 2016 Honda Civic?")
 check("a recall question with a year, make and model", len(got) == 1 and "NHTSA recall 20V005000" in got[0] and
@@ -347,7 +376,7 @@ async def build_all():
     parts = status["extras"]["parts"]
     check("the build finishes", ok, status)
     check("every part is ready with its count", ex2.parts_ready() == {p: True for p in X.PARTS} and
-          parts["foodfacts"]["count"] == 2 and parts["exercises"]["count"] == 2 and parts["recalls"]["count"] == 3 and
+          parts["foodfacts"]["count"] == 2 and parts["exercises"]["count"] == 2 and parts["recalls"]["count"] == 7 and
           parts["health"]["count"] == 2, parts)
     check("nothing is left in the download folder", os.listdir(os.path.join(kdir, "extras_raw")) == [],
           os.listdir(os.path.join(kdir, "extras_raw")))
