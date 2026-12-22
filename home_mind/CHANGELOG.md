@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.84.2
+- **Answers about your day come quicker:** they aren't sent through a second model call to be reworded, which also garbled one
+  now and then, and the model keeps what it has already read of the page between questions.
+- "When do classes start again" names the first of several matching things, not the next thing on the calendar.
+
 ## 0.84.1
 - **Holiday and candle-time calendars no longer make a day look taken** when you ask about your day. They're only read when
   you ask about them. A day with nothing but an all-day entry (a birthday) is listed as that.

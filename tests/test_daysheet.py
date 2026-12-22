@@ -116,7 +116,7 @@ def focus(q, *want, no=(), now=T0):
 
 
 p, body = page("whats going on")
-has("the page: now, days and distances", p, "NOW: Tuesday March 9 2027, 7:30 AM.", "Tue Mar 9, today: 8:30 AM to 4:30 PM Work (8 hours)", "Wed Mar 10, tomorrow:",
+has("the page: now, days and distances", p, "\nNOW: Tuesday March 9 2027, 7:30 AM.", "Tue Mar 9, today: 8:30 AM to 4:30 PM Work (8 hours)", "Wed Mar 10, tomorrow:",
     "Sat Mar 13, in 4 days: nothing, the whole day is free")
 has("the page: time between and free days", p, "TIME BETWEEN: Work ends Tue 4:30 PM, Choir practise starts Tue 7:00 PM: 2 hours 30 min", "DAYS WITH NOTHING ON", "CLASHES in the next 7 days: none")
 has("the page: snow is called snow, and the change is named", p, "snow", "5 degrees warmer than Tuesday", "22 degrees colder than Wednesday")
@@ -137,6 +137,8 @@ focus("whens my guitar lesson", 'Nothing on the PAGE is called "lesson"')
 focus("so whens that dentist thing again", "Dentist: next is Thu Mar 11, in 2 days, 3:00 PM to 4:00 PM, at 40 Mill Lane", "last was Mon Mar 1")
 focus("whats on the day after the dentist", "the day after it is Fri Mar 12, in 3 days", "Work")
 focus("how long from the alarm people leaving to the dentist", "Start to start 5 hours; from the end of one to the start of the other 4 hours")
+focus("which is first the dentist or choir", "The first of these coming up: Choir practise, Tue Mar 9, today at 7:00 PM; then Dentist", no=("EARLIEST",))
+check("what changes with the question comes last", page("whens the dentist")[0].split("NOW:")[0] == page("is thursday colder than wednesday", T0 + timedelta(minutes=9))[0].split("NOW:")[0])
 focus("is thursday colder than wednesday", "is WARMER than", "Thursday is COLDER than Wednesday")
 focus("have i got singing tonight", "Choir practise: next is Tue Mar 9, today")
 focus("how many shifts are left this week", "still to come")
@@ -152,6 +154,7 @@ for q in ("what time does priya finish work", "are the grandkids free on thursda
 P = "Thu Mar 11: 3:00 PM to 4:00 PM Dentist (1 hour). Weight 171.4 lb."
 check("read: an answer", D.read("The dentist is Thursday at 3:00 PM.", P) == "The dentist is Thursday at 3:00 PM.")
 check("read: 3 pm is 3:00 PM", D.read("It's at 3 pm.", P))
+check("read: a comma after yes and no", D.read("No Thursday is warmer.", P) == "No, Thursday is warmer." and D.read("No shifts on Friday.", P) == "No shifts on Friday.")
 check("read: not on the page", D.read("NOT ON THE PAGE", P) is None and D.read("", P) is None)
 check("read: a time that isn't on the page is no answer", D.read("The dentist is at 5:00 PM.", P) is None)
 check("read: a number that isn't on the page is no answer", D.read("You weigh 168.2 lb.", P) is None)

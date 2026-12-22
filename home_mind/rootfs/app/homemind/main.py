@@ -3063,7 +3063,7 @@ class App:
             if not pm and not voice:
                 pm = res.get("model")       # no style model set: the model that answered rewords its own answer
             from .persona import reads_stiff
-            if res.get("voiced") and not reads_stiff(res.get("answer") or ""):
+            if res.get("via") == "sheet" or res.get("voiced") and not reads_stiff(res.get("answer") or ""):
                 pm = None           # already said as the butler and reads naturally: no second model call (0.75.12)
             if pm and pm in self.models.models and self.models.up(pm) is not False:
                 # Jeeves's words from a model (on the GPU computer); slow, asleep or a changed fact: the rules instead
