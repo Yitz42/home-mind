@@ -4400,6 +4400,19 @@ def build(app_state):
             raise ValueError("no model to use: give model, or set overnight_model")
         return name, A.models.get(name)
 
+    @r.get("/api/heard")
+    async def heard_get(_):
+        """Misheard names learned from a yes to "did you mean ...?": {heard: meant}."""
+        from . import hearing
+        return J({"heard": hearing.aliases(A.mind.store)})
+
+    @r.delete("/api/heard")
+    async def heard_forget(q):
+        """{"heard": "better"}: forget one, so it is asked about again."""
+        from . import hearing
+        b = await read_body(q, heard=str)
+        return J({"forgotten": hearing.forget(A.mind.store, b.get("heard") or "")})
+
     @r.post("/api/phrasebook/{op}")
     async def phrasebook_op(q):
         op, pb = q.match_info["op"], A.phrasebook

@@ -20,6 +20,7 @@ from .localctl import _sing, _words
 # ACT is where the simulated misheard names stop producing wrong actions (0.62: 0.8-1.0% wrong; 0.70: 0.2%, all of it
 # the planner's own; more questions in exchange). A wrong action costs more than a question.
 ACT, ASK, MARGIN = 0.70, 0.45, 0.12
+COMMON = 5.7             # zipf frequency: "their", "other", "there" are heard for what they are, so they're asked about
 UNSAID = 0.05            # taken off for each word of a device's name that wasn't said at all
 KV = "heard_as"
 # ordinary words for rooms, places and things in a home: heard clearly, they name something, so one that isn't in this
@@ -94,6 +95,15 @@ def remember(store, swaps):
     store.kv_set(KV, dict(list(d.items())[-200:]))
 
 
+def forget(store, heard):
+    """Take back a learned mishearing. True if there was one."""
+    d = aliases(store)
+    had = d.pop((heard or "").strip().lower(), None) is not None
+    if had:
+        store.kv_set(KV, d)
+    return had
+
+
 def repair(text, catalog, allowed, plan, known_as=None):
     """A command the rules can't read -> the closest thing the house has, or None:
     {"best": {"text", "steps", "score", "swaps": [(heard, meant)]}, "others": [same...], "sure": bool}.
@@ -151,7 +161,9 @@ def repair(text, catalog, allowed, plan, known_as=None):
     heard = {_sing(w) for w, _s, _e in said}
     # the rest of the name was heard right: "lights" in "better lights"
     anchored = all(heard & {_sing(w) for w in _words((catalog.get(x["entity_id"]) or {}).get("name"))} for x in best["steps"])
-    plain = [h for h, m in best["swaps"] if (h in ORDINARY or _sing(h) in ORDINARY) and known_as.get(h) != m]
+    from .store import english_words
+    plain = [h for h, m in best["swaps"] if (h in ORDINARY or _sing(h) in ORDINARY or
+                                             english_words().get(h, 0) >= COMMON) and known_as.get(h) != m]
     learned = all(known_as.get(h) == m for h, m in best["swaps"])
     clear = len(rank) == 1 or best["score"] - rank[1]["score"] >= MARGIN
     return {"best": best, "others": [r for r in rank[1:] if best["score"] - r["score"] < MARGIN][:3],

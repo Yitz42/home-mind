@@ -687,7 +687,9 @@ class Home:
             raise ApprovalNeeded(PHONE, f"{entity_id} needs a fresh approval on the owner's phone")
         if need == CONFIRM and confirm is not True and approved is not True:
             raise ApprovalNeeded(CONFIRM, f"{entity_id} needs the person's yes first (confirm: true)")
-        if (self.catalog[entity_id].get("state") or "") in ("unavailable", "unknown"):
+        # a scene's state is when it was last used: "unknown" only means never, not that it can't be started
+        gone = ("unavailable",) if entity_id.startswith(("scene.", "button.", "input_button.")) else ("unavailable", "unknown")
+        if (self.catalog[entity_id].get("state") or "") in gone:
             raise ValueError(f"{entity_id} is {self.catalog[entity_id]['state']} in Home Assistant")
         gate = await self.ha.state(GATE)
         if not gate or gate.get("state") != "on":

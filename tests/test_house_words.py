@@ -176,5 +176,18 @@ check("scorer: '75 degrees' done as 75% humidity is not a right answer to score 
       D.misread({"request": "Set bedroom to 75 degrees.", "action": "humidity"}) and
       not D.misread({"request": "set the humidifier to 45%", "action": "humidity"}))
 
+# ---- found while checking the live house ----------------------------------------------------------------------------------
+from homemind import hearing  # noqa: E402
+A, ha, big = app()
+b = A._before_model("turn off their light")
+check("a very common word (their, other) is asked about, never taken for a sound-alike", not (b or {}).get("steps"), b)
+hearing.remember(A.home.store, [("better", "bedroom")])
+check("a learned mishearing can be taken back", hearing.aliases(A.home.store) == {"better": "bedroom"} and
+      hearing.forget(A.home.store, "Better") and not hearing.aliases(A.home.store) and not hearing.forget(A.home.store, "better"))
+A.home.catalog["scene.film"] = {"name": "Film Time", "domain": "scene", "state": "unknown", "kind": "run", "unit": "", "attrs": {}}
+r = asyncio.run(A.do("start film time"))
+check("a scene that was never used (state unknown) still starts", r.get("done") and ha.calls[-1][:2] == ("scene", "turn_on"), r)
+
+
 print(f"\n{len(FAILS)} failed" if FAILS else "\nall passed")
 sys.exit(1 if FAILS else 0)
