@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.82.0
+**Your own day, worked out instead of guessed.**
+
+- **Schedule and logs without a model (`ownfacts.py`):** when the alarm goes off, when to leave, what's on a day, the
+  next or last time something was on, work hours, days off, whether you're free, the forecast, tasks due, meals logged,
+  food to use up, how warm the room got, what the printer is doing. Every word of the question has to be accounted for;
+  anything else goes to the brain as before. An empty log is said as an empty log.
+- **Weight and other logs (`datafacts.py`, `health.py`):** with nothing logged lately, the latest reading and its date
+  are given. Weight comes from the weigh-ins, not from a scale's sensor, which keeps showing an old value.
+- **Privacy:** answers worked out from body data (sleep, weight, steps, meals) weren't marked personal, so they could be
+  said aloud with others in the room. They are now, and a voice nobody knows isn't told them, nor anyone's schedule,
+  alarm or tasks by the new code.
+- **"All the lights" with one offline (`planner.py`):** the offline one is left out instead of failing.
+- **Morning and evening messages (`briefs.py`, `morning.py`, `evening.py`):** what matters today first (events and when to
+  leave, tomorrow's alarm, rain, snow, great cold or heat, what's due), then only what is new or changed; repeats back off.
+  Home Mind's own bookkeeping (links made, automations run, possible duplicates, "remembered 13") stays in the panel. An
+  accelerometer or a disk rate is never "unusual"; a door left open is said.
+- **An unusual carbon monoxide or water-flow reading is told at once**, in quiet hours too; it used to wait for the morning.
+  This is not a smoke or CO alarm: it needs a sensor in Home Assistant and two unusual readings.
+- **Fewer empty links (`store.py`):** notes Home Mind files itself are no longer linked to each other. Links made before
+  stay as they are.
+- **Less work before the model:** a question only the home can answer ("will it rain tomorrow?", "is the garage door still
+  open?") doesn't open Wikipedia or the reference databases; what is worked out from the notes is kept when the house
+  writes its log; the passage reranker scores small groups side by side and keeps scores; its weights are read at start.
+- **House scorecard (`replay.py`):** a plan is right when it does the same thing to the same devices, whether through a
+  group or one by one. Requests about a device that is now offline are counted apart. Don't compare with figures from
+  before.
+
 ## 0.81.0
 **Quality from real use:** the live log's failures, reproduced in simulations and fixed.
 

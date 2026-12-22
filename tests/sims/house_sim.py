@@ -499,8 +499,8 @@ def make_cases(house, home, rnd, n, table):
         e = rnd.choice(xs)
         x = re.sub(r"\s*battery( level)?|sam’s ", "", house[e]["name"], flags=re.I)
         C.append(("battery", pick(rnd, "batt").format(x=x.lower()), {"value": [house[e]["state"]]}))
-        xs = [x for x in house if house[x]["attrs"].get("device_class") == "weight" and "weight" in x]
-        C.append(("my weight", pick(rnd, "weight"), {"value": [house[xs[0]]["state"]]}))
+        # left to the weigh-ins (datafacts.py, tests/test_datafacts.py): a scale's sensor keeps an old value
+        C.append(("my weight, not from the sensor", pick(rnd, "weight"), {"none": True}))
         acts = [x for x in house if x.endswith("_activity")]
         e = rnd.choice(acts)
         subj = house[e]["name"].split()[0]
@@ -748,7 +748,8 @@ def run():
     print(f"\nsplit={A.split} houses={','.join(houses)} seeds={','.join(map(str, seeds))} model={A.model} app={A.app}")
     print(f"{'type':24}{'n':>6}{'right':>8}{'1 ask':>8}{'asked':>8}{'other?':>8}{'model':>8}{'WRONG':>8}{'  needs a model'}")
     tot = Counter()
-    neg = ("wrong unit", "turn off a script", "statement", "other question", "for later", "not in the house", "world question")
+    neg = ("wrong unit", "turn off a script", "statement", "other question", "for later", "not in the house", "world question",
+           "my weight, not from the sensor")
     for typ, c in res.items():
         n = sum(c.values())
         tot.update(c)

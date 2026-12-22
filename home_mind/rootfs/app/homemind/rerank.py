@@ -11,13 +11,29 @@ The passages of one question are scored in one padded batch.
 """
 import json
 import os
+import threading
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from .wikisense import WordPiece, _gelu, _ln, read_safetensors
+from .wikisense import WordPiece, _gelu, _ln, _softmax, read_safetensors
 
 MAX_LEN = 256          # question plus passage, in tokens
 MAX_Q = 64
+GROUP_TOKENS = 450     # tokens (padding counted) scored together: more no longer fits the processor's cache
+KEEP_SCORES = 2000     # question and passage pairs whose score is kept
+WORKERS = max(1, min(4, os.cpu_count() or 1))
+_pool, _pool_lock = None, threading.Lock()
+
+
+def _workers():
+    """The threads that score groups of passages, shared by every question (made on first use)."""
+    global _pool
+    with _pool_lock:
+        if _pool is None:
+            _pool = ThreadPoolExecutor(WORKERS, thread_name_prefix="rerank")
+    return _pool
 
 
 class CrossEncoder:
@@ -36,6 +52,7 @@ class CrossEncoder:
                 raise ValueError(f"not a BERT sequence-classification model (no {need})")
         self._cache = {}
         self._prep = None
+        self._scored, self._lock = OrderedDict(), threading.Lock()
 
     def _g(self, name):
         a = self._cache.get(name)
@@ -133,11 +150,11 @@ class CrossEncoder:
                 kv = (x2d @ qkv_w[:, d:] + qkv_b[d:]).reshape(B, n, 2, h, dk)
                 k = kv[:, :, 0].transpose(0, 2, 1, 3)
                 v = kv[:, :, 1].transpose(0, 2, 1, 3)
-                s = (q @ k.transpose(0, 1, 3, 2)) * scale
+                s = q @ k.transpose(0, 1, 3, 2)
+                s *= scale
                 if add is not None:
                     s += add
-                s = np.exp(s - s.max(-1, keepdims=True))
-                s /= s.sum(-1, keepdims=True)
+                s = _softmax(s)
                 a0 = (s @ v).transpose(0, 2, 1, 3).reshape(B, d)
                 c = _ln(a0 @ ao_w + ao_b + x0, aln_g, aln_b, self.eps)
                 m = _gelu(c @ int_w + int_b)
@@ -147,11 +164,11 @@ class CrossEncoder:
                 q = qkv[:, :, 0].transpose(0, 2, 1, 3)
                 k = qkv[:, :, 1].transpose(0, 2, 1, 3)
                 v = qkv[:, :, 2].transpose(0, 2, 1, 3)
-                s = (q @ k.transpose(0, 1, 3, 2)) * scale
+                s = q @ k.transpose(0, 1, 3, 2)
+                s *= scale
                 if add is not None:
                     s += add
-                s = np.exp(s - s.max(-1, keepdims=True))
-                s /= s.sum(-1, keepdims=True)
+                s = _softmax(s)
                 a2d = (s @ v).transpose(0, 2, 1, 3).reshape(bn, d)
                 x2d = _ln(a2d @ ao_w + ao_b + x2d, aln_g, aln_b, self.eps)
                 m = _gelu(x2d @ int_w + int_b)
@@ -161,10 +178,26 @@ class CrossEncoder:
         return [float(v) for v in logits[:, 0]]
 
     def scores(self, question, passages, max_len=MAX_LEN):
-        """One relevance logit per passage, in the passages' order. Passages are grouped by length so a single
-        long passage doesn't force short passages to pay O(n^2) attention over padding."""
-        if not passages:
-            return []
+        """One relevance logit per passage, in the passages' order. A pair scored before is not scored again: a
+        household asks the same questions over mostly the same notes every day (0.82)."""
+        keys = [(question or "", max_len, p or "") for p in passages]
+        with self._lock:
+            got = {k: self._scored[k] for k in keys if k in self._scored}
+            for k in got:
+                self._scored.move_to_end(k)
+        todo = [k for k in dict.fromkeys(keys) if k not in got]
+        if todo:
+            got.update(zip(todo, self._score(question, [k[2] for k in todo], max_len)))
+            with self._lock:
+                self._scored.update((k, got[k]) for k in todo)
+                while len(self._scored) > KEEP_SCORES:
+                    self._scored.popitem(last=False)
+        return [got[k] for k in keys]
+
+    def _score(self, question, passages, max_len):
+        """Passages of a like length are scored together, about GROUP_TOKENS at a time, and the groups side by side on
+        the processor's cores: numpy lets go of Python's lock while it computes, and BLAS itself runs one thread
+        (homemind/__init__.py), which for matrices this small is quicker than BLAS splitting each one up."""
         # Tokenize the question once instead of once per passage
         max_len = min(max_len, self.max_pos)
         q = self._pieces(question)[:MAX_Q]
@@ -175,21 +208,19 @@ class CrossEncoder:
         for p in passages:
             pt = self._pieces(p)[:p_lim]
             pairs.append((q_head + pt + [self.tok.sep], q_types + [1] * (len(pt) + 1)))
-        if len(pairs) <= 2:
-            return self._run_batch(pairs)
-        order = sorted(range(len(pairs)), key=lambda idx: len(pairs[idx][0]))
-        # Split into length buckets whenever padding waste exceeds 40%
-        buckets, cur = [], [order[0]]
-        for idx in order[1:]:
-            if len(pairs[idx][0]) > len(pairs[cur[0]][0]) * 1.4:
-                buckets.append(cur)
-                cur = [idx]
+        groups, longest = [], 0
+        for idx in sorted(range(len(pairs)), key=lambda i: -len(pairs[i][0])):
+            n = len(pairs[idx][0])
+            if groups and longest * (len(groups[-1]) + 1) <= GROUP_TOKENS and n * 1.4 >= longest:
+                groups[-1].append(idx)
             else:
-                cur.append(idx)
-        buckets.append(cur)
+                groups.append([idx])
+                longest = n
+        self._prepare()
+        run = lambda g: self._run_batch([pairs[idx] for idx in g])
+        done = _workers().map(run, groups) if len(groups) > 1 and WORKERS > 1 else map(run, groups)
         out = [0.0] * len(pairs)
-        for b in buckets:
-            vals = self._run_batch([pairs[idx] for idx in b])
-            for idx, val in zip(b, vals):
+        for g, vals in zip(groups, done):
+            for idx, val in zip(g, vals):
                 out[idx] = val
         return out

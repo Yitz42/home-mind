@@ -423,6 +423,8 @@ class App:
         self.journal = Journal(self.mind.store, self.models, mind=self.mind)
         self.calendars = Calendars(self.mind.store, self.ha, self.opts.get("calendar_quiet"))
         self.wake_alarm = WakeAlarm(self.ha, self.opts)      # the watch alarm from the calendar (0.77)
+        from .ownfacts import OwnFacts
+        self.own = OwnFacts(self)                            # alarm, schedule, forecast, tasks, meals: worked out (0.82)
         from .ticktick import TickTick
         self.ticktick = TickTick(self.mind.store, self.opts, lambda: self.models.session,
                                  os.path.join(DATA, "ticktick.json"))
@@ -598,6 +600,7 @@ class App:
         self.control.load()
         # build the word list for typo/sound repair now, so the first question doesn't wait for it
         await asyncio.get_running_loop().run_in_executor(None, self.mind.store.vocab)
+        asyncio.get_running_loop().run_in_executor(None, self.mind.warm)       # the rest while everything else starts
         self.tasks = [asyncio.create_task(self.upkeep()), asyncio.create_task(self.one_sidebar_item()),
                       asyncio.create_task(self.keep_warm())]
         if self.telegram.on:
@@ -946,6 +949,23 @@ class App:
         risky = any(self.home.level(o["entity_id"], o.get("action"), o.get("value"))[0] == "phone" for o in b["offers"])
         return {"answer": b["answer"], "which": b.get("which") or True,
                 **({} if risky else self._offer(conversation_id, b["offers"], text, source))}
+
+    OWN_FOR_ANYONE = ("weather", "food", "printer", "room")
+
+    async def own_answer(self, b, who=None):
+        """The asker's schedule, forecast, tasks, meals and logs, worked out by code (ownfacts.py), or None. A follow-up
+        ("and tomorrow?") is read with the question before it."""
+        q = b["question"]
+        try:
+            if b.get("conversation_id") and hasattr(self.mind, "resolve"):
+                q = self.mind.resolve(q, b["conversation_id"], self.mind.store, save=False) or q
+            r = await self.own.answer(q, who)
+        except Exception:  # noqa: BLE001 - the brain still answers
+            log.exception("own facts")
+            return None
+        if r is None or (who == "" and (r.get("personal") or r["kind"] not in self.OWN_FOR_ANYONE)):
+            return None                 # a voice nobody knows isn't told someone's schedule, alarm or tasks
+        return dict(r, state_answer=True, via="own", hits=[], model=None)
 
     def house_state(self, question, who=None, area=None):
         """A question about how the house is now, answered from its live state with no model ("is the bedroom light
@@ -1340,7 +1360,7 @@ class App:
                 cache[text] = await self.plan_only(text, reflex=False)
             return cache[text]
         cs = [c for c in m.cases(ids=ids) if c["kind"] != "device"]
-        rep = await R.replay(self.decisions, planner, cases=cs)
+        rep = await R.replay(self.decisions, planner, cases=cs, house=R.house_now(self.home))
         n = rep["match"] + rep["override"]
         if include == () and len(cache) > 500:
             cache.clear()
@@ -1548,6 +1568,8 @@ class App:
         if not urgent and not oa and who != "" and not chosen and b.get("use_brain") is not False:
             hs = getattr(self, "house_state", None)
             st = hs(b["question"], who, b.get("area")) if hs is not None else None     # "is the bedroom light on?": read, not recalled
+            if st is None and getattr(self, "own", None) is not None:
+                st = await self.own_answer(b, who)                  # "what time is my alarm?": worked out, not guessed
             if st is not None:
                 if b.get("conversation_id") and hasattr(self.mind, "_record_turn"):
                     self.mind._record_turn(b["conversation_id"], b["question"], st["answer"])
@@ -1555,7 +1577,7 @@ class App:
                     try:
                         self.decisions.count("requests")
                         self.decisions.timing("ask", (time.monotonic() - t_ask) * 1000,
-                                              b.get("front_end") or ("voice" if b.get("voice") else "api"), "house", False)
+                                              b.get("front_end") or ("voice" if b.get("voice") else "api"), st.get("via") or "house", False)
                     except Exception:  # noqa: BLE001
                         log.exception("measure")
                 if b.get("voice") and who and hasattr(self, "private_by_voice"):
@@ -2153,6 +2175,23 @@ class App:
         return dict(res, answer="That's in your private notes, and you're not on your own. Ask me when you are, "
                                 "or look in Home Mind on your phone.", private=True)
 
+    async def tell_house_notices(self):
+        """What the house noticed: very few (#40), at most two at a time, held for the morning check-in. A dangerous
+        reading (house.DANGER) goes to the phone now, quiet hours or not."""
+        notes, self.home.notices = self.home.notices[:2], []
+        if not self.house_notices:
+            return
+        target = self.evening.notify or await self.morning._phone()
+        for title, msg in notes:
+            try:
+                await self.ha.notify(title, msg, "home_mind_house")
+                if target and title == self.home.DANGER_TITLE:
+                    await self.ha.push(target, {"title": title, "message": msg}, tier="important", now=True)
+                elif target:
+                    await self.ha.push(target, {"title": title, "message": msg}, batch=True)
+            except Exception as e:  # noqa: BLE001
+                log.warning("house notice: %s", e)
+
     async def tell_after(self, r):
         """"Tell me after": a short notice once it's done."""
         target = (self.opts.get("approval_phone") or "").strip() or await self.morning._phone()
@@ -2630,16 +2669,7 @@ class App:
             await self.morning.tick()
             await self.evening.tick()
         if self.ha.available and self.home.notices:
-            notes, self.home.notices = self.home.notices[:2], []      # very few (#40): at most two at a time
-            if self.house_notices:
-                target = self.evening.notify or await self.morning._phone()
-                for title, msg in notes:
-                    try:
-                        await self.ha.notify(title, msg, "home_mind_house")
-                        if target:
-                            await self.ha.push(target, {"title": title, "message": msg}, batch=True)
-                    except Exception as e:  # noqa: BLE001
-                        log.warning("house notice: %s", e)
+            await self.tell_house_notices()
         if getattr(self, "drive", None) is not None and self.drive.ready and now - last.get("drive", 0) > 300:
             last["drive"] = now              # files dropped in over the network: found within five minutes
             try:
@@ -4180,7 +4210,8 @@ def build(app_state):
             return J({"error": "the decision log isn't running"}, status=503)
         ids = A.decisions.frozen(b["frozen"]) if b.get("frozen") else None
         limit = num(b.get("limit"), "limit", 200, 1, 1000)
-        rep = await replay.replay(A.decisions, lambda text: A.plan_only(text, b.get("model")), limit=limit, ids=ids)
+        rep = await replay.replay(A.decisions, lambda text: A.plan_only(text, b.get("model")), limit=limit, ids=ids,
+                                  house=replay.house_now(A.home))
         return J(rep)
 
     @r.post("/api/do")

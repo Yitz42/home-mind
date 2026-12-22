@@ -63,6 +63,9 @@ def _fmt(k, v):
 def which(question):
     """'summary', one reading's key, or None (not a question for this module)."""
     q = (question or "").replace("’", "'")
+    from .ownfacts import someone_else
+    if someone_else(q):
+        return None               # "how did Priya sleep last night?": these readings are the asker's
     if not ASKING.search(q) or NOT_THIS.search(q) or PERIOD.search(q):
         return None
     if HEALTH.search(q):
@@ -196,9 +199,16 @@ class Health:
                     out += f" Your check-in: {st}."
             return {"answer": out[0].upper() + out[1:], "kind": k}
         if r is None or r.get(k) is None:
-            return {"answer": f"There's no {LABEL[k][0]} reading from your watch yet.", "kind": k}
+            what = {"sleep_h": "sleep"}.get(k, LABEL[k][0])
+            return {"answer": f"No {what} has come in from your watch yet, so I can't say.", "kind": k}
         if k == "sleep_h":
-            night = "Last night" if when == "Today" else when       # a row's sleep is the night before that day
+            now = datetime.fromtimestamp(self.clock())             # a row's sleep is the night before that day
+            fresh = when == "Today" or when == "Yesterday" and now.hour < 5       # at 1 AM, last night is the one before
+            if not fresh:
+                d = date.fromisoformat(r["day"])
+                return {"answer": f"I have no sleep logged for last night. The latest is the night to {d:%a %b} {d.day}: "
+                                  f"slept {_fmt(k, r[k])}.", "kind": k}
+            night = "Last night"
             return {"answer": f"{night}: slept {self._vs(k, r[k], self._usual(rows, k, r['day']))}.", "kind": k}
         said = f"{when}: {LABEL[k][0]} {self._vs(k, r[k], self._usual(rows, k, r['day']))}."
         return {"answer": said, "kind": k}

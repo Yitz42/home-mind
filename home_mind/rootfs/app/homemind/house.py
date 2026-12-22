@@ -253,7 +253,58 @@ def _fmt(x):
 def unusual_text(name, value, unit, how, s):
     u = f" {unit}" if unit else ""
     return (f"{name} is {_fmt(float(value))}{u}, {'higher' if how == 'high' else 'lower'} than usual for this time of "
-            f"day (usually {_fmt(s['lo'])}-{_fmt(s['hi'])}{u}).")
+            f"day (usually {_fmt(s['lo'])} to {_fmt(s['hi'])}{u}).")
+
+
+# What a reading must measure, and how far outside its usual range it must be, before "unusual" matters to a person:
+# the air, the water, the heat and the power of a home, and the body. By Home Assistant's device_class: everything else
+# it can measure (acceleration, angles, signal strength, data rates, distances, voltages, batteries, light) can be
+# statistically unusual all day without anyone needing to know. kind: (how far outside, which ways).
+MATTERS = {"temperature": (5, "low high"), "humidity": (10, "low high"), "moisture": (10, "low high"),
+           "carbon_monoxide": (5, "high"), "carbon_dioxide": (300, "high"), "pm1": (15, "high"), "pm25": (15, "high"),
+           "pm10": (25, "high"), "aqi": (30, "high"), "volatile_organic_compounds": (200, "high"),
+           "volatile_organic_compounds_parts": (200, "high"), "nitrogen_dioxide": (40, "high"), "ozone": (40, "high"),
+           "sulphur_dioxide": (40, "high"), "power": (100, "high"), "volume_flow_rate": (0, "high"),
+           "heart_rate": (10, "low high"), "heart_rate_variability": (15, "low"), "blood_oxygen": (3, "low"),
+           "respiratory_rate": (4, "low high"), "blood_pressure": (15, "low high"),
+           "blood_glucose_concentration": (40, "low high")}
+DANGER = ("carbon_monoxide", "volume_flow_rate")     # said every day it lasts
+# readings that come without a device_class (template sensors, watches): what the unit says, then what the name says
+_BY_UNIT = {"°F": "temperature", "°C": "temperature", "bpm": "heart_rate", "W": "power", "kW": "power",
+            "br/min": "respiratory_rate", "AQI": "aqi", "mmHg": "blood_pressure", "mg/dL": "blood_glucose_concentration"}
+_BY_NAME = ((r"\bhumidity\b", "humidity"), (r"\bcarbon monoxide\b|\bco\b(?! ?2)", "carbon_monoxide"),
+            (r"\bco ?2\b|\bcarbon dioxide\b", "carbon_dioxide"), (r"\bpm ?2\.?5\b", "pm25"),
+            (r"\bair quality index\b", "aqi"), (r"\bheart rate variability\b|\bhrv\b", "heart_rate_variability"),
+            (r"\bblood oxygen\b|\bspo ?2\b|\boxygen saturation\b", "blood_oxygen"))
+
+
+def measures(name, unit, attrs=None):
+    """What kind of thing a reading measures, when it is one that can matter (a MATTERS key), else None."""
+    a = attrs or {}
+    if str(a.get("state_class") or "").startswith("total"):
+        return None                       # a counter only ever goes up: "higher than usual" says nothing
+    dc = a.get("device_class")
+    if dc:
+        return dc if dc in MATTERS else None
+    if unit in _BY_UNIT:
+        return _BY_UNIT[unit]
+    return next((k for rx, k in _BY_NAME if re.search(rx, name or "", re.I)), None)
+
+
+def matters(name, unit, attrs, value, how, s):
+    """Does this unusual reading (unusual() said how, from stats s) matter to a person? Returns what it measures."""
+    k = measures(name, unit, attrs)
+    if not k or how not in MATTERS[k][1].split():
+        return None
+    need = MATTERS[k][0]
+    if unit == "°C":
+        need = need * 5 / 9
+    elif unit == "kW":
+        need = need / 1000
+    elif unit == "mmol/L":
+        need = need / 18
+    v = float(value)
+    return k if (v - s["hi"] if how == "high" else s["lo"] - v) >= need else None
 
 
 # ---- #40 salience ----------------------------------------------------------------------------------------------------
@@ -295,6 +346,31 @@ def score(model, eid, state, ts, anomaly=None):
             why.append("habit")
             break
     return s, why
+
+
+FAULT = {"error", "jammed", "problem", "triggered", "fault", "stuck"}
+OPENED = {"unlocked", "open", "opening", "disarmed", "triggered"}
+
+
+def is_access(eid, name=""):
+    """What lets people in: locks, alarms, garage doors, gates and doors (not blinds)."""
+    from .home import SENSITIVE_COVERS
+    dom = eid.split(".")[0]
+    return dom in ("lock", "alarm_control_panel") or (dom == "cover" and bool(
+        SENSITIVE_COVERS.search(eid) or SENSITIVE_COVERS.search(name or "")))
+
+
+def worth_telling(eid, name, state, why, salience=0):
+    """Is a filed change worth a line on the phone that evening? Not the light you switched on yourself at an odd hour
+    (the House page lists that): something that lets people in opened at an unusual time, a heater started at one, a
+    device that reports a fault."""
+    from .approval import heater
+    if state in FAULT:
+        return True
+    odd = salience >= NOTIFY or any(w in (why or ()) for w in ("unusual time", "first time in this state"))
+    if is_access(eid, name):
+        return odd and state in OPENED
+    return odd and state in ("on", "heat") and (eid.startswith("climate.") or heater(eid, name))
 
 
 def learn(store, now, automation_configs=(), dismissed=()):

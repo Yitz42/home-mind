@@ -135,6 +135,13 @@ END;
 # numbers don't decide how rare a word is in the notes a person can ask about.
 LOG_SOURCES = ("home", "automations", "comfort", "weather")
 DIGEST_SOURCES = ("morning", "evening")      # briefs that repeat other notes: no evidence of what a question is about
+# Notes Home Mind files by itself: logs, copies of calendars and tasks, readings, its own findings and summaries. They
+# are never something you told it: not "remembered" news, not duplicates to clean up, and not linked to other notes.
+# A new kind of machine-filed note goes here (tests/test_briefs.py fails for a source that is on neither list).
+MACHINE_SOURCES = LOG_SOURCES + DIGEST_SOURCES + (
+    "calendar", "ticktick", "habits", "tidy", "patterns", "scale", "check-in", "quick-log", "prefs", "experiments",
+    "nutrition-tracker", "journal-summary", "summary", "usage")
+_MACHINE_SQL = ",".join(f"'{s}'" for s in MACHINE_SOURCES)
 # asks a log line can't answer (where something was put, who, why, what I think or decided) ...
 _NOT_LOG_Q = re.compile(r"\b(?:where|wheres|who|whos|whose|whom|why|which)\b|\bwhat (?:did|do|should|am|was) i\b|\bhow (?:do|did|"
                         r"should|can|am) i\b|\b(?:do|should|can|could|would|am|will) i\b|\bi (?:like|want|prefer|need|"
@@ -571,14 +578,17 @@ class Store:
                 self.db.execute("INSERT INTO items_fts(items_fts) VALUES('rebuild')")
             self.db.commit()
         self._gen, self._watch, self._cache, self._fix_memo, self._index = 0, {"index": set()}, {}, None, None
+        self._gen_notes, self._cache_notes = 0, {}
         self._index_lock = threading.Lock()
         self.watching = self._watch_items(conn)
 
     WATCHED = ("kind", "key", "title", "body", "tags", "shelf", "status", "supersedes", "created", "updated", "source",
                "meta", "secret", "keys")      # every column but the use counters (use_count, last_used, strength)
 
-    def _changed(self, item_id):
+    def _changed(self, item_id, *sources):
         self._gen += 1
+        if not sources or any(s not in LOG_SOURCES for s in sources):
+            self._gen_notes += 1        # a note, not a line of the house's own log (one every few seconds)
         for s in self._watch.values():
             s.add(item_id)
 
@@ -587,11 +597,12 @@ class Store:
         them: caches built from the notes (the index of things, typo repairs, places) are reused until a note changes
         instead of re-read on every call, and the index is updated from the changed notes only."""
         try:
-            conn.create_function("hm_changed", 1, self._changed)
+            conn.create_function("hm_changed", -1, self._changed)
             with self.lock:
-                for ev, ref in (("INSERT", "new"), ("DELETE", "old"), (f"UPDATE OF {', '.join(self.WATCHED)}", "new")):
+                for ev, args in (("INSERT", "new.id, new.source"), ("DELETE", "old.id, old.source"),
+                                 (f"UPDATE OF {', '.join(self.WATCHED)}", "new.id, new.source, old.source")):
                     self.db.execute(f"CREATE TEMP TRIGGER IF NOT EXISTS hm_watch_{ev.split()[0].lower()} AFTER {ev} "
-                                    f"ON main.items BEGIN SELECT hm_changed({ref}.id); END")
+                                    f"ON main.items BEGIN SELECT hm_changed({args}); END")
             return True
         except sqlite3.Error:
             return False
@@ -643,10 +654,22 @@ class Store:
         return self.db.execute(f"SELECT 1 FROM items WHERE source IN ({','.join('?' * len(LOG_SOURCES))}) LIMIT 1",
                                LOG_SOURCES).fetchone() is not None
 
-    def cached(self, key, fn):
-        """fn(), kept until a note changes. Without the change count (no triggers) it is called every time."""
+    def cached(self, key, fn, notes=False):
+        """fn(), kept until a note changes. Without the change count (no triggers) it is called every time.
+        notes: what fn reads is never in the house's own log lines (LOG_SOURCES), so those don't count as a change: the
+        house writes one every few seconds to minutes, and nothing would be left by the next question (0.82)."""
         if not self.watching:
             return fn()
+        if notes:
+            g, c = self._gen_notes, self._cache_notes
+            if c.get("_gen") != g:
+                c = self._cache_notes = {"_gen": g}
+            if key in c:
+                return c[key]
+            v = fn()
+            if self._gen_notes == g:
+                c[key] = v
+            return v
         g = self._gen
         c = self._cache
         if c.get("_gen") != g:
@@ -965,8 +988,7 @@ class Store:
                 self.db.execute("UPDATE items SET status='superseded', updated=? WHERE id=?", (now, old["id"]))
             self.db.commit()
         self._vocab_add(title, text, tags, new_id)
-        if self.LINKS and kind not in ("procedure", "thing") and source not in ("home", "automations", "calendar", "habits", "tidy",
-                                                                                "evening", "lme-skip"):
+        if self.LINKS and kind not in ("procedure", "thing") and source not in (*MACHINE_SOURCES, "lme-skip"):
             try:
                 self._link_new(new_id, f"{title} {text}", tags=tags, meta=m, kind=kind)
             except sqlite3.Error:
@@ -1042,7 +1064,7 @@ class Store:
             self.db.execute("UPDATE items SET status='superseded', updated=? WHERE id=?", (now, item_id))
             self.db.commit()
         if self.LINKS and self.CONCEPT_LINKS and f["kind"] not in ("procedure", "thing") and \
-                not f["meta"].get("sensitive") and f["source"] not in ("home", "automations", "calendar", "habits", "tidy", "evening"):
+                not f["meta"].get("sensitive") and f["source"] not in MACHINE_SOURCES:
             try:
                 self._link_concepts(new_id, f"{f['title']} {f['body']}", tags=clean_tags(f["tags"]),
                                     meta=f["meta"], skip=set(self.linked(new_id)))
@@ -1279,7 +1301,7 @@ class Store:
         with self.lock:
             for a in list(anchors)[:6]:
                 rows = self.db.execute("SELECT id, meta FROM items WHERE id != ? AND status IN ('active','faded') AND "
-                                       "kind != 'procedure' AND source NOT IN ('home','automations','calendar','ticktick') AND "
+                                       f"kind != 'procedure' AND source NOT IN ({_MACHINE_SQL}) AND "
                                        "(title LIKE ? OR body LIKE ?) ORDER BY id DESC LIMIT ?",
                                        (new_id, f"%{a}%", f"%{a}%", self.LINK_MAX + 1)).fetchall()
                 if len(rows) > self.LINK_MAX:
@@ -1342,7 +1364,7 @@ class Store:
             for tg in tag_list[:5]:
                 rows = self.db.execute(
                     "SELECT id, meta FROM items WHERE id != ? AND status IN ('active','faded') AND "
-                    "kind NOT IN ('procedure','thing') AND source NOT IN ('home','automations','calendar','ticktick','habits','tidy','evening') "
+                    f"kind NOT IN ('procedure','thing') AND source NOT IN ({_MACHINE_SQL}) "
                     "AND (',' || LOWER(REPLACE(tags, ' ', '')) || ',') LIKE ? ORDER BY id DESC LIMIT 20",
                     (item_id, f"%,{tg},%"),
                 ).fetchall()
@@ -1356,7 +1378,7 @@ class Store:
                         rows = self.db.execute(
                             "SELECT i.id, i.meta FROM items_fts JOIN items i ON i.id = items_fts.rowid "
                             "WHERE items_fts MATCH ? AND i.id != ? AND i.status IN ('active','faded') AND "
-                            "i.kind NOT IN ('procedure','thing') AND i.source NOT IN ('home','automations','calendar','ticktick','habits','tidy','evening') "
+                            f"i.kind NOT IN ('procedure','thing') AND i.source NOT IN ({_MACHINE_SQL}) "
                             "LIMIT ?",
                             (f'"{w}"', item_id, df_cap + 1),
                         ).fetchall()
@@ -1386,7 +1408,7 @@ class Store:
         rows = self.db.execute(
             "SELECT id, title, body, tags, meta FROM items WHERE status IN ('active','faded') "
             "AND created >= ? AND kind NOT IN ('procedure','thing') "
-            "AND source NOT IN ('home','automations','calendar','ticktick','habits','tidy','evening') "
+            f"AND source NOT IN ({_MACHINE_SQL}) "
             "AND source NOT LIKE 'pack:%' ORDER BY id DESC LIMIT ?",
             (since, int(limit)),
         ).fetchall()
@@ -1917,13 +1939,13 @@ class Store:
 
     def _people(self):
         """First names of the notes on the people shelf (cached per change): who a bare name in a question is."""
-        if getattr(self, "_people_gen", None) != self._gen:
+        if getattr(self, "_people_gen", None) != self._gen_notes or not self.watching:
             names = set()
             for r in self.db.execute("SELECT title FROM items WHERE status='active' AND shelf LIKE 'people%'"):
                 m = re.match(r"\s*(?:Aunt |Uncle |Grandma |Grandpa |Dr\.? )?([A-Z][a-z]+)", r[0] or "")
                 if m:
                     names.add(m.group(1).lower())
-            self._people_cache, self._people_gen = names, self._gen
+            self._people_cache, self._people_gen = names, self._gen_notes
         return self._people_cache
 
     def _series(self, res):
@@ -2596,7 +2618,7 @@ class Store:
         if pool == "notes":
             return max(1, self.cached("notes_count", lambda: self.db.execute(
                 f"SELECT COUNT(*) FROM items WHERE source NOT IN ({','.join('?' * len(LOG_SOURCES))})",
-                LOG_SOURCES).fetchone()[0]))
+                LOG_SOURCES).fetchone()[0], notes=True))
         return max(1, self.cached("items_count", lambda: self.db.execute("SELECT COUNT(*) FROM items").fetchone()[0]))
 
     def _term_stats(self, ws, rows, pool=None):
@@ -2615,6 +2637,7 @@ class Store:
                         lambda w=w: self.db.execute(
                             f"SELECT COUNT(*) FROM {fts} WHERE {fts} MATCH ?", (f'"{w}"',)
                         ).fetchone()[0],
+                        notes=pool == "notes",
                     )
                     hit = {x[0] for x in self.db.execute(
                         f"SELECT rowid FROM {fts} WHERE {fts} MATCH ? AND rowid IN ({','.join('?' * len(ids))})",

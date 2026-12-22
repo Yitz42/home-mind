@@ -201,7 +201,7 @@ class Calendars:
                     last = datetime.strptime(m.group(1), "%A %b %d %Y").date() if m else s.date()
                 out.append((s, last, d))
             return out
-        return self.store.cached("calendar_active", _load)
+        return self.store.cached("calendar_active", _load, notes=True)
 
     def events_on(self, day, question=None):
         from .speakers import visible

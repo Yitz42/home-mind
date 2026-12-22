@@ -163,7 +163,7 @@ _HH = {}
 
 def _household(store, into):
     """People who live here, from notes like "Noa is my partner" or "my roommate Sam" (cached per store change)."""
-    key = (id(store), getattr(store, "_gen", 0))
+    key = (id(store), getattr(store, "_gen_notes", getattr(store, "_gen", 0)))
     if _HH.get("key") != key:
         names = set()
         for r in store.db.execute("SELECT title, body FROM items WHERE status='active' AND (body LIKE '% is my %' OR "
@@ -232,7 +232,7 @@ def _expand_query(store, q):
         return out
 
     ql = q.lower()
-    for mt, rules in store.cached("when_i_say", _load_when_i_say):
+    for mt, rules in store.cached("when_i_say", _load_when_i_say, notes=True):
         if not visible(mt):
             continue
         for rx, y in rules:
@@ -1372,7 +1372,7 @@ _PPL = {}
 
 def people_names(store):
     """The people memory knows: the first word of each note on the people shelf, and who lives here."""
-    key = (id(store), getattr(store, "_gen", 0))
+    key = (id(store), getattr(store, "_gen_notes", getattr(store, "_gen", 0)))
     if _PPL.get("key") != key:
         names = set()
         for r in store.db.execute("SELECT title FROM items WHERE status='active' AND shelf LIKE 'people%'"):
@@ -2806,6 +2806,15 @@ class Mind:
         self.jobs = {}
 
     # ---- using the brain --------------------------------------------------------------------------------------------
+    def warm(self):
+        """What the first question would build or read from the disk, done ahead in a thread at start (0.82)."""
+        self.store.vocab()
+        self.store._notes_index()
+        self.store.index()
+        kn = getattr(self, "knowledge", None)
+        if kn is not None and hasattr(kn, "warm"):
+            kn.warm()
+
     def _local_ranker(self):
         rk = getattr(self, "cross_encoder", None)
         if rk is not None:
@@ -2902,8 +2911,16 @@ class Mind:
         kn = getattr(self, "knowledge", None)
         wb = getattr(self, "web", None)
 
+        # "will it rain tomorrow?", "is Rover on the charger?": answered by the house itself, so the reference
+        # databases and Wikipedia aren't opened, and for a reading or a state the documents aren't either (0.82)
+        from .knowledge import STATE_Q, only_here, read_live
+        hm = getattr(self, "home", None)
+        _state_q = bool(hm and store is self.store and getattr(hm, "catalog", None) and STATE_Q.search(question or "")
+                        and hm.now_lines(question))
+        _no_ref, _no_docs = _state_q or only_here(question), _state_q or read_live(question)
+
         async def _run_docs():
-            if not (dc and store is self.store and not _bulk_q):
+            if not (dc and store is self.store and not _bulk_q) or _no_docs:
                 return ""
             try:                             # #50: manuals and other documents, after the notes (a thread: the
                 if not_our_papers(fq) or "docs" in veto:
@@ -2973,7 +2990,7 @@ class Mind:
             return viewer, gres
 
         # Pre-check named_titles & launch _guess in parallel with search when it doesn't depend on hits
-        use_kn = bool(kn and store is self.store and not banter(question))
+        use_kn = bool(kn and store is self.store and not banter(question) and not _no_ref)
         early_guess_task = None
         early_named = None
         early_gm = None
@@ -4303,8 +4320,12 @@ class Mind:
             df = getattr(self, "datafacts", None)
             if df is not None:
                 d = df.answer(said)        # "average sleep this week?": computed, not guessed by a model
-                if d:
-                    return {"answer": d["answer"], "hits": [], "model": None, "data": d}
+                if d:                      # someone's body data, like the health readings above
+                    from .speakers import VIEWER
+                    if VIEWER.get() == "":
+                        return {"answer": "Health readings are private. Ask me on your phone, or once I know your "
+                                          "voice.", "hits": [], "model": None, "personal": True}
+                    return {"answer": d["answer"], "hits": [], "model": None, "data": d, "personal": True}
         question = self.resolve(question, conversation_id, store, save=False) if conversation_id else question
         if voice and deadline is None:
             deadline = self.VOICE_SECONDS

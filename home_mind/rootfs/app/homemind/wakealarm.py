@@ -17,7 +17,7 @@ What it writes to Home Assistant (helpers made once in HA; a helper that's missi
   input_text.calendar_alarm_reason   the next alarm and why, in words
   input_datetime.calendar_alarm_next the next alarm (date and time); in the past when there is none, so the
                                      heat-and-lights wake-up in HA can trigger off it
-  sensor.home_mind_wake_alarm        the same, with every day as attributes
+  sensor.home_mind_wake_alarm        the same, with every day as attributes, and when to leave
 If a calendar doesn't answer, nothing is changed (a missing work shift must not turn into a free day)."""
 import logging
 import re
@@ -63,6 +63,10 @@ def travel(ev, work=20, cls=12):
 
 def _hm(m):
     return (datetime(2000, 1, 1) + timedelta(minutes=m)).strftime("%I:%M %p").lstrip("0")
+
+
+def _clock(t):
+    return _hm(t.hour * 60 + t.minute)
 
 
 def plan(events, today, days=5, ready=90, work=20, cls=12, ignore=None):
@@ -120,6 +124,7 @@ class WakeAlarm:
     def __init__(self, ha, opts):
         self.ha, self.opts = ha, opts or {}
         self.last = None            # what was worked out last time (for the log and the sensor)
+        self.days = None            # the plan itself (plan()), for "what time is my alarm?" (ownfacts.py)
         self._written = {}          # entity -> value last written, so an unchanged plan writes nothing
 
     @property
@@ -174,6 +179,7 @@ class WakeAlarm:
             return None
         p = plan(events, now.date(), days, self._int("wake_alarm_ready", 90), self._int("wake_alarm_work_minutes", 20),
                  self._int("wake_alarm_class_minutes", 12), DEFAULT_IGNORE if ignore is None else ignore)
+        self.days = p
         text, why = days_text(p), reason(p, now)
         at, _ = next_alarm(p, now)
         nxt = at or datetime.combine(now.date(), datetime.min.time())     # none: midnight today, already past
@@ -183,6 +189,9 @@ class WakeAlarm:
         attrs = {"friendly_name": "Wake alarm from calendar", "icon": "mdi:alarm", "reason": why, "days": text}
         for d in p:
             attrs[d["date"].isoformat()] = _hm(d["min"]) if d["min"] >= 0 else "no alarm"
+        # when to leave, for the morning and evening messages (briefs.py)
+        attrs["leave"] = {d["date"].isoformat(): {"at": _clock(d["start"] - timedelta(minutes=d["travel"])),
+                                                  "start": _clock(d["start"])} for d in p if d["min"] >= 0 and d["travel"]}
         await self.ha.sensor(SENSOR, at.isoformat(timespec="minutes") if at else "none", attrs)
         if self.last is None or self.last.get("days") != text:
             log.info("wake alarm: %s (%s)", text, why)

@@ -667,6 +667,11 @@ class Patterns:
         text = r["text"]
         self.store.remember(text=text, title=f"Brain-fog patterns {datetime.now():%a %b %d %Y}", kind="note",
                             shelf="summaries/patterns", tags=["summary", "fog"], source="patterns")
+        # the phone gets it only when the week has something in it: a rating, sleep, a link or an experiment. What is
+        # missing and how many days are still needed are for the Patterns page
+        if not re.search(r"average|averaged|Linked to|xperiment", text):
+            return r
+        text = "\n".join(ln for ln in text.split("\n") if not ln.startswith(("Missing: ", "Patterns: ", "No clear links")))
         await self._notify("Home Mind: this week's fog patterns", text, "hm_patterns")
         return r
 

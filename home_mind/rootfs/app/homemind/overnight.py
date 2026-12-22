@@ -682,26 +682,28 @@ class Overnight:
 def synthesize_overnight_digest(store, *, filed_ids=(), mg_rep=None, cases_rep=None, concept_links=0,
                                 projects=None, pantry=None, calendars=None, now=None):
     """Build a compact, strictly PII-masked cross-life digest at the end of an overnight run and save it to KV
-    ('overnight_digest') so Morning briefs can surface high-signal overnight discoveries without noise."""
+    ('overnight_digest'). highlights are for the person (the morning summary shows one it hasn't said already);
+    upkeep is what the memory did for itself (links made, patterns promoted, saved cases that drifted): kept for the
+    panel and the log, never put on the phone."""
     from . import privacy
     now = float(now or (store.clock() if store is not None else time.time()))
-    highlights = []
+    highlights, upkeep = [], []
 
     if isinstance(mg_rep, dict):
         promoted = int(mg_rep.get("promoted") or 0)
         links_added = int(mg_rep.get("links_added") or mg_rep.get("consolidated") or 0)
         if promoted > 0:
-            highlights.append(f"{promoted} learned household pattern{'s' if promoted != 1 else ''} promoted overnight")
+            upkeep.append(f"{promoted} learned household pattern{'s' if promoted != 1 else ''} promoted overnight")
         elif links_added > 0:
-            highlights.append(f"{links_added} new memory graph connection{'s' if links_added != 1 else ''} consolidated overnight")
+            upkeep.append(f"{links_added} new memory graph connection{'s' if links_added != 1 else ''} consolidated overnight")
 
     if int(concept_links or 0) >= 2:
-        highlights.append(f"{int(concept_links)} cross-note links connected related memories overnight")
+        upkeep.append(f"{int(concept_links)} cross-note links connected related memories overnight")
 
     if isinstance(cases_rep, dict) and int(cases_rep.get("failed") or 0) > 0:
         f_n = int(cases_rep["failed"])
         c_n = int(cases_rep.get("checked") or f_n)
-        highlights.append(f"memory check: {f_n} of {c_n} saved correction case{'s' if c_n != 1 else ''} drifted")
+        upkeep.append(f"memory check: {f_n} of {c_n} saved correction case{'s' if c_n != 1 else ''} drifted")
 
     # 48h look-ahead overlap: busy day + expiring pantry item
     if calendars is not None and pantry is not None:
@@ -740,6 +742,7 @@ def synthesize_overnight_digest(store, *, filed_ids=(), mg_rep=None, cases_rep=N
     digest = {
         "at": now,
         "highlights": clean_hl,
+        "upkeep": [privacy.mask_all(h)[:120] for h in upkeep],
         "filed": len(filed_ids or ()),
         "concept_links": int(concept_links or 0),
     }

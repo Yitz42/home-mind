@@ -107,6 +107,16 @@ def test_answers():
     check("against the sleep goal", a and "reached your 7-hour goal" in a["answer"], a)
 
 
+def test_weight_wordings():
+    _, _, df = setup()
+    want = df.answer("what's my weight?")
+    check("weight: there is a weigh-in to give", want and " lb" in want["answer"], want)
+    for q in ("how much do I weigh?", "what do I weigh", "what is my current weight", "tell me my weight", "how heavy am I"):
+        check(f"weight: {q}", (df.answer(q) or {}).get("answer") == want["answer"], df.answer(q))
+    for q in ("tell me my weight plan", "how heavy is my car?", "tell me my fortune", "what does my cat weigh?", "how heavy am I allowed to go?"):
+        check(f"weight: not {q}", df.answer(q) is None, df.answer(q))
+
+
 def test_mind():
     from homemind.mind import Mind
     st, fi, df = setup()
@@ -122,6 +132,12 @@ def test_mind():
     m.context_for = ctx
     out = asyncio.run(m._ask("what was my average sleep over the last 7 days?"))
     check("answered from the data, no model", out and out.get("data") and out["model"] is None and not called, out)
+    check("... and marked personal, so it isn't said aloud to a room", out.get("personal") is True, out)
+    from homemind.speakers import VIEWER
+    tok = VIEWER.set("")
+    out = asyncio.run(m._ask("what was my average sleep over the last 7 days?"))
+    VIEWER.reset(tok)
+    check("a voice nobody knows isn't told body data", "private" in out["answer"] and not out.get("data"), out)
     try:
         asyncio.run(m._ask("why am I so tired lately?"))
     except RuntimeError:
@@ -129,7 +145,7 @@ def test_mind():
     check("a 'why' question still goes to a model", len(called) == 1)
 
 
-for fn in [test_parse, test_answers, test_mind]:
+for fn in [test_parse, test_answers, test_weight_wordings, test_mind]:
     try:
         fn()
     except Exception as e:  # noqa: BLE001

@@ -40,7 +40,6 @@ MEASURES = {
     "temperature": (r"temperature|temp|how (?:warm|hot|cold|cool)", ("°F", "°C", "°"), "temperature"),
     "humidity": (r"humidity|how (?:humid|damp|dry)", ("%",), "humidity"),
     "battery": (r"battery(?: level| percentage| charge)?|how charged|how much (?:battery|charge)", ("%",), "battery"),
-    "weight": (r"weight|weigh", ("lb", "lbs", "kg", "st"), "weight"),
     "co2": (r"co2|carbon dioxide", ("ppm",), "carbon_dioxide"),
     "power": (r"power|how many watts", ("W", "kW"), "power"),
 }
@@ -194,10 +193,8 @@ def _reading(home, q, area=None, who=None):
     areas = getattr(home, "areas", None) or {}
     want = {_sing(w) for w in re.findall(r"[a-z0-9]+", q.lower().replace("'s ", " ")) if w not in FILLER}
     mine = re.search(r"\b(?:my|i)\b", q, re.I)
-    if not want and not mine and k in ("battery", "weight"):
+    if not want and not mine and k == "battery":
         return None                              # "what's the battery": of what?
-    if k == "weight" and (want or not mine):
-        return None                              # "the weight of a whale"
     rows = []
     for e, c in home.catalog.items():
         dom, a = e.split(".")[0], c.get("attrs") or {}
@@ -218,12 +215,6 @@ def _reading(home, q, area=None, who=None):
     if any(not r[0] for r in rows):
         rows = [r for r in rows if not r[0]]     # a real sensor before a thermostat's own reading
     rows.sort()
-    if k == "weight":
-        rows = [r for r in rows if r[1] <= 1 and "weight" in _set(home.catalog[r[2]].get("name"))]   # not "lean body mass"
-        if len(rows) > 1:                        # one scale, several people: only the asker's own
-            rows = [r for r in rows if who and _set(who) & _set(home.catalog[r[2]].get("name"))]
-        if len(rows) != 1:
-            return None
     if not rows or len(rows) > 4:
         return None
     ids = [r[2] for r in rows]

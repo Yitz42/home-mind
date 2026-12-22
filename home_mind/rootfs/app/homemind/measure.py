@@ -274,10 +274,11 @@ class Measure:
         house = {"n": 0, "verdict": "not enough cases", "bar": BARS["house"]}
         if ids and planner is not None:
             cs = [c for c in self.cases(ids=ids) if c["kind"] != "device"]
-            rep = await R.replay(self.log_, planner, cases=cs)
+            rep = await R.replay(self.log_, planner, cases=cs, house=R.house_now(getattr(self.app, "home", None)))
             right = rep["agree"] + (rep["override"] - rep["repeats"])
             house = gate(right, rep["match"] + rep["override"], BARS["house"])
             house["errors"] = rep["errors"]
+            house["offline"] = rep.get("offline", 0)       # cases of devices that are offline now: not counted
             house["asked"] = rep["asked"]          # of the ones not right: it would ask about the right thing
             house["by_front_end"] = {ch: gate(v["right"], v["cases"], BARS["house"])
                                      for ch, v in rep["by_channel"].items()}
