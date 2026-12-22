@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.83.3
+- **For grading a model (`/api/models/try`):** sends prompts straight to one of your own models and returns the answers.
+  Nothing is kept: no notes, no history, no learning. Cloud models are refused.
+
 ## 0.83.2
 **Recalls find your car the way you write it.** NHTSA spells models its own way: "RX450H" in some years, "RX HYBRID"
 in others, "RX350" with no space. A recall search that names a make now matches the model against the models NHTSA

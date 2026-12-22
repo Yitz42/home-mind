@@ -150,6 +150,7 @@ ROUTES = [
     ("POST", "/api/models/check", []),
     ("GET", "/api/models/loaded", []),
     ("POST", "/api/models/unload", ["name"]),
+    ("POST", "/api/models/try", ["model", "items"]),
     ("POST", "/api/converse", ["text", "conversation_id", "user_id", "device_id", "area", "language", "front_end"]),
     ("POST", "/api/ask", ["front_end", "question", "model", "use_brain", "expand", "voice", "deadline", "fallback",
                           "conversation_id", "speaker"]),
@@ -619,6 +620,15 @@ def contracts(app, A):
     check("item photo with a JSON body: 400 asking for multipart", s == 400 and "multipart" in d["error"], (s, d))
     s, d = call(app, "POST", "/api/tokens", {"name": "x", "scope": "root"})
     check("/api/tokens with an unknown scope: 400", s == 400, (s, d))
+    n0 = len(call(app, "GET", "/api/events?limit=1000")[1])
+    s, d = call(app, "POST", "/api/models/try", {"model": "mock", "items": [{"system": "Be brief.", "prompt": "hello"}, {"messages": [
+        {"role": "user", "content": "again"}], "max_tokens": 5}]})
+    check("models/try: one answer for each prompt", s == 200 and len(d["out"]) == 2 and all("text" in o or "error" in o for o in d["out"]), d)    # (the stand-in model has no answers)
+    check("models/try: nothing is kept", len(call(app, "GET", "/api/events?limit=1000")[1]) == n0)
+    for bad in ({"items": [{"prompt": "x"}]}, {"model": "nope", "items": [{"prompt": "x"}]}, {"model": "mock", "items": []},
+                {"model": "mock", "items": [{"messages": "x"}]}, {"model": "mock", "items": ["x"]}, {"model": "mock", "items": [{}] * 61}):
+        s, d = call(app, "POST", "/api/models/try", bad)
+        check(f"models/try: {str(bad)[:50]} is a 400", s == 400, (s, d))
     s, d = call(app, "POST", "/api/tests", {"suite": "project", "arm": "state", "model": "mock+mock", "n": 1})
     check("/api/tests: the project suite takes a keeper+answerer pair", s == 200 and d.get("id"), (s, d))
     s, d = call(app, "POST", "/api/tests", {"suite": "project", "arm": "state", "model": "nope+mock", "n": 1})

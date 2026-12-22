@@ -3594,6 +3594,40 @@ def build(app_state):
         except ModelError as e:
             return J({"error": str(e)}, status=400)
 
+    @r.post("/api/models/try")
+    async def models_try(q):
+        """Prompts straight to one of your own models, for grading it: {"model", "items": [{"system"?, "messages" (or
+        "prompt"), "schema"?, "max_tokens"?, "temperature"?}, ...]}, at most 60, one after another. Nothing is kept: no
+        notes, no history, no learning. Models that cost money (cloud) are refused."""
+        b = model_ok(await read_body(q, model=str))
+        if not b.get("model"):
+            raise ValueError("say which model")
+        m = A.models.get(b["model"].strip())
+        if m.type not in ("ollama", "mock"):
+            raise ValueError(f"{m.name} isn't one of your own (Ollama) models")
+        items = b.get("items") or []
+        if not isinstance(items, list) or not 1 <= len(items) <= 60 or not all(isinstance(i, dict) for i in items):
+            raise ValueError("items is a list of 1 to 60 objects")
+        jobs = []
+        for i in items:
+            msgs = i.get("messages") or [{"role": "user", "content": str(i.get("prompt") or "")}]
+            if not isinstance(msgs, list) or not all(isinstance(x, dict) and x.get("role") in ("user", "assistant", "system") and
+                                                     isinstance(x.get("content"), str) for x in msgs):
+                raise ValueError("messages is a list of {role, content}")
+            sch = i.get("schema")
+            if sch is not None and not isinstance(sch, dict):
+                raise ValueError("schema is an object")
+            jobs.append((str(i.get("system") or ""), msgs, num(i.get("max_tokens"), "max_tokens", 300, 1, 4000),
+                         num(i.get("temperature"), "temperature", 0.2, 0, 2, float), sch))
+        out = []
+        for system, msgs, mt, temp, sch in jobs:
+            try:
+                r_ = await m.chat(system, msgs, max_tokens=mt, temperature=temp, **({"schema": sch} if sch else {}))
+                out.append({"text": r_["text"], "ms": r_["ms"], "tokens_in": r_["tokens_in"], "tokens_out": r_["tokens_out"]})
+            except ModelError as e:
+                out.append({"error": str(e)})
+        return J({"model": m.name, "out": out})
+
     @r.post("/api/converse")
     async def converse(q):
         """One voice turn for the bridge's conversation agent: {"text", "conversation_id"?, "user_id"?, "device_id"?,
