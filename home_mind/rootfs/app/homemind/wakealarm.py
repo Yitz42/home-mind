@@ -120,6 +120,7 @@ class WakeAlarm:
     def __init__(self, ha, opts):
         self.ha, self.opts = ha, opts or {}
         self.last = None            # what was worked out last time (for the log and the sensor)
+        self.days = None            # the plan itself (plan()), for "what time is my alarm?" (ownfacts.py)
         self._written = {}          # entity -> value last written, so an unchanged plan writes nothing
 
     @property
@@ -174,6 +175,7 @@ class WakeAlarm:
             return None
         p = plan(events, now.date(), days, self._int("wake_alarm_ready", 90), self._int("wake_alarm_work_minutes", 20),
                  self._int("wake_alarm_class_minutes", 12), DEFAULT_IGNORE if ignore is None else ignore)
+        self.days = p
         text, why = days_text(p), reason(p, now)
         at, _ = next_alarm(p, now)
         nxt = at or datetime.combine(now.date(), datetime.min.time())     # none: midnight today, already past

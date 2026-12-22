@@ -52,11 +52,38 @@ def steps_of(plan):
     return [plan] if plan.get("entity_id") else []
 
 
-def same_request(plan, case):
+def _leaves(eid, groups):
+    """The devices behind an entity: a light group's members, else itself."""
+    return set((groups or {}).get(eid) or [eid])
+
+
+def by_effect(steps, case, groups):
+    """The same devices end up the same way: "all lights off" was logged once per light before there was a group for
+    them, and is one group switch now. The plan's devices must include this case's and none that the request didn't
+    move (those logged with it, or members of a group that was)."""
+    want = [case] + list(case.get("also") or [])
+    moved = set().union(*(_leaves(c.get("entity_id"), groups) for c in want))
+    if any(not any(same_action(dict(s, entity_id=c["entity_id"]), c) for c in want) for s in steps):
+        return False
+    does = set().union(*(_leaves(s.get("entity_id"), groups) for s in steps))
+    return _leaves(case.get("entity_id"), groups) <= does <= moved
+
+
+def house_now(home):
+    """What a replay needs to know of the house as it is: its light groups, and the devices that are offline."""
+    cat = getattr(home, "catalog", None) or {}
+    return {"groups": {e: list(m) for e, c in cat.items() if isinstance(m := (c.get("attrs") or {}).get("entity_id"), list)
+                       and e.split(".")[0] in ("light", "switch", "fan", "cover")},
+            "offline": {e for e, c in cat.items() if c.get("state") == "unavailable"}}
+
+
+def same_request(plan, case, groups=None):
     """Does the plan do what was logged? A request that did several things was logged as several decisions, each its own
     case: one step has to be this case's action, and every other step one that was logged for the same request
-    (case["also"], where the log knows them)."""
+    (case["also"], where the log knows them). groups: {group: [members]}, to compare what would move."""
     steps = steps_of(plan)
+    if steps and groups and by_effect(steps, case, groups):
+        return True
     if len(steps) <= 1:
         return same_action(steps[0], case) if steps else False
     if not any(same_action(s, case) for s in steps):
@@ -70,12 +97,17 @@ def repeats(plan, case):
     return any(same_action(s, case) for s in steps_of(plan))
 
 
-async def replay(log, planner, limit=200, ids=None, since=None, timeout=30, concurrency=4, cases=None):
+async def replay(log, planner, limit=200, ids=None, since=None, timeout=30, concurrency=4, cases=None,
+                 house=None):
     """planner: async request -> plan ({"entity_id", "action", "value"} or {} for "not a device action").
     Returns a report: counts, agreement on match cases with its interval, repeats of overridden actions,
     disagreements to look at."""
     if cases is None:
         cases = log.cases(limit=limit, since=since, ids=ids)
+    groups, offline = (house or {}).get("groups"), (house or {}).get("offline") or set()
+    # a device that is offline can't be planned for ("turn off the lights" leaves it out), so its cases say nothing now
+    skipped = [c for c in cases if c["kind"] == "match" and c.get("entity_id") in offline]
+    cases = [c for c in cases if c not in skipped]
     sem = asyncio.Semaphore(concurrency)
 
     async def one(c):
@@ -90,7 +122,7 @@ async def replay(log, planner, limit=200, ids=None, since=None, timeout=30, conc
 
     results = await asyncio.gather(*(one(c) for c in cases))
     rep = {"cases": len(cases), "match": 0, "agree": 0, "override": 0, "repeats": 0, "device": 0, "errors": 0,
-           "asked": 0, "by_route": {}, "by_channel": {}, "disagree": [], "repeated": [], "ms": []}
+           "asked": 0, "offline": len(skipped), "by_route": {}, "by_channel": {}, "disagree": [], "repeated": [], "ms": []}
     for c, plan, err, ms in results:
         rep["ms"].append(ms)
         if err:
@@ -107,7 +139,7 @@ async def replay(log, planner, limit=200, ids=None, since=None, timeout=30, conc
         if c["kind"] == "device":
             rep["device"] += 1
             continue
-        same = same_request(plan, c) if c["kind"] == "match" else repeats(plan, c)
+        same = same_request(plan, c, groups) if c["kind"] == "match" else repeats(plan, c)
         if c["kind"] == "match" and not same and any(same_action(o, c) for o in (plan or {}).get("offers") or []):
             rep["asked"] += 1           # it would ask "did you mean ...?" about the right thing: not right, but not wrong
         r = rep["by_route"].setdefault(c.get("route") or "?", {"match": 0, "agree": 0, "override": 0, "repeats": 0})

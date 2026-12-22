@@ -281,7 +281,7 @@ class Modes:
         if kind not in prop:
             raise ValueError(f"{kind} isn't proposed")
         cs = [c for c in measure.cases() if c["kind"] != "device" and kind_of(c) == kind]
-        rep = await R.replay(measure.log_, planner, cases=cs)
+        rep = await R.replay(measure.log_, planner, cases=cs, house=R.house_now(getattr(measure.app, "home", None)))
         right = rep["agree"] + (rep["override"] - rep["repeats"])
         g = gate(right, rep["match"] + rep["override"], PROMOTE_RATE)
         if g["verdict"] == "fail":

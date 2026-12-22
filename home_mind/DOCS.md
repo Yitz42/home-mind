@@ -475,6 +475,11 @@ and suggests a line.
 robot on the charger?") is read straight from Home Assistant's live state, with no search and no model. Questions about the
 past, reasons or anything the house doesn't have go to the brain as before.
 
+**Your own day** (0.82.0). "When's my alarm?", "what's on Friday?", "am I free on Thursday at 3?", "when did I last see the
+dentist?", "do I need an umbrella?", "what did I eat yesterday?", "how much longer on my print?" are worked out from your
+calendars, wake alarm, forecast, tasks, pantry and logs, with no model. If any word of the question isn't accounted for,
+the brain answers instead. Someone Home Mind doesn't recognise is only told the weather, food, printer and room answers.
+
 **The now board.** A short list of what's true right now: how each person's day is going, who is home (each person
 sees only their own), what Home Mind did in the last 15 minutes, approvals it's waiting for. Every answer's brief
 starts with it, and entries expire by themselves. A model can only propose notes like "waiting on Anna's answer" or

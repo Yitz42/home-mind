@@ -98,7 +98,9 @@ def _all(device, catalog, allowed, domains):
         name = set(_words(c.get("name"))) | set(_words(eid.split(".", 1)[1].replace("_", " ")))
         if rest <= name:
             out.append(eid)
-    return out[:15] or None
+    # one that's offline can't be switched, and isn't an error each time all of them are ("1 didn't work")
+    there = [e for e in out if catalog[e].get("state") != "unavailable"]
+    return (there or out)[:15] or None
 
 
 def _one(device, catalog, allowed, tool):

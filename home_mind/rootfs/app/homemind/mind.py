@@ -4303,8 +4303,12 @@ class Mind:
             df = getattr(self, "datafacts", None)
             if df is not None:
                 d = df.answer(said)        # "average sleep this week?": computed, not guessed by a model
-                if d:
-                    return {"answer": d["answer"], "hits": [], "model": None, "data": d}
+                if d:                      # someone's body data, like the health readings above
+                    from .speakers import VIEWER
+                    if VIEWER.get() == "":
+                        return {"answer": "Health readings are private. Ask me on your phone, or once I know your "
+                                          "voice.", "hits": [], "model": None, "personal": True}
+                    return {"answer": d["answer"], "hits": [], "model": None, "data": d, "personal": True}
         question = self.resolve(question, conversation_id, store, save=False) if conversation_id else question
         if voice and deadline is None:
             deadline = self.VOICE_SECONDS

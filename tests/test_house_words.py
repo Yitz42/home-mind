@@ -115,7 +115,7 @@ S = lambda q, who="Sam", area=None: (A.house_state(q, who, area) or {}).get("ans
 for q, want in (("is the den lamp on?", "Yes, Den Lamp is on at 50%."), ("Is my porch light on right now?", "No, Porch Light is off."),
                 ("is the front door locked", "Yes, Front Door is locked."), ("did I leave the garage door open?", "No, Garage Door is closed."),
                 ("are the bedroom blinds closed?", "No, Bedroom Blinds are open."),
-                ("what's the temperature in the nursery?", "Nursery Temperature: 21.4°C."), ("what's my weight?", "Sam Weight: 80.5 kg."),
+                ("what's the temperature in the nursery?", "Nursery Temperature: 21.4°C."),
                 ("Is Rover on the dock?", "Yes. Rover activity: on the dock, battery about 80%, sees no ball.")):
     check(f"state: {q}", S(q) == want, S(q))
 a = S("which lights are on?")
@@ -124,9 +124,9 @@ for q in ("was the den lamp on last night?", "why is the kettle on?", "when did 
           "should I turn the kettle on?", "what's the weight of a whale?", "what's the temperature on Mars?", "is the kettle on the stove?",
           "is Rover asleep?", "what's the temperature outside?", "how do I turn on the kettle?", "the kettle is on"):
     check(f"state: left to the brain: {q}", S(q) is None, S(q))
-check("state: a person's weight isn't read to someone unknown", S("what's my weight?", who=None) is None)
-check("state: it says it's personal", A.house_state("what's my weight?", "Sam")["personal"] and
-      not A.house_state("is the kettle on?", "Sam")["personal"])
+check("state: a weight is left to the weigh-ins (a scale's sensor keeps an old value)",
+      S("what's my weight?") is None and S("what's my weight?", who=None) is None)
+check("state: a kettle isn't personal", not A.house_state("is the kettle on?", "Sam")["personal"])
 A.home.live = lambda e: {"state": "on", "attributes": {}} if e == "switch.kettle" else None
 check("state: the live state wins over the five-minute catalog", S("is the kettle on?") == "Yes, Kettle is on.")
 A.home.live = lambda e: {"state": "unavailable", "attributes": {}} if e == "switch.kettle" else None
@@ -156,8 +156,13 @@ ans(question="is the den lamp on?", speaker="Sam", use_brain=False)
 check("answer: a model picked by hand, or the brain turned off, is respected", len(asked) == 2, asked)
 A.private_by_voice = M.App.private_by_voice.__get__(A)
 A.alone, A.phone_of = (lambda p: False), (lambda p: None)
+
+
+async def weighed(q, *_a, **_k):
+    return {"answer": "154.2 lb on Friday.", "hits": [], "model": None, "personal": True}
+A.mind.ask = weighed
 r = ans(question="what's my weight?", speaker="Sam", voice=True)
-check("answer: a weight isn't said aloud when someone else is around", "80.5" not in r["answer"] and r.get("private"), r)
+check("answer: a weight isn't said aloud when someone else is around", "154.2" not in r["answer"] and r.get("private"), r)
 
 # ---- the scorer ------------------------------------------------------------------------------------------------------------
 A, ha, big = app()

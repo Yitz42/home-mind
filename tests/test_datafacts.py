@@ -122,6 +122,12 @@ def test_mind():
     m.context_for = ctx
     out = asyncio.run(m._ask("what was my average sleep over the last 7 days?"))
     check("answered from the data, no model", out and out.get("data") and out["model"] is None and not called, out)
+    check("... and marked personal, so it isn't said aloud to a room", out.get("personal") is True, out)
+    from homemind.speakers import VIEWER
+    tok = VIEWER.set("")
+    out = asyncio.run(m._ask("what was my average sleep over the last 7 days?"))
+    VIEWER.reset(tok)
+    check("a voice nobody knows isn't told body data", "private" in out["answer"] and not out.get("data"), out)
     try:
         asyncio.run(m._ask("why am I so tired lately?"))
     except RuntimeError:
