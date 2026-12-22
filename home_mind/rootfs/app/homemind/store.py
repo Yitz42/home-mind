@@ -1708,7 +1708,7 @@ class Store:
         if getattr(self, "_vocab_n", None) != n:
             v, caps = {}, set()
             for r in self.db.execute("SELECT title, body, tags, source FROM items WHERE status IN ('active','faded')"):
-                for w in set(words(" ".join(r[:3]))):
+                for w in dict.fromkeys(words(" ".join(r[:3]))):      # in order: typo repair settles ties by it
                     v[w] = v.get(w, 0) + 1
                 if r[3] in REFERENCE_SOURCES:
                     continue        # the built-in study notes' sentence starts and authors ("Up", "Beans", "Aune")
@@ -2478,7 +2478,8 @@ class Store:
                 cover = sum(idf[w] for w in matched.get(r["id"], ())) / total
                 boost *= max(cover, 0.05) ** self.COVER_POW
             out.append([base * boost, r["created"] if newest_first_ties else 0, r])
-        out.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        # rounded: the scores are sums over sets, whose order changes from run to run, and the last digit decided ties
+        out.sort(key=lambda x: (round(x[0], 9), x[1], x[2]["id"]), reverse=True)
         older, self._disagree, self._guess, self._unconfirmed = {}, {}, set(), {}
         if pool == "logs":       # versions of one thing, here, are the lines of one series, not of two like sensors
             out = self._newest_logs(out, matched)
@@ -2517,7 +2518,7 @@ class Store:
             seen = names_in(query) | set(ws)
             found = []
             for d in res[:1]:        # only the best answer to the first part leads on
-                for nm in names_in(d["title"] + " " + d["body"]) | {w.lower() for w in re.findall(r"\b[A-Z][a-z]+", d["body"])[:1]}:
+                for nm in sorted(names_in(d["title"] + " " + d["body"]) | {w.lower() for w in re.findall(r"\b[A-Z][a-z]+", d["body"])[:1]}):
                     if nm not in seen and nm not in found and nm not in STOP:
                         found.append(nm)
             if found:
