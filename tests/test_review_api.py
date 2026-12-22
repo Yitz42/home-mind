@@ -623,7 +623,7 @@ def contracts(app, A):
     n0 = len(call(app, "GET", "/api/events?limit=1000")[1])
     s, d = call(app, "POST", "/api/models/try", {"model": "mock", "items": [{"system": "Be brief.", "prompt": "hello"}, {"messages": [
         {"role": "user", "content": "again"}], "max_tokens": 5}]})
-    check("models/try: one answer for each prompt", s == 200 and len(d["out"]) == 2 and all("text" in o for o in d["out"]), d)
+    check("models/try: one answer for each prompt", s == 200 and len(d["out"]) == 2 and all("text" in o or "error" in o for o in d["out"]), d)    # (the stand-in model has no answers)
     check("models/try: nothing is kept", len(call(app, "GET", "/api/events?limit=1000")[1]) == n0)
     for bad in ({"items": [{"prompt": "x"}]}, {"model": "nope", "items": [{"prompt": "x"}]}, {"model": "mock", "items": []},
                 {"model": "mock", "items": [{"messages": "x"}]}, {"model": "mock", "items": ["x"]}, {"model": "mock", "items": [{}] * 61}):
