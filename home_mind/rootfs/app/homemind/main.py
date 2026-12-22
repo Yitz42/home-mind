@@ -978,6 +978,42 @@ class App:
             return None                 # a voice nobody knows isn't told someone's schedule, alarm or tasks
         return dict(r, state_answer=True, via="own", hits=[], model=None)
 
+    def sheet_ok(self, b, who, other=None):
+        """A question that may be about the asker's own days, for the day sheet (daysheet.py)."""
+        from . import daysheet
+        if other or not who or getattr(self, "own", None) is None or b.get("use_brain") is False or not self.models.models:
+            return False
+        if b.get("model") not in (None, "", "auto") and not b.get("mode_model"):
+            return False
+        return daysheet.wants(b.get("question") or "", self.own)
+
+    async def sheet_answer(self, b, who, quick):
+        """Answered from the day sheet by the house's own model, or the usual path's (quick) when the sheet doesn't hold it."""
+        from . import daysheet
+        res = None
+        try:
+            q = b["question"]
+            if b.get("conversation_id") and hasattr(self.mind, "resolve"):
+                q = self.mind.resolve(q, b["conversation_id"], self.mind.store, save=False) or q
+            name = self.mind.first_choice()
+            m = self.models.get(name) if name else None
+            if m is not None and m.type in ("ollama", "mock"):          # the page stays in the house
+                page, body = await daysheet.DaySheet(self, self.own).text(q, who)
+                system, msgs = daysheet.prompt(page, q, who)
+                left = b.get("path_seconds") or b.get("deadline") or 30
+                r = await asyncio.wait_for(m.chat(system, msgs, max_tokens=300, temperature=0.0, schema=daysheet.SCHEMA), left)
+                got = daysheet.read(r.get("text"))
+                if got and got.get("found") is not False:
+                    res = {"answer": got["answer"].strip(), "hits": [], "model": name, "ms": r.get("ms"), "via": "sheet", "personal": body}
+        except Exception as e:  # noqa: BLE001 - the usual path answers instead
+            log.info("day sheet: %s", type(e).__name__)
+        if res is None:
+            return await quick
+        quick.close()
+        if b.get("conversation_id") and hasattr(self.mind, "_record_turn"):
+            self.mind._record_turn(b["conversation_id"], b["question"], res["answer"])
+        return res
+
     def house_state(self, question, who=None, area=None):
         """A question about how the house is now, answered from its live state with no model ("is the bedroom light
         on?"), or None. A person's own readings (weight, sleep) are left to the usual path when nobody is known."""
@@ -1602,8 +1638,10 @@ class App:
         dk = getattr(self, "deep_ok", None)
         use_deep = bool(not ar and not mr and not urgent and dk is not None and dk(b, who, oa))
         tk = getattr(self, "think_ok", None)
-        think_why = tk(b, who, oa) if not ar and not mr and not use_deep and not urgent and tk is not None else None
-        raw_on_sent = b.get("on_sentence") if not ar and not mr and not use_deep and not think_why else None
+        sk = getattr(self, "sheet_ok", None)
+        use_sheet = bool(not ar and not mr and not use_deep and not urgent and sk is not None and sk(b, who, oa))
+        think_why = tk(b, who, oa) if not ar and not mr and not use_deep and not use_sheet and not urgent and tk is not None else None
+        raw_on_sent = b.get("on_sentence") if not ar and not mr and not use_deep and not use_sheet and not think_why else None
         stream_state = {"started": False, "handed_off": False}
 
         def on_sent(s):
@@ -1637,6 +1675,8 @@ class App:
             ask = self.meal_answer(b, who, mr, ask)  # "what can I make with the large eggs?": Pantry.suggest()
         elif use_deep:
             ask = self.deep_answer(b, who, ask)      # why / lately / how am I: the brief, connected (connect.py)
+        elif use_sheet:
+            ask = self.sheet_answer(b, who, ask)     # "uh whens that boiler guy coming": one page of their days (daysheet.py)
         elif think_why:
             ask = self.think_answer(b, who, think_why, ask)   # math, dates, plans, writing: think.py, tools + checks
         if phone:
