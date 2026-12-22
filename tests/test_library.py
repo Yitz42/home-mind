@@ -472,7 +472,7 @@ def main():
     check("summary names the parts", k.summary()["library_ready"]["books"] is True)
 
     off = Knowledge(os.path.join(tmp, "k2"), {**opts, "knowledge_travel": False, "knowledge_local": False,
-                                               "knowledge_books": False, "knowledge_papers": False})
+                                               "knowledge_books": False, "knowledge_papers": False, "knowledge_foodfacts": False, "knowledge_exercises": False, "knowledge_recalls": False, "knowledge_medlineplus": False})
     check("switched off: nothing due", not off.library.due())
     check("due while a part is missing", Knowledge(os.path.join(tmp, "k3"), opts).library.due())
 
