@@ -421,6 +421,9 @@ configuration:
   knowledge_medlineplus:
     name: Health topics (MedlinePlus)
     description: Download MedlinePlus' health topic summaries from the NIH (public domain, about 5 MB, inside the download window), weekly, for the Databases page. Kept out of backups.
+  my_car:
+    name: My car
+    description: Optional. Your car as year, make and model (like "2015 Honda Civic") or its VIN, so "any recalls on my car?" is answered from NHTSA's recall list without naming it.
   materials_project_key:
     name: Materials Project API key
     description: Optional. With your own free key from materialsproject.org, computed properties of stable inorganic materials (band gap, density, moduli, crystal structure) are added to the science data.

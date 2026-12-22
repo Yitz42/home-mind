@@ -107,6 +107,7 @@ ABOUT_USER = re.compile(
     r"|\bi'(?:m|ve|d)\b", re.I)
 
 
+BARCODE_WORDS = re.compile(r"\b(?:barcode|bar code|upc|vin)\b", re.I)    # 0.80.0: not a code question
 CODEISH = re.compile(r"\b(?:code|password|pin|combo|combination|locker|wifi|wi-fi|login|account|address|phone number|"
                      r"birthday|appointment|schedule|exam|meeting|shift)\b", re.I)
 
@@ -1234,6 +1235,7 @@ class Knowledge:
         self.library.geo_src = lambda: self.world.geo
         from .extras import Extras
         self.extras = Extras(self.dir, o, self.status, self._save, self.in_window, self._download)
+        self.my_car = str(o.get("my_car") or "").strip()[:80]
 
     # ---- status --------------------------------------------------------------------------------------------------
     def _load(self):
@@ -2889,20 +2891,34 @@ class Knowledge:
                 out += [x for x in self.library.lines(c) if x not in out]
         return out[:4]
 
+    def extras_lines(self, question, personal_ok=False):
+        """Recalls, products by barcode, exercises and MedlinePlus topics (extras.py, 0.80.0), only when the question
+        plainly asks for one. "My car" means the my_car option. Never for codes, passwords and the like (a barcode,
+        UPC or VIN question isn't one)."""
+        if not self.extras.ready() or (not personal_ok and CODEISH.search(question or "") and
+                                       not BARCODE_WORDS.search(question or "")):
+            return []
+        try:
+            return self.extras.lines(question, self.my_car)
+        except Exception as e:  # noqa: BLE001
+            log.warning("extras lines failed: %s", e)
+            return []
+
     @staticmethod
     def library_local_q(c):
         from .library import local_wanted
         return local_wanted(c)
 
     def data_ready(self):
-        return self.science.ready() or self.world.ready() or self.guides.ready() or self.library.ready()
+        return self.science.ready() or self.world.ready() or self.guides.ready() or self.library.ready() or \
+            self.extras.ready()
 
     def data_lines(self, question, personal_ok=False):
         """Exact values and statements from the science data (science.py) and the common sense, places and words data
         (worldkb.py), as '- label [source]: ...' lines."""
         return self.science_lines(question, personal_ok) + self.world_lines(question, personal_ok) + \
             [f"- {p['title']}, {p['section']}: {p['text']}" for p in self.guide_passages(question, personal_ok)] + \
-            self.library_lines(question, personal_ok)
+            self.library_lines(question, personal_ok) + self.extras_lines(question, personal_ok)
 
     def lookup(self, query, n=3):
         """For a model's own search (the look-up tool, Claude over MCP): exact data lines when the science data has
@@ -2921,9 +2937,11 @@ class Knowledge:
         from .worldkb import block as world_block
         from .guides import block as guides_block
         from .library import block as library_block
+        from .extras import block as extras_block
         fl = self.food_lines(question, extra=food_extra)
         parts = [food_block(fl), block(self.science_lines(question)), world_block(self.world_lines(question)),
-                 guides_block(self.guide_passages(question)), library_block(self.library_lines(question))]
+                 guides_block(self.guide_passages(question)), library_block(self.library_lines(question)),
+                 extras_block(self.extras_lines(question))]
         ps = self.passages(question, guesses=guesses, hyde=hyde, personal_ok=personal_ok, named=named)
         if ps:
             parts.append(self.wiki_block(ps))

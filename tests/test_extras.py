@@ -237,6 +237,58 @@ check("something missing doesn't open", D.open_item(kn, "recalls", "99V999999") 
       D.open_item(kn, "health", "x") is None and D.open_item(kn, "foodfacts", "123") is None)
 
 
+# ---- Jeeves' answers: only when the question plainly asks ----------------------------------------------------------
+os.remove(ex.vin_cache_path)
+
+
+def L(q, car=""):
+    return ex.lines(q, car)
+
+
+got = L("Are there any recalls on a 2016 Honda Civic?")
+check("a recall question with a year, make and model", len(got) == 1 and "NHTSA recall 20V005000" in got[0] and
+      "Remedy: Dealers will replace" in got[0], got)
+got = L("any recalls on my car?", "2003 Honda Accord")
+check("'my car' means the my_car option", got and "23V100000" in got[0] and "DO NOT DRIVE" in got[0], got)
+check("'my car' without the option finds nothing", L("any recalls on my car?") == [])
+got = L("is there a recall on a 1999 Honda Prelude")
+check("a named car with no recalls says so", got and "no recall campaigns found" in got[0], got)
+for q in ("do you recall what I said about the dentist?", "recall the meeting notes from Tuesday",
+          "can you recall my Honda appointment", "what's the recall on that memory thing"):
+    check(f"not a car recall: {q!r}", L(q) == [], L(q))
+got = L("what's in barcode 038000138416?")
+check("a product by barcode", got and got[0].startswith("- Frosted Flakes (Kellogg's, barcode 0038000138416)") and
+      "may contain wheat" in got[0], got)
+got = L("what allergens are in Skippy peanut butter?")
+check("a product's allergens by name and brand", got and "allergens peanuts" in got[0], got)
+check("not a product: an unrelated question with a number", L("set a timer for 12345678 seconds") == [])
+check("not a product: a vague name", L("what allergens are in cereal") == [])
+got = L("how do I do a bench press?")
+check("an exercise how-to", got and got[0].startswith("- Bench Press [wger, CC-BY-SA 4]: works Chest") and
+      "How: Lay down on a bench" in got[0], got)
+got = L("what muscles does a back squat work")
+check("what an exercise works", got and got[0].startswith("- Squats"), got)
+check("not an exercise: the user's own workout", L("how do I do my workout from Tuesday") == [])
+got = L("What is hypertension?")
+check("a health topic by its other name", got and got[0].startswith("- High Blood Pressure [MedlinePlus, NIH]: Blood "
+      "pressure is"), got)
+check("a health topic by name, plural forms too", L("what are headaches")[:1] and
+      L("what are headaches")[0].startswith("- Headache"), L("what are headaches"))
+check("not a health topic: the user's own numbers", L("what is my blood pressure") == [] and
+      L("what is high blood pressure for me, I have hypertension") == [])
+check("not a health topic: a near miss isn't guessed", L("what is blood") == [])
+check("nothing for everyday questions", L("what's the capital of France?") == [] and L("turn on the lights") == [])
+
+from homemind.knowledge import Knowledge as _K  # noqa: E402
+kk = _K(tempfile.mkdtemp(), {"my_car": "2003 Honda Accord"})
+kk.extras = ex
+ref = kk.reference_lines("any recalls on my car?")
+check("the brain's reference block carries it", "REFERENCE DATA (Open Food Facts" in ref and "23V100000" in ref, ref)
+check("the look-up tool (Claude over MCP) gets it too", any("23V100000" in x for x in
+      kk.lookup("any recalls on my car?").get("data", [])), kk.lookup("any recalls on my car?"))
+check("a code question is left alone", kk.extras_lines("what's the gate code for the Honda dealer recall") == [])
+check("but a barcode question isn't a code question", kk.extras_lines("what is bar code 038000138416"))
+
 # ---- end to end: build all four from a local stand-in for the four sites ----------------------------------------------
 async def build_all():
     from aiohttp import web
