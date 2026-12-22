@@ -409,6 +409,18 @@ configuration:
   knowledge_papers:
     name: Research papers
     description: Harvest the titles, authors and abstracts of every arXiv paper (about 3.2 million, public domain metadata, about 6 GB kept), from arXiv's own metadata service one request every 3 seconds inside the download window, over a night or two and then weekly, for questions like "any papers on room-temperature superconductors?", by voice too. Kept out of backups.
+  knowledge_foodfacts:
+    name: Grocery products (Open Food Facts)
+    description: Download Open Food Facts' product export (about 0.9 GB, inside the download window) and keep the US products (barcode, brand, ingredients, allergens, label nutrition; ODbL), monthly, for the Databases page. Kept out of backups.
+  knowledge_exercises:
+    name: Exercises (wger)
+    description: Download wger's exercise wiki (English names, muscles, equipment and how-to, each under its own Creative Commons licence; one request every 2 seconds, inside the download window), monthly, for the Databases page. Kept out of backups.
+  knowledge_recalls:
+    name: Vehicle recalls (NHTSA)
+    description: Download NHTSA's vehicle and equipment recall files (public domain, about 21 MB, inside the download window), weekly, for the Databases page. A VIN typed there is decoded with NHTSA's free online decoder when Home Assistant is online. Kept out of backups.
+  knowledge_medlineplus:
+    name: Health topics (MedlinePlus)
+    description: Download MedlinePlus' health topic summaries from the NIH (public domain, about 5 MB, inside the download window), weekly, for the Databases page. Kept out of backups.
   materials_project_key:
     name: Materials Project API key
     description: Optional. With your own free key from materialsproject.org, computed properties of stable inorganic materials (band gap, density, moduli, crystal structure) are added to the science data.

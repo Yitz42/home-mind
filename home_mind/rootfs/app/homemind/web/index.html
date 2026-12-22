@@ -1826,7 +1826,7 @@
   <div class="ck-head">
     <div class="pg-top"><button class="pg-ib pg-menu" onclick="hostMenu()" aria-label="Open the sidebar" title="Sidebar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button><div class="pg-t"><h1>Databases</h1><span class="ck-sub" id="db_stats"></span></div></div>
   </div>
-  <label class="fl-search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="db_q" type="search" enterkeyhint="search" placeholder="Search Wikipedia, food, science, books…" aria-label="Search the databases" onkeydown="if (event.key === 'Enter') dbSearch()" oninput="dbType()"></label>
+  <label class="fl-search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="db_q" type="search" enterkeyhint="search" placeholder="Search Wikipedia, food, recalls, exercises…" aria-label="Search the databases" onkeydown="if (event.key === 'Enter') dbSearch()" oninput="dbType()"></label>
   <div class="db-chips" id="db_chips" role="group" aria-label="Which database"></div>
   <div id="db_out" aria-live="polite"></div>
   <div id="db_read" class="db-read hide"></div>
@@ -2690,6 +2690,14 @@ function refParts(k) {
     const sub = on.papers === false ? 'off' : p.state === 'harvesting' ? `${n(p.papers)} papers so far · harvesting ${p.month || ''}, ${n(p.months_left)} months to go${p.waiting ? ' · ' + p.waiting : ''}`
       : p.state === 'error' ? st(p, '') : lr.papers ? `${n(p.papers)} papers${p.state && p.state !== 'ready' ? ' · ' + p.state : ' · ready'}` : st(p, 'not built');
     out.push(row(lr.papers && p.state !== 'harvesting' && !String(p.state || '').startsWith('paused'), 'arXiv abstracts', sub));
+  }
+  // 0.79.0: Open Food Facts, wger, NHTSA recalls, MedlinePlus (extras.py)
+  const xp = (k.extras || {}).parts || {}, xr = k.extras_ready || {}, xo = k.extras_on || {};
+  for (const [key, title, unit] of [['foodfacts', 'Open Food Facts (US products)', 'products'], ['exercises', 'wger exercises', 'exercises'],
+                                    ['recalls', 'NHTSA vehicle recalls', 'recall campaigns'], ['health', 'MedlinePlus health topics', 'topics']]) {
+    const p = xp[key];
+    if (!p && !xr[key] && xo[key] !== false) continue;
+    out.push(row(xr[key], title, xo[key] === false ? 'off' : xr[key] ? `${n((p || {}).count)} ${unit}${p && p.state && p.state !== 'ready' ? ' · ' + st(p, '') : ' · ready'}` : st(p, 'not built')));
   }
   return out.join('');
 }
@@ -7759,7 +7767,9 @@ async function dbOpen(k, offset) {
     const nav = `<div class="db-nav"><button class="soft" ${r.offset <= 0 ? 'disabled' : ''} onclick="dbOpen(${jsq(k)}, ${Math.max(0, r.offset - 6000)})">‹ Back</button><span class="mute">Page ${pg} of ${of}</span><button class="soft" ${r.offset + 6000 >= r.total ? 'disabled' : ''} onclick="dbOpen(${jsq(k)}, ${r.offset + 6000})">Next ›</button></div>`;
     body = nav + `<pre>${esc(r.text)}</pre>` + nav;
   }
-  $('#db_read').innerHTML = `<div class="db-nav"><button class="soft" onclick="dbBack()">‹ Results</button></div><h2>${esc(r.title)}</h2><span class="ck-sub">${esc(r.sub || '')}</span><div style="margin-top:12px">${body}</div>`;
+  const pic = r.image && /^https:\/\//.test(r.image) ? `<img src="${esc(r.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" style="display:block;max-width:100%;max-height:240px;margin:12px 0;border-radius:12px;background:#fff">` : '';
+  const out = r.link || x.link;
+  $('#db_read').innerHTML = `<div class="db-nav"><button class="soft" onclick="dbBack()">‹ Results</button>${out ? `<a class="soft" style="margin-left:auto;font-weight:600;color:var(--acc-ink);text-decoration:none" href="${esc(out)}" target="_blank" rel="noopener">Online ↗</a>` : ''}</div><h2>${esc(r.title)}</h2><span class="ck-sub">${esc(r.sub || '')}</span>${pic}<div style="margin-top:12px">${body}</div>`;
   $('#db_read').classList.remove('hide'); $('#db_out').classList.add('hide'); $('#db_chips').classList.add('hide');
   if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
 }

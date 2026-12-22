@@ -1,7 +1,8 @@
 """The Databases page (0.78.0): search and read every reference database Home Mind keeps, from one page.
 
-Each database Home Mind downloads (knowledge.py, science.py, worldkb.py, guides.py, library.py, papers.py) already
-answers the brain; this module puts the same look-ups behind a search box, without the brain's trigger words ("papers
+Each database Home Mind downloads (knowledge.py, science.py, worldkb.py, guides.py, library.py, papers.py, and since
+0.79.0 extras.py: Open Food Facts, wger exercises, NHTSA recalls, MedlinePlus) is on this page; the older ones also
+answer the brain; this module puts the same look-ups behind a search box, without the brain's trigger words ("papers
 on…", "nearest…"): the page names the database, so a plain query goes straight to it.
 
     GET /api/db                       the databases: name, what's in it, whether it's on this machine
@@ -29,9 +30,13 @@ UNITS = {"kcal": "kcal", "protein": "g protein", "carbs": "g carbs", "fat": "g f
 DATABASES = (
     ("wiki", "Wikipedia", "Every English Wikipedia article, offline (Kiwix)"),
     ("food", "Food", "USDA FoodData Central: lab, as-eaten and branded foods, per 100 g"),
+    ("foodfacts", "Products", "Open Food Facts: US grocery products by name, brand or barcode, from their labels"),
     ("science", "Science", "Wikidata, NIST constants and WebBook, ProofWiki theorems"),
     ("world", "Places & words", "GeoNames places, WordNet and Wiktionary words, ConceptNet common sense"),
     ("guides", "Emergency guides", "US Army survival manual, Ready.gov, CDC disaster pages"),
+    ("health", "Health topics", "MedlinePlus (NIH): plain-language pages on conditions, tests and treatments"),
+    ("exercises", "Exercises", "wger: exercises by name, muscle or equipment, with how-to"),
+    ("recalls", "Recalls", "NHTSA vehicle and equipment recalls: make, model, year, a campaign number or a VIN"),
     ("travel", "Travel", "Wikivoyage destination guides"),
     ("places", "Nearby", "OpenStreetMap Maryland: shops, services, parks and stations"),
     ("books", "Books", "Project Gutenberg catalog and texts"),
@@ -61,6 +66,8 @@ def ready(kn):
         "places": bool(parts.get("local")),
         "books": bool(parts.get("books")),
         "papers": bool(parts.get("papers")),
+        **({p: bool(v) for p, v in kn.extras.parts_ready().items()} if getattr(kn, "extras", None) is not None
+           else {"foodfacts": False, "exercises": False, "recalls": False, "health": False}),
     }
 
 
@@ -174,8 +181,83 @@ def _papers(kn, q, n):
     return out
 
 
+def _comp(cs, k=2):
+    return ", ".join(c.title().replace(":", " › ") for c in cs[:k])
+
+
+def _g(v):
+    return f"{v:g}" if isinstance(v, (int, float)) else ""
+
+
+def _foodfacts(kn, q, n):
+    out = []
+    for p in kn.extras.food(q, n):
+        facts = [f"{_g(p[c])} {u}" for c, u in (("kcal", "kcal"), ("protein", "g protein"), ("carbs", "g carbs"),
+                                               ("fat", "g fat"), ("fiber", "g fiber"), ("sugar", "g sugar"),
+                                               ("sodium_mg", "mg sodium")) if p.get(c) is not None]
+        if p.get("grade") and p["grade"] in "abcde":
+            facts.append("Nutri-Score " + p["grade"].upper())
+        text = " · ".join(x for x in (("Allergens: " + p["allergens"]) if p.get("allergens") else "",
+                                      ("May contain: " + p["traces"]) if p.get("traces") else "",
+                                      ("Ingredients: " + p["ingredients"]) if p.get("ingredients") else "") if x)
+        sub = " · ".join(x for x in (p.get("brands"), p.get("quantity"), f"barcode {p['code']}", "per 100 g") if x)
+        out.append(_res("foodfacts", p["name"], text, sub=sub, facts=facts, id=p["code"],
+                        link=f"https://world.openfoodfacts.org/product/{p['code']}", can_open=True))
+    return out
+
+
+def _exercises(kn, q, n):
+    out = []
+    for e in kn.extras.exercises(q, n):
+        facts = [x for x in (e.get("category"), e.get("equipment")) if x]
+        sub = " · ".join(x for x in (("Works " + e["muscles"]) if e.get("muscles") else "",
+                                     ("also " + e["muscles2"]) if e.get("muscles2") else "") if x)
+        out.append(_res("exercises", e["name"], e.get("description") or e.get("aliases") or "", sub=sub, facts=facts,
+                        id=e["id"], link=f"https://wger.de/en/exercise/{e['id']}/view/", can_open=True))
+    return out
+
+
+def _health(kn, q, n):
+    out = []
+    for t in kn.extras.health(q, n):
+        sub = " · ".join(x for x in (("Also called " + t["also"]) if t.get("also") else "", t.get("groups")) if x)
+        out.append(_res("health", t["title"], t.get("summary") or "", sub=sub, id=t["id"], link=t.get("url"),
+                        can_open=True))
+    return out
+
+
+def _recalls(kn, q, n):
+    camps, vin = kn.extras.recalls(q, n)
+    out = []
+    if vin:
+        car = " ".join(str(x) for x in (vin.get("year"), (vin.get("make") or "").title(), vin.get("model")) if x)
+        note = "" if vin.get("valid") else " The check digit doesn't match: check the VIN for a typo."
+        if not vin.get("make"):
+            note += " Make and model come from NHTSA's online VIN decoder, which couldn't be reached."
+        out.append(_res("recalls", f"VIN {vin['vin']}: {car or 'unknown vehicle'}",
+                        (f"{len(camps)} recall campaign{'s' if len(camps) != 1 else ''} found for this vehicle."
+                         if vin.get("make") else "") + note,
+                        sub=" · ".join(x for x in (vin.get("trim"), vin.get("body"), vin.get("source")) if x),
+                        id="vin:" + vin["vin"]))
+    for c in camps:
+        facts = [f"Recall {c['campno']}"]
+        if c.get("date") and len(c["date"]) == 8:
+            facts.append(f"{c['date'][:4]}-{c['date'][4:6]}-{c['date'][6:]}")
+        if c.get("affected"):
+            facts.append(f"{c['affected']:,} affected")
+        if c.get("do_not_drive"):
+            facts.append("DO NOT DRIVE")
+        if c.get("park_outside"):
+            facts.append("PARK OUTSIDE")
+        out.append(_res("recalls", f"{c['vehicles']}: {_comp(c['components'])}",
+                        c.get("defect") or "", sub=c.get("mfr") or "", facts=facts, id=c["campno"],
+                        link=f"https://www.nhtsa.gov/recalls?nhtsaId={c['campno']}", can_open=True))
+    return out
+
+
 SEARCH = {"wiki": _wiki, "food": _food, "science": _science, "world": _world, "guides": _guides,
-          "travel": _travel, "places": _places, "books": _books, "papers": _papers}
+          "travel": _travel, "places": _places, "books": _books, "papers": _papers, "foodfacts": _foodfacts,
+          "exercises": _exercises, "health": _health, "recalls": _recalls}
 
 
 def search(kn, q, db="all", n=5):
@@ -233,4 +315,61 @@ def open_item(kn, db, id, offset=0, chars=OPEN_CHARS):
             return None
         row = lb.db.execute("SELECT title, authors FROM books WHERE id = ?", (bid,)).fetchone()
         return {"db": db, "id": bid, "title": row[0] if row else "", "sub": row[1] if row else "", **t}
+    ex = getattr(kn, "extras", None)
+    if db == "foodfacts":
+        p = (ex.food(str(id), 1) or [None])[0]
+        if not p or p["code"] != str(id):
+            return None
+        per = [f"{lab}: {_g(p[c])} {u}" for c, lab, u in (
+            ("kcal", "Energy", "kcal"), ("protein", "Protein", "g"), ("carbs", "Carbohydrates", "g"),
+            ("sugar", "Sugars", "g"), ("fat", "Fat", "g"), ("fiber", "Fiber", "g"), ("sodium_mg", "Sodium", "mg"))
+            if p.get(c) is not None]
+        secs = [("Per 100 g", "\n".join(per))] if per else []
+        secs += [(name, p[k]) for name, k in (("Serving size", "serving"), ("Allergens", "allergens"),
+                                              ("May contain", "traces"), ("Ingredients", "ingredients")) if p.get(k)]
+        return {"db": db, "id": p["code"], "title": p["name"],
+                "sub": " · ".join(x for x in (p.get("brands"), p.get("quantity"), "barcode " + p["code"],
+                                             "Open Food Facts (ODbL), from the label as entered") if x),
+                "sections": [{"name": a, "text": b} for a, b in secs]}
+    if db == "exercises":
+        try:
+            e = ex.exercise(int(id))
+        except (TypeError, ValueError):
+            return None
+        if not e:
+            return None
+        secs = [(a, e[k]) for a, k in (("Main muscles", "muscles"), ("Also works", "muscles2"),
+                                       ("Equipment", "equipment"), ("Other names", "aliases"),
+                                       ("How to do it", "description")) if e.get(k)]
+        lic = " · ".join(x for x in (e.get("license"), ("by " + e["author"]) if e.get("author") else "") if x)
+        return {"db": db, "id": e["id"], "title": e["name"], "sub": " · ".join(x for x in (e.get("category"),
+                                                                                             "wger", lic) if x),
+                "sections": [{"name": a, "text": b} for a, b in secs], "image": e.get("image")}
+    if db == "health":
+        try:
+            t = ex.topic(int(id))
+        except (TypeError, ValueError):
+            return None
+        if not t:
+            return None
+        secs = [("Summary", t["summary"])] if t.get("summary") else []
+        secs += [(a, t[k]) for a, k in (("Also called", "also"), ("Related topics", "related"),
+                                        ("See also", "see"), ("From", "institute")) if t.get(k)]
+        return {"db": db, "id": t["id"], "title": t["title"], "sub": "MedlinePlus · " + (t.get("groups") or ""),
+                "sections": [{"name": a, "text": b} for a, b in secs], "link": t.get("url")}
+    if db == "recalls":
+        c = ex.campaign(str(id))
+        if not c:
+            return None
+        secs = [(a, c[k]) for a, k in (("Vehicles", "vehicles"), ("Defect", "defect"), ("Risk", "consequence"),
+                                       ("Remedy", "remedy"), ("Notes", "notes")) if c.get(k)]
+        warn = [w for w, k in (("Do not drive this vehicle until it's repaired.", "do_not_drive"),
+                               ("Park outside and away from buildings until it's repaired.", "park_outside")) if c.get(k)]
+        if warn:
+            secs.insert(0, ("Warning", " ".join(warn)))
+        return {"db": db, "id": c["campno"], "title": f"Recall {c['campno']}: {_comp(c['components'], 3)}",
+                "sub": " · ".join(x for x in (c.get("mfr"), f"{c['affected']:,} affected" if c.get("affected") else "",
+                                             "NHTSA") if x),
+                "sections": [{"name": a, "text": b} for a, b in secs],
+                "link": f"https://www.nhtsa.gov/recalls?nhtsaId={c['campno']}"}
     return None

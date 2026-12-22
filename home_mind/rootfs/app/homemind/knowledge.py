@@ -1232,6 +1232,8 @@ class Knowledge:
         from .library import Library
         self.library = Library(self.dir, o, self.status, self._save, self.in_window, self._download)
         self.library.geo_src = lambda: self.world.geo
+        from .extras import Extras
+        self.extras = Extras(self.dir, o, self.status, self._save, self.in_window, self._download)
 
     # ---- status --------------------------------------------------------------------------------------------------
     def _load(self):
@@ -1264,6 +1266,8 @@ class Knowledge:
         s["guides_ready"] = self.guides.ready()
         s["library_ready"] = self.library.parts_ready()
         s["library_on"] = dict(self.library.want)
+        s["extras_ready"] = self.extras.parts_ready()
+        s["extras_on"] = dict(self.extras.want)
         return s
 
     def in_window(self, now=None):
@@ -3134,6 +3138,10 @@ class Knowledge:
         li = self.status.get("library", {})
         if self.library.due() and self.in_window() and time.time() - (li.get("tried") or 0) > 6 * 3600:
             self._task = asyncio.create_task(self._run(self.library.build(), "library"))
+            return
+        ex = self.status.get("extras", {})
+        if self.extras.due() and self.in_window() and time.time() - (ex.get("tried") or 0) > 6 * 3600:
+            self._task = asyncio.create_task(self._run(self.extras.build(), "extras"))
 
     # ---- keeping Wikipedia fresh ----------------------------------------------------------------------------------
     def wiki_age_days(self, now=None):
@@ -3182,7 +3190,8 @@ class Knowledge:
             else self.world.compile() if what == "world_compile" \
             else self.guides.build(force_window=True) if what == "guides" \
             else self.guides.compile() if what == "guides_compile" \
-            else self.library.build(force_window=True) if what == "library" else self.get_wiki(force_window=True)
+            else self.library.build(force_window=True) if what == "library" \
+            else self.extras.build(force_window=True) if what == "extras" else self.get_wiki(force_window=True)
         self._task = asyncio.create_task(self._run(coro, what))
         return "started"
 

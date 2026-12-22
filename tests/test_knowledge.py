@@ -99,7 +99,7 @@ def make_zim(path):
 
 async def main():
     d = tempfile.mkdtemp()
-    k = Knowledge(d, {"knowledge_window": "00:00-23:59", "knowledge_world": False, "knowledge_travel": False, "knowledge_local": False, "knowledge_books": False, "knowledge_papers": False, "knowledge_guides": False})
+    k = Knowledge(d, {"knowledge_window": "00:00-23:59", "knowledge_world": False, "knowledge_travel": False, "knowledge_local": False, "knowledge_books": False, "knowledge_papers": False, "knowledge_foodfacts": False, "knowledge_exercises": False, "knowledge_recalls": False, "knowledge_medlineplus": False, "knowledge_guides": False})
     kd = k.dir
     # --- food database -----------------------------------------------------------------------------------------------
     sr = os.path.join(kd, "sr.zip")
@@ -626,7 +626,7 @@ async def main():
     assert bm25f_score(one) > bm25f_score({"tf": {"bologna": [0, 0, 1, 2.0]}, "len": [3, 70, 110]})
     many = [bm25f_score({"tf": {"x": [0, 0, c, 1.0]}, "len": [3, 70, 110]}) for c in (1, 2, 3)]
     assert many[0] < many[1] < many[2] < 1.0 and many[2] - many[1] < many[1] - many[0], many
-    k6 = Knowledge(tempfile.mkdtemp(), {"knowledge_window": "00:00-23:59", "knowledge_world": False, "knowledge_travel": False, "knowledge_local": False, "knowledge_books": False, "knowledge_papers": False, "knowledge_guides": False, "knowledge_food": False,
+    k6 = Knowledge(tempfile.mkdtemp(), {"knowledge_window": "00:00-23:59", "knowledge_world": False, "knowledge_travel": False, "knowledge_local": False, "knowledge_books": False, "knowledge_papers": False, "knowledge_foodfacts": False, "knowledge_exercises": False, "knowledge_recalls": False, "knowledge_medlineplus": False, "knowledge_guides": False, "knowledge_food": False,
                                         "knowledge_science": False})
     started = []
 
@@ -644,7 +644,7 @@ async def main():
     await k6.tick()
     await asyncio.sleep(0)
     assert started == [False], started
-    k7 = Knowledge(tempfile.mkdtemp(), {"knowledge_window": "00:00-23:59", "knowledge_world": False, "knowledge_travel": False, "knowledge_local": False, "knowledge_books": False, "knowledge_papers": False, "knowledge_guides": False, "knowledge_food": False,
+    k7 = Knowledge(tempfile.mkdtemp(), {"knowledge_window": "00:00-23:59", "knowledge_world": False, "knowledge_travel": False, "knowledge_local": False, "knowledge_books": False, "knowledge_papers": False, "knowledge_foodfacts": False, "knowledge_exercises": False, "knowledge_recalls": False, "knowledge_medlineplus": False, "knowledge_guides": False, "knowledge_food": False,
                                         "knowledge_wiki_meaning": False, "knowledge_science": False})
     k7.archive, k7.get_sense = object(), fake_sense
     await k7.tick()
