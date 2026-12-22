@@ -1,0 +1,220 @@
+"""The day sheet (daysheet.py): one page of someone's days for a small model to answer from. A made-up person at a fixed time.
+Checked: what's on the page and its sums, what a question brings to the end of it, which questions get one, what counts as an
+answer, and the whole path with a stand-in model. Exits 1 on a failure.
+
+  python tests/test_daysheet.py
+"""
+import asyncio
+import os
+import re
+import sys
+import tempfile
+import time
+import types
+from datetime import datetime, timedelta, timezone
+
+os.environ["TZ"] = "America/New_York"
+time.tzset()
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "home_mind", "rootfs", "app"))
+try:
+    import aiohttp  # noqa: F401
+except ImportError:
+    m = types.ModuleType("aiohttp")
+    m.ClientTimeout, m.ClientSession, m.ClientError, m.BasicAuth = (lambda **k: None), object, Exception, (lambda *a: a)
+    m.web = types.ModuleType("aiohttp.web")
+    sys.modules["aiohttp"], sys.modules["aiohttp.web"] = m, m.web
+from homemind import daysheet as D, replay, wakealarm as W  # noqa: E402
+from homemind.calendars import Calendars  # noqa: E402
+from homemind.ownfacts import OwnFacts  # noqa: E402
+from homemind.pantry import Pantry  # noqa: E402
+from homemind.store import Store  # noqa: E402
+
+FAILS = []
+T0 = datetime(2027, 3, 9, 7, 30)                 # a Tuesday morning
+MID = T0.replace(hour=0, minute=0)
+
+
+def check(name, cond, extra=""):
+    print(("ok   " if cond else "FAIL ") + name + (f"  ({extra})" if extra and not cond else ""))
+    if not cond:
+        FAILS.append(name)
+
+
+def ev(title, day, hour, hours, **k):
+    st = MID + timedelta(days=day, hours=hour)
+    return dict(summary=title, start={"dateTime": st.astimezone().isoformat()},
+                end={"dateTime": (st + timedelta(hours=hours)).astimezone().isoformat()}, **k)
+
+
+EVENTS = [ev("Work", d, 8.5, 8) for d in (-1, 0, 1, 3)] + [
+    ev("Dentist", 2, 15, 1, location="40 Mill Lane, Easton"), ev("Dentist", -8, 15, 1), ev("Choir practise", 0, 19, 2),
+    ev("Alarm company visit", 2, 10, 1), ev("BIOL 201 Genetics", 7, 11, 1.25),
+    {"summary": "Rent due", "start": {"date": "2027-03-12"}, "end": {"date": "2027-03-13"}}]
+
+
+class HA:
+    available, token = True, "t"
+
+    async def states(self):
+        return [{"entity_id": "calendar.sam", "state": "on", "attributes": {"friendly_name": "Sam"}}]
+
+    async def get_json(self, path, params=None):
+        return EVENTS
+
+    async def post_json(self, path, body, timeout=0):
+        tz = timezone(timedelta(hours=-5))
+        if body["type"] == "daily":
+            rows = [("sunny", 50, 31, 0.0), ("cloudy", 55, 40, 0.6), ("snowy", 33, 20, 0.3), ("partlycloudy", 45, 28, 0.0)]
+            fc = [dict(datetime=(MID + timedelta(days=i, hours=12)).replace(tzinfo=tz).isoformat(), condition=c, temperature=hi,
+                       templow=lo, precipitation=p) for i, (c, hi, lo, p) in enumerate(rows)]
+        else:
+            fc = [dict(datetime=(MID + timedelta(hours=i)).replace(tzinfo=tz).isoformat(), condition="cloudy",
+                       temperature=30 + i % 24, precipitation=0.1 if i in (38, 39) else 0) for i in range(48)]
+        return {"service_response": {body["entity_id"]: {"forecast": fc}}}
+
+
+def person():
+    st = Store(os.path.join(tempfile.mkdtemp(), "m.db"))
+    ha = HA()
+    cal = Calendars(st, ha)
+    asyncio.run(cal.sync())
+    pan = Pantry(st, None, None, tempfile.mkdtemp())
+    pan.add("spinach", use_by=(datetime.now() + timedelta(days=1)).date().isoformat())
+    pan.add("old yogurt", use_by=(datetime.now() - timedelta(days=9)).date().isoformat())
+    attrs = {"device_class": "temperature"}
+    home = types.SimpleNamespace(areas={"sensor.t": "bedroom"}, catalog={
+        "weather.home": {"name": "Home", "state": "sunny", "attrs": {"temperature_unit": "°F", "precipitation_unit": "in"}, "unit": ""},
+        "sensor.t": {"name": "Room Sensor Temperature", "state": "70", "attrs": attrs, "unit": "°F"}})
+    for h, v in ((-12, 69), (-9, 72.5), (-3, 66)):
+        st.remember(text=f"{h} {v}", title=f"Room Sensor Temperature: {v} °F", kind="fact", shelf="home/readings", source="home",
+                    meta={"series": "home:sensor.t", "entity_id": "sensor.t", "state": str(v)}, at=(T0 + timedelta(hours=h)).timestamp())
+    wa = types.SimpleNamespace(enabled=True, days=W.plan(EVENTS, T0.date(), ignore=["alarm company"]), _int=lambda k, d: d)
+    tt = types.SimpleNamespace(connected=False, configured=True, open_tasks=lambda: [])
+    return types.SimpleNamespace(mind=types.SimpleNamespace(store=st), ha=ha, calendars=cal, pantry=pan, home=home, wake_alarm=wa,
+                                 ticktick=tt)
+
+
+A = person()
+OWN = OwnFacts(A)
+OWN.app = A
+S = D.DaySheet(A, OWN)
+A.ticktick.open_tasks = lambda: [{"title": "Return library books", "meta": {"due": "2027-03-08"}}, {"title": "Physics problem set", "meta": {"due": "2027-03-09"}}]
+A.ticktick._due = lambda d: datetime.fromisoformat(d["meta"]["due"]) if d["meta"].get("due") else None
+
+
+def page(q, now=T0):
+    return asyncio.run(S.text(q, "Sam", now))
+
+
+def has(name, text, *want, no=()):
+    check(name, all(w in text for w in want) and not any(n in text for n in no), text[-900:])
+
+
+def focus(q, *want, no=(), now=T0):
+    t = page(q, now)[0]
+    has("focus: " + q, t[t.index("MOST LIKELY"):] if "MOST LIKELY" in t else "no focus", *want, no=no)
+
+
+p, body = page("whats going on")
+has("the page: now, days and distances", p, "NOW: Tuesday March 9 2027, 7:30 AM.", "Tue Mar 9, today: 8:30 AM to 4:30 PM Work (8 hours)", "Wed Mar 10, tomorrow:",
+    "Sat Mar 13, in 4 days: nothing, the whole day is free")
+has("the page: time between and free days", p, "TIME BETWEEN: Work ends Tue 4:30 PM, Choir practise starts Tue 7:00 PM: 2 hours 30 min", "DAYS WITH NOTHING ON", "CLASHES in the next 7 days: none")
+has("the page: snow is called snow, and the change is named", p, "snow", "5 degrees warmer than Tuesday", "22 degrees colder than Wednesday")
+has("the page: late tasks", p, "Return library books (due Mon Mar 8, yesterday, OVERDUE)")
+check("the page: meals and body data only when asked about", not body and "MEALS" not in p and "WEIGH" not in p and page("did i eat yesterday")[1])
+check("the page fits a small model", len(p) < 7000, len(p))
+
+EVENTS.append(ev("Phone call with the bank", 1, 16, 0.5))
+asyncio.run(A.calendars.sync())
+has("a clash is found, on its day and in the list", page("hm")[0], "CLASH: Phone call with the bank starts before Work ends.", "CLASHES in the next 7 days: Work (8:30 AM to 4:30 PM) and Phone call with the bank")
+focus("so whens that dentist thing again", "Dentist: next is Thu Mar 11, in 2 days, 3:00 PM to 4:00 PM, at 40 Mill Lane", "last was Mon Mar 1")
+focus("whats on the day after the dentist", "the day after it is Fri Mar 12, in 3 days", "Work")
+focus("how long from the alarm people leaving to the dentist", "Start to start 5 hours; from the end of one to the start of the other 4 hours")
+focus("is thursday colder than wednesday", "is WARMER than", "Thursday is COLDER than Wednesday")
+focus("have i got singing tonight", "Choir practise: next is Tue Mar 9, today")
+focus("how many shifts are left this week", "still to come")
+focus("how late can i leave the problem set", 'Task "Physics problem set": due Tue Mar 9, today, the latest it can be left')
+focus("is the spinach still ok", "spinach at home: use by")
+check("the same page twice for the same question", page("whens the bank call or the dentist") == page("whens the bank call or the dentist"))
+
+for q in ("uh whens that alarm guy coming", "have i got anything on thursday", "is it gonna rain", "dentist when", "whens my shift finish", "is the spinach ok"):
+    check("gets a sheet: " + q, D.wants(q, OWN))
+for q in ("what time does priya finish work", "are the grandkids free on thursday", "whats my housemate got on today", "is doctor abara around on friday", "who wrote the magic flute", "hm"):
+    check("no sheet: " + q, not D.wants(q, OWN))
+
+P = "Thu Mar 11: 3:00 PM to 4:00 PM Dentist (1 hour). Weight 171.4 lb."
+check("read: an answer", D.read("The dentist is Thursday at 3:00 PM.", P) == "The dentist is Thursday at 3:00 PM.")
+check("read: 3 pm is 3:00 PM", D.read("It's at 3 pm.", P))
+check("read: not on the page", D.read("NOT ON THE PAGE", P) is None and D.read("", P) is None)
+check("read: a time that isn't on the page is no answer", D.read("The dentist is at 5:00 PM.", P) is None)
+check("read: a number that isn't on the page is no answer", D.read("You weigh 168.2 lb.", P) is None)
+check("read: facts first", D.read("FACTS: Dentist 3:00 PM\nANSWER: At 3:00 PM.", P, look=True) == "At 3:00 PM." and D.read("FACTS: Dentist", P, look=True) is None)
+
+
+# ---- the whole path, with a stand-in model ----
+from homemind.main import App  # noqa: E402
+
+
+class Model:
+    type = "ollama"
+
+    def __init__(self, *says):
+        self.says, self.asked = list(says), []
+
+    async def chat(self, system, messages, **k):
+        self.asked.append((system, messages[-1]["content"], k))
+        x = self.says.pop(0)
+        if isinstance(x, Exception):
+            raise x
+        return {"text": x, "ms": 5}
+
+
+def path(q, *says, type_="ollama", data=None):
+    m = Model(*says)
+    m.type = type_
+    app = types.SimpleNamespace(own=OWN, models=types.SimpleNamespace(models={"m": m}, get=lambda n: m), mind=types.SimpleNamespace(
+        store=A.mind.store, first_choice=lambda: "m", datafacts=types.SimpleNamespace(answer=lambda q: data, series=lambda *a: [])), **{k: getattr(A, k) for k in ("ha", "calendars", "pantry", "home", "wake_alarm", "ticktick")})
+
+    async def usual():
+        return {"answer": "usual", "hits": []}
+    return asyncio.run(App.sheet_answer(app, {"question": q}, "Sam", usual())), m
+
+
+r, m = path("whens the dentist", "Thursday at 3:00 PM.")
+check("path: answered from the sheet", r["via"] == "sheet" and r["answer"] == "Thursday at 3:00 PM." and not r["personal"], r)
+check("path: temperature 0, the question last", m.asked[0][2]["temperature"] == 0.0 and m.asked[0][1].endswith("QUESTION: whens the dentist"))
+r, m = path("whens the dentist", "NOT ON THE PAGE", "FACTS: Dentist Thu Mar 11\nANSWER: Thursday at 3:00 PM.")
+check("path: asked the other way when nothing came", r["via"] == "sheet" and len(m.asked) == 2, r)
+check("path: the usual path when neither knows", path("whens the dentist", "NOT ON THE PAGE", "NOT ON THE PAGE")[0]["answer"] == "usual")
+check("path: the usual path when the model fails", path("whens the dentist", RuntimeError("x"))[0]["answer"] == "usual")
+check("path: food and body answers are private", path("what did i eat yesterday", "FACTS: x\nANSWER: Nothing logged.")[0]["personal"])
+r, m = path("whens the dentist", "x", type_="anthropic")
+check("path: the page never goes to a model outside the house", r["answer"] == "usual" and not m.asked)
+r, m = path("how did i sleep last night", "x", data={"answer": "7 h"})
+check("path: what code can answer isn't asked of a model", r["answer"] == "usual" and not m.asked)
+
+
+# ---- a question read twice on its way to an answer isn't its own follow-up ----
+from homemind.mind import Mind  # noqa: E402
+from homemind.models import Model as Real  # noqa: E402
+convs = {}
+mind = types.SimpleNamespace(_conversations=lambda s: convs, store=A.mind.store, FOLLOW_SECONDS=300, _save_conversations=lambda s: None)
+Q = "how many days is it since my last physio"
+check("resolve: the same question twice stays as it was said", [Mind.resolve(mind, Q, "c") for _ in range(3)] == [Q] * 3)
+
+# ---- a reply held to a schema is asked for as JSON ----
+sent = []
+real = Real({"name": "m", "type": "ollama", "model": "x"}, None)
+
+
+async def post(url, body, *a, **k):
+    sent.append(body)
+    return {"message": {"content": "{}"}}
+real._post = post
+for system in ("Say hello.", "Reply with JSON only."):
+    asyncio.run(real._chat_ollama(system, [{"role": "user", "content": "x"}], 50, 0.0, {"type": "object"}))
+asyncio.run(real._chat_ollama("Say hello.", [{"role": "user", "content": "x"}], 50, 0.0))
+check("schema: the prompt says JSON once, and only with a schema", [b["messages"][0]["content"].count("JSON") for b in sent] == [1, 1, 0], sent)
+print(f"{len(FAILS)} failed" if FAILS else "all passed")
+sys.stdout.flush()
+os._exit(1 if FAILS else 0)

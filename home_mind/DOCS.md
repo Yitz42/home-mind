@@ -149,6 +149,21 @@ seconds the quick answer is said instead. A guest or another assistant never get
 (`/api/answer_pick`; totals at `/api/answer_picks`), so the new path is judged by you. Turn the whole thing off with
 `connected_answers: false`.
 
+## Your own days, however you say it (0.84)
+A plain question about your day ("what time is my alarm?") is answered by code. A real one often isn't plain: "uh whens that
+boiler guy coming", "which day this week is my longest", "what's on the day after the dentist", "what's overdue and has
+anything gone off". For those, code writes a **day sheet**: one page with your calendar (a week back, two weeks ahead, single
+events further out), work totals, forecast, tasks and, only when asked about, meals, food at home, weigh-ins and sleep. The
+sums a small model gets wrong are already on it: time between things, clashes, free days and evenings, days since, warmer or
+colder. What the question names is repeated at the end with its place, next and last time. The house's own model only reads it.
+
+- A time or number in the answer that isn't on the page is not said; the question is asked another way, then goes to your notes.
+- "When" and "who" questions are read straight off. For the rest the model first copies the lines it needs, which takes a
+  second or so longer and gets more right.
+- The page is only ever sent to a model in your house, only for someone whose voice or login is known, and an answer about
+  food or your body follows the same rules as any private answer.
+- When another person is free or working isn't on the page, so those questions go to your notes instead.
+
 ## Thinking through general tasks (0.44)
 Questions that aren't about your memory or the house, but need working out, go to the **think path**: math and word
 problems, money and percentages, rates, units, dates and clock times, picking from a list, logic, planning a day,

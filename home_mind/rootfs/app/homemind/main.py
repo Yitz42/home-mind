@@ -997,14 +997,23 @@ class App:
                 q = self.mind.resolve(q, b["conversation_id"], self.mind.store, save=False) or q
             name = self.mind.first_choice()
             m = self.models.get(name) if name else None
+            df = getattr(self.mind, "datafacts", None)
+            if df is not None and not daysheet.DOUBLE.search(q) and df.answer(q):
+                m = None                # "how did I sleep last night": the usual path's code has it
             if m is not None and m.type in ("ollama", "mock"):          # the page stays in the house
                 page, body = await daysheet.DaySheet(self, self.own).text(q, who)
-                system, msgs = daysheet.prompt(page, q, who)
-                left = b.get("path_seconds") or b.get("deadline") or 30
-                r = await asyncio.wait_for(m.chat(system, msgs, max_tokens=300, temperature=0.0, schema=daysheet.SCHEMA), left)
-                got = daysheet.read(r.get("text"))
-                if got and got.get("found") is not False:
-                    res = {"answer": got["answer"].strip(), "hits": [], "model": name, "ms": r.get("ms"), "via": "sheet", "personal": body}
+                until = time.monotonic() + (b.get("path_seconds") or b.get("deadline") or 30)
+                for n_, look in enumerate(daysheet.order(q)):
+                    left = until - time.monotonic()
+                    if n_ and left < 3:
+                        break
+                    system, msgs, n = daysheet.prompt(page, q, who, look)
+                    r = await asyncio.wait_for(m.chat(system, msgs, max_tokens=n, temperature=0.0), left)
+                    got = daysheet.read(r.get("text"), page, q, look)
+                    if got:
+                        break
+                if got:
+                    res = {"answer": got, "hits": [], "model": name, "ms": r.get("ms"), "via": "sheet", "personal": body}
         except Exception as e:  # noqa: BLE001 - the usual path answers instead
             log.info("day sheet: %s", type(e).__name__)
         if res is None:
@@ -1636,9 +1645,11 @@ class App:
         mk = getattr(self, "meal_ok", None)
         mr = mk(b, who, oa) if not ar and not urgent and mk is not None else None
         dk = getattr(self, "deep_ok", None)
-        use_deep = bool(not ar and not mr and not urgent and dk is not None and dk(b, who, oa))
-        tk = getattr(self, "think_ok", None)
         sk = getattr(self, "sheet_ok", None)
+        from .daysheet import WHICH_DAY
+        dated = bool(sk is not None and WHICH_DAY.search(b.get("question") or ""))     # "my longest day this week": on the sheet, not the brief
+        use_deep = bool(not ar and not mr and not urgent and not dated and dk is not None and dk(b, who, oa))
+        tk = getattr(self, "think_ok", None)
         use_sheet = bool(not ar and not mr and not use_deep and not urgent and sk is not None and sk(b, who, oa))
         think_why = tk(b, who, oa) if not ar and not mr and not use_deep and not use_sheet and not urgent and tk is not None else None
         raw_on_sent = b.get("on_sentence") if not ar and not mr and not use_deep and not use_sheet and not think_why else None
@@ -1728,7 +1739,7 @@ class App:
                     not self.day.asked(who or None):
                 res["answer"] = f"{(res.get('answer') or '').rstrip()} {QUESTION}".strip()
                 res["checkin_asked"] = True
-        res["hits"] = [{"id": h["id"], "title": h["title"], "shelf": h["shelf"], "score": h["score"]} for h in res["hits"]]
+        res["hits"] = [{"id": h["id"], "title": h["title"], "shelf": h["shelf"], "score": h.get("score") or 0} for h in res["hits"]]
         return await self._style(res, b["question"], who, bool(b.get("voice")))
 
     def think_ok(self, b, who, other=None):

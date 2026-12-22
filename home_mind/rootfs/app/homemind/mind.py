@@ -4132,12 +4132,14 @@ class Mind:
         for k in [k for k, v in convs.items() if now - v["t"] > self.FOLLOW_SECONDS]:
             convs.pop(k)
         cur = convs.get(conversation_id) if conversation_id else None
+        if cur and cur.get("raw") == question and now - cur["t"] < 60:
+            return cur["q"]             # the same question, read a second time on its way to an answer: not its own follow-up
         prev = cur.get("q") if cur else None
         prev_ans = cur.get("a") if cur else None
         full = followup(question, prev, store, prev_answer=prev_ans) if prev else question
         if conversation_id:
             turns = list((cur or {}).get("turns") or [])
-            convs[conversation_id] = {"q": full, "t": now, **({"turns": turns} if turns else {})}
+            convs[conversation_id] = {"q": full, "raw": question, "t": now, **({"turns": turns} if turns else {})}
             if save:
                 self._save_conversations(store)
         return full

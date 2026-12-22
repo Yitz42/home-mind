@@ -118,6 +118,8 @@ jobs:
         run: python tests/test_freeze.py
       - name: Your own day (alarm, calendar, forecast, tasks, meals, printer), the scorer by effect
         run: python tests/test_ownfacts.py
+      - name: The day sheet (one page of your days for a small model, its sums, what counts as an answer)
+        run: python tests/test_daysheet.py
       - name: Morning and evening messages (what matters, no bookkeeping, repeats back off)
         run: python tests/test_briefs.py
       - name: Less work before the model (home questions, kept caches, the reranker)

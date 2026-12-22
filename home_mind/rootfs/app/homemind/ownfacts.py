@@ -38,6 +38,10 @@ NOT_FACT = re.compile(r"^about\b|\b(?:why|how (?:do|does|did|can|could|should|wo
                       r"better|worse|best|worst|normal|healthy|mean|means|worth|explain|difference|usually|typically|normally|"
                       r"always|average|history of|ideas?|plan (?:my|a|an|our)|help)\b", re.I)
 TWO = re.compile(r"(?:,|\band\b|;|\?)\s*(?:what|when|where|who|how|is|are|do|does|did|will)\b.+", re.I)
+# a sum over the calendar that the words alone don't give ("the day after the dentist", "how many shifts are left", "time for a
+# haircut before work"): the day sheet's (daysheet.py)
+SUM = re.compile(r"\b(?:day|night|morning|evening|week)s? (?:after|before) (?!tomorrow\b|yesterday\b|that\b|this\b|next\b|last\b|today\b)\w|"
+                 r"\bhow many\b.*\b(?:left|remaining|to go|before|more)\b|\b(?:have i|do i have|is there|got|enough) (?:got )?(?:the )?time (?:for|to)\b(?!.*\bat\b)", re.I)
 
 STOP = set("""a an the my our your me i i'm im i've we we're us you it its it's is are am was were be been being do does did doing done
 have has had having got get gets getting go goes going to of at on in for from by with about and or if there that this these those
@@ -287,7 +291,7 @@ class OwnFacts:
             return None
         lead = LEAD.match(q).group()
         body = q[len(lead):].strip()
-        if not body or not (QUESTION.search(body) or lead.strip()) or NOT_FACT.search(body) or \
+        if not body or not (QUESTION.search(body) or lead.strip()) or NOT_FACT.search(body) or SUM.search(body) or \
                 TWO.search(re.sub(r",\s*am i (?:free|available)\b", " am i free", body, flags=re.I)):
             return None
         f = Frame(body.strip(" ?.!"), now)
