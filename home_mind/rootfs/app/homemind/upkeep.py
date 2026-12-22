@@ -53,6 +53,12 @@ def _grams(text, n=NAME_WORDS):
             yield " ".join(w[i:i + size])
 
 
+def _read_only(path):
+    c = sqlite3.connect("file:" + quote(os.path.abspath(path)) + "?mode=ro", uri=True, timeout=10)
+    c.row_factory = sqlite3.Row
+    return c
+
+
 class ForgetList:
     def __init__(self, store, folder):
         self.store = store
@@ -118,6 +124,16 @@ class ForgetList:
         if not ent:
             return []
         db = conn or self.store.db
+        # what can't match isn't fingerprinted: a note newer than every entry; names or values when none are listed
+        newest, kinds, seen = max(ts for _, ts in ent.values()), {k for k, _ in ent.values()}, {}
+
+        def fp(text):                   # the same few words come back in thousands of notes
+            x = seen.get(text)
+            if x is None:
+                x = self.h(text)
+                if len(seen) < 200_000:
+                    seen[text] = x
+            return x
         cols = {r[1] for r in db.execute("PRAGMA table_info(items)")}
         sel = "SELECT id, title, body, created" + (", secret" if "secret" in cols else "") + " FROM items"
         ids = []
@@ -128,6 +144,8 @@ class ForgetList:
 
         for r in db.execute(sel):
             created = r["created"]
+            if created is not None and created > newest:
+                continue
             text = f"{r['title'] or ''}\n{r['body'] or ''}"
             if hit(self.h(text), None, created):
                 ids.append(r["id"])
@@ -136,11 +154,22 @@ class ForgetList:
                 if hit(self.h(r["secret"]), "note", created):
                     ids.append(r["id"])     # a sealed note: its stored sealed text is what was fingerprinted
                 continue
-            vals = set(re.findall(r"(?<![\w-])(?=[\w!@#$%^&*-]*\d)[\w!@#$%^&*-]{4,}", text))
-            if any(hit(self.h(v), "value", created) for v in vals) or \
-                    any(hit(self.h(g), "name", created) for g in _grams(text)):
+            vals = set(re.findall(r"(?<![\w-])(?=[\w!@#$%^&*-]*\d)[\w!@#$%^&*-]{4,}", text)) if "value" in kinds else ()
+            if any(hit(fp(v), "value", created) for v in vals) or \
+                    ("name" in kinds and any(hit(fp(g), "name", created) for g in _grams(text))):
                 ids.append(r["id"])
         return ids
+
+    def matches_beside(self):
+        """matches() on a connection of its own, for a thread: nothing else that reads the notes waits for it."""
+        path = str(getattr(self.store, "path", "") or "")
+        if not os.path.exists(path):
+            return self.matches()
+        c = _read_only(path)
+        try:
+            return self.matches(c)
+        finally:
+            c.close()
 
     def apply(self, ids=None):
         """Delete again, for good, whatever the list says should be gone. Returns how many notes. The copies kept
@@ -214,7 +243,7 @@ def _quick_check(st):
     path = str(getattr(st, "path", "") or "")
     if not os.path.exists(path):
         return st.db.execute("PRAGMA quick_check").fetchone()[0]
-    c = sqlite3.connect("file:" + quote(os.path.abspath(path)) + "?mode=ro", uri=True, timeout=10)
+    c = _read_only(path)
     try:
         return c.execute("PRAGMA quick_check").fetchone()[0]
     finally:
@@ -235,7 +264,7 @@ def check(app):
         probs.append(f"the database couldn't be checked: {e}")
     fl = getattr(app, "forget", None)
     if fl is not None:
-        back = fl.matches()
+        back = getattr(fl, "matches_beside", fl.matches)()
         checks["forgotten_back"] = len(back)
         if back:
             probs.append(f"{len(back)} note(s) you had deleted for good are back (a restore?); they'll be deleted again")
