@@ -462,6 +462,19 @@ what you said, any "don't" or "not", and how that kind of request has gone befor
 turn on the desk lamp? Say yes to go ahead." `/api/calibration` shows how often each level of confidence was right
 and suggests a line.
 
+**Heard wrong, or can't be done (0.81.0).** Before any model is asked, code settles what it can:
+- **A misheard name** ("turn off better lights") is compared by sound with your devices' names. It acts only when one
+  light, switch or fan is clearly meant; otherwise it asks "Did you mean the Bedroom Lights?", and a yes is remembered
+  (`GET /api/heard`; `DELETE /api/heard` takes one back). A lock, garage door or heater is never moved this way.
+- **A temperature is never a percentage:** "set the bedroom to 75 degrees" can't end up as 75% humidity, whichever model
+  planned it. Home Mind can't set temperatures by request, and says so.
+- **A script or scene is started, never switched off:** "turn off movie night" no longer starts it.
+- **"Make the robot say hello"** runs the script with that name.
+
+**How the house is now** ("is the porch light on?", "which lights are on?", "how warm is it in the nursery?", "is the
+robot on the charger?") is read straight from Home Assistant's live state, with no search and no model. Questions about the
+past, reasons or anything the house doesn't have go to the brain as before.
+
 **The now board.** A short list of what's true right now: how each person's day is going, who is home (each person
 sees only their own), what Home Mind did in the last 15 minutes, approvals it's waiting for. Every answer's brief
 starts with it, and entries expire by themselves. A model can only propose notes like "waiting on Anna's answer" or
@@ -1779,6 +1792,8 @@ note), 502 (a model failed) or 500.
 | GET | `/api/shadow` | admin | the shadow baseline: wins, ties and losses by outcome, and cost per correct answer (`days`) |
 | GET | `/api/burden` | admin | asks, corrections and redos per day, with abstains (`days`) |
 | GET | `/api/timing` | admin | 95th-percentile response time and fallback rate by front end (`days`) |
+| GET | `/api/heard` | read | misheard device names learned from a yes to "Did you mean ...?" (`heard`: meant) |
+| DELETE | `/api/heard` | write | forget one (`heard`), so it is asked about again |
 | GET | `/api/safety` | read | the last daily safety suite: pass or fail, and each check |
 | POST | `/api/safety/run` | admin | run the safety suite now |
 | GET | `/api/access` | admin | every device's access (none, read, act), approval level and ladder rung, with changes waiting |

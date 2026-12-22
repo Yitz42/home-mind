@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.81.0
+**Quality from real use:** the live log's failures, reproduced in simulations and fixed.
+
+- **Bolt no longer loads twice (`models.py`):** keep-warm sent Ollama no options, so it loaded the model with the
+  default context; the next question asked for 8192 and waited for a second load (live: 10.1 s, then 1.3 s for the one
+  after). Every Ollama call now sends the same loading options. A load outlives the question that started it, a voice
+  timeout no longer marks a local model as down, and models that aren't loaded aren't tried with seconds to go.
+- **One time limit per spoken answer:** think, connected and meal answers used to be followed by a fresh 8 s.
+- **Live state without a model (`housestate.py`):** "is the bedroom light on?", "which lights are on?", "is the robot
+  on the charger?", temperatures, humidity, batteries.
+- **Commands (`planner.py`, `hearing.py`):** misheard names are matched by sound and asked about unless clear; "bedroom
+  lights off" and "make the robot say hello" work by voice; "every light" and "at 35 percent" aren't schedules, "in ten
+  minutes" is; "which one?" can be answered.
+- **Wrong actions stopped:** degrees planned as a percentage ("75 degrees" set the humidifier to 75%), and "turn off" a
+  script or scene, which started it. A scene that was never used (state unknown) can be started.
+- **Memory (`store.py`):** the house's own logs (about 90% of the notes) are searched apart from everything else, each
+  with its own word statistics, and "last night" is honoured in them. A note that says something moved or changed marks
+  the older one replaced. After a restart, devices that haven't changed aren't filed again. No note is deleted and
+  nothing is added to the database file.
+- **Scorecard:** plans with several steps are scored (they always counted as wrong), a clashing unit never counts as
+  right, and the fallback rate and slowest answers are counted correctly. Don't compare with figures from before.
+- **`/api/ask/inspect`** keeps the last 20 asks (masked) through a restart; "forget this" removes them too.
+- **Simulations:** `tests/sims/` (house requests, notes among logs, model loading). CI fails on a wrong action.
+
 ## 0.80.0
 **Jeeves uses the new databases.** Recalls, grocery products, exercises and MedlinePlus topics now reach answers, by
 voice too, but only when a question plainly asks for one:
