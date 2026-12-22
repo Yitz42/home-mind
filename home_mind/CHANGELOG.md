@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.83.5
+- `/api/models/try` can run in the background (`job`), and stops when whoever asked has gone instead of keeping the GPU busy.
+
 ## 0.83.4
 - `/api/models/try` can read a test set from this app's own repository at a given commit (nowhere else), so the same set can be
   run on any of your models.

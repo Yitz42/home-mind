@@ -3202,6 +3202,7 @@ async def read_body(req, optional=False, **types):
     return check_types(b, types)
 
 
+TRIES = {}              # /api/models/try runs in the background: id -> {"model", "of", "out", "task"}
 BENCH = "https://raw.githubusercontent.com/Yitz42/home-mind/"
 
 
@@ -3624,9 +3625,16 @@ def build(app_state):
         """Prompts straight to one of your own models, for grading it: {"model", "items": [{"system"?, "messages" (or
         "prompt"), "schema"?, "max_tokens"?, "temperature"?}, ...]}, at most 60, one after another. Instead of items,
         "set": "<commit>/bench/<name>.json" reads them (a list, at most 400) from this app's own repository, with "from"
-        and "count" for a part. Nothing is kept: no notes, no history, no learning. Cloud models (they cost money) are
+        and "count" for a part. With "job": true it answers at once with an id and works on in the background (one run at a
+        time): GET ?id= has what is done so far, "stop": id ends it. Nothing is kept: no notes, no history, no learning. Cloud models (they cost money) are
         refused."""
         b = model_ok(await read_body(q, model=str, set=str))
+        if b.get("stop"):
+            t = TRIES.get(str(b["stop"]))
+            if t is None:
+                raise ValueError("no run with that id")
+            t["task"].cancel()
+            return J({"stopped": b["stop"]})
         if not b.get("model"):
             raise ValueError("say which model")
         m = A.models.get(b["model"].strip())
@@ -3651,13 +3659,42 @@ def build(app_state):
             jobs.append((str(i.get("system") or ""), msgs, num(i.get("max_tokens"), "max_tokens", 300, 1, 4000),
                          num(i.get("temperature"), "temperature", 0.2, 0, 2, float), sch))
         out = []
-        for system, msgs, mt, temp, sch in jobs:
+
+        async def run():
+            for system, msgs, mt, temp, sch in jobs:
+                out.append(await one(system, msgs, mt, temp, sch))
+
+        async def one(system, msgs, mt, temp, sch):
             try:
                 r_ = await m.chat(system, msgs, max_tokens=mt, temperature=temp, **({"schema": sch} if sch else {}))
-                out.append({"text": r_["text"], "ms": r_["ms"], "tokens_in": r_["tokens_in"], "tokens_out": r_["tokens_out"]})
+                return {"text": r_["text"], "ms": r_["ms"], "tokens_in": r_["tokens_in"], "tokens_out": r_["tokens_out"]}
             except ModelError as e:
-                out.append({"error": str(e)})
+                return {"error": str(e)}
+        if b.get("job"):
+            if any(not t["task"].done() for t in TRIES.values()):
+                raise ValueError("a run is still going; stop it or wait")
+            i = secrets.token_hex(4)
+            TRIES[i] = {"model": m.name, "of": len(jobs), "out": out, "task": asyncio.create_task(run())}
+            for old in list(TRIES)[:-3]:
+                TRIES.pop(old)
+            return J({"id": i, "of": len(jobs)})
+        task = asyncio.create_task(run())
+        while not task.done():              # whoever asked has gone: stop, the model is needed for people
+            await asyncio.wait({task}, timeout=1)
+            t = getattr(q, "transport", task)
+            if not task.done() and (t is None or t is not task and t.is_closing()):
+                task.cancel()
+        await task
         return J({"model": m.name, "out": out})
+
+    @r.get("/api/models/try")
+    async def models_try_get(q):
+        """A background run's answers so far: ?id=, &from= for the ones after that many."""
+        t = TRIES.get(q.query.get("id") or "")
+        if t is None:
+            raise ValueError("no run with that id")
+        a = num(q.query.get("from"), "from", 0, 0, 1000)
+        return J({"model": t["model"], "of": t["of"], "done": len(t["out"]), "running": not t["task"].done(), "out": t["out"][a:]})
 
     @r.post("/api/converse")
     async def converse(q):
