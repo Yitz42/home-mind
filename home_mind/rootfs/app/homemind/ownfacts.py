@@ -916,7 +916,7 @@ degrees gonna be should leave leaving head heading get work going chance winter 
         st = str(val("print_status", "print_state", "job_state") or "").replace("_", " ").lower()
         if not st:
             return name, False, f"The {name} isn't reporting right now."
-        task = val("task_name")
+        task = re.sub(r"\s*_\s*|\s+", " ", val("task_name") or "").strip()
         if not re.search(r"\b(?:running|printing|prepare|preparing|heating|pause|paused)\b", st):
             done = re.search(r"\b(?:finish\w*|success|complete\w*)\b", st)
             return name, False, (f"The {name} has finished{' ' + task if task else ' and is idle'}." if done else

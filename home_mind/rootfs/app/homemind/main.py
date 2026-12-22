@@ -29,7 +29,7 @@ from .pantry import Pantry
 from .fitness import Fitness
 from .phrasebook import Phrasebook
 from .persona import Persona
-from . import briefs
+from . import briefs, freeze
 from . import nutrition
 from .patterns import FACTOR, Patterns
 from .knowledge import Knowledge
@@ -601,9 +601,9 @@ class App:
         self.control.load()
         # build the word list for typo/sound repair now, so the first question doesn't wait for it
         await asyncio.get_running_loop().run_in_executor(None, self.mind.store.vocab)
-        asyncio.get_running_loop().run_in_executor(None, self.mind.warm)       # the rest while everything else starts
         self.tasks = [asyncio.create_task(self.upkeep()), asyncio.create_task(self.one_sidebar_item()),
-                      asyncio.create_task(self.keep_warm())]
+                      asyncio.create_task(self.keep_warm()), asyncio.create_task(self.read_in()),
+                      asyncio.create_task(freeze.watch())]
         if self.telegram.on:
             self.tasks.append(asyncio.create_task(self.telegram.run_forever()))      # #52
         if self.ha.available:
@@ -624,6 +624,16 @@ class App:
         r = {k: r.get(k, 0) + r2.get(k, 0) for k in r2}
         if any(r.values()):
             log.info("obsidian: files %s", r)
+
+    async def read_in(self, wait=60):
+        """What the first question would read from the disk, once everything else has started (mind.warm)."""
+        await asyncio.sleep(wait)
+        t = time.time()
+        try:
+            await asyncio.to_thread(self.mind.warm)
+            log.info("read in for the first question (%.1f s)", time.time() - t)
+        except Exception as e:  # noqa: BLE001 - the first question reads it then
+            log.info("not read in ahead: %s", e)
 
     async def keep_warm(self, every=600):
         """The first answering model stays loaded: Ollama unloads an idle model after 5 minutes by default, and
@@ -2251,12 +2261,12 @@ class App:
                 U.retest_if_swapped(self)
             except Exception:  # noqa: BLE001
                 log.exception("forget list / model check")
-            self.store_check = U.check(self)
+            self.store_check = await asyncio.to_thread(U.check, self)
         if datetime.now().hour == 4 and now - last.get("check_night", 0) > 20 * 3600:
             last["check_night"] = now
             try:
                 fl.apply()
-                self.store_check = U.check(self)
+                self.store_check = await asyncio.to_thread(U.check, self)
                 if not self.store_check["ok"] and self.ha.available:
                     await self.ha.notify("Home Mind: a check found something", "\n".join(self.store_check["problems"]),
                                          "home_mind_check")
@@ -2264,7 +2274,7 @@ class App:
                 if self.learned_history.save_week():
                     log.info("learned records: this week saved")
                 if datetime.now().weekday() == 6:
-                    rt = U.restore_test(self.mind.store, fl)
+                    rt = await asyncio.to_thread(U.restore_test, self.mind.store, fl)
                     log.info("weekly test restore: %s", "ok" if rt["ok"] else rt.get("why"))
                 self.ha.outbox.prune()
             except Exception:  # noqa: BLE001
@@ -4010,14 +4020,14 @@ def build(app_state):
         vault key, the last test restore. ?run=1 runs it now."""
         from . import upkeep as U
         if q.query.get("run") or not getattr(A, "store_check", None):
-            A.store_check = U.check(A)
+            A.store_check = await asyncio.to_thread(U.check, A)
         return J(A.store_check)
 
     @r.post("/api/restore_test")
     async def restore_test_post(_):
         """Try restoring the newest snapshot into a scratch copy, and check it."""
         from . import upkeep as U
-        return J(U.restore_test(A.mind.store, A.forget))
+        return J(await asyncio.to_thread(U.restore_test, A.mind.store, A.forget))
 
     @r.get("/api/outbox")
     async def outbox_get(_):

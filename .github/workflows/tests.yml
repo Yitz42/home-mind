@@ -108,6 +108,8 @@ jobs:
         run: python tests/test_localctl.py
       - name: House words (misheard names, live state, units, the scorer)
         run: python tests/test_house_words.py
+      - name: The app never stands still (database check, model files, freezes named)
+        run: python tests/test_freeze.py
       - name: Your own day (alarm, calendar, forecast, tasks, meals, printer), the scorer by effect
         run: python tests/test_ownfacts.py
       - name: Morning and evening messages (what matters, no bookkeeping, repeats back off)

@@ -129,6 +129,22 @@ def read_safetensors(path):
     return out
 
 
+def read_ahead(path, chunk=1 << 20, rest=1.0, stop=None):
+    """Read a file into the system's memory a little at a time, pausing `rest` times as long as each read took, so the
+    disk stays free for everything else (0.82.0 read 750 MB in one go right after a restart, on top of the database
+    check: nothing was answered for 30 seconds). Returns the bytes read."""
+    n = 0
+    with open(path, "rb", buffering=0) as f:
+        while not (stop and stop()):
+            t = time.monotonic()
+            b = f.read(chunk)
+            if not b:
+                break
+            n += len(b)
+            time.sleep(min(1.0, max(0.002, rest * (time.monotonic() - t))))
+    return n
+
+
 # ---- BERT in numpy -------------------------------------------------------------------------------------------------
 
 _SQRT1_2 = np.float32(0.7071067811865476)
@@ -208,7 +224,8 @@ class Encoder:
         except (OSError, ValueError):
             pass
         self.tok = WordPiece(os.path.join(model_dir, "vocab.txt"))
-        w = read_safetensors(os.path.join(model_dir, "model.safetensors"))
+        self.path = os.path.join(model_dir, "model.safetensors")
+        w = read_safetensors(self.path)
         p = "bert." if any(k.startswith("bert.") for k in w) else ""
         self.w = {k[len(p):] if k.startswith(p) else k: v for k, v in w.items()}
         self.heads = heads

@@ -46,6 +46,7 @@ class CrossEncoder:
         self.max_pos = int(cfg.get("max_position_embeddings", 512))
         self.tok = WordPiece(os.path.join(model_dir, "vocab.txt"))
         w = read_safetensors(os.path.join(model_dir, "model.safetensors"))
+        self.path = os.path.join(model_dir, "model.safetensors")
         self.w = {k[5:] if k.startswith("bert.") else k: v for k, v in w.items()}
         for need in ("embeddings.word_embeddings.weight", "pooler.dense.weight", "classifier.weight"):
             if need not in self.w:

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.82.2
+**No more standing still after a restart.**
+
+- **The database check runs beside everything else**, on its own connection. It ran in the main loop: about 9 seconds after
+  every restart in which nothing was answered.
+- **The models' files are read a minute after the start, a little at a time.** 0.82.0 read them at once, on top of the
+  check, and made it 20 to 30 seconds.
+- **Freezes are named (`freeze.py`):** if the app stands still for over 2 seconds, the log says for how long and in which step.
+- The evening message no longer repeats "unusual" readings flagged by the old rules.
+
 ## 0.82.1
 From checking 0.82.0 on a real house.
 
