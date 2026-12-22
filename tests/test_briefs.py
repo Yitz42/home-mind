@@ -242,6 +242,29 @@ def readings():
         h.log_changes()
         h.seen["sensor.attic"] = (h.seen["sensor.attic"][0], time.time() - age)
     check("a steady unusual reading is noticed too", len(h.notices) == 1, h.notices)
+    # carbon monoxide: first in line, and to the phone at once; the rest waits for the morning
+    from homemind import main as M
+    st = fresh()
+    h = Home(st, None)
+    co = {"name": "Hall Carbon Monoxide", "kind": "reading", "domain": "sensor", "unit": "ppm", "attrs": {"device_class": "carbon_monoxide"}}
+    h.catalog = {"sensor.co": co, "sensor.attic": {"name": "Attic Humidity", "kind": "reading", "domain": "sensor", "unit": "%",
+                                                   "attrs": {"device_class": "humidity"}}}
+    h.model = {"baselines": {"sensor.co": {"name": co["name"], "all": dict(s, lo=0, hi=2)}, "sensor.attic": {"name": "Attic Humidity", "all": s}}}
+    for eid, v in (("sensor.attic", "88"), ("sensor.co", "60")):
+        for _ in range(2):
+            h._salience(eid, h.catalog[eid], v, T["now"])
+    sent = []
+
+    class Night:
+        async def notify(self, *a):
+            pass
+
+        async def push(self, target, data, tier="routine", now=False, batch=False):
+            sent.append((data["message"].split(" is ")[0], tier, now, batch))
+    app = types.SimpleNamespace(home=h, house_notices=True, evening=types.SimpleNamespace(notify="notify.p"), ha=Night())
+    asyncio.run(M.App.tell_house_notices(app))
+    check("carbon monoxide is told now, humidity in the morning", sent == [
+        ("Hall Carbon Monoxide", "important", True, False), ("Attic Humidity", "routine", False, True)], sent)
     # said in the evening: not again the next morning
     ph = Phone()
     ph.batcher = AskBatch(st, clock=lambda: T["now"])

@@ -17,6 +17,8 @@
   leave, tomorrow's alarm, rain, snow, great cold or heat, what's due), then only what is new or changed; repeats back off.
   Home Mind's own bookkeeping (links made, automations run, possible duplicates, "remembered 13") stays in the panel. An
   accelerometer or a disk rate is never "unusual"; a door left open is said.
+- **An unusual carbon monoxide or water-flow reading is told at once**, in quiet hours too; it used to wait for the morning.
+  This is not a smoke or CO alarm: it needs a sensor in Home Assistant and two unusual readings.
 - **Fewer empty links (`store.py`):** notes Home Mind files itself are no longer linked to each other. Links made before
   stay as they are.
 - **Less work before the model:** a question only the home can answer ("will it rain tomorrow?", "is the garage door still

@@ -2175,6 +2175,23 @@ class App:
         return dict(res, answer="That's in your private notes, and you're not on your own. Ask me when you are, "
                                 "or look in Home Mind on your phone.", private=True)
 
+    async def tell_house_notices(self):
+        """What the house noticed: very few (#40), at most two at a time, held for the morning check-in. A dangerous
+        reading (house.DANGER) goes to the phone now, quiet hours or not."""
+        notes, self.home.notices = self.home.notices[:2], []
+        if not self.house_notices:
+            return
+        target = self.evening.notify or await self.morning._phone()
+        for title, msg in notes:
+            try:
+                await self.ha.notify(title, msg, "home_mind_house")
+                if target and title == self.home.DANGER_TITLE:
+                    await self.ha.push(target, {"title": title, "message": msg}, tier="important", now=True)
+                elif target:
+                    await self.ha.push(target, {"title": title, "message": msg}, batch=True)
+            except Exception as e:  # noqa: BLE001
+                log.warning("house notice: %s", e)
+
     async def tell_after(self, r):
         """"Tell me after": a short notice once it's done."""
         target = (self.opts.get("approval_phone") or "").strip() or await self.morning._phone()
@@ -2652,16 +2669,7 @@ class App:
             await self.morning.tick()
             await self.evening.tick()
         if self.ha.available and self.home.notices:
-            notes, self.home.notices = self.home.notices[:2], []      # very few (#40): at most two at a time
-            if self.house_notices:
-                target = self.evening.notify or await self.morning._phone()
-                for title, msg in notes:
-                    try:
-                        await self.ha.notify(title, msg, "home_mind_house")
-                        if target:
-                            await self.ha.push(target, {"title": title, "message": msg}, batch=True)
-                    except Exception as e:  # noqa: BLE001
-                        log.warning("house notice: %s", e)
+            await self.tell_house_notices()
         if getattr(self, "drive", None) is not None and self.drive.ready and now - last.get("drive", 0) > 300:
             last["drive"] = now              # files dropped in over the network: found within five minutes
             try:

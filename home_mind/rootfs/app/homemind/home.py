@@ -95,6 +95,8 @@ def _num(x):
 
 
 class Home:
+    DANGER_TITLE = "Home Mind: check this now"
+
     def __init__(self, store, ha, opts=None):
         self.store, self.ha = store, ha
         o = opts or {}
@@ -362,7 +364,10 @@ class Home:
                 said.mark(f"notice:{eid}", odd[0])
                 said.commit()
             msg = out.get("unusual") or f"{self.describe(eid)} ({', '.join(why)})."
-            self.notices.append(("Home Mind: something unusual", msg))
+            if out.get("danger"):           # carbon monoxide, water running: first in line, and told at once
+                self.notices.insert(0, (self.DANGER_TITLE, msg))
+            else:
+                self.notices.append(("Home Mind: something unusual", msg))
         return out
 
     def _last_filed(self):
