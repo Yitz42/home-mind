@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.83.0
+**Trends (Health › Trends).**
+
+- **Any one or two measures of the daily record as lines:** sleep, bedtime, steps, heart rate, HRV, brain fog, time away, the
+  bedroom's temperature, humidity and air, the weather. 30 days, 90 days or a year. Point at a day (or use the arrow keys) for
+  its numbers; "Show the numbers" lists them all.
+- **Days without a reading are gaps**, never filled in, and the page says how many there are.
+- **One scale per chart:** two measures with different units are drawn one above the other on the same days.
+- **Worth a look:** pairs that move together from day to day, one tap to chart. Slow drifts don't count and the bar is high:
+  in simulation 3 of 120 homes with nothing related were shown a pair, where plain correlation showed one in all 120
+  (`tests/sims/trend_sim.py`). A hint, not proof.
+- **Privacy:** a viewer Home Mind doesn't know sees only the house and the weather.
+- **Memory graph:** a model's cut-off answer is no longer saved as the name of a connection; ones saved before are marked past
+  (kept, not used) in the next nightly run.
+
 ## 0.82.3
 - **The rest of the standstill after a restart (7 s), found by `freeze.py`:** looking for notes you had deleted for good
   (in case a restore brought them back) fingerprinted every word of every note in the main loop, twice. It now runs beside

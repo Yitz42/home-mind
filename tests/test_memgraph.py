@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(ROOT, "home_mind", "rootfs", "app"))
 from homemind.store import Store
 from homemind.memgraph import (
     MemGraph,
+    is_name,
     STATUS_THOUGHT, STATUS_IDEA, STATUS_FACT, STATUS_CONTESTED,
     EVIDENCE_DIRECT, EVIDENCE_INFERRED, EVIDENCE_SENSOR,
     DECAY_ZERO, DECAY_LOGISTIC, DECAY_LINEAR,
@@ -57,6 +58,23 @@ def test_math():
 
 
 # ---- 2. Canonical nodes, aliases, and declarative relation rules ------------------------------------------------
+def test_names():
+    st, g, now = make_graph()
+    junk = 'comfort cycle}]} done.</think> the user asked for many things and here is the rest of the answer'
+    r = g.observe("weather", "RELATED_TO", junk, evidence="inferred")
+    check("a cut-off model answer isn't taken for a name", r["changed"] is False and r["reason"] == "not_a_name", r)
+    check("... and leaves nothing behind", not g.store.db.execute("SELECT 1 FROM mg_nodes WHERE canonical_name LIKE '%think%'").fetchone())
+    for ok in ("pressure drop", "nighttime temperature target (68°f)", "Dr. O'Neil's office", "weekday morning light (12-18%)", "חדר שינה"):
+        check(f"a name: {ok}", is_name(ok))
+    good = g.observe("bedtime", "RELATED_TO", "desk light", evidence="inferred")["link"]
+    old = g.observe("bedtime", "RELATED_TO", "placeholder", evidence="inferred")["link"]
+    g.store.db.execute("UPDATE mg_nodes SET canonical_name=? WHERE canonical_name='placeholder'", (junk,))
+    g.store.db.commit()
+    check("one saved before is marked past, once", g.retire_unnamed() == 1 and g.retire_unnamed() == 0)
+    past = {r["id"]: r["valid_to"] for r in g.store.db.execute("SELECT id, valid_to FROM mg_links")}
+    check("... kept, and the good one left alone", past[old["id"]] is not None and past[good["id"]] is None, past)
+
+
 def test_nodes_and_rules():
     _, g, _ = make_graph()
 
@@ -1206,6 +1224,7 @@ def test_general_data_links_and_era_closeout():
 if __name__ == "__main__":
     for fn in (
         test_math,
+        test_names,
         test_nodes_and_rules,
         test_hypothesis_fan_out_and_signed_override,
         test_sensor_facts_and_bimodal_tags,

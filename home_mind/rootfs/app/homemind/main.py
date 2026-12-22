@@ -6171,6 +6171,32 @@ def build(app_state):
         return J({"report": rep["text"], "findings": rep["findings"], "fog_days": rep["fog_days"],
                   "experiment": A.patterns.experiment(), "days": A.patterns.rows(days)})
 
+    @r.get("/api/trends")
+    async def trends_get(q):
+        """The daily record as lines: every measure with its value for each day (null: no reading), and the pairs that
+        move together (trends.py). What is about a person isn't for a viewer nobody knows."""
+        from . import trends as T
+        from .patterns import E
+        from .speakers import VIEWER as _V
+        days, known = num(q.query.get("days"), "days", 90, 7, T.MAX_DAYS), _V.get() != ""
+        rows, units = A.patterns.rows(days + 2), {}
+        if A.ha.available:
+            wx, room = await A.ha.state(E["weather"]) or {}, await A.ha.state(E["room_temp"]) or {}
+            wa = wx.get("attributes") or {}
+            for keys, u in ((("temp_min", "temp_max"), wa.get("temperature_unit")), (("pressure", "pressure_change"), wa.get("pressure_unit")),
+                            (("room_night_temp",), (room.get("attributes") or {}).get("unit_of_measurement"))):
+                units.update({k: str(u)[:12] for k in keys if u})
+
+        def work():
+            tab = T.table(rows, days, private=known, units=units)
+            found = T.together(tab)
+            if known:
+                have = {frozenset((p["a"], p["b"])) for p in found["pairs"]}
+                found["pairs"] += [p for p in T.from_patterns(A.patterns.report()["findings"], tab)
+                                   if frozenset((p["a"], p["b"])) not in have]
+            return dict(tab, **found)
+        return J(await asyncio.to_thread(work))
+
     @r.post("/api/patterns/{op}")
     async def patterns_op(q):
         op = q.match_info["op"]
