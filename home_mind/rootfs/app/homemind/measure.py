@@ -162,12 +162,13 @@ class Measure:
                          corrected=True)
             elif t and t["label"] == "wrong":
                 r["kind"] = "override"
-            elif r.get("override"):
+            elif r.get("override") or self.log_.misread(r):
                 r["kind"] = "override"
             elif r.get("seen") == "match":
                 r["kind"] = "match"
             else:
                 r["kind"] = "device"
+            r["also"] = self.log_.siblings(r)
             out.append(r)
         return out
 
@@ -277,6 +278,7 @@ class Measure:
             right = rep["agree"] + (rep["override"] - rep["repeats"])
             house = gate(right, rep["match"] + rep["override"], BARS["house"])
             house["errors"] = rep["errors"]
+            house["asked"] = rep["asked"]          # of the ones not right: it would ask about the right thing
             house["by_front_end"] = {ch: gate(v["right"], v["cases"], BARS["house"])
                                      for ch, v in rep["by_channel"].items()}
             house["disagree"] = rep["disagree"][:10]

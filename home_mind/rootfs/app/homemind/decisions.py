@@ -570,8 +570,23 @@ class DecisionLog:
         with self.lock:
             rows = [self._row(r) for r in self.db.execute(q, args)]
         for r in rows:
-            r["kind"] = "override" if r.get("override") else "match" if r["seen"] == "match" else "device"
+            r["kind"] = "override" if r.get("override") or self.misread(r) else "match" if r["seen"] == "match" else "device"
+            r["also"] = self.siblings(r)
         return rows
+
+    @staticmethod
+    def misread(r):
+        """The device did as told, but it can't be what was asked ("75 degrees" as 75% humidity): never a right answer
+        to learn from or score against."""
+        from .planner import clash
+        return bool(clash(r.get("request"), r.get("action")))
+
+    def siblings(self, r, seconds=30):
+        """The other decisions of the same request: "lights off and lock up" is logged as one decision per device."""
+        with self.lock:
+            rows = self.db.execute("SELECT entity_id, action, value FROM decisions WHERE request=? AND id!=? AND "
+                                   "ABS(ts-?)<=? LIMIT 40", (r.get("request"), r["id"], r["ts"], seconds)).fetchall()
+        return [dict(x) for x in rows]
 
     def freeze(self, name, ids=None):
         """Keep a set of cases under a name (the frozen v1 set the weekly replay compares against). The decisions

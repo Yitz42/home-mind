@@ -472,7 +472,12 @@ class Home:
             nw = set(words(c["name"])) - {"yitz", "s", "iphone", "dyson", "bedroom", "steady"}
             hit = qw & nw
             if hit:
-                scored.append((len(hit) / len(nw | hit), eid))
+                sc = len(hit) / len(nw | hit)
+                if c.get("kind") == "run":
+                    sc -= 0.3                    # a script's "state" says nothing about how things are
+                elif eid.startswith("sensor.") and not c.get("unit") and (qw - hit) & set(words(str(c.get("state")))):
+                    sc += 0.5                    # its state is in words, and has the words asked about ("on the charger")
+                scored.append((sc, eid))
         if OUTSIDE_Q.search(question or ""):
             # "is it cold outside?", "do I need a jacket?": the weather entity, which no question names (0.75.2)
             got = {e for _, e in scored}
@@ -706,6 +711,8 @@ class Home:
         self.own = getattr(self, "own", {})
         self.own[entity_id] = now
         if dom in RUN_DOMAINS:
+            if a in ("off", "toggle", "close"):
+                raise ValueError(f"{entity_id} is started, not switched off")      # it used to be started by "off"
             svc = (dom, "turn_on")
         elif dom == "cover" and a in ("on", "open", "off", "close", "toggle"):
             svc = ("cover", {"on": "open_cover", "open": "open_cover", "off": "close_cover",
