@@ -23,6 +23,7 @@ BODY = re.compile(r"\b(?:weigh\w*|weight|heav\w+|pounds?|lbs|kilos?|scales?|sle(
 SAME_AS = [set(x.split()) for x in ("exam midterm final test quiz", "singing choir", "call ring phone telephone", "doctor dr gp", "haircut hair barber",
                                     "gym workout training", "flight plane fly", "class lecture seminar", "bin bins trash rubbish garbage",
                                     "shift work", "visit visiting staying stay", "meeting meet", "buy order get", "pay bill")]
+INDOORS = re.compile(r"\b(?:in here|my (?:bed)?room|bedroom|indoors)\b", re.I)
 MEAL = r"\b(?:ate|eat|eaten|eating|meals?|breakfast|lunch|dinner|supper|tea)\b"
 COURSE = re.compile(r"\b[A-Z]{2,5} ?\d{2,4}\b")
 DAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
@@ -361,7 +362,9 @@ class DaySheet:
     async def text(self, question, who, now=None):
         now = now or datetime.now()
         body = bool(BODY.search(question)) or self.names(question, food=True)
-        parts = [f"NOW: {now:%A %B} {now.day} {now.year}, {clock(now)}.", *self._calendar(now), *self._work(now), *await self._weather(now), *self._tasks(now)]
+        indoors = bool(INDOORS.search(question))        # "how hot has it got in here": never the forecast
+        parts = [f"NOW: {now:%A %B} {now.day} {now.year}, {clock(now)}.", *self._calendar(now), *self._work(now),
+                 *([] if indoors else await self._weather(now)), *self._tasks(now)]
         if body:
             parts += self._body(now)
         for label, q in (("BEDROOM TODAY", "how warm has my room been today?"), ("BEDROOM LAST NIGHT", "how warm was my room last night?"), ("BEDROOM YESTERDAY", "how warm was my room yesterday?"),
@@ -372,8 +375,8 @@ class DaySheet:
             a = await self._said(q, who, now)
             if a:
                 parts.append(f"{label}: {a}")
-        if re.search(r"\b(?:in here|in my room|my (?:bed)?room|bedroom|inside|indoors)\b", question, re.I) and not any(x.startswith("BEDROOM") for x in parts):
-            parts.append("INDOORS: no reading. The weather is outside only.")
+        if indoors and not any(x.startswith("BEDROOM") for x in parts):
+            parts.append("HOW WARM IT IS INDOORS: no reading.")
         try:
             parts += self._focus(question, now, parts)
         except Exception:  # noqa: BLE001 - the page alone does
