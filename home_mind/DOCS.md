@@ -162,6 +162,8 @@ colder. What the question names is repeated at the end with its place, next and 
   second or so longer and gets more right.
 - The page is only ever sent to a model in your house, only for someone whose voice or login is known, and an answer about
   food or your body follows the same rules as any private answer.
+- Background calendars (`calendar_quiet`: holidays, candle times) stay off the page unless you ask about them.
+- To see the page a question would get, open `/api/daysheet?q=your question`.
 - When another person is free or working isn't on the page, so those questions go to your notes instead.
 
 ## Thinking through general tasks (0.44)
@@ -1663,6 +1665,7 @@ note), 502 (a model failed) or 500.
 | GET | `/api/status` | read | version, counts, models, bridge state |
 | GET | `/api/recall` | read | search for a caller that writes its own answer (`q`, `limit`, `shelf`, `kind`, `old=1`, `raw=1`); secrets not asked for are masked |
 | POST | `/api/ask` | read | answer a question (`question`, `model?`, `use_brain`, `voice`, `deadline`, `conversation_id`, `user`/`speaker`) |
+| GET | `/api/daysheet` | read | the page a question about your day is answered from (`q`, `who`) |
 | GET | `/api/ask/inspect` | read | PII-redacted diagnostic bundle of recent or flagged ("that's wrong") answers (`limit`, `flagged=1`) |
 | POST | `/api/think/solve` | read | work a task out on the think path alone (`question`): answer, who solved it, the skill, each tool step |
 | GET | `/api/think` | read | the think path: on or off, which models, stats per day (`days`), every skill with its record |

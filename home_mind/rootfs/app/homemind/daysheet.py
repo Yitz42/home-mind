@@ -10,6 +10,7 @@ import logging
 import re
 from datetime import datetime, timedelta
 
+from .calendars import QUIET_ASK
 from .ownfacts import CLASS_WORDS, STOP, WORK, Frame, _same, _span, _words, _stem, clock, someone_else
 
 log = logging.getLogger("home_mind.daysheet")
@@ -47,6 +48,11 @@ class DaySheet:
     def __init__(self, app, own):
         self.app, self.own = app, own
 
+    def _evs(self, now, question=""):
+        """Their events. A background calendar (holidays, candle times) only comes in when the question asks for it: kept on
+        the page it made every day look taken, and buried the person's own things."""
+        return self.own._events(now=now, quiet=bool(QUIET_ASK.search(question or "")))
+
     async def _said(self, question, who, now):
         """What ownfacts answers to a plain question, or None: one source of truth for both."""
         try:
@@ -56,8 +62,8 @@ class DaySheet:
             log.exception("day sheet: %s", question)
             return None
 
-    def _calendar(self, now):
-        today, evs = now.date(), self.own._events(now=now, quiet=True)
+    def _calendar(self, now, question=""):
+        today, evs = now.date(), self._evs(now, question)
         plan = {d["date"]: d for d in self.own._alarm_days(now) or []}
         out = ["CALENDAR, day by day:"]
 
@@ -126,8 +132,11 @@ class DaySheet:
         days = [today + timedelta(days=i) for i in range(0, 8)]
         eve = [d for d in days if not any(e.on(d) and not e.all_day and (e.end or e.start + timedelta(hours=1)) > datetime.combine(d, datetime.min.time()) + timedelta(hours=18)
                                           for e in evs)]
-        free = [d for d in days if not any(e.on(d) for e in evs)]
-        out = ["DAYS WITH NOTHING ON in the next 7: " + (", ".join(_day(d, today) for d in free) or "none") + ". EVENINGS FREE: " +
+        more = [today + timedelta(days=i) for i in range(0, AHEAD + 1)]
+        free = [d for d in more if not any(e.on(d) for e in evs)]
+        only = [(d, [e.title for e in evs if e.on(d)]) for d in more if d not in free and all(e.all_day for e in evs if e.on(d))]
+        out = [f"DAYS WITH NOTHING ON in the next {AHEAD}: " + (", ".join(_day(d, today) for d in free[:8]) or "none") + "." +
+               (" DAYS WITH ONLY AN ALL-DAY ENTRY: " + ", ".join(f"{_day(d, today)} ({', '.join(t[:2])})" for d, t in only[:5]) + "." if only else "") + " EVENINGS FREE in the next 7: " +
                (", ".join(_day(d, today) for d in eve) or "none") + "."]
         end = today + timedelta(days=6 - today.weekday())
         rest = [e for e in evs if not e.all_day and e.start > now and e.start.date() <= end]
@@ -182,7 +191,7 @@ class DaySheet:
     def _focus(self, question, now, page):
         """What the question most likely needs, said again at the end of the page, with the sums between the things it names."""
         q, today = question.lower(), now.date()
-        evs = [e for e in self.own._events(now=now, quiet=True) if -EARLIER <= (e.start.date() - today).days <= LATER]
+        evs = [e for e in self._evs(now, question) if -EARLIER <= (e.start.date() - today).days <= LATER]
         out, m = [], self._matched(question, [e.title for e in evs])
         mine = [e for e in evs if e.title in m]
         end = lambda e: e.end or e.start  # noqa: E731
@@ -354,7 +363,7 @@ class DaySheet:
             have = [i["name"] for i in p.items()] if p is not None else []
             if not food:
                 have += [d["meta"].get("summary") or d["title"] for d in tt.open_tasks()] if tt is not None else []
-                have += [e.title for e in self.own._events(quiet=True)]
+                have += [e.title for e in self._evs(datetime.now(), question)]
         except Exception:  # noqa: BLE001
             return False
         return any(_stem(t) in ws for n in have for t in _words(n) if len(t) > 3)
@@ -363,7 +372,7 @@ class DaySheet:
         now = now or datetime.now()
         body = bool(BODY.search(question)) or self.names(question, food=True)
         indoors = bool(INDOORS.search(question))        # "how hot has it got in here": never the forecast
-        parts = [f"NOW: {now:%A %B} {now.day} {now.year}, {clock(now)}.", *self._calendar(now), *self._work(now),
+        parts = [f"NOW: {now:%A %B} {now.day} {now.year}, {clock(now)}.", *self._calendar(now, question), *self._work(now),
                  *([] if indoors else await self._weather(now)), *self._tasks(now)]
         if body:
             parts += self._body(now)

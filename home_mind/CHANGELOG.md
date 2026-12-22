@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.84.1
+- **Holiday and candle-time calendars no longer make a day look taken** when you ask about your day. They're only read when
+  you ask about them. A day with nothing but an all-day entry (a birthday) is listed as that.
+- Free days are looked for two weeks ahead, not one.
+- `/api/daysheet?q=` shows the page an answer was read from.
+
 ## 0.84.0
 **Ask about your day the way you'd say it.** "Uh whens that boiler guy coming", "which day this week is my longest", "how long
 between the dentist and choir", "what's overdue and has anything gone off". Code writes one page with your calendar, work,
