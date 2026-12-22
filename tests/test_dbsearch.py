@@ -81,7 +81,9 @@ kn = FakeKn()
 lst = D.listing(kn)
 check("every database is listed with a name and what it holds", [d["key"] for d in lst] == D.KEYS and
       all(d["name"] and d["about"] for d in lst), lst)
-check("all ready in the fake", all(d["ready"] for d in lst), lst)
+OLD = ["wiki", "food", "science", "world", "guides", "travel", "places", "books", "papers"]  # extras: test_extras.py
+check("all ready in the fake", all(d["ready"] for d in lst if d["key"] in OLD) and
+      not any(d["ready"] for d in lst if d["key"] not in OLD), lst)
 
 # an empty machine: nothing downloaded, nothing crashes
 with tempfile.TemporaryDirectory() as tmp:
@@ -119,7 +121,8 @@ check("a downloaded book can be read; a catalog-only one can't", bk[0]["open"] a
 
 # ---- all at once, and one database failing ------------------------------------------------------------------------
 allg = D.search(kn, "apple")["groups"]
-check("All searches every ready database", [g["key"] for g in allg] == D.KEYS, [g["key"] for g in allg])
+check("All searches every ready database", [g["key"] for g in allg] == [k for k in D.KEYS if k in OLD],
+      [g["key"] for g in allg])
 bad = D.search(FakeKn(broken=("science",)), "aluminum")["groups"]
 by = {g["key"]: g for g in bad}
 check("a database that fails is reported alone", by["science"].get("error") == "search failed" and

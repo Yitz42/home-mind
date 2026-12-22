@@ -5843,7 +5843,7 @@ def build(app_state):
     async def knowledge_op(q):
         op = q.match_info["op"]
         if op in ("food", "wiki", "wiki_sense", "wiki_rerank", "wiki_df", "science", "science_compile", "world", "world_compile",
-                  "guides", "guides_compile", "library"):
+                  "guides", "guides_compile", "library", "extras"):
             return J({"state": A.knowledge.start_now(op)})
         return J({"error": "unknown"}, status=404)
 

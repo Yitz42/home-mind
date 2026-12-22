@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.79.0
+**Four more databases** on the Databases page, each downloaded inside the download window and kept offline:
+
+- **Products** (Open Food Facts): US grocery products by name, brand or barcode (a 12-digit UPC works), with
+  ingredients, allergens, "may contain", serving size, label nutrition per 100 g and Nutri-Score. The whole export
+  (about 0.9 GB) is streamed and only US products are kept; refreshed monthly. ODbL. Option `knowledge_foodfacts`.
+- **Exercises** (wger): English exercises by name, other name, muscle or equipment, with how-to text and a picture,
+  each with its own Creative Commons licence and author shown. Read from wger's API one page every 2 seconds, monthly.
+  Option `knowledge_exercises`.
+- **Recalls** (NHTSA): vehicle and equipment recalls by make, model, year, component words or campaign number, one
+  result per campaign with the defect, risk, remedy, date, how many vehicles, and Do Not Drive / Park Outside
+  warnings first. A VIN gets its model year and check digit here, and make and model from NHTSA's free online
+  decoder when Home Assistant is online (kept after), then that car's recalls. Weekly. Option `knowledge_recalls`.
+- **Health topics** (MedlinePlus, NIH): plain-language summaries of conditions, tests and treatments, found by name
+  or other name ("hypertension" finds High Blood Pressure). English, weekly. Option `knowledge_medlineplus`.
+- New module `extras.py`: each part builds into its own SQLite file with a full-text index (in a .tmp file, moved
+  into place when done), reports on its own on the System card, and an outage at one source doesn't stop the others.
+  Downloads name Home Mind in their User-Agent. These four are on the Databases page only for now, not in Jeeves'
+  answers.
+- **Tests:** `tests/test_extras.py` (each parser on its source's real format, a full build against a local stand-in
+  for the four sites, search and the full views).
+
 ## 0.78.0
 **Databases page.** Every reference database Home Mind keeps can now be searched and read from its own page, in the
 sidebar as **Databases** (and in the app's menu).
