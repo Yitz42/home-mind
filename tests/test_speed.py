@@ -77,7 +77,10 @@ async def main():
         return {}
     ms._ollama = fake
     check("an Ollama model is loaded with keep_alive", await ms.keep_loaded("g", "30m") is True and
-          sent == [("POST", "http://dell:11434/api/generate", {"model": "gemma4:e4b", "keep_alive": "30m"})], sent)
+          sent == [("POST", "http://dell:11434/api/generate", {"model": "gemma4:e4b", "keep_alive": "30m",
+                                                                        "options": {"num_ctx": 8192}})], sent)
+    check("... with the same runner options as a question sends, so Ollama doesn't load it twice",
+          sent[0][2]["options"].items() <= ms.get("g")._ollama_options(50, 0.1).items(), sent)
     check("... and subsequent /api/chat calls keep that keep_alive so Ollama doesn't reset to 5m",
           ms.get("g")._keep_alive() == "30m", ms.get("g")._keep_alive())
     check("other kinds: nothing sent", await ms.keep_loaded("c") is False and len(sent) == 1)

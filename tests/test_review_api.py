@@ -440,6 +440,8 @@ ROUTES = [
     ("GET", "/api/persona/corpus", ["n", "download"]),
     ("GET", "/api/phrasebook", ["status", "source", "limit"]),
     ("GET", "/api/phrasebook/export", []),
+    ("GET", "/api/heard", []),
+    ("DELETE", "/api/heard", ["heard"]),
     ("POST", "/api/phrasebook/{op}", ["said", "plain", "id", "model", "n", "limit", "text"]),
     ("GET", "/api/recipes", ["q", "slot"]),
     ("POST", "/api/recipes/{op}", ["id", "name", "slot", "servings", "minutes", "calories", "protein_g", "carbs_g",

@@ -5,6 +5,7 @@ Haiku can be used with no second API key.
 Every model is used the same way: chat(system, messages) -> {"text", "ms", "tokens", "tokens_in", "tokens_out"}.
 """
 import asyncio
+import contextlib
 import os
 import re
 import logging
@@ -106,7 +107,23 @@ async def chat_json(model, system, messages, schema=None, **kw):
         return await model.chat(system, messages, **kw)
 
 
+def default_model(models, names):
+    """The model for a job that names none: Haiku when it's connected, else the one that answers first (Models.
+    preferred, the fallback order), else the first listed. The first listed used to be taken, which loaded a second
+    model on a GPU that holds one and pushed the answering model out."""
+    if "haiku" in names:
+        return "haiku"
+    up = getattr(models, "up", None)
+    pref = [n for n in (getattr(models, "preferred", None) or []) if n in names]
+    awake = [n for n in pref if up is None or up(n) is not False]
+    return (awake or pref or list(names) or [None])[0]
+
+
 class Model:
+    owner = None                # the Models this belongs to: loading is shared there (Models.load_first)
+    busy = 0                    # calls under way
+    last_used = 0.0             # when the last one ended (time.monotonic)
+
     def __init__(self, cfg, session):
         self.cfg = dict(cfg)
         self.name = cfg["name"]
@@ -293,19 +310,20 @@ class Model:
         if ka is not None:
             body["keep_alive"] = ka
         tin, tout = 0, 0
-        async for line in self._post_lines(url + "/api/chat", body):
-            if not line:
-                continue
-            try:
-                j = json.loads(line)
-            except ValueError:
-                continue
-            txt = (j.get("message") or {}).get("content")
-            if isinstance(txt, str) and txt:
-                emit(txt)
-            if j.get("done"):
-                tin = j.get("prompt_eval_count") or tin
-                tout = j.get("eval_count") or tout
+        async with self._ready():
+            async for line in self._post_lines(url + "/api/chat", body):
+                if not line:
+                    continue
+                try:
+                    j = json.loads(line)
+                except ValueError:
+                    continue
+                txt = (j.get("message") or {}).get("content")
+                if isinstance(txt, str) and txt:
+                    emit(txt)
+                if j.get("done"):
+                    tin = j.get("prompt_eval_count") or tin
+                    tout = j.get("eval_count") or tout
         return (tin, tout) if (tin or tout) else None
 
     async def _stream_anthropic(self, system, messages, max_tokens, temperature, emit):
@@ -402,16 +420,38 @@ class Model:
 
     _THINKING_MODELS = re.compile(r"\b(?:qwen3|deepseek[-_]?r1|qwq)\b", re.I)
 
+    NUM_CTX = 8192
+
+    def runner_options(self):
+        """The options Ollama loads a model WITH. A call whose options differ from the loaded ones makes Ollama load
+        the model again (live, 0.80.0: keep-warm sent none, so it loaded bolt with the server's 4096 context, the next
+        question asked for 8192 and waited 18.6 s for a second load, and the next keep-warm loaded it back). Every
+        request to Ollama, keep-warm included, sends exactly these."""
+        opts = {k: int(self.cfg[k]) for k in ("num_gpu", "num_ctx", "num_thread") if self.cfg.get(k) is not None}
+        opts.setdefault("num_ctx", self.NUM_CTX)
+        return opts
+
+    @contextlib.asynccontextmanager
+    async def _ready(self):
+        """Around every Ollama call: the model loaded first, apart from this call's own time limit (load_first), and
+        the call counted, so keep-warm knows when another model has finished with the GPU."""
+        self.busy += 1
+        try:
+            if self.owner is not None:
+                await self.owner.load_first(self)
+            yield
+        finally:
+            self.busy -= 1
+            self.last_used = time.monotonic()
+
     def _ollama_options(self, max_tokens, temperature):
         """Sampling & context defaults tuned for small local Ollama models (honoring per-model cfg overrides)."""
-        opts = {"num_predict": max_tokens, "temperature": temperature}
-        for k in ("num_gpu", "num_ctx", "num_thread", "top_k"):
-            if self.cfg.get(k) is not None:
-                opts[k] = int(self.cfg[k])
+        opts = {"num_predict": max_tokens, "temperature": temperature, **self.runner_options()}
+        if self.cfg.get("top_k") is not None:
+            opts["top_k"] = int(self.cfg["top_k"])
         for k in ("top_p", "min_p", "repeat_penalty"):
             if self.cfg.get(k) is not None:
                 opts[k] = float(self.cfg[k])
-        opts.setdefault("num_ctx", 8192)
         if float(temperature or 0.0) > 0.0:
             opts.setdefault("top_p", 0.9)
             opts.setdefault("min_p", 0.05)
@@ -457,9 +497,13 @@ class Model:
         msgs = ([{"role": "developer", "content": system}] if system else []) + messages
         if self.type == "ollama":
             url = (self.cfg.get("url") or "http://localhost:11434").rstrip("/")
-            j = await self._post(url + "/api/chat", {"model": self.cfg.get("model", ""), "messages": msgs, "tools": tools,
-                                                     "stream": False, "options": {"num_predict": max_tokens,
-                                                                                  "temperature": 0}})
+            body = {"model": self.cfg.get("model", ""), "messages": msgs, "tools": tools, "stream": False,
+                    "options": {"num_predict": max_tokens, "temperature": 0, **self.runner_options()}}
+            ka = self._keep_alive()
+            if ka is not None:
+                body["keep_alive"] = ka
+            async with self._ready():
+                j = await self._post(url + "/api/chat", body)
             m = j.get("message") or {}
         elif self.type == "openai":
             url = (self.cfg.get("url") or "http://localhost:8080/v1").rstrip("/")
@@ -505,7 +549,8 @@ class Model:
         ka = self._keep_alive()
         if ka is not None:
             body["keep_alive"] = ka                              # how long it stays loaded ("5m", "0", "-1")
-        j = await self._post(url + "/api/chat", body)
+        async with self._ready():
+            j = await self._post(url + "/api/chat", body)
         text = (j.get("message") or {}).get("content", "")
         text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
         return text, (j.get("prompt_eval_count") or 0, j.get("eval_count") or 0)
@@ -606,12 +651,16 @@ class Models:
         self.models = {}
         self.hosts = {}         # "host:port" -> {"up", "since", "checked", "ms"}
         self._watch = None
+        self._loads = {}        # (url, Ollama model) -> the load under way, shared by everyone waiting for it
+        self.preferred = []     # the order models answer in (option fallback): default_model()
 
     async def start(self, watch=True):
         conn_cls = getattr(aiohttp, "TCPConnector", None)
         self.session = (aiohttp.ClientSession(connector=conn_cls(keepalive_timeout=120, ttl_dns_cache=300))
                         if conn_cls is not None else aiohttp.ClientSession())
         self.models = {c["name"]: Model(c, self.session) for c in self.configs if c.get("name")}
+        for m in self.models.values():
+            m.owner = self
         if "mock" not in self.models:
             self.models["mock"] = Model({"name": "mock", "type": "mock"}, self.session)
         if watch and any(m.endpoint() for m in self.models.values()):
@@ -619,8 +668,9 @@ class Models:
             self._watch = asyncio.create_task(self._watch_loop())
 
     async def stop(self):
-        if self._watch:
-            self._watch.cancel()
+        for t in [self._watch, *self._loads.values()]:
+            if t:
+                t.cancel()
         if self.session:
             await self.session.close()
 
@@ -747,7 +797,8 @@ class Models:
                 ms.append({"model": x.get("model") or x.get("name"), "size_gb": round(size / 1e9, 2),
                            "gpu_share": round(vram / size, 2) if size else None,
                            "where": "GPU" if size and vram >= size else "CPU" if not vram else
-                           f"{round(100 * vram / size)}% GPU", "until": x.get("expires_at")})
+                           f"{round(100 * vram / size)}% GPU", "until": x.get("expires_at"),
+                           **({"context": x["context_length"]} if x.get("context_length") else {})})
             out.append({"url": url, "names": names, "models": ms})
         return out
 
@@ -757,7 +808,7 @@ class Models:
         m = self.models.get(name)
         if m is None or m.type != "ollama":
             return None
-        cache = self.__dict__.setdefault("_in_mem", {"t": 0, "ids": None})
+        cache = self.__dict__.setdefault("_in_mem", {"t": -1e9, "ids": None})
         if time.monotonic() - cache["t"] > max_age:
             try:
                 hosts = await asyncio.wait_for(self.loaded(), 2)
@@ -772,6 +823,63 @@ class Models:
         return any(u.rstrip("/") == url and (x == mid or x.split(":")[0] == mid.split(":")[0] and ":" not in mid)
                    for u, x in cache["ids"])
 
+    async def load_first(self, m):
+        """Before a call to an Ollama model that isn't in memory: load it as a job of its own, shared by every caller,
+        and wait for it. A caller that runs out of time (a voice answer has 8 s, a load takes 10 or more) stops
+        waiting, and the load goes on, so the next question finds the model there; a load tied to the question was
+        dropped with it and started again from nothing each time. A failed load is left for the call itself to report."""
+        if self.up(m.name) is False or await self.in_memory(m.name) is not False:
+            return
+        await asyncio.shield(self.start_load(m.name))
+
+    def start_load(self, name):
+        """The load of an Ollama model, as a task of its own (the one under way when there is one)."""
+        m = self.models[name]
+        key = ((m.cfg.get("url") or "http://localhost:11434").rstrip("/"), m.cfg.get("model", ""))
+        job = self._loads.get(key)
+        if job is None or job.done():
+            m._load_began = time.monotonic()
+            job = self._loads[key] = asyncio.create_task(self._load(m, *key))
+        return job
+
+    async def load_wait(self, name):
+        """Seconds until a model that isn't in memory could start answering, from how long its last load took; None
+        when it's loaded or that isn't known."""
+        m = self.models.get(name)
+        took = getattr(m, "_load_took", None)
+        if m is None or m.type != "ollama" or not took or await self.in_memory(name) is not False:
+            return None
+        job = self._loads.get(((m.cfg.get("url") or "http://localhost:11434").rstrip("/"), m.cfg.get("model", "")))
+        return max(0.0, took - (time.monotonic() - m._load_began)) if job is not None and not job.done() else took
+
+    async def _load(self, m, url, mid):
+        body = {"model": mid, "options": m.runner_options()}
+        ka = m._keep_alive()
+        if ka is not None:
+            body["keep_alive"] = ka
+        t0 = time.monotonic()
+        try:
+            await self._ollama("POST", url + "/api/generate", body, timeout=m.timeout.total)
+            m._load_took = time.monotonic() - t0
+            log.info("loaded %s (%d ms)", m.name, int(m._load_took * 1000))
+        except Exception as e:  # noqa: BLE001
+            log.info("loading %s: %s", m.name, str(e) or type(e).__name__)
+        finally:
+            self.__dict__.pop("_in_mem", None)          # what's in memory just changed: ask again
+            self._loads.pop((url, mid), None)
+
+    def displaced(self, name, quiet=60):
+        """Another of our models on the same computer was used since `name` was last asked for, and has been idle for
+        `quiet` seconds: it may have pushed `name` out, and is done with the GPU."""
+        m = self.models.get(name)
+        if m is None or m.type != "ollama":
+            return False
+        others = [x for x in self.models.values() if x is not m and x.type == "ollama" and
+                  x.endpoint() == m.endpoint() and x.cfg.get("model") != m.cfg.get("model")]
+        last = max((x.last_used for x in others), default=0)
+        return bool(last > max(m.last_used, getattr(m, "_kept_at", 0)) and not any(x.busy for x in others) and
+                    time.monotonic() - last >= quiet)
+
     async def keep_loaded(self, name, keep="30m"):
         """Load an Ollama model (an empty generate loads it and returns at once when it already is) and keep it for
         `keep`. True when it answered. Other model types: nothing to do."""
@@ -779,8 +887,14 @@ class Models:
         if m is None or m.type != "ollama":
             return False
         url = (m.cfg.get("url") or "http://localhost:11434").rstrip("/")
-        await self._ollama("POST", url + "/api/generate", {"model": m.cfg.get("model", ""), "keep_alive": keep},
-                           timeout=120)
+        t0 = time.monotonic()
+        await self._ollama("POST", url + "/api/generate", {"model": m.cfg.get("model", ""), "keep_alive": keep,
+                                                           "options": m.runner_options()}, timeout=120)
+        took = time.monotonic() - t0
+        if took > 1:                                    # it wasn't loaded: that's what a load costs here
+            m._load_took = took
+        self.__dict__.pop("_in_mem", None)
+        m._kept_at = time.monotonic()
         if not m.cfg.get("keep_alive"):
             m._default_keep_alive = keep
         return True

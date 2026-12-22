@@ -57,6 +57,15 @@ def confidence(home, text, plan, dlog=None):
     tw = set(words(text)) | {w[:-1] for w in words(text) if w.endswith("s")}
     nw = set(words(home.catalog[eid].get("name") or "")) - {"the", "s"}
     name = len(tw & nw) / len(nw) if nw else 0.0
+    # "turn off the elevator lights" planned as the Balcony Lights: only the kind of thing matches, and the words name
+    # something else
+    from .hearing import COMMAND_WORDS
+    from .localctl import _sing
+    room = (getattr(home, "areas", None) or {}).get(eid) or ""
+    own = {_sing(w) for w in nw | set(words(room))} - COMMAND_WORDS
+    other = {_sing(w) for w in words(text)} - COMMAND_WORDS - own
+    if name and own and other and not own & {_sing(w) for w in words(text)}:
+        name = 0.0
     if name == 0:
         name = 0.25
         reasons.append("the device isn't named")

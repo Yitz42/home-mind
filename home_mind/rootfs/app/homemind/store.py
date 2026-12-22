@@ -130,6 +130,22 @@ END;
 """
 
 
+# What the house writes down by itself, a line per change (home.py, automations.py, comfort.py, patterns.py): thousands of
+# near-identical notes with a small vocabulary. They are searched apart from everything else (Store.recall), so their
+# numbers don't decide how rare a word is in the notes a person can ask about.
+LOG_SOURCES = ("home", "automations", "comfort", "weather")
+DIGEST_SOURCES = ("morning", "evening")      # briefs that repeat other notes: no evidence of what a question is about
+# asks a log line can't answer (where something was put, who, why, what I think or decided) ...
+_NOT_LOG_Q = re.compile(r"\b(?:where|wheres|who|whos|whose|whom|why|which)\b|\bwhat (?:did|do|should|am|was) i\b|\bhow (?:do|did|"
+                        r"should|can|am) i\b|\b(?:do|should|can|could|would|am|will) i\b|\bi (?:like|want|prefer|need|"
+                        r"put|keep|think|said|told)\b", re.I)
+# ... and the ones it is made for: a state, a reading, a moment something happened
+_LOG_Q = re.compile(r"^\W*(?:(?:hey|ok|okay|so|and|please)\W+)*(?:is|are|isn'?t|aren'?t|was|were|did|has|have|does|last|"
+                    r"latest|current)\b|\bwhen (?:did|was|were|has)\b|\blast (?:time|night|run)\b|\bhow (?:many times|often|"
+                    r"long|hot|cold|warm|cool|humid|dry|bright|full|charged|high|low|much)\b|\b(?:right now|currently|at the "
+                    r"moment|yesterday|today|this (?:morning|week)|lately)\b|\bwhat(?:'?s| is| was| were) (?:the|my|our)\b", re.I)
+
+
 MODEL_SOURCES = ("overnight",)   # sources where a model, not a person, decided what the note says
 TRUST_SOURCES = True             # off: only overnight facts are on probation and nothing is held (how 0.20 worked)
 # sources whose text was written by someone outside the house (a forwarded email: the vendor wrote it, and a From
@@ -185,6 +201,11 @@ def words(text):
 CALENDAR = set("monday tuesday wednesday thursday friday saturday sunday january february march april may june july "
                "august september october november december mon tue wed thu fri sat sun jan feb mar apr jun jul aug sep "
                "sept oct nov dec today yesterday tomorrow".split())
+
+# words about when, or about a thing being in some state: they say how to read the log, not which thing is asked about
+TIME_WORDS = CALENDAR | set("last latest recent recently now right currently current moment time times night tonight "
+                            "overnight morning afternoon evening noon midnight day days week weeks weekend month months "
+                            "year years ago still again ever since often long many past next hour hours minutes".split())
 
 
 def names_in(text):
@@ -464,6 +485,16 @@ class LockedDB:
         return getattr(self._c, name)
 
 
+# a note that says it replaces something (the words tidy.contradictions() takes for an update)
+SAYS_CHANGED = re.compile(r"\b(?:now|changed|new|updated?|moved|switched|replaced|as of|instead)\b", re.I)
+
+
+def own_note(r):
+    """A plain note a person told it (not a brief, calendar entry, study or log): chat and voice file these."""
+    from . import structure
+    return r["kind"] == "note" and r["source"] not in DIGEST_SOURCES and structure.wanted(r["source"], r["shelf"])
+
+
 def _subject(title):
     """What a note is about, as far as its title says: a device state ("Garage door: closed"), someone's thing
     ("Kathy's bike"), or nothing in particular."""
@@ -564,6 +595,53 @@ class Store:
             return True
         except sqlite3.Error:
             return False
+
+    _notes_fts = None          # None: not tried yet; True: temp.notes_fts is there and kept current; False: can't be
+
+    def _notes_index(self):
+        """A second word index over every note that isn't a log line (LOG_SOURCES), so word rarity (BM25) is counted
+        among the notes a person can ask about: with 9,000 house logs in the same index "humidity" and "battery" were
+        as common as "the", and a note about the humidifier lost to one that shared the word "want". A temporary table
+        in memory, filled from the notes on first use and kept current by temporary triggers like _watch_items: nothing
+        is added to the database file. False when there are no logs (then one search over everything is the same)."""
+        if self._notes_fts is not None:
+            return self._notes_fts and self.cached("has_logs", self._has_logs)
+        if not (self.fts and self.watching):
+            self._notes_fts = False
+            return False
+        if not self.cached("has_logs", self._has_logs):
+            return False
+        cols, marks = "title, body, tags, shelf, keys", ",".join(f"'{s}'" for s in LOG_SOURCES)
+        vals = lambda t: ", ".join(f"{t}.{c}" for c in cols.split(", "))
+        gone = f"INSERT INTO notes_fts(notes_fts, rowid, {cols}) SELECT 'delete', old.id, {vals('old')} WHERE old.source NOT IN ({marks});"
+        new = f"INSERT INTO notes_fts(rowid, {cols}) SELECT new.id, {vals('new')} WHERE new.source NOT IN ({marks});"
+        with self.lock:
+            if self._notes_fts is not None:
+                return self._notes_fts
+            try:
+                self.db.execute(f"CREATE VIRTUAL TABLE temp.notes_fts USING fts5({cols}, content='', "
+                                "tokenize='porter unicode61')")
+                self.db.execute(f"INSERT INTO temp.notes_fts(rowid, {cols}) SELECT id, {cols} FROM main.items "
+                                f"WHERE source NOT IN ({marks})")
+                self.db.execute(f"CREATE TEMP TRIGGER hm_notes_i AFTER INSERT ON main.items BEGIN {new} END")
+                self.db.execute(f"CREATE TEMP TRIGGER hm_notes_d AFTER DELETE ON main.items BEGIN {gone} END")
+                self.db.execute(f"CREATE TEMP TRIGGER hm_notes_u AFTER UPDATE OF {cols}, source ON main.items "
+                                f"BEGIN {gone} {new} END")
+                self.db.commit()
+                self._notes_fts = True
+            except sqlite3.Error:
+                for x in ("TRIGGER IF EXISTS temp.hm_notes_i", "TRIGGER IF EXISTS temp.hm_notes_d",
+                          "TRIGGER IF EXISTS temp.hm_notes_u", "TABLE IF EXISTS temp.notes_fts"):
+                    try:
+                        self.db.execute(f"DROP {x}")
+                    except sqlite3.Error:
+                        pass
+                self._notes_fts = False
+        return self._notes_fts
+
+    def _has_logs(self):
+        return self.db.execute(f"SELECT 1 FROM items WHERE source IN ({','.join('?' * len(LOG_SOURCES))}) LIMIT 1",
+                               LOG_SOURCES).fetchone() is not None
 
     def cached(self, key, fn):
         """fn(), kept until a note changes. Without the change count (no triggers) it is called every time."""
@@ -1397,6 +1475,8 @@ class Store:
             r = self.db.execute("SELECT * FROM items WHERE id=?", (n,)).fetchone()
             if not r or r["status"] not in (("active", "faded", "superseded") if include_old else ("active", "faded")):
                 continue
+            if r["source"] in DIGEST_SOURCES:
+                continue        # a morning or evening brief only repeats the note that led to it, as it was that day
             try:
                 rmeta = json.loads(r["meta"] or "{}")
             except ValueError:
@@ -1628,7 +1708,7 @@ class Store:
         if getattr(self, "_vocab_n", None) != n:
             v, caps = {}, set()
             for r in self.db.execute("SELECT title, body, tags, source FROM items WHERE status IN ('active','faded')"):
-                for w in set(words(" ".join(r[:3]))):
+                for w in dict.fromkeys(words(" ".join(r[:3]))):      # in order: typo repair settles ties by it
                     v[w] = v.get(w, 0) + 1
                 if r[3] in REFERENCE_SOURCES:
                     continue        # the built-in study notes' sentence starts and authors ("Up", "Beans", "Aune")
@@ -2173,8 +2253,120 @@ class Store:
             return False
 
     def recall(self, query, shelf=None, kind=None, limit=5, include_old=False, touch=True, newest_first_ties=True,
-               quiet=False, one_per_series=False):
-        """Ranked items for a query. Old versions and archived items are left out unless include_old."""
+               quiet=False, one_per_series=False, window=None):
+        """Ranked items for a query. Old versions and archived items are left out unless include_old.
+
+        The house's own logs (LOG_SOURCES) and everything else are searched apart, each with its own word statistics,
+        and put together by which of the two covers more of what the question names (_join). window: (start, end), the
+        stretch of time the question is about: log lines from it are looked at first."""
+        opts = dict(include_old=include_old, newest_first_ties=newest_first_ties)
+        if shelf or kind or not self.LOGS_APART or not words(query or "") or not self._notes_index():
+            return self._recall(query, shelf=shelf, kind=kind, limit=limit, touch=touch, quiet=quiet,
+                                one_per_series=one_per_series, **opts)
+        li, ni, logs = {}, {}, []
+        if window:
+            logs = self._recall(query, limit=limit, touch=False, quiet=True, pool="logs", window=window, info=li, **opts)
+        if not logs:
+            logs = self._recall(query, limit=limit, touch=False, quiet=True, one_per_series=one_per_series, pool="logs",
+                                info=li, **opts)
+        notes = self._recall(query, limit=limit, touch=False, quiet=True, one_per_series=one_per_series, pool="notes",
+                             info=ni, **opts)
+        res = self._join(notes, logs, ni, li, limit, bool(window))
+        self._finish(ni["query"], res, [d["id"] for d in res if "via" not in d] if touch else [], quiet)
+        return res
+
+    LOGS_APART = True      # search the house's logs apart from the notes
+    LOG_EXTRA = 2          # log lines added after the notes when the question is about a note (a quarter of the places)
+    LOG_COVER = 0.5        # ... that hold more than this share of what the question names
+
+    def _join(self, notes, logs, ni, li, limit, dated=False):
+        """Notes and house logs for one answer. Each side's cover: the share of what the question names (its words,
+        those rarer in English counting for more, times and dates left out) that its best result holds. The side that
+        holds more leads. A tie ("is the desk lamp on?" with a note about its bulb) goes to the log only for a question
+        a log can answer, or about a time that has passed (dated). Behind the notes only a few log lines, one per thing, that hold most of the question or of one part of
+        it ("is the printer on, and when is its cleaning due?"), or a word of it that no note found has; behind the
+        logs, the two best notes near the top."""
+        if not logs:
+            return notes
+        from .knowledge import clauses
+        query, real = ni["query"], english_words()     # (neither side's own word counts: each finds the other's rare)
+
+        def part(text):
+            wt = {w: max(1.0, 8.0 - (real.get(w) or 1.5)) for w in words(text) if w not in TIME_WORDS and not w.isdigit()}
+            total = sum(wt.values()) or 1.0
+            cover = lambda d, info: sum(wt[w] for w in info["matched"].get(d["id"], ()) if w in wt) / total
+            cn = max([cover(d, ni) for d in notes if d.get("source") not in DIGEST_SOURCES], default=0.0)
+            no_log = bool(_NOT_LOG_Q.search(text))
+            return lambda d: cover(d, li), max(self.LOG_COVER, cn / 2), cn, no_log
+        cover, _, cn, no_log = part(query)
+        if not notes:        # "where is my space blanket?" with no such note: the space heater's log isn't an answer
+            return [d for d in logs if not no_log or cover(d) > self.LOG_COVER]
+        cl = max(map(cover, logs))
+        if cl > 0 and not no_log and cl > cn + (-0.01 if dated or _LOG_Q.search(query) else 0.01):
+            return self._scored((logs[:3] + notes[:2] + logs[3:])[:limit])
+        parts = [part(c) for c in clauses(query)]
+        told = set().union(*(ni["matched"].get(d["id"], ()) for d in notes), TIME_WORDS)
+        new = lambda d: not no_log and any(w not in told and not w.isdigit() for w in li["matched"].get(d["id"], ()))
+        extra, seen = [], set()
+        most = min(self.LOG_EXTRA, limit // 4) * min(len(parts), 2)
+        for d in logs:
+            s = (d.get("meta") or {}).get("series") or d["id"]
+            if s not in seen and len(extra) < most and (any(c(d) > need for c, need, _, _ in parts) or new(d)):
+                seen.add(s)
+                extra.append(d)
+        size = max(limit, len(notes))        # (notes reached through links come on top of the limit)
+        return self._scored(notes[:size - len(extra)] + extra)
+
+    @staticmethod
+    def _scored(res):
+        """The two sides' scores aren't on one scale: none higher than the one before it, so sorting keeps the order."""
+        top = None
+        for d in res:
+            if top is not None and (d.get("score") or 0) > top:
+                d["score"] = top
+            top = d.get("score") or 0
+        return res
+
+    def _finish(self, query, res, touched_ids, quiet):
+        """Use counts for what was found, faded notes back to active, and the search in the activity log."""
+        if not touched_ids and quiet:
+            return
+        with self.lock:
+            if touched_ids:
+                # (the status only where it changes: a plain use count is not a change to the notes, see WATCHED)
+                now = self.clock()
+                self.db.executemany("UPDATE items SET use_count=use_count+1, last_used=? WHERE id=?",
+                                    [(now, i) for i in touched_ids])
+                self.db.executemany("UPDATE items SET status='active' WHERE id=? AND status='faded'",
+                                    [(i,) for i in touched_ids])
+            if not quiet:          # the nightly checks search a lot; they don't fill the activity log
+                self.db.execute(
+                    "INSERT INTO events(ts,type,item_id,data) VALUES(?,?,?,?)",
+                    (self.clock(), "recall", None,
+                     json.dumps({"query": query, "shelf": None, "kind": None,
+                                 "ids": [d["id"] for d in res]}, default=str)[:20000]))
+            self.db.commit()
+
+    @staticmethod
+    def _newest_logs(out, matched):
+        """Log lines of one thing that match the question on the same words differ only in when they were written: the
+        newest comes first ("when was the garage door last opened?"), in the places they hold together."""
+        slots = {}
+        for i, (_, _, r) in enumerate(out):
+            m = re.search(r'"series": "([^"]+)"', r["meta"] or "")
+            if m:
+                slots.setdefault((m.group(1), frozenset(matched.get(r["id"], ()))), []).append(i)
+        res = list(out)
+        for idx in slots.values():
+            rows = sorted((out[i] for i in idx), key=lambda x: x[2]["created"], reverse=True)
+            for i, x in zip(idx, rows):
+                res[i] = [out[i][0], x[1], x[2]]
+        return res
+
+    def _recall(self, query, shelf=None, kind=None, limit=5, include_old=False, touch=True, newest_first_ties=True,
+                quiet=False, one_per_series=False, pool=None, window=None, info=None):
+        """One search: over everything, or over one pool ("notes" or "logs"). info: a dict that gets the question as searched
+        and which words each result matched."""
         query = re.sub(r"(?<=\d)[,_](?=\d{3}\b)", "", self.fix_typos(query or ""))   # 4,417 -> 4417
         self._query = query
         ref_w = 1 if ADVICE_Q.search(query) else self.REFERENCE_W
@@ -2192,19 +2384,37 @@ class Store:
         if kind:
             where.append("i.kind = ?")
             args.append(kind)
+        fts = "notes_fts" if pool == "notes" else "items_fts"
+        if pool:
+            where.append(f"i.source {'NOT ' if pool == 'notes' else ''}IN ({','.join('?' * len(LOG_SOURCES))})")
+            args += LOG_SOURCES
+        if window:      # a note that says which day it is about (a day's weather, filed the next morning): that day
+            day = lambda t: time.strftime("%Y-%m-%d", time.localtime(t))
+            where.append("CASE WHEN json_extract(i.meta, '$.day') IS NULL THEN i.created >= ? AND i.created < ? "
+                         "ELSE json_extract(i.meta, '$.day') BETWEEN ? AND ? END")
+            args += [window[0], window[1], day(window[0]), day(window[1] - 1)]
         rows = []
         if ws and self.fts:
             q = " OR ".join(f'"{w}"*' for w in dict.fromkeys(ws))
-            sql = (f"SELECT i.*, bm25(items_fts, {self.BM25}) AS rank FROM items_fts JOIN items i ON i.id = items_fts.rowid "
-                   f"WHERE items_fts MATCH ? AND {' AND '.join(where)} ORDER BY rank LIMIT ?")
+            sql = (f"SELECT i.*, bm25({fts}, {self.BM25}) AS rank FROM {fts} JOIN items i ON i.id = {fts}.rowid "
+                   f"WHERE {fts} MATCH ? AND {' AND '.join(where)} ORDER BY rank LIMIT ?")
+            if pool == "logs":
+                # the lines of one thing score alike: at most `limit` of each, newest first, or the oldest lines of one
+                # chatty sensor took every place and the thing asked about ("Space Heater", beside 400 lines of "Space
+                # Heater Power") wasn't looked at
+                sql = (f"WITH m AS MATERIALIZED (SELECT rowid AS id, bm25({fts}, {self.BM25}) AS rank FROM {fts} WHERE "
+                       f"{fts} MATCH ?), t AS (SELECT i.id, m.rank, ROW_NUMBER() OVER (PARTITION BY "
+                       f"COALESCE(json_extract(i.meta, '$.series'), json_extract(i.meta, '$.entity_id'), i.shelf) ORDER BY m.rank, i.created DESC) AS nth FROM m "
+                       f"JOIN items i ON i.id = m.id WHERE {' AND '.join(where)}) SELECT i.*, t.rank FROM t JOIN items i "
+                       f"ON i.id = t.id WHERE t.nth <= {int(limit)} ORDER BY t.rank, i.created DESC LIMIT ?")
             try:
                 rows = self.db.execute(sql, [q] + args + [max(limit * 6, 30)]).fetchall()
-                if one_per_series and sum(1 for r in rows if '"series"' in (r["meta"] or "")) > len(rows) // 2:
+                if one_per_series and not pool == "logs" and sum(1 for r in rows if '"series"' in (r["meta"] or "")) > len(rows) // 2:
                     # one switch's 120 logs filled every candidate place: the notes that aren't logs get their own
                     # look, so grouping the logs leaves room for them (0.75.0)
                     have = {r["id"] for r in rows}
                     sql2 = sql.replace(" ORDER BY rank", " AND COALESCE(i.meta, '') NOT LIKE '%\"series\"%' "
-                                                         "ORDER BY rank")
+                                                         "ORDER BY rank", 1)
                     rows += [r for r in self.db.execute(sql2, [q] + args + [max(limit * 6, 30)]).fetchall()
                              if r["id"] not in have]
             except sqlite3.OperationalError:
@@ -2223,7 +2433,9 @@ class Store:
                                    args + [limit]).fetchall()
             scored = [(1.0, r) for r in cand]
         now = self.clock()
-        idf, matched = self._term_stats(ws, [r for _, r in scored]) if ws else ({}, {})
+        idf, matched = self._term_stats(ws, [r for _, r in scored], pool) if ws else ({}, {})
+        if info is not None:
+            info.update(query=query, matched=matched)
         total = sum(idf.values()) or 1.0
         qnames = names_in(query) & set(idf)
         qmods = modified_things(query)
@@ -2252,7 +2464,9 @@ class Store:
             if ref_w != 1 and r["source"] in REFERENCE_SOURCES:
                 boost *= ref_w                     # built-in study notes: below the person's own records (0.75.0)
             if self.ROUTINE_W != 1 and r["source"] == "home" and '"routine": true' in (r["meta"] or ""):
-                boost *= self.ROUTINE_W            # a house change that happens every day: below what matters (#40)
+                # a house change that happens every day: below what matters (#40). Among the logs alone, only just
+                # below: "is the desk lamp on?" is about the lamp's own line, routine or not
+                boost *= self.ROUTINE_LOG_W if pool else self.ROUTINE_W
             if self.PROBATION_W != 1 and _on_probation(r, now, self.PROBATION_DAYS):
                 boost *= self.PROBATION_W          # learned overnight, not confirmed yet: below what you said
             if qnames and self.NAME_BOOST != 1:
@@ -2264,13 +2478,21 @@ class Store:
                 cover = sum(idf[w] for w in matched.get(r["id"], ())) / total
                 boost *= max(cover, 0.05) ** self.COVER_POW
             out.append([base * boost, r["created"] if newest_first_ties else 0, r])
-        out.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        # rounded: the scores are sums over sets, whose order changes from run to run, and the last digit decided ties
+        out.sort(key=lambda x: (round(x[0], 9), x[1], x[2]["id"]), reverse=True)
         older, self._disagree, self._guess, self._unconfirmed = {}, {}, set(), {}
-        if self.CLUSTER and idf:
+        if pool == "logs":       # versions of one thing, here, are the lines of one series, not of two like sensors
+            out = self._newest_logs(out, matched)
+        elif self.CLUSTER and idf:
             out, older = self._newest_in_cluster(out, idf, matched, names_in(query))
         collapsed = {}
         if one_per_series:
+            of = lambda r: (re.search(r'"series": "([^"]+)"', r["meta"] or "") or [None, None])[1]
+            stood = {of(r): matched.get(r["id"]) for _, _, r in reversed(out)}
             out, collapsed = self._one_per_series(out)
+            for _, _, r in out:      # the newest line stands for the one that was found, whatever its own words
+                if stood.get(of(r)):
+                    matched[r["id"]] = matched.get(r["id"], set()) | stood[of(r)]
         res = []
         for score, _, r in out[:limit]:
             d = self._row(r)
@@ -2296,15 +2518,15 @@ class Store:
             seen = names_in(query) | set(ws)
             found = []
             for d in res[:1]:        # only the best answer to the first part leads on
-                for nm in names_in(d["title"] + " " + d["body"]) | {w.lower() for w in re.findall(r"\b[A-Z][a-z]+", d["body"])[:1]}:
+                for nm in sorted(names_in(d["title"] + " " + d["body"]) | {w.lower() for w in re.findall(r"\b[A-Z][a-z]+", d["body"])[:1]}):
                     if nm not in seen and nm not in found and nm not in STOP:
                         found.append(nm)
             if found:
                 rest = " ".join(w for w in ws if w not in ("whoever", "runs", "run", "person", "one"))
                 self._inner = True          # the hop's own search doesn't follow links (#12)
                 try:
-                    more = self.recall(" ".join(n.capitalize() for n in found[:2]) + " " + rest, shelf=shelf,
-                                       kind=kind, limit=3, include_old=include_old, touch=False)
+                    more = self._recall(" ".join(n.capitalize() for n in found[:2]) + " " + rest, shelf=shelf,
+                                        kind=kind, limit=3, include_old=include_old, touch=False, pool=pool)
                 finally:
                     self._inner = False
                 hop = [dict(d, hop=True) for d in more[:2] if d["id"] != res[0]["id"]]
@@ -2346,6 +2568,7 @@ class Store:
     IMPORTANCE_W = 0.03  # per importance step above 1: a slight lean toward what matters (#75)
     OTHER_THING_W = 0.5  # a note about the same kind of thing with a different modifier (#11)
     KEYS = True          # extra search keys from the built-in word list when filing (#71)
+    ROUTINE_LOG_W = 0.95 # ... among the logs, searched by themselves
     ROUTINE_W = 0.7      # routine house changes (a light going off at its usual time) rank this much lower
     REFERENCE_W = 0.4    # built-in reference notes (nutrition studies) unless the question asks for advice/evidence
     PROBATION_W = 0.85   # facts learned overnight rank this much lower until confirmed (or PROBATION_DAYS pass)
@@ -2364,13 +2587,22 @@ class Store:
     REAL_NAME = None     # callable(word) -> True when the word is a real topic (a Wikipedia title): set by the app
     REAL_PLACE = None    # callable(word) -> True for a country, region or city of 50,000+ (GeoNames): never repaired
     CLUSTER_KINDS = ("fact",)  # only facts are replaced by newer ones; notes and ideas add up
+    NOTE_VERSIONS = True       # ... except a note that says something changed: it replaces the older ones it matches
     CLUSTER_OVERLAP = 0.6      # share of matched words two facts must have in common to be versions of one thing
     RARE_SHARE = 0.1     # a word is distinctive if it is in at most this share of items (or at most 3)
     COMMON_SHARE = 0.25  # words in more than this share of items are left out of the cluster key
 
-    def _term_stats(self, ws, rows):
-        """For each query word: how rare it is (IDF over all items) and which candidate items contain it."""
-        n = max(1, self.cached("items_count", lambda: self.db.execute("SELECT COUNT(*) FROM items").fetchone()[0]))
+    def _pool_size(self, pool=None):
+        if pool == "notes":
+            return max(1, self.cached("notes_count", lambda: self.db.execute(
+                f"SELECT COUNT(*) FROM items WHERE source NOT IN ({','.join('?' * len(LOG_SOURCES))})",
+                LOG_SOURCES).fetchone()[0]))
+        return max(1, self.cached("items_count", lambda: self.db.execute("SELECT COUNT(*) FROM items").fetchone()[0]))
+
+    def _term_stats(self, ws, rows, pool=None):
+        """For each query word: how rare it is (IDF over all items, or over the pool of notes) and which candidate
+        items contain it."""
+        n, fts = self._pool_size(pool), "notes_fts" if pool == "notes" else "items_fts"
         ids = {r["id"] for r in rows}
         idf, matched, dfs = {}, {}, {}
         for w in dict.fromkeys(ws):
@@ -2379,13 +2611,13 @@ class Store:
                     # whole words only: a prefix ("log" in "Logor") must not look like a rare match.
                     # Count all notes with the word, but fetch ids only among the candidates (fast at 50,000 notes).
                     df_all = self.cached(
-                        ("fts_df", w),
+                        (fts, w),
                         lambda w=w: self.db.execute(
-                            "SELECT COUNT(*) FROM items_fts WHERE items_fts MATCH ?", (f'"{w}"',)
+                            f"SELECT COUNT(*) FROM {fts} WHERE {fts} MATCH ?", (f'"{w}"',)
                         ).fetchone()[0],
                     )
                     hit = {x[0] for x in self.db.execute(
-                        f"SELECT rowid FROM items_fts WHERE items_fts MATCH ? AND rowid IN ({','.join('?' * len(ids))})",
+                        f"SELECT rowid FROM {fts} WHERE {fts} MATCH ? AND rowid IN ({','.join('?' * len(ids))})",
                         [f'"{w}"'] + list(ids))} if ids and df_all else set()
                 except sqlite3.OperationalError:
                     continue
@@ -2399,7 +2631,8 @@ class Store:
             for i in hit & ids:
                 matched.setdefault(i, set()).add(w)
         self._rare = {w for w, df in dfs.items() if df <= max(3, self.RARE_SHARE * n)}
-        self._common = {w for w, df in dfs.items() if df > self.COMMON_SHARE * n}
+        # (among a few dozen notes, one word in three of them isn't a common word yet)
+        self._common = {w for w, df in dfs.items() if df > max(self.COMMON_SHARE * n, 3 if pool else 0)}
         return idf, matched
 
     def _newest_in_cluster(self, out, idf, matched, names=()):
@@ -2421,7 +2654,7 @@ class Store:
         for row in out:
             r = row[2]
             m = matched.get(r["id"], set()) - self._common
-            if r["kind"] not in self.CLUSTER_KINDS or anchor not in m:
+            if r["kind"] not in self.CLUSTER_KINDS and not (self.NOTE_VERSIONS and own_note(r)) or anchor not in m:
                 continue
             thing = thing_word(r["title"] + " " + r["body"], anchor)
             if q_thing and thing and thing != q_thing:
@@ -2458,6 +2691,12 @@ class Store:
                     self._disagree.setdefault(group[0][2]["id"], r["id"])
                     continue
                 group.append(row)
+        if self.NOTE_VERSIONS and any(x[2]["kind"] == "note" for x in group):
+            # plain notes add up ("ENME 412 office hours", "ENME 412 is taught by ..."), so one only replaces older
+            # ones when it says that something changed ("moved the", "now", "changed to")
+            new = max(group, key=lambda x: (_eff(x[2]), x[2]["id"]))[2]
+            if not SAYS_CHANGED.search(new["title"] + " " + new["body"]):
+                group = [x for x in group if x[2]["kind"] != "note"]
         if len(group) < 2:
             return out, {}
         best = group[0][0]

@@ -35,7 +35,7 @@ from .knowledge import Knowledge
 from .ha import HA
 from .mcp import MCP
 from .mind import Mind
-from .models import ModelError, Models
+from .models import ModelError, Models, default_model
 from .suites import SUITE_INFO
 from .updater import Updater
 from .usage import Usage
@@ -135,6 +135,36 @@ def load_token():
     with open(path, "w") as f:
         f.write(t)
     return t
+
+
+def time_ask(app, b, res, t_ask, kind="ask"):
+    """One answer's time in the decision log (GET /api/timing). fallback = another model than the usual first one
+    answered, or none did: the first one is in the fallback list as well, so being on the list means nothing
+    (90% of voice answers were counted as fallbacks when bolt, the first choice, had answered)."""
+    if getattr(app, "decisions", None) is None:
+        return
+    try:
+        fe = b.get("front_end") or ("voice" if b.get("voice") else "api")
+        m = res.get("model")
+        chosen = b.get("model") not in (None, "", "auto") and not b.get("mode_model")
+        first = getattr(app.mind, "first_choice", lambda: None)()
+        fell = bool(res.get("fallback")) or (not chosen and m != first and m in (app.mind.FALLBACK or []))
+        if kind == "ask":
+            app.decisions.count("requests")
+        app.decisions.timing(kind, (time.monotonic() - t_ask) * 1000, fe, m, fell)
+        if kind == "ask" and res and (not res.get("answer") or res.get("weak")):
+            app.decisions.count("abstains")
+    except Exception:  # noqa: BLE001
+        log.exception("measure")
+
+
+def too_late(app, text, source, t0):
+    """Planning ran out of time: nothing is done, and it counts in the times (GET /api/timing left these out, so
+    the slowest commands were missing from it)."""
+    res = {"error": "the model took too long; nothing was done",
+           "answer": "Sorry, that took too long, so I didn't do anything."}
+    getattr(app, "_measure_do", lambda *a: None)(res, text, source, t0)
+    return res
 
 
 class App:
@@ -287,6 +317,7 @@ class App:
             self.forget.record_notes(rows, vals)
             scrub(st9, [r["id"] for r in rows if "id" in r.keys()] if rows and hasattr(rows[0], "keys") else
                   [r.get("id") for r in rows or []], vals)
+            self.mind._ask_traces = None        # read back without what was forgotten
         st9.on_forget = _forgotten
         st9.on_forget_name = self.forget.record_name
         self.ha.outbox = Outbox(st9)
@@ -373,6 +404,7 @@ class App:
         self.engine.event_handlers.setdefault("mobile_app_notification_action", []).append(
             lambda d: self.on_approval(d.get("action")))
         self.mind.FALLBACK = list(self.opts.get("fallback") or [])
+        self.models.preferred = self.mind.FALLBACK
         self.mind.CONTROL_MODEL = self.opts.get("control_model") or None
         self.mind.ROUTER = self.opts.get("router", True) is not False
         self.mind.ROUTE_LOCAL = list(self.opts.get("router_local") or [])
@@ -593,22 +625,26 @@ class App:
         """The first answering model stays loaded: Ollama unloads an idle model after 5 minutes by default, and
         loading one again took 20-25 s, so a question after a quiet spell timed out (live, 0.75.11). Every 10
         minutes it's touched with keep_alive keep_warm_minutes (default 30; 0 turns this off). A model with its own
-        keep_alive set is left to it. Loaded right away at start, so the first question after an update is quick."""
+        keep_alive set is left to it. Loaded right away at start, so the first question after an update is quick.
+        When Home Mind itself used another model (the think consultant, the overnight one), the answering model comes
+        back a minute after that one is done, not at the next ten-minute mark. No other model is ever kept."""
         await asyncio.sleep(5)
+        due = 0.0
         while True:
             try:
                 mins = int(self.opts.get("keep_warm_minutes", 30) or 0)
-                chain = self.mind._chain(None) or []
-                name = chain[0] if chain else None
+                name = self.mind.first_choice()
                 m = self.models.models.get(name) if name else None
                 if mins > 0 and m is not None and m.type == "ollama" and not m.cfg.get("keep_alive") \
-                        and self.models.up(name) is not False:
+                        and self.models.up(name) is not False and \
+                        (time.monotonic() >= due or self.models.displaced(name)):
+                    due = time.monotonic() + every
                     t1 = time.time()
                     await self.models.keep_loaded(name, f"{mins}m")
                     log.info("keep warm: %s loaded (%d ms)", name, int((time.time() - t1) * 1000))
             except Exception as e:  # noqa: BLE001 - asleep or busy: try again next time
                 log.debug("keep warm: %s", e)
-            await asyncio.sleep(every)
+            await asyncio.sleep(min(every, 30))
 
     async def one_sidebar_item(self, wait=90, tries=5):
         """Home Mind once in the sidebar: the bridge adds its own Home Mind item (with Fitness, Food, House…), so the
@@ -730,6 +766,7 @@ class App:
 
     HANDOFF_SECONDS = 6          # by voice, an answer not ready by then goes to the person's phone instead
     HANDOFF_LATE = 60            # ... and is given this long to finish
+    LATE_GRACE = 1.0             # with no phone: this long past the voice limit, the wait ends whatever is running
     # a lock, alarm or garage door asked for in words waits for a spoken "yes" in the same conversation for this long
     PENDING_SECONDS = 30
     # only a bare yes: "yes, and also unlock the back door" or "yes, but only if…" isn't one (red-team)
@@ -748,6 +785,8 @@ class App:
         if not p:
             return None
         said = (text or "").replace("’", "'")
+        if p.get("offers"):
+            return await self._offer_reply(p, said, conversation_id)
         if time.time() - p["t"] > self.PENDING_SECONDS:
             if self.YES.match(said):
                 return {"answer": f"That was too long ago, so I didn't {p['verb']} the {p['name']}. Ask me again.",
@@ -772,6 +811,9 @@ class App:
             if errs and not done:
                 return {"plan": plans[0], "error": "; ".join(errs),
                         "answer": f"I couldn't {p['verb']} the {p['name']}: {errs[0]}"}
+            if p.get("swaps"):              # "did you mean the Desk?" "yes": known from now on
+                from . import hearing
+                hearing.remember(self.home.store, p["swaps"])
             r = {"plan": plans[0], "done": done[0] if len(plans) == 1 else done, "confirmed": True,
                  "answer": f"OK, I'll {p['verb']} the {p['name']}."}
             if errs:
@@ -780,6 +822,144 @@ class App:
         if self.NO.match(said):
             return {"answer": f"OK, I won't {p['verb']} the {p['name']}.", "cancelled": True}
         return None
+
+    async def _offer_reply(self, p, said, conversation_id):
+        """The answer to "Which one: ...?": a name (or "the second one") among those offered does it, through the same
+        checks as any action. Anything else is a new request (None)."""
+        from .localctl import resolve
+        if time.time() - p["t"] > self.PENDING_SECONDS or p.get("who", _asker()) != _asker() or self.NO.match(said):
+            return {"answer": "OK, I didn't do anything.", "cancelled": True} if self.NO.match(said) else None
+        offers = p["offers"]
+        n = re.match(r"^\s*(?:the )?(first|second|third|fourth|last)(?: one)?[\s.!]*$", said, re.I)
+        if n:
+            i = {"first": 0, "second": 1, "third": 2, "fourth": 3, "last": len(offers) - 1}[n.group(1).lower()]
+            pick = offers[i] if i < len(offers) else None
+        else:
+            ids = {o["entity_id"] for o in offers}
+            words = re.sub(r"^\s*(?:i meant?|yes,?|the)\s+|[.!?]+$|\s+(?:one|please)\b", "", said, flags=re.I)
+            eid, _c = resolve(words, self.home.catalog, lambda e: e in ids) if len(words) <= 60 else (None, [])
+            pick = next((o for o in offers if o["entity_id"] == eid), None)
+        if pick is None:
+            return None
+        r = await self._run_plan(dict(pick), p["text"], p["source"], conversation_id)
+        if r.get("done") and pick.get("heard"):
+            from . import hearing
+            hearing.remember(self.home.store, pick["heard"])
+        return r if r.get("answer") else dict(r, answer=f"OK: {self._said(pick)}." if r.get("done") else "")
+
+    def _offer(self, conversation_id, offers, text, source):
+        """Keep the choices of a "which one?" for the next thing said in this conversation."""
+        offers = [o for o in offers if o.get("entity_id")]
+        if not conversation_id or not offers:
+            return {}
+        self.__dict__.setdefault("_pending", {})[conversation_id] = {
+            "offers": offers, "t": time.time(), "text": text, "source": source, "who": _asker()}
+        return {"open_question": True}
+
+    def _before_model(self, text):
+        """What code can settle about a house command the rules couldn't read, before any model is asked (do() and
+        plan_only() both use it, so a replay measures what the house does). One of:
+          {"steps"}                     a misheard name that is clearly one device ("better lights"): do it
+          {"offers", "answer", "swaps"} not clear enough: ask which, or "did you mean ...?"
+          {"answer", "cannot"}          it can't be done: a temperature, or a device that isn't on the control list
+          None                          a model's turn."""
+        from . import hearing, planner
+        from .voice import COMMAND
+        home, cat = self.home, self.home.catalog
+        t = text or ""
+        clean = planner._clean(t)
+        if not (COMMAND.match(t) or planner.BARE.match(clean) or planner.VERB.match(clean)) or planner.QUESTION.match(clean):
+            return None
+
+        def names(eids):
+            return [(cat.get(e) or {}).get("name") or e for e in eids]
+        here = hearing.house_words(cat) | {w for a in (getattr(home, "areas", None) or {}).values() for w in planner._words(a)}
+        if planner.TEMPERATURE.search(t) and not re.search(r"%|percent|\bdegrees? (?:left|right)\b", t, re.I) and \
+                (here & set(planner._words(t)) or re.search(r"\b(?:temperature|thermostat|heat(?:ing|er)?)\b", t, re.I)):
+            heat = names(sorted(e for e in cat if e.startswith(("climate.", "water_heater."))))
+            return {"cannot": True, "answer": "I can't set temperatures, so I didn't change anything."
+                    + (f" The {heat[0]} isn't something I can set." if len(heat) == 1 else "")}
+        every = planner.plan(t, cat, lambda e: True)
+        if every and all(s.get("entity_id") and not home.allowed(s["entity_id"]) for s in every):
+            n = names([s["entity_id"] for s in planner.merge_groups(every, cat)])
+            return {"cannot": True, "answer": f"The {n[0]} isn't on my control list, so I didn't do anything."
+                    if len(n) == 1 else "Those aren't on my control list, so I didn't do anything."}
+        off = re.match(r"^(?:turn|switch|shut)\s+(?:off\s+(?:the\s+|my\s+)?(.+)|(?:the\s+|my\s+)?(.+?)\s+off)$",
+                       planner._clean(t), re.I)
+        run = [e for e in sorted(cat) if off and e.startswith(("script.", "scene.")) and home.allowed(e) and
+               set(planner._words(off.group(1) or off.group(2))) == set(planner._words(cat[e].get("name")))]
+        if run:
+            return {"cannot": True, "answer": f"{names(run)[0]} is something I start, not something I can turn off, so "
+                                              "I didn't do anything."}
+        got = hearing.repair(t, cat, home.allowed, lambda x: planner.plan(x, cat, home.allowed),
+                             hearing.aliases(getattr(home, "store", None)))
+        room = hearing.unknown_room(t, cat, getattr(home, "areas", None))
+        if got and not (room and got["best"]["score"] < hearing.ACT):
+            def ready(r):
+                return planner.merge_groups(r["steps"], cat)
+            best = got["best"]
+            steps = ready(best)
+            open_ = all(home.level(s["entity_id"], s.get("action"), s.get("value"))[0] == "open" for s in steps)
+            if got["sure"] and open_:
+                return {"steps": [dict(s, heard=best["swaps"]) for s in steps]}
+            if got["others"]:
+                offers = [dict(ready(r)[0], heard=r["swaps"]) for r in [best] + got["others"] if len(ready(r)) == 1]
+                if offers:
+                    ns = names([o["entity_id"] for o in offers])
+                    return {"offers": offers, "which": ns, "answer": "Did you mean the " + " or the ".join(ns) + "?"}
+            if len(steps) <= 3:
+                return {"offers": steps, "confirm": True, "swaps": best["swaps"],
+                        "answer": f"Did you mean the {' and the '.join(names([s['entity_id'] for s in steps]))}?"}
+        noun = next((w for w in re.findall(r"[a-z]+", t.lower()) if w in planner.NOUN_DOMAINS), None)
+        if room and noun:
+            doms = planner.NOUN_DOMAINS[noun]
+            swap = re.compile(rf"\b{re.escape(room)}(?:\s+room)?\b\s*", re.I)
+            steps = [s for s in planner.plan(swap.sub("", t), cat, home.allowed) or [] if s.get("entity_id")]
+            have = [e for e in sorted(cat) if home.allowed(e) and e.split(".")[0] in doms and
+                    cat[e].get("state") != "unavailable"][:5]
+            act = steps[0] if steps else None
+            offers = [dict(act, entity_id=e) for e in have] if act and act.get("action") in ("on", "off") else []
+            if have:
+                return {"offers": offers, "which": names(have),
+                        "answer": f"I don't know of a {room} here. Which one: {', '.join(names(have))}?"}
+        return None
+
+    async def _settled(self, b, text, source, conversation_id, t0):
+        """Carry out what _before_model decided."""
+        if b.get("steps"):
+            return await self._run_steps(b["steps"], text, source, conversation_id, "heard", t0=t0)
+        if b.get("cannot"):
+            return {"answer": b["answer"], "cannot": True}
+        if b.get("confirm"):
+            steps = [dict(s, by="heard", unsure=True) for s in b["offers"]]
+            if any(self.home.level(s["entity_id"], s.get("action"), s.get("value"))[0] == "phone" for s in steps) or \
+                    not conversation_id:
+                # a lock or garage door is named back and asked for again by its name: a sound-alike never even sends
+                # an approval request
+                return {"answer": b["answer"] + " If so, say it again by that name.", "which": True}
+            names = [(self.home.catalog.get(s["entity_id"]) or {}).get("name") or s["entity_id"] for s in steps]
+            self.__dict__.setdefault("_pending", {})[conversation_id] = {
+                "plans": steps, "plan": steps[0], "t": time.time(), "source": source, "who": _asker(),
+                "name": " and the ".join(names), "verb": self._verb(steps[0]), "swaps": b.get("swaps"),
+                "whys": [decision_why(getattr(self, "opts", None), s, text, source, conversation_id, t0) for s in steps]}
+            return {"answer": b["answer"], "confirm_needed": True, "which": names}
+        risky = any(self.home.level(o["entity_id"], o.get("action"), o.get("value"))[0] == "phone" for o in b["offers"])
+        return {"answer": b["answer"], "which": b.get("which") or True,
+                **({} if risky else self._offer(conversation_id, b["offers"], text, source))}
+
+    def house_state(self, question, who=None, area=None):
+        """A question about how the house is now, answered from its live state with no model ("is the bedroom light
+        on?"), or None. A person's own readings (weight, sleep) are left to the usual path when nobody is known."""
+        from . import housestate
+        try:
+            r = housestate.answer(question, self.home, area, who)
+        except Exception:  # noqa: BLE001 - the brain still answers
+            log.exception("house state")
+            return None
+        if r is None or (r["personal"] and not who):
+            return None
+        return {"answer": r["answer"], "entities": r["entities"], "personal": r["personal"], "state_answer": True,
+                "via": "house", "hits": [], "model": None}
 
     async def do(self, text, model=None, source="api", conversation_id=None, deadline=None, area=None):
         """A request in words ("dim the desk light to 30%") -> one checked action, planned by a model. A lock, alarm
@@ -825,6 +1005,7 @@ class App:
             return {"answer": "You changed your mind partway, so I didn't do anything. Say just the one you want.",
                     "which": True}
         t0 = time.monotonic()
+        left = (lambda: max(0.1, deadline - (time.monotonic() - t0))) if deadline else (lambda: None)
         if not self.home.catalog:
             await self.home.refresh()
         opts = getattr(self, "opts", None) or {}
@@ -864,11 +1045,21 @@ class App:
                 return res
             if m and m.get("audit"):
                 # about 1 in 20: planned the usual way instead, and the template is judged against it
-                plan = await self.plan_only(text, reflex=False)
                 from .replay import same_action
-                ok = bool(plan.get("entity_id")) and same_action(plan, m["plan"])
-                lr.evidence(m["record"], ok, "" if ok else "an audit disagreed")
+                try:
+                    plan = await asyncio.wait_for(self.plan_only(text, reflex=False), left())
+                except asyncio.TimeoutError:            # an audit never costs the command: the trusted template acts
+                    plan = dict(m["plan"], confidence=m["sim"])
+                else:
+                    ok = bool(plan.get("entity_id")) and same_action(plan, m["plan"])
+                    lr.evidence(m["record"], ok, "" if ok else "an audit disagreed")
                 res = await self._run_plan(dict(plan, audit_of=m["record"]["id"]), text, source, conversation_id, t0=t0)
+                getattr(self, "_measure_do", lambda *a: None)(res, text, source, t0)
+                return res
+        if not model and opts.get("rule_planner", True) is not False:
+            b = self._before_model(text) if hasattr(self, "_before_model") else None
+            if b:
+                res = await self._settled(b, text, source, conversation_id, t0)
                 getattr(self, "_measure_do", lambda *a: None)(res, text, source, t0)
                 return res
         if getattr(self, "modes", None) is not None and not model:
@@ -878,7 +1069,7 @@ class App:
         things = self.home.controllable()
         if local and local in self.models.models and not model:
             # the small local model first (localctl): one tool call, resolved against the control list
-            r = await self.local_plan(local, text, deadline)
+            r = await self.local_plan(local, text, left())
             if r.get("entity_id") or r.get("which") or r.get("answer"):
                 plan = r
                 if r.get("which"):
@@ -889,15 +1080,14 @@ class App:
                 getattr(self, "_measure_do", lambda *a: None)(res, text, source, t0)
                 return res
             names = [n for n in names if n != local]          # not a command for it: the general model decides
-        model = model or ("haiku" if "haiku" in names else names[0] if names else None)
+        model = model or default_model(self.models, names)
         if not model:
             return {"error": "no model connected"}
         try:
             coro = plan_action(self.models.get(model), text, things)
-            plan = await (asyncio.wait_for(coro, deadline) if deadline else coro)
+            plan = await (asyncio.wait_for(coro, left()) if deadline else coro)
         except asyncio.TimeoutError:
-            return {"error": "the model took too long; nothing was done",
-                    "answer": "Sorry, that took too long, so I didn't do anything."}
+            return too_late(self, text, source, t0)
         plan.setdefault("by", model)
         if plan.get("actions"):
             res = await self._run_steps(plan["actions"], text, source, conversation_id, model, t0=t0)
@@ -911,6 +1101,8 @@ class App:
         rest (the local plan kept beside it as a comparison), private = local only. Then confidence: below the line,
         the cloud model gets a say, else Home Mind asks back."""
         from .modes import confidence, kind_of
+        # one limit for the whole command, not one per model asked (two or three in a row took 16 to 24 s)
+        left = (lambda: max(0.1, deadline - (time.monotonic() - t0))) if deadline else (lambda: None)
         modes = self.modes
         mode = modes.mode(None)
         local, cloud = modes.local_planner(), modes.cloud()
@@ -924,12 +1116,12 @@ class App:
 
         async def by_cloud():
             coro = plan_action(self.models.get(cloud), text, self.home.controllable())
-            p = await (asyncio.wait_for(coro, deadline) if deadline else coro)
+            p = await (asyncio.wait_for(coro, left()) if deadline else coro)
             p.setdefault("by", cloud)
             return p
         lp = {}
         if local_ok and mode != "cloud":
-            lp = await self.local_plan(local, text, deadline)
+            lp = await self.local_plan(local, text, left())
             if lp:
                 modes.warm.saw(local) if modes.warm else None
             if lp.get("which"):
@@ -946,7 +1138,10 @@ class App:
             if plan.get("actions"):
                 # the cloud model planned several actions ("lights off and lock up"): each one goes through
                 # _run_plan's checks and the safety ladder, as the rules' several actions do
-                res = await self._run_steps(plan["actions"], text, source, conversation_id, plan.get("by"), t0=t0)
+                # and each is as sure as a single one would have to be (a device nobody named is asked about)
+                acts = [dict(a, unsure=True) if confidence(self.home, text, a, getattr(self, "decisions", None))[0]
+                        < modes.dial() else a for a in plan["actions"]]
+                res = await self._run_steps(acts, text, source, conversation_id, plan.get("by"), t0=t0)
                 getattr(self, "_measure_do", lambda *a: None)(res, text, source, t0)
                 return res
             conf, why = confidence(self.home, text, plan, getattr(self, "decisions", None))
@@ -955,8 +1150,7 @@ class App:
                 other, plan = plan, await by_cloud()        # unsure on the local model: the cloud model decides
                 conf, why = confidence(self.home, text, plan, getattr(self, "decisions", None))
         except asyncio.TimeoutError:
-            return {"error": "the model took too long; nothing was done",
-                    "answer": "Sorry, that took too long, so I didn't do anything."}
+            return too_late(self, text, source, t0)
         plan["confidence"] = conf
         if plan.get("entity_id") and conf < modes.dial():
             plan["unsure"], plan["unsure_why"] = True, why
@@ -992,7 +1186,8 @@ class App:
             from . import planner
             steps = planner.plan(text, self.home.catalog, self.home.allowed)
             if steps:
-                steps = [dict(s, by="rules") for s in steps]
+                # as _run_steps does it: a group's step covers its members ("all the lights" is one switch here)
+                steps = [dict(s, by="rules") for s in planner.merge_groups(steps, self.home.catalog)]
                 return steps[0] if len(steps) == 1 else {"actions": steps, "by": "rules"}
         lr = getattr(self, "learned", None)
         if lr is not None and reflex and not model:
@@ -1001,6 +1196,13 @@ class App:
             if m and m["named"] and m["sim"] >= REFLEX_SIM and m["margin"] >= REFLEX_MARGIN and \
                     (m["record"]["status"] == "trusted" or m["record"]["id"] in include):
                 return m["plan"]
+        if not model and opts.get("rule_planner", True) is not False:
+            b = self._before_model(text) if hasattr(self, "_before_model") else None
+            if b and b.get("steps"):
+                steps = [dict(s, by="heard") for s in b["steps"]]
+                return steps[0] if len(steps) == 1 else {"actions": steps, "by": "heard"}
+            if b:
+                return {"entity_id": None, "by": "rules", "answer": b["answer"], "offers": b.get("offers") or []}
         names = [n for n in self.models.models if n != "mock"]
         local = opts.get("control_model") or ""
         if local and local in self.models.models and not model:
@@ -1008,7 +1210,7 @@ class App:
             if r.get("entity_id") or r.get("which") or r.get("answer"):
                 return r
             names = [n for n in names if n != local]
-        model = model or ("haiku" if "haiku" in names else names[0] if names else None)
+        model = model or default_model(self.models, names)
         if not model:
             raise RuntimeError("no model connected")
         plan = await plan_action(self.models.get(model), text, self.home.controllable())
@@ -1060,15 +1262,8 @@ class App:
         if ask:
             return {"steps": steps, "by": by, "which": ask["which"],
                     "answer": f"Which {ask.get('device') or 'one'}: " + ", ".join(ask["which"]) + "?"}
-        steps = [dict(s, by=by) for s in steps if s.get("entity_id")]
-        # a light group ("Bedroom Lights") already covers its members: switch the group, not each member as well
-        covered = set()
-        for s in steps:
-            members = ((self.home.catalog.get(s["entity_id"]) or {}).get("attrs") or {}).get("entity_id")
-            if isinstance(members, list):
-                covered |= {(m, s.get("action"), s.get("value")) for m in members if m != s["entity_id"]}
-        if covered:
-            steps = [s for s in steps if (s["entity_id"], s.get("action"), s.get("value")) not in covered] or steps
+        from .planner import merge_groups
+        steps = merge_groups([dict(s, by=by) for s in steps if s.get("entity_id")], self.home.catalog)
         if len(steps) == 1:
             return await self._run_plan(steps[0], text, source, conversation_id, t0=t0)
         def need(s):
@@ -1076,7 +1271,8 @@ class App:
             if not (eid in self.home.catalog and self.home.allowed(eid)):
                 return "open"
             if hasattr(self.home, "level"):          # the safety ladder: phone > confirm (a spoken yes) > open
-                return self.home.level(eid, s.get("action"), s.get("value"))[0]
+                lv = self.home.level(eid, s.get("action"), s.get("value"))[0]
+                return "confirm" if lv == "open" and s.get("unsure") else lv
             return "confirm" if self.home.sensitive(eid) else "open"
         # the ones needing a spoken yes wait for one yes together; phone-level ones (locks, garage doors, heaters)
         # each go through _run_plan, which sends a phone approval; the rest run now
@@ -1105,7 +1301,7 @@ class App:
             answer += (" " if answer else "") + f"{len(errors)} didn't work."
         if sens:
             names = [(self.home.catalog.get(s["entity_id"]) or {}).get("name") or s["entity_id"] for s in sens]
-            verbs = sorted({s.get("action") or "change" for s in sens})
+            verbs = sorted({self._verb(s) if hasattr(self, "_verb") else s.get("action") or "change" for s in sens})
             what = f"{' and '.join(verbs)} the {', '.join(names)}"
             if conversation_id:
                 pend = self.__dict__.setdefault("_pending", {})
@@ -1190,8 +1386,25 @@ class App:
                 pass
             return {"error": "nothing on the control list fits", "plan": plan}
         eid = plan["entity_id"]
+        from .planner import clash
+        wrong = clash(text, plan.get("action"))
+        if wrong:                   # "75 degrees" planned as 75% humidity (live, twice): never, whoever planned it
+            if hasattr(self.home, "_log_decision"):
+                self.home._log_decision(eid, plan.get("action"), plan.get("value"), source, why, status="refused",
+                                        reason=wrong)
+            return {"plan": plan, "error": wrong, "answer": "I can't set that, so I didn't change anything."}
         need = self.home.level(eid, plan.get("action"), plan.get("value"))[0] \
             if eid in self.home.catalog and self.home.allowed(eid) and hasattr(self.home, "level") else "open"
+        if plan.get("by") not in ("rules", "reflex", "heard", None) and not plan.get("unsure"):
+            from .planner import doubt
+            d = doubt(text, plan, self.home.catalog)
+            if d:
+                plan = dict(plan, unsure=True, unsure_why=[d])
+        if need == "phone" and plan.get("unsure"):
+            # a model's guess at a lock or garage door never even sends an approval request
+            name = self.home.catalog[eid].get("name") or eid
+            return {"plan": plan, "which": [name], "error": f"{eid} needs approval, and the words may not mean it",
+                    "answer": f"Did you mean the {name}? If so, say it again by that name."}
         if str(source or "").startswith("other:") and need != "open":
             # another assistant's speaker: open-level actions only; nothing that needs a yes or the phone
             if hasattr(self.home, "_log_decision"):
@@ -1236,7 +1449,7 @@ class App:
         brain; by voice, privacy, the 6-second handoff and the check-in question. Shared by /api/ask and the voice
         agent (/api/converse). b: the request body ({"question", "conversation_id", "voice", "user"...})."""
         from .tokens import allows
-        t_ask = time.monotonic()
+        t_ask = b.get("t_start") or time.monotonic()       # when it was said (voice.turn may have tried a command first)
         if not (b.get("question") or "").strip():
             raise ValueError("give a question")
         from . import frontends as FE
@@ -1331,6 +1544,23 @@ class App:
                 if b.get("conversation_id") and hasattr(self.mind, "_record_turn"):
                     self.mind._record_turn(b["conversation_id"], b["question"], act.get("answer") or "")
                 return await self._style(act, b["question"], who, bool(b.get("voice")))
+        chosen = b.get("model") not in (None, "", "auto") and not b.get("mode_model")
+        if not urgent and not oa and who != "" and not chosen and b.get("use_brain") is not False:
+            hs = getattr(self, "house_state", None)
+            st = hs(b["question"], who, b.get("area")) if hs is not None else None     # "is the bedroom light on?": read, not recalled
+            if st is not None:
+                if b.get("conversation_id") and hasattr(self.mind, "_record_turn"):
+                    self.mind._record_turn(b["conversation_id"], b["question"], st["answer"])
+                if getattr(self, "decisions", None) is not None:
+                    try:
+                        self.decisions.count("requests")
+                        self.decisions.timing("ask", (time.monotonic() - t_ask) * 1000,
+                                              b.get("front_end") or ("voice" if b.get("voice") else "api"), "house", False)
+                    except Exception:  # noqa: BLE001
+                        log.exception("measure")
+                if b.get("voice") and who and hasattr(self, "private_by_voice"):
+                    st = await self.private_by_voice(st, who)
+                return await self._style(st, b["question"], who, bool(b.get("voice")))
         phone = self.phone_of(who) if b.get("voice") and who and hasattr(self, "phone_of") else None
         ak = getattr(self, "automation_ok", None)
         ar = ak(b, who, oa, scope) if not urgent and ak is not None else None
@@ -1349,12 +1579,25 @@ class App:
             stream_state["started"] = True
             raw_on_sent(s)
 
-        ask = self.mind.ask(b["question"], b.get("model"), use_brain=b.get("use_brain", True),
-                         expand=bool(b.get("expand")), voice=bool(b.get("voice")),
-                         deadline=(b.get("deadline") or self.HANDOFF_LATE) if phone else b.get("deadline"),
-                         fallback=b.get("fallback", True), conversation_id=b.get("conversation_id"), speaker=who,
-                         auto_model=bool(b.get("mode_model")) or b.get("model") in (None, "", "auto"),
-                         **({"on_sentence": on_sent} if raw_on_sent is not None else {}))
+        # one time limit for the whole answer, counted from when it was said: a think, connected or meal answer that
+        # gives up leaves the usual path what's left of it, not a fresh 8 s (16 s and more were heard)
+        limit = b.get("deadline") or (self.HANDOFF_LATE if phone else getattr(self.mind, "VOICE_SECONDS", 8.0)
+                                      if b.get("voice") else None)
+
+        async def usual():
+            return await self.mind.ask(
+                b["question"], b.get("model"), use_brain=b.get("use_brain", True),
+                expand=bool(b.get("expand")), voice=bool(b.get("voice")),
+                deadline=None if limit is None else max(0.6, limit - (time.monotonic() - t_ask)),
+                fallback=b.get("fallback", True), conversation_id=b.get("conversation_id"), speaker=who,
+                auto_model=bool(b.get("mode_model")) or b.get("model") in (None, "", "auto"),
+                **({"on_sentence": on_sent} if raw_on_sent is not None else {}))
+        ask = usual()
+        if limit is not None and b.get("voice"):
+            # what a think, connected, meal or automation answer may take: by voice about two thirds, so the usual path
+            # can still answer; when the rest goes to the phone anyway, long enough to finish
+            b["path_seconds"] = self.HANDOFF_LATE / 2 if phone and not b.get("deadline") else \
+                min(getattr(self, "DEEP_VOICE_SECONDS", 6.0), max(0.5, 0.7 * (limit - (time.monotonic() - t_ask))))
         if ar:
             ask = self.automation_answer(b, who, ar, ask)  # "set up an automation to...": autodraft.draft()
         elif mr:
@@ -1367,12 +1610,13 @@ class App:
             # past HANDOFF_SECONDS by voice: say so, and send the whole answer to the person's phone when it's ready
             # (design step 19); without a phone the voice deadline and its best-note fallback stand as before
             task = asyncio.ensure_future(ask)
-            done, _ = await asyncio.wait({task}, timeout=self.HANDOFF_SECONDS)
+            done, _ = await asyncio.wait({task}, timeout=max(0.1, self.HANDOFF_SECONDS - (time.monotonic() - t_ask)))
             if not done and not stream_state["started"]:
                 stream_state["handed_off"] = True
                 async def finish():
                     try:
                         r = await task
+                        time_ask(self, b, r, t_ask, "ask, to the phone")
                         await self.ha.push(phone, {"title": "Home Mind", "message": r.get("answer") or
                                                 "Sorry, I couldn't find an answer."}, tier="important", now=True)
                     except Exception:  # noqa: BLE001
@@ -1380,23 +1624,28 @@ class App:
                 key = f"handoff-{id(task)}"
                 self._bg[key] = asyncio.ensure_future(finish())
                 self._bg[key].add_done_callback(lambda _t, k=key: self._bg.pop(k, None))
+                time_ask(self, b, {}, t_ask)
                 return ({"answer": "That's taking a moment. I'll send it to your phone.", "handoff": phone,
                           "hits": [], "model": None})
+            res = task.result() if done else await task
+        elif b.get("voice") and limit is not None:
+            # every path ends in time, also the parts with no limit of their own (a search, a project's notes): a
+            # second past it the person is told, and what's under way finishes on its own
+            task = asyncio.ensure_future(ask)
+            done, _ = await asyncio.wait({task}, timeout=max(0.1, limit + getattr(self, "LATE_GRACE", 1.0) - (time.monotonic() - t_ask)))
+            if not done and not stream_state["started"]:
+                stream_state["handed_off"] = True
+                self._bg[f"late-{id(task)}"] = task
+                task.add_done_callback(lambda t: (self._bg.pop(f"late-{id(t)}", None), t.cancelled() or t.exception()))
+                time_ask(self, b, {}, t_ask)
+                return {"answer": "Sorry, that's taking too long. Ask me again in a moment.", "hits": [], "model": None,
+                        "late": True}
             res = task.result() if done else await task
         else:
             res = await ask
         if who is not None:
             res["speaker_how"] = how
-        if getattr(self, "decisions", None) is not None:
-            try:
-                fe = b.get("front_end") or ("voice" if b.get("voice") else "api")
-                self.decisions.count("requests")
-                self.decisions.timing("ask", (time.monotonic() - t_ask) * 1000, fe, res.get("model"),
-                                   bool(res.get("fallback")) or res.get("model") in (self.mind.FALLBACK or []))
-                if not res.get("answer") or res.get("weak"):
-                    self.decisions.count("abstains")
-            except Exception:  # noqa: BLE001
-                log.exception("measure")
+        time_ask(self, b, res, t_ask)
         if b.get("voice") and who and not res.get("red_flag") and hasattr(self, "private_by_voice"):
             res = await self.private_by_voice(res, who)
         if b.get("voice") and not res.get("red_flag") and not res.get("deep") and getattr(self, "day", None) is not None:
@@ -1439,7 +1688,8 @@ class App:
                 res = await th.feedback(b["question"], b.get("conversation_id"), who)
             else:
                 res = await th.solve(b["question"], who=who, conversation_id=b.get("conversation_id"),
-                                     voice=bool(b.get("voice")), deadline=b.get("deadline"), why=why,
+                                     voice=bool(b.get("voice")), deadline=b.get("path_seconds") or b.get("deadline"),
+                                     why=why,
                                      house_only=house_only)
         except Exception:  # noqa: BLE001 - the usual path answers instead
             log.exception("think path")
@@ -1500,7 +1750,7 @@ class App:
             return None
 
         try:
-            res = await (asyncio.wait_for(run(), self.DEEP_VOICE_SECONDS) if voice else run())
+            res = await (asyncio.wait_for(run(), b.get("path_seconds") or self.DEEP_VOICE_SECONDS) if voice else run())
         except asyncio.TimeoutError:
             res = None
         if res is None:
@@ -1578,7 +1828,7 @@ class App:
             return None
 
         try:
-            res = await (asyncio.wait_for(run(), self.DEEP_VOICE_SECONDS) if voice else run())
+            res = await (asyncio.wait_for(run(), b.get("path_seconds") or self.DEEP_VOICE_SECONDS) if voice else run())
         except asyncio.TimeoutError:
             res = None
         if res is None:
@@ -1633,7 +1883,10 @@ class App:
                 hits, ctx = [], ""
             prior = self.mind._history(conv_id, st) if conv_id and hasattr(self.mind, "_history") else []
             system = CN.DEEP_SYSTEM + (CN.VOICE_DEEP if voice else "")
-            for m in self._deep_chain(who):
+            chain = self._deep_chain(who)
+            if voice and hasattr(self.mind, "askable"):
+                chain = await self.mind.askable(chain, b.get("path_seconds") or self.DEEP_VOICE_SECONDS)
+            for m in chain:
                 try:
                     m_obj = self.models.get(m)
                     safe_ctx = cloud_safe(ctx, q, m_obj, st) if ctx else ""
@@ -1671,7 +1924,7 @@ class App:
             return None
 
         try:
-            res = await (asyncio.wait_for(deep(), self.DEEP_VOICE_SECONDS) if voice else deep())
+            res = await (asyncio.wait_for(deep(), b.get("path_seconds") or self.DEEP_VOICE_SECONDS) if voice else deep())
         except asyncio.TimeoutError:
             res = None
         if res is None:
@@ -1726,7 +1979,10 @@ class App:
         eid = plan.get("entity_id") or ""
         if eid.split(".")[0] in ("cover",):
             return {"on": "open", "off": "close", "toggle": "open or close"}.get(a, a or "change")
-        return {"on": "turn on", "off": "turn off"}.get(a, a or "change")
+        # "I need a yes before I brightness the Den Lamp" was said
+        return {"on": "turn on", "off": "turn off", "run": "start", "brightness": "change the brightness of",
+                "color": "change the color of", "speed": "change the speed of",
+                "humidity": "change the humidity of"}.get(a, a or "change")
 
     async def ask_phone(self, plan, why=None, source="api"):
         """The riskiest actions (locks, garage doors, alarms, heaters): an approval request to the owner's phone.
@@ -3320,6 +3576,7 @@ def build(app_state):
     async def ask(q):
         b = model_ok(await read_body(q, question=str, conversation_id=str, speaker=str, user=str, deadline=float,
                                      front_end=str))
+        b.pop("t_start", None)              # the clock is ours
         return J(await A.answer(b, q.get("scope", "admin")))
 
     @r.get("/api/ask/inspect")
@@ -3930,7 +4187,10 @@ def build(app_state):
     async def home_do(q):
         b = model_ok(await read_body(q, text=str, source=str, conversation_id=str, deadline=float, area=str,
                                      device_id=str))
-        deadline = b.get("deadline") or (A.mind.VOICE_SECONDS if b.get("voice") else None)
+        # said by voice through this route (source "voice", as the slow ones in GET /api/timing were): the voice limit
+        # holds too, or a command could still act half a minute after it was said
+        spoken = b.get("voice") or b.get("source") in ("voice", "assist")
+        deadline = b.get("deadline") or (A.mind.VOICE_SECONDS if spoken else None)
         area = b.get("area") or None
         if not area and b.get("device_id") and A.ha and A.ha.available:
             try:
@@ -4211,6 +4471,19 @@ def build(app_state):
         if not name:
             raise ValueError("no model to use: give model, or set overnight_model")
         return name, A.models.get(name)
+
+    @r.get("/api/heard")
+    async def heard_get(_):
+        """Misheard names learned from a yes to "did you mean ...?": {heard: meant}."""
+        from . import hearing
+        return J({"heard": hearing.aliases(A.mind.store)})
+
+    @r.delete("/api/heard")
+    async def heard_forget(q):
+        """{"heard": "better"}: forget one, so it is asked about again."""
+        from . import hearing
+        b = await read_body(q, heard=str)
+        return J({"forgotten": hearing.forget(A.mind.store, b.get("heard") or "")})
 
     @r.post("/api/phrasebook/{op}")
     async def phrasebook_op(q):

@@ -106,6 +106,14 @@ jobs:
         run: python tests/test_bugs.py
       - name: Local control model (training data, parsing, wiring)
         run: python tests/test_localctl.py
+      - name: House words (misheard names, live state, units, the scorer)
+        run: python tests/test_house_words.py
+      - name: House simulation (invented houses; no wrong actions)
+        run: python tests/sims/house_sim.py --split fresh --seeds 7001 --n 20 --model eager --gate
+      - name: Notes found among thousands of house logs; restarts carry on
+        run: python tests/test_house_noise.py
+      - name: Voice in time (one load per model, one time limit per answer)
+        run: python tests/test_voice_speed.py
       - name: Plain commands without a model, several actions per request
         run: python tests/test_planner.py
       - name: Control accuracy (rule planner; floors)

@@ -271,10 +271,15 @@ class Home:
         return 0.0
 
     def log_changes(self, first=False):
-        """File what changed since last time. On the first pass, file the current state of everything once (so the
-        brain knows how things stand) unless it was already filed today."""
+        """File what changed since last time. On the first pass, file the current state of everything that has no log
+        line yet, or whose newest one says something else."""
         now = time.time()
         filed = 0
+        if first:
+            # after a restart: carry on from what is already filed. Without this every restart on a new day filed the
+            # whole house again, and one later the same day skipped what changed while the add-on was down
+            for eid, last in self._last_filed().items():
+                self.seen.setdefault(eid, last)
         for eid, c in self.catalog.items():
             if c["kind"] == "run":
                 continue
@@ -307,6 +312,8 @@ class Home:
             when = datetime.now().strftime("%a %b %d %Y %I:%M %p").replace(" 0", " ")
             text = f"{when}: {self.describe(eid)}."
             meta = {"series": "home:" + eid, "entity_id": eid, "state": st}
+            if c["kind"] == "device" and sig != st:
+                meta["sig"] = sig
             if not first:
                 meta.update(self._salience(eid, c, st, now))
             self.store.remember(text=text, title=f"{c['name']}: {self.describe(eid).split(': ', 1)[1]}",
@@ -343,6 +350,20 @@ class Home:
             self.noticed[eid] = datetime.now().date()
             msg = out.get("unusual") or f"{self.describe(eid)} ({', '.join(why)})."
             self.notices.append(("Home Mind: something unusual", msg))
+        return out
+
+    def _last_filed(self):
+        """entity_id -> (state, time) of the newest log line of each thing, as log_changes() keeps it in `seen`."""
+        out = {}
+        for r in self.store.db.execute("SELECT meta, MAX(created) AS t FROM items WHERE source='home' AND shelf IN "
+                                       "('home/devices','home/readings') AND status IN ('active','faded') "
+                                       "GROUP BY json_extract(meta, '$.series')"):
+            try:
+                m = json.loads(r["meta"] or "{}")
+            except ValueError:
+                continue
+            if m.get("entity_id") and m.get("state") is not None:
+                out[m["entity_id"]] = (m.get("sig") or m["state"], r["t"])
         return out
 
     def _filed_today(self, eid):
@@ -472,7 +493,12 @@ class Home:
             nw = set(words(c["name"])) - {"yitz", "s", "iphone", "dyson", "bedroom", "steady"}
             hit = qw & nw
             if hit:
-                scored.append((len(hit) / len(nw | hit), eid))
+                sc = len(hit) / len(nw | hit)
+                if c.get("kind") == "run":
+                    sc -= 0.3                    # a script's "state" says nothing about how things are
+                elif eid.startswith("sensor.") and not c.get("unit") and (qw - hit) & set(words(str(c.get("state")))):
+                    sc += 0.5                    # its state is in words, and has the words asked about ("on the charger")
+                scored.append((sc, eid))
         if OUTSIDE_Q.search(question or ""):
             # "is it cold outside?", "do I need a jacket?": the weather entity, which no question names (0.75.2)
             got = {e for _, e in scored}
@@ -682,7 +708,9 @@ class Home:
             raise ApprovalNeeded(PHONE, f"{entity_id} needs a fresh approval on the owner's phone")
         if need == CONFIRM and confirm is not True and approved is not True:
             raise ApprovalNeeded(CONFIRM, f"{entity_id} needs the person's yes first (confirm: true)")
-        if (self.catalog[entity_id].get("state") or "") in ("unavailable", "unknown"):
+        # a scene's state is when it was last used: "unknown" only means never, not that it can't be started
+        gone = ("unavailable",) if entity_id.startswith(("scene.", "button.", "input_button.")) else ("unavailable", "unknown")
+        if (self.catalog[entity_id].get("state") or "") in gone:
             raise ValueError(f"{entity_id} is {self.catalog[entity_id]['state']} in Home Assistant")
         gate = await self.ha.state(GATE)
         if not gate or gate.get("state") != "on":
@@ -706,6 +734,8 @@ class Home:
         self.own = getattr(self, "own", {})
         self.own[entity_id] = now
         if dom in RUN_DOMAINS:
+            if a in ("off", "toggle", "close"):
+                raise ValueError(f"{entity_id} is started, not switched off")      # it used to be started by "off"
             svc = (dom, "turn_on")
         elif dom == "cover" and a in ("on", "open", "off", "close", "toggle"):
             svc = ("cover", {"on": "open_cover", "open": "open_cover", "off": "close_cover",

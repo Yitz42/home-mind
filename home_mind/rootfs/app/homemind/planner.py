@@ -22,10 +22,23 @@ PLURAL = re.compile(r"\b(?:lights|lamps|switches|fans|blinds|shades|curtains|all
 NOUN_DOMAINS = {"lights": {"light"}, "lamps": {"light"}, "light": {"light"}, "lamp": {"light"},
                 "switches": {"switch"}, "fans": {"fan"}, "fan": {"fan"},
                 "blinds": {"cover"}, "shades": {"cover"}, "curtains": {"cover"}}
-LATER = re.compile(r"\b(?:in (?:an?|one|two|three|\d+|a few|half an) (?:hour|minute|min|sec)|at \d|at (?:noon|midnight)|"
-                   r"tonight|tomorrow|later|when\b|until|after|before|every|for \d+ (?:minutes|hours)|o'?clock|\d ?(?:am|pm))",
-                   re.I)   # "lights off in an hour", "lock the door at 10pm": a schedule, not a command for now
-QUESTION = re.compile(r"^(?:what|where|when|who|which|why|how|is|are|was|were|do|does|did|has|have|should)\b", re.I)
+_HOW_MANY = (r"(?:\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|"
+             r"forty[- ]five|fifty|sixty|ninety|a few|a couple(?: of)?|half an?|another)(?: more)?")
+_UNIT = r"(?:sec|min|hour|hr|day|week)"
+LATER = re.compile(rf"\b(?:(?:in|for) {_HOW_MANY} {_UNIT}|{_HOW_MANY} {_UNIT}\w* from now|"
+                   r"at (?:0?\d|1[0-2]|2[0-3])(?::\d\d|(?!\d))(?!\s*(?:%|percent))|"
+                   r"at (?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?!\s*percent)|"
+                   r"at (?:noon|midnight|sunset|sunrise|sundown|dusk|dawn|bedtime|night)\b|"
+                   r"tonight|tomorrow|later|when\b|until|after|before|every (?:other |single )?(?:\d|day|night|morning|"
+                   r"evening|afternoon|hour|minute|week|month|mon|tues|wednes|thurs|fri|satur|sun(?!r))|o'?clock|"
+                   r"\d ?(?:am|pm)\b)",
+                   re.I)   # "lights off in ten minutes", "lock the door at 10pm": a schedule, not a command for now.
+#                            Not "at 40%" (a level) or "every light" (all of them)
+QUESTION = re.compile(r"^(?:what|where|when|who|which|why|how|is|are|was|were|do|does|did|has|should|"
+                      r"have (?:i|we|you|they|any|anyone))\b", re.I)        # not "have the vacuum go home"
+# verbs that ask for something here but as often for something else ("make a list", "put it on the calendar"): worth a
+# model only when the words also name something in the house
+VERB = re.compile(r"^(?:make|put|bring|change|kill|cut|flip|trigger|adjust)\b", re.I)
 REL_STEP = 25        # "a bit" brighter or dimmer, in percent points
 
 # (pattern, tool, how the groups are read). Order matters: specific before general.
@@ -74,6 +87,9 @@ def _all(device, catalog, allowed, domains):
             return None
     elif not set(_words(device)) - {"all", "every", "everything", "the"}:
         return None                             # "all" / "everything" alone: too broad to guess
+    if re.search(r"\ball\b", device, re.I) and nouns and not any(n.endswith("s") for n in nouns) and \
+            any(w != "all" and w.endswith("all") for e, c in catalog.items() if allowed(e) for w in _words(c.get("name"))):
+        return None                             # "all light on" where there is a Wall Light: not certain enough
     rest = set(_words(re.sub(PLURAL, " ", device))) - {"room"} - set(NOUN_DOMAINS)
     out = []
     for eid, c in sorted(catalog.items()):
@@ -123,7 +139,11 @@ def _clause(text, catalog, allowed):
                 return [ask or {"entity_id": eid, "action": kind, "value": None}]
             continue
         if kind == "run":
-            eid, ask = _one(d, catalog, allowed, "run")
+            # "run nightlight mode": the script called that, before one that only shares "nightlight"
+            whole = sorted(_words(re.sub(r"^(?:run|start|activate|trigger)\s+", "", text, flags=re.I)))
+            named = [e for e, c in catalog.items() if e.split(".")[0] in ("script", "scene") and allowed(e) and
+                     whole == sorted(_words(c.get("name")))]
+            eid, ask = (named[0], None) if len(named) == 1 else _one(d, catalog, allowed, "run")
             if eid or ask:
                 return [ask or {"entity_id": eid, "action": "run", "value": None}]
             continue
@@ -174,11 +194,83 @@ def _clause(text, catalog, allowed):
                 if d.lower() in ("everything", "all", "it all"):
                     return None          # "everything off" is too broad to guess: the model decides
                 return [{"entity_id": e, "action": act, "value": None} for e in many]
-            eid, ask = _one(d, catalog, allowed, "turn_on")
+            # a script or scene is started, by its whole name; it is never "off" (that used to start it)
+            whole = set(_words(d))
+
+            def may(e):
+                return allowed(e) and (e.split(".")[0] not in ("script", "scene") or
+                                       act == "on" and whole == set(_words(catalog[e].get("name"))))
+            eid, ask = _one(d, catalog, may, "turn_on")
             if eid or ask:
                 return [ask or {"entity_id": eid, "action": act, "value": None}]
             continue
     return None
+
+
+# "75 degrees", "72°", "the temperature to 70": a temperature, which is not a percentage of anything
+TEMPERATURE = re.compile(r"\d\s*(?:°|degrees?\b|deg\b|fahrenheit\b|celsius\b)|\b(?:temperature|thermostat|heat(?:ing)?)\b"
+                         r"[^%]*\b(?:to|at)\s+\d+(?!\s*(?:%|percent))", re.I)
+PERCENT_ACTIONS = ("brightness", "speed", "humidity")
+
+
+def clash(text, action):
+    """Why this action can't be what the words asked for, or None: the number said is a temperature and the action
+    takes a percentage ("set bedroom to 75 degrees" planned as humidity 75%), or the other way round. True whichever
+    model planned it, and whatever the device did afterwards."""
+    a = (action or "").lower()
+    if a in PERCENT_ACTIONS and TEMPERATURE.search(text or ""):
+        return "a temperature was asked for, and this sets a percentage"
+    if a in ("temperature", "set_temperature") and re.search(r"\d\s*(?:%|percent)", text or "", re.I):
+        return "a percentage was asked for, and this sets a temperature"
+    return None
+
+
+MOVES = re.compile(r"^(?:open|close|lock|unlock|raise)\b", re.I)
+
+
+def doubt(text, plan, catalog):
+    """Something in the words that a model's plan doesn't fit, or None: "open the pod bay doors" planned as a light,
+    "turn off the patio lights" planned as a fan. Worth a question, not a refusal: "open the light" is how some people
+    say it, and it names a light."""
+    eid = plan.get("entity_id") or ""
+    dom = eid.split(".")[0]
+    if not dom or dom in ("script", "scene"):
+        return None
+    t = _clean(text).lower()
+    name = set(_words((catalog.get(eid) or {}).get("name")))
+    nouns = [w for w in _words(t) if w in NOUN_DOMAINS and w not in name]
+    if nouns and not any(dom in NOUN_DOMAINS[w] for w in nouns):
+        return f"{nouns[0]} were asked for, and this is a {dom.replace('_', ' ')}"
+    if MOVES.match(t) and not re.match(r"^(?:raise|close|open)\b.*\b(?:lights?|lamps?)\b", t):
+        fits = ("lock",) if re.match(r"^(?:un)?lock\b", t) else ("cover", "lock", "valve")
+        if dom not in fits:
+            return f"{t.split()[0]} doesn't fit a {dom.replace('_', ' ')}"
+    return None
+
+
+# "bed room lights" is "bedroom lights" where the house has a bedroom: one word heard as two
+def _joined(t, catalog):
+    ws = t.split()
+    if len(ws) < 3:
+        return t                    # "good night" by itself is a goodbye, not the Goodnight scene
+    have = {w for c in catalog.values() for w in _words(c.get("name"))}
+    i = 0
+    while i < len(ws) - 1:
+        two = (ws[i] + ws[i + 1]).lower()
+        if len(two) > 5 and two in have and not (ws[i].lower() in ("the", "a", "all") or ws[i + 1].lower() in NOUN_DOMAINS):
+            ws[i:i + 2] = [two]
+        i += 1
+    return " ".join(ws)
+
+
+def merge_groups(steps, catalog):
+    """A light group ("Bedroom Lights") already covers its members: the group's step, not each member's as well."""
+    covered = set()
+    for s in steps:
+        members = ((catalog.get(s.get("entity_id")) or {}).get("attrs") or {}).get("entity_id")
+        if isinstance(members, list):
+            covered |= {(m, s.get("action"), s.get("value")) for m in members if m != s["entity_id"]}
+    return [s for s in steps if (s.get("entity_id"), s.get("action"), s.get("value")) not in covered] or steps
 
 
 def _garage(eid, catalog):
@@ -187,14 +279,38 @@ def _garage(eid, catalog):
         bool(re.search(r"garage|gate", eid + " " + (c.get("name") or ""), re.I))
 
 
+# "make Cozmo say hello", "tell the vacuum to go home": asking a thing to do what one of its scripts does
+CAUSE = re.compile(r"^(?:make|have|get|let|tell|ask)\s+(?!(?:an?|me|it|us|him|her|them|this|that)\b)(?P<d>\S+\s+\S.*)$", re.I)
+
+
 def _bare(t, catalog, allowed):
-    """Just a scene's or script's name ("goodnight", "movie night"): run it."""
-    want = set(_words(t))
+    """Just a scene's or script's name ("goodnight", "movie night", "make Cozmo say hello"): run it. The whole name,
+    nothing more and nothing less."""
+    m = CAUSE.match(t)
+    if m:
+        want = set(_words(m.group("d"))) - {"to"}
+        for eid, c in catalog.items():
+            if eid.split(".")[0] in ("script", "scene") and allowed(eid) and len(want) > 1 and \
+                    want == set(_words(c.get("name"))) - {"to"}:
+                return [{"entity_id": eid, "action": "run", "value": None}]
+        return None
+    want = sorted(_words(t))
     for eid, c in catalog.items():
         if eid.split(".")[0] in ("script", "scene") and allowed(eid) and want and \
-                want == set(_words(c.get("name"))):
+                want == sorted(_words(c.get("name"))):
             return [{"entity_id": eid, "action": "run", "value": None}]
     return None
+
+
+# "tor light off": no verb at the front, but a kind of device and "on" or "off", and nothing else
+BARE = re.compile(r"^(?:the\s+|my\s+)?(?:(?!(?:is|are|was|were|went|goes|that|this|it|with|leave|keep|and)\b)[\w'-]+\s+){0,3}"
+                  r"(?:" + "|".join(NOUN_DOMAINS) + r")\s+(?:on|off)$", re.I)
+
+
+def explicit(text, steps):
+    """Do these words ask for something by themselves, without a command verb: "bedroom lights off", "den lamp to 40%",
+    "make Cozmo say hello", "Cozmo, say hello"? One word that is also a scene's name ("dinner") isn't enough."""
+    return bool(steps) and all(s.get("entity_id") for s in steps) and len(_words(_clean(text))) > 1
 
 
 def plan(text, catalog, allowed):
@@ -203,6 +319,7 @@ def plan(text, catalog, allowed):
     t = _clean(text)
     if not t or len(t) > 200 or QUESTION.match(t) or LATER.search(t):
         return None
+    t = _joined(t, catalog)
     keep = []
     m = EXCEPT.search(t)
     if m:

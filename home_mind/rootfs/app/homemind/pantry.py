@@ -23,6 +23,7 @@ import uuid
 from datetime import date, datetime, timedelta
 
 from . import nutrition
+from .models import default_model
 
 
 def _f(x):
@@ -681,7 +682,7 @@ class Pantry:
             raise ValueError("no such meal")
         text = text or re.sub(r"^Ate:\s*", "", row["title"] or "")
         names = [x for x in self.models.models if x != "mock"]
-        model = model or ("haiku" if "haiku" in names else names[0] if names else None)
+        model = model or default_model(self.models, names)
         if not model:
             return None
         from .models import chat_json
@@ -1303,7 +1304,7 @@ class Pantry:
         day = await self.today()
         g = self.goals()
         names = [x for x in self.models.models if x != "mock"]
-        model = model or ("haiku" if "haiku" in names else names[0] if names else None)
+        model = model or default_model(self.models, names)
         if not model:
             raise RuntimeError("no model connected")
         lines = []
@@ -1394,7 +1395,7 @@ class Pantry:
 
     def _week_model(self, model=None):
         names = [x for x in self.models.models if x != "mock"]
-        chosen = model or ("haiku" if "haiku" in names else names[0] if names else None)
+        chosen = model or default_model(self.models, names)
         if not chosen:
             raise RuntimeError("no model connected")
         return chosen
@@ -1782,7 +1783,7 @@ class Pantry:
         todo = [m for m in targets if force or not m.get("steps")]
         if todo:
             names = [x for x in (getattr(self.models, "models", None) or {}) if x != "mock"]
-            mname = model or ("haiku" if "haiku" in names else names[0] if names else None)
+            mname = model or default_model(self.models, names)
             generated = {}
             if mname:
                 lines = []

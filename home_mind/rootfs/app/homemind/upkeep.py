@@ -170,6 +170,12 @@ def scrub(store, ids, values):
     def hit(text):
         return any(v in (text or "") for v in vals)
     n = 0
+    for key in ("ask_traces", "bad_answer_traces"):         # the answer inspector's copies of what was asked
+        kept = store.kv_get(key) or []
+        left = [x for x in kept if not hit(json.dumps(x, ensure_ascii=False))]
+        if len(left) != len(kept):
+            store.kv_set(key, left)
+            n += len(kept) - len(left)
     with store.lock:
         if "learned_answers" in have:
             gone = [r["record_id"] for r in db.execute("SELECT record_id, item_id, answer, examples FROM "

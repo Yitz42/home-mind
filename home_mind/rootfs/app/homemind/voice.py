@@ -129,6 +129,7 @@ def said_for(r):
     """What to say back for a do() result."""
     if r.get("answer"):
         return r["answer"]
+    from .housestate import _be
     if r.get("done"):
         d = r["done"]
         what = {"turn_on": "on", "turn_off": "off", "open_cover": "opening", "close_cover": "closing",
@@ -136,10 +137,28 @@ def said_for(r):
                 "toggle": "switched"}.get((d.get("service") or ".").split(".", 1)[1], "done")
         if (d.get("service") or "") == "light.turn_on" and d.get("data", {}).get("brightness_pct"):
             what = f"at {d['data']['brightness_pct']}%"
-        return f"OK, the {d.get('name') or d.get('entity_id')} is {what}."
+        name = d.get("name") or d.get("entity_id") or ""
+        if (d.get("service") or "").split(".")[0] in ("script", "scene"):
+            return f"OK, starting {name}."
+        return f"OK, the {name} {_be(name)} {what}."
     if r.get("error"):
         return "Sorry, I couldn't do that."
     return "OK."
+
+
+def names_a_command(app, text):
+    """A house command with no command verb at the front: "bedroom lights off", "make Cozmo say hello". Asked of the
+    rule planner, which knows this house's names, rather than of a list of verbs."""
+    home = getattr(app, "home", None)
+    if (getattr(app, "opts", None) or {}).get("rule_planner", True) is False or not getattr(home, "catalog", None) \
+            or not hasattr(home, "allowed"):
+        return False
+    from . import planner
+    if planner.BARE.match(planner._clean(text)):
+        return True
+    if planner.VERB.match(planner._clean(text)) and hasattr(app, "_before_model") and app._before_model(text):
+        return True                 # "make the lounge 70 degrees", "kill the pouch light": code can settle it
+    return planner.explicit(text, planner.plan(text, home.catalog, home.allowed))
 
 
 async def turn(app, body, scope="admin", on_sentence=None):
@@ -165,7 +184,7 @@ async def turn(app, body, scope="admin", on_sentence=None):
             return {"answer": "Guest mode is on, so I'm not listening right now.", "guest": True}
     cid = body.get("conversation_id")
     fe = body.get("front_end") or "assist"
-    b = {"question": text, "conversation_id": cid, "voice": True, "front_end": fe,
+    b = {"question": text, "conversation_id": cid, "voice": True, "front_end": fe, "t_start": time.monotonic(),
          "user": body.get("user_id") or body.get("user"), "device_id": body.get("device_id"),
          "area": body.get("area")}
     modes = getattr(app, "modes", None)
@@ -188,7 +207,8 @@ async def turn(app, body, scope="admin", on_sentence=None):
         b["on_sentence"] = on_sentence
     from .ask_actions import claims_command
     from .autodraft import automation_request
-    if not automation_request(text) and not claims_command(text) and COMMAND.match(text) and allows(scope, "admin"):
+    if not automation_request(text) and not claims_command(text) and allows(scope, "admin") and \
+            (COMMAND.match(text) or names_a_command(app, text)):
         if oa:
             from .frontends import assistants_off
             if assistants_off(app.mind.store):
@@ -208,9 +228,9 @@ async def turn(app, body, scope="admin", on_sentence=None):
         nothing_fits = (r.get("error") == "nothing on the control list fits")
         if not nothing_fits:
             return dict(r, answer=said_for(r), via="do",
-                        **({"continue": True} if r.get("confirm_needed") else {}))
+                        **({"continue": True} if r.get("confirm_needed") or r.get("open_question") else {}))
     r = await app.answer(b, scope)
-    cont = bool(r.get("confirm_needed") or r.get("checkin_asked"))
+    cont = bool(r.get("confirm_needed") or r.get("open_question") or r.get("checkin_asked"))
     return dict(r, via=r.get("via") or "ask", **({"continue": True} if cont else {}))
 
 
