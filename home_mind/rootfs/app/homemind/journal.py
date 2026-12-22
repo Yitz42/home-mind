@@ -5,6 +5,8 @@ journal/summaries. Days with no entries get nothing."""
 import logging
 from datetime import datetime, timedelta
 
+from .models import default_model
+
 log = logging.getLogger("homemind.journal")
 
 INSTRUCTIONS = ("These are my spoken journal entries from today, with the time of each. Write a short daily summary "
@@ -45,7 +47,7 @@ class Journal:
             if not chain:
                 return {"day": str(day), "entries": len(ents), "summary": None, "skipped": "no local model awake"}
             model = chain[0]
-        model = model or ("haiku" if "haiku" in names else names[0] if names else None)
+        model = model or default_model(self.models, names)
         if not model:
             return {"error": "no model connected"}
         # a person's personal entries get a summary of their own, personal too; household entries one for everyone

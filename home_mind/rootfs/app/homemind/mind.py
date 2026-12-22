@@ -3162,6 +3162,12 @@ class Mind:
                 if early_named:       # the question names its article: no model call to guess one (0.75.12)
                     guesses, fake = early_named, None
                     _stage("guess skipped")
+                elif voice and early_guess_task is not None and not _is_nothing_close():
+                    # the notes hold it: by voice the answer doesn't wait for a guess at Wikipedia pages, and the guess
+                    # doesn't keep the model busy (one question at a time on the GPU)
+                    early_guess_task.cancel()
+                    guesses, fake = [], None
+                    _stage("guess skipped")
                 elif early_guess_task is not None and not personal and gm == early_gm:
                     guesses, fake = await early_guess_task
                     _stage("guess")
@@ -3748,7 +3754,11 @@ class Mind:
         connected, quickest first (by its timeout), so the GPU laptop answers health and journal questions when it's
         awake even if it isn't in the fallback list."""
         names = list(getattr(getattr(self, "models", None), "models", None) or {})
+        # then the fallback order: with equal timeouts "quickest first" was the order the models are listed in, so a
+        # private question could load another model than every other question uses, and push that one off the GPU
         out = [m for m in list(self.ROUTE_LOCAL) + [self.LOCAL_MODEL] if m and m in names]
+        out += [m for m in self.FALLBACK if m in names and m != "mock" and m not in out and
+                m not in self.SPECIALISTS and self._is_local(m)]
         rest = [m for m in names if m != "mock" and m not in out and m not in self.SPECIALISTS and self._is_local(m)]
         rest.sort(key=lambda m: int((getattr(self.models.get(m), "cfg", {}) or {}).get("timeout") or 120))
         return list(dict.fromkeys(out + rest))
@@ -3804,6 +3814,33 @@ class Mind:
         asleep = {m for m in chain if up and up(m) is False}
         ok = [m for m in chain if now - down.get(m, 0) > self.DOWN_SECONDS and m not in asleep]
         return ok + [m for m in chain if m not in ok]
+
+    def first_choice(self):
+        """The model that answers when nothing is wrong: the first of the fallback order that's connected, allowed and
+        whose computer is there. A model that just failed still counts: keep-warm must bring that one back, not load
+        the next one over it."""
+        chain = self._chain(None)
+        up = getattr(self.models, "up", None)
+        return next((m for m in self.FALLBACK if m in chain and not (up and up(m) is False)), chain[0] if chain else None)
+
+    COLD_SECONDS = 20           # with less time than this left, a model that isn't loaded can't answer
+
+    async def askable(self, chain, left):
+        """The models of `chain` worth asking with `left` seconds to go (None = no limit). One that isn't in memory
+        needs 10 s or more to load and pushes the loaded one off the GPU, so with little time it is left out; with
+        none loaded, only the first is kept: its load is started and goes on (Models.load_first)."""
+        im = getattr(self.models, "in_memory", None)
+        if left is None or left >= self.COLD_SECONDS or im is None or len(chain) < 2:
+            return list(chain)
+        out = []
+        for m in chain:
+            try:
+                cold = (await im(m)) is False
+            except Exception:  # noqa: BLE001
+                cold = False
+            if not cold:
+                out.append(m)
+        return out or list(chain[:1])
 
     def _chain(self, model):
         """The requested model, then the fallbacks that exist; models that failed in the last few minutes go last."""
@@ -3950,7 +3987,7 @@ class Mind:
         """Store a bounded, PII-redacted diagnostic snapshot of an ask turn for bad-answer inspection."""
         red = self._redact_trace_text
         item = {
-            "id": f"ask-{int(time.time() * 1000)}-{len(getattr(self, '_ask_traces', []))}",
+            "id": f"ask-{int(time.time() * 1000)}-{len(self._traces())}",
             "ts": round(time.time(), 2),
             "conversation_id": trace.get("conversation_id"),
             "question": red(trace.get("question"), 260),
@@ -3990,18 +4027,32 @@ class Mind:
             "flagged": False,
             "feedback": None,
         }
-        buf = getattr(self, "_ask_traces", None)
-        if buf is None:
-            buf = []
-            self._ask_traces = buf
+        buf = self._traces()
         buf.append(item)
         if len(buf) > 30:
             del buf[:-30]
+        try:                    # kept through a restart (an update restarts the app); masked above, like flagged ones
+            self.store.kv_set("ask_traces", buf[-self.TRACES_KEPT:])
+        except Exception:  # noqa: BLE001 - a diagnostic is never a reason to fail an answer
+            pass
         return item
+
+    TRACES_KEPT = 20
+
+    def _traces(self):
+        """The recent asks, read back once from the database after a restart."""
+        buf = getattr(self, "_ask_traces", None)
+        if buf is None:
+            try:
+                buf = [x for x in (self.store.kv_get("ask_traces") or []) if isinstance(x, dict) and x.get("id")]
+            except Exception:  # noqa: BLE001
+                buf = []
+            self._ask_traces = buf
+        return buf
 
     def _flag_last_trace(self, conversation_id=None, reason="that's wrong", store=None):
         """Mark the most recent matching ask trace as flagged and persist the last 15 flagged redacted traces."""
-        buf = getattr(self, "_ask_traces", None) or []
+        buf = self._traces()
         target = None
         if conversation_id:
             for item in reversed(buf):
@@ -4029,15 +4080,15 @@ class Mind:
         """Return a PII-redacted diagnostic bundle of recent or flagged ('that's wrong') ask turns."""
         limit = max(1, min(50, int(limit or 10)))
         by_id = {}
-        try:
+        for x in self._traces():
+            if isinstance(x, dict) and x.get("id"):
+                by_id[x["id"]] = x
+        try:                    # last: the flagged copy of an ask wins over the one kept when it was answered
             for x in (self.store.kv_get("bad_answer_traces") or []):
                 if isinstance(x, dict) and x.get("id"):
                     by_id[x["id"]] = x
         except Exception:  # noqa: BLE001
             pass
-        for x in (getattr(self, "_ask_traces", None) or []):
-            if isinstance(x, dict) and x.get("id"):
-                by_id[x["id"]] = x
         all_items = sorted(by_id.values(), key=lambda x: x.get("ts") or 0, reverse=True)
         chosen = [x for x in all_items if x.get("flagged")] if flagged_only else all_items
         sys_ws = [(x.get("prompt") or {}).get("sys_words", 0) for x in all_items if (x.get("prompt") or {}).get("sys_words")]
@@ -4489,6 +4540,10 @@ class Mind:
         # a "biggest or highest" answer is checked against its passages before it's said, so it isn't streamed (0.56.2)
         stream_ok = bool(on_sentence and voice and not notes_first and not has_personal and not privacy.bulk(question)
                          and not (general and _sup_q(question)))
+        if deadline is not None:
+            can = await self.askable(chain, deadline - (time.time() - t0))
+            errors += [f"{m}: not loaded, no time to load it" for m in chain if m not in can]
+            chain = can
         for i, m in enumerate(chain):
             m_obj = self.models.get(m)
             content = cloud_safe(plain, question, m_obj, store) if use_brain else plain
@@ -4504,6 +4559,16 @@ class Mind:
             if left is not None and left <= 0.5:
                 errors.append(f"{m}: out of time")
                 break
+            if left is not None and i and m not in await self.askable([chain[0], m], left):
+                errors.append(f"{m}: not loaded, no time to load it")
+                continue
+            lw = getattr(self.models, "load_wait", None)
+            if left is not None and lw is not None and (await lw(m) or 0) > left:
+                # it isn't loaded, and loading it is known to take longer than there is: started, and what the notes
+                # say is given now instead of after eight seconds of silence
+                self.models.start_load(m)
+                errors.append(f"{m}: not loaded yet")
+                continue
             if left is not None and i < len(chain) - 1:
                 left *= 0.6         # leave the fallbacks time to answer
             up = getattr(self.models, "up", None)
@@ -4589,7 +4654,12 @@ class Mind:
                 break
             except (asyncio.TimeoutError, Exception) as e:  # noqa: BLE001
                 errors.append(f"{m}: {type(e).__name__} {e}"[:200])
-                self._down[m] = time.time()
+                im = getattr(self.models, "in_memory", None)
+                if not (isinstance(e, asyncio.TimeoutError) and left is not None and im is not None and
+                        await im(m) is not None):
+                    # our own voice limit ran out while a local model was loading or busy: that isn't a model that's
+                    # down. Marked so, the next model went first for five minutes, was loaded over it, and kept warm.
+                    self._down[m] = time.time()
                 if re.search(r"Cannot connect|ClientConnector|timed out", str(e)) and hasattr(self.models, "mark"):
                     self.models.mark(m, False)
                 if ss is not None and ss.emitted:
@@ -4604,7 +4674,7 @@ class Mind:
             best = hits[0] if hits else None
             said = best_note(hits, voice) if hits else ""
             # Say plainly that the models are down; a note only when it clearly matches the question.
-            slow = errors and all("Timeout" in e for e in errors)
+            slow = errors and all("Timeout" in e or "out of time" in e or "not loaded" in e for e in errors)
             # a note only when it clearly matches: two of the question's words, or a question about the person (live:
             # "how tall is the Empire State Building?" got a history talk that shares only "Empire")
             from .store import STOP as _STOP
@@ -4619,6 +4689,14 @@ class Mind:
                 + (f" This note matches what you asked: {said}" if close else "")
             store.log("ask", None, question=question, model=None, ids=[h["id"] for h in hits], answer=ans[:500],
                       errors=errors)
+            if store is self.store:         # the answers that failed are the ones worth looking at
+                self._record_ask_trace({
+                    "conversation_id": conversation_id, "question": original, "answer": ans, "model": None,
+                    "asked_model": model, "voice": voice, "weak": weak, "sys_words": len(str(sysmsg or "").split()),
+                    "user_words": len(str(content or "").split()), "system": sysmsg, "context": ctx,
+                    "hit_count": len(hits), "hit_titles": [h.get("title") or "" for h in hits[:6]],
+                    "ms": int((time.time() - t0) * 1000), "errors": errors,
+                    "timing": {k2: v for k2, v in stages.items() if not k2.startswith("_") and v}})
             return {"answer": ans, "hits": hits, "procedures": [p["id"] for p in procs], "model": None,
                     "ms": int((time.time() - t0) * 1000), "errors": errors, "fallback": "brain", "weak": weak,
                     "sources": sources_for(best["body"], [best], question) if best else []}

@@ -184,7 +184,7 @@ async def turn(app, body, scope="admin", on_sentence=None):
             return {"answer": "Guest mode is on, so I'm not listening right now.", "guest": True}
     cid = body.get("conversation_id")
     fe = body.get("front_end") or "assist"
-    b = {"question": text, "conversation_id": cid, "voice": True, "front_end": fe,
+    b = {"question": text, "conversation_id": cid, "voice": True, "front_end": fe, "t_start": time.monotonic(),
          "user": body.get("user_id") or body.get("user"), "device_id": body.get("device_id"),
          "area": body.get("area")}
     modes = getattr(app, "modes", None)

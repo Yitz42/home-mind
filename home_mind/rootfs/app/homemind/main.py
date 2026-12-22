@@ -35,7 +35,7 @@ from .knowledge import Knowledge
 from .ha import HA
 from .mcp import MCP
 from .mind import Mind
-from .models import ModelError, Models
+from .models import ModelError, Models, default_model
 from .suites import SUITE_INFO
 from .updater import Updater
 from .usage import Usage
@@ -135,6 +135,36 @@ def load_token():
     with open(path, "w") as f:
         f.write(t)
     return t
+
+
+def time_ask(app, b, res, t_ask, kind="ask"):
+    """One answer's time in the decision log (GET /api/timing). fallback = another model than the usual first one
+    answered, or none did: the first one is in the fallback list as well, so being on the list means nothing
+    (90% of voice answers were counted as fallbacks when bolt, the first choice, had answered)."""
+    if getattr(app, "decisions", None) is None:
+        return
+    try:
+        fe = b.get("front_end") or ("voice" if b.get("voice") else "api")
+        m = res.get("model")
+        chosen = b.get("model") not in (None, "", "auto") and not b.get("mode_model")
+        first = getattr(app.mind, "first_choice", lambda: None)()
+        fell = bool(res.get("fallback")) or (not chosen and m != first and m in (app.mind.FALLBACK or []))
+        if kind == "ask":
+            app.decisions.count("requests")
+        app.decisions.timing(kind, (time.monotonic() - t_ask) * 1000, fe, m, fell)
+        if kind == "ask" and res and (not res.get("answer") or res.get("weak")):
+            app.decisions.count("abstains")
+    except Exception:  # noqa: BLE001
+        log.exception("measure")
+
+
+def too_late(app, text, source, t0):
+    """Planning ran out of time: nothing is done, and it counts in the times (GET /api/timing left these out, so
+    the slowest commands were missing from it)."""
+    res = {"error": "the model took too long; nothing was done",
+           "answer": "Sorry, that took too long, so I didn't do anything."}
+    getattr(app, "_measure_do", lambda *a: None)(res, text, source, t0)
+    return res
 
 
 class App:
@@ -287,6 +317,7 @@ class App:
             self.forget.record_notes(rows, vals)
             scrub(st9, [r["id"] for r in rows if "id" in r.keys()] if rows and hasattr(rows[0], "keys") else
                   [r.get("id") for r in rows or []], vals)
+            self.mind._ask_traces = None        # read back without what was forgotten
         st9.on_forget = _forgotten
         st9.on_forget_name = self.forget.record_name
         self.ha.outbox = Outbox(st9)
@@ -373,6 +404,7 @@ class App:
         self.engine.event_handlers.setdefault("mobile_app_notification_action", []).append(
             lambda d: self.on_approval(d.get("action")))
         self.mind.FALLBACK = list(self.opts.get("fallback") or [])
+        self.models.preferred = self.mind.FALLBACK
         self.mind.CONTROL_MODEL = self.opts.get("control_model") or None
         self.mind.ROUTER = self.opts.get("router", True) is not False
         self.mind.ROUTE_LOCAL = list(self.opts.get("router_local") or [])
@@ -593,22 +625,26 @@ class App:
         """The first answering model stays loaded: Ollama unloads an idle model after 5 minutes by default, and
         loading one again took 20-25 s, so a question after a quiet spell timed out (live, 0.75.11). Every 10
         minutes it's touched with keep_alive keep_warm_minutes (default 30; 0 turns this off). A model with its own
-        keep_alive set is left to it. Loaded right away at start, so the first question after an update is quick."""
+        keep_alive set is left to it. Loaded right away at start, so the first question after an update is quick.
+        When Home Mind itself used another model (the think consultant, the overnight one), the answering model comes
+        back a minute after that one is done, not at the next ten-minute mark. No other model is ever kept."""
         await asyncio.sleep(5)
+        due = 0.0
         while True:
             try:
                 mins = int(self.opts.get("keep_warm_minutes", 30) or 0)
-                chain = self.mind._chain(None) or []
-                name = chain[0] if chain else None
+                name = self.mind.first_choice()
                 m = self.models.models.get(name) if name else None
                 if mins > 0 and m is not None and m.type == "ollama" and not m.cfg.get("keep_alive") \
-                        and self.models.up(name) is not False:
+                        and self.models.up(name) is not False and \
+                        (time.monotonic() >= due or self.models.displaced(name)):
+                    due = time.monotonic() + every
                     t1 = time.time()
                     await self.models.keep_loaded(name, f"{mins}m")
                     log.info("keep warm: %s loaded (%d ms)", name, int((time.time() - t1) * 1000))
             except Exception as e:  # noqa: BLE001 - asleep or busy: try again next time
                 log.debug("keep warm: %s", e)
-            await asyncio.sleep(every)
+            await asyncio.sleep(min(every, 30))
 
     async def one_sidebar_item(self, wait=90, tries=5):
         """Home Mind once in the sidebar: the bridge adds its own Home Mind item (with Fitness, Food, House…), so the
@@ -730,6 +766,7 @@ class App:
 
     HANDOFF_SECONDS = 6          # by voice, an answer not ready by then goes to the person's phone instead
     HANDOFF_LATE = 60            # ... and is given this long to finish
+    LATE_GRACE = 1.0             # with no phone: this long past the voice limit, the wait ends whatever is running
     # a lock, alarm or garage door asked for in words waits for a spoken "yes" in the same conversation for this long
     PENDING_SECONDS = 30
     # only a bare yes: "yes, and also unlock the back door" or "yes, but only if…" isn't one (red-team)
@@ -968,6 +1005,7 @@ class App:
             return {"answer": "You changed your mind partway, so I didn't do anything. Say just the one you want.",
                     "which": True}
         t0 = time.monotonic()
+        left = (lambda: max(0.1, deadline - (time.monotonic() - t0))) if deadline else (lambda: None)
         if not self.home.catalog:
             await self.home.refresh()
         opts = getattr(self, "opts", None) or {}
@@ -1007,10 +1045,14 @@ class App:
                 return res
             if m and m.get("audit"):
                 # about 1 in 20: planned the usual way instead, and the template is judged against it
-                plan = await self.plan_only(text, reflex=False)
                 from .replay import same_action
-                ok = bool(plan.get("entity_id")) and same_action(plan, m["plan"])
-                lr.evidence(m["record"], ok, "" if ok else "an audit disagreed")
+                try:
+                    plan = await asyncio.wait_for(self.plan_only(text, reflex=False), left())
+                except asyncio.TimeoutError:            # an audit never costs the command: the trusted template acts
+                    plan = dict(m["plan"], confidence=m["sim"])
+                else:
+                    ok = bool(plan.get("entity_id")) and same_action(plan, m["plan"])
+                    lr.evidence(m["record"], ok, "" if ok else "an audit disagreed")
                 res = await self._run_plan(dict(plan, audit_of=m["record"]["id"]), text, source, conversation_id, t0=t0)
                 getattr(self, "_measure_do", lambda *a: None)(res, text, source, t0)
                 return res
@@ -1027,7 +1069,7 @@ class App:
         things = self.home.controllable()
         if local and local in self.models.models and not model:
             # the small local model first (localctl): one tool call, resolved against the control list
-            r = await self.local_plan(local, text, deadline)
+            r = await self.local_plan(local, text, left())
             if r.get("entity_id") or r.get("which") or r.get("answer"):
                 plan = r
                 if r.get("which"):
@@ -1038,15 +1080,14 @@ class App:
                 getattr(self, "_measure_do", lambda *a: None)(res, text, source, t0)
                 return res
             names = [n for n in names if n != local]          # not a command for it: the general model decides
-        model = model or ("haiku" if "haiku" in names else names[0] if names else None)
+        model = model or default_model(self.models, names)
         if not model:
             return {"error": "no model connected"}
         try:
             coro = plan_action(self.models.get(model), text, things)
-            plan = await (asyncio.wait_for(coro, deadline) if deadline else coro)
+            plan = await (asyncio.wait_for(coro, left()) if deadline else coro)
         except asyncio.TimeoutError:
-            return {"error": "the model took too long; nothing was done",
-                    "answer": "Sorry, that took too long, so I didn't do anything."}
+            return too_late(self, text, source, t0)
         plan.setdefault("by", model)
         if plan.get("actions"):
             res = await self._run_steps(plan["actions"], text, source, conversation_id, model, t0=t0)
@@ -1060,6 +1101,8 @@ class App:
         rest (the local plan kept beside it as a comparison), private = local only. Then confidence: below the line,
         the cloud model gets a say, else Home Mind asks back."""
         from .modes import confidence, kind_of
+        # one limit for the whole command, not one per model asked (two or three in a row took 16 to 24 s)
+        left = (lambda: max(0.1, deadline - (time.monotonic() - t0))) if deadline else (lambda: None)
         modes = self.modes
         mode = modes.mode(None)
         local, cloud = modes.local_planner(), modes.cloud()
@@ -1073,12 +1116,12 @@ class App:
 
         async def by_cloud():
             coro = plan_action(self.models.get(cloud), text, self.home.controllable())
-            p = await (asyncio.wait_for(coro, deadline) if deadline else coro)
+            p = await (asyncio.wait_for(coro, left()) if deadline else coro)
             p.setdefault("by", cloud)
             return p
         lp = {}
         if local_ok and mode != "cloud":
-            lp = await self.local_plan(local, text, deadline)
+            lp = await self.local_plan(local, text, left())
             if lp:
                 modes.warm.saw(local) if modes.warm else None
             if lp.get("which"):
@@ -1107,8 +1150,7 @@ class App:
                 other, plan = plan, await by_cloud()        # unsure on the local model: the cloud model decides
                 conf, why = confidence(self.home, text, plan, getattr(self, "decisions", None))
         except asyncio.TimeoutError:
-            return {"error": "the model took too long; nothing was done",
-                    "answer": "Sorry, that took too long, so I didn't do anything."}
+            return too_late(self, text, source, t0)
         plan["confidence"] = conf
         if plan.get("entity_id") and conf < modes.dial():
             plan["unsure"], plan["unsure_why"] = True, why
@@ -1168,7 +1210,7 @@ class App:
             if r.get("entity_id") or r.get("which") or r.get("answer"):
                 return r
             names = [n for n in names if n != local]
-        model = model or ("haiku" if "haiku" in names else names[0] if names else None)
+        model = model or default_model(self.models, names)
         if not model:
             raise RuntimeError("no model connected")
         plan = await plan_action(self.models.get(model), text, self.home.controllable())
@@ -1407,7 +1449,7 @@ class App:
         brain; by voice, privacy, the 6-second handoff and the check-in question. Shared by /api/ask and the voice
         agent (/api/converse). b: the request body ({"question", "conversation_id", "voice", "user"...})."""
         from .tokens import allows
-        t_ask = time.monotonic()
+        t_ask = b.get("t_start") or time.monotonic()       # when it was said (voice.turn may have tried a command first)
         if not (b.get("question") or "").strip():
             raise ValueError("give a question")
         from . import frontends as FE
@@ -1537,12 +1579,25 @@ class App:
             stream_state["started"] = True
             raw_on_sent(s)
 
-        ask = self.mind.ask(b["question"], b.get("model"), use_brain=b.get("use_brain", True),
-                         expand=bool(b.get("expand")), voice=bool(b.get("voice")),
-                         deadline=(b.get("deadline") or self.HANDOFF_LATE) if phone else b.get("deadline"),
-                         fallback=b.get("fallback", True), conversation_id=b.get("conversation_id"), speaker=who,
-                         auto_model=bool(b.get("mode_model")) or b.get("model") in (None, "", "auto"),
-                         **({"on_sentence": on_sent} if raw_on_sent is not None else {}))
+        # one time limit for the whole answer, counted from when it was said: a think, connected or meal answer that
+        # gives up leaves the usual path what's left of it, not a fresh 8 s (16 s and more were heard)
+        limit = b.get("deadline") or (self.HANDOFF_LATE if phone else getattr(self.mind, "VOICE_SECONDS", 8.0)
+                                      if b.get("voice") else None)
+
+        async def usual():
+            return await self.mind.ask(
+                b["question"], b.get("model"), use_brain=b.get("use_brain", True),
+                expand=bool(b.get("expand")), voice=bool(b.get("voice")),
+                deadline=None if limit is None else max(0.6, limit - (time.monotonic() - t_ask)),
+                fallback=b.get("fallback", True), conversation_id=b.get("conversation_id"), speaker=who,
+                auto_model=bool(b.get("mode_model")) or b.get("model") in (None, "", "auto"),
+                **({"on_sentence": on_sent} if raw_on_sent is not None else {}))
+        ask = usual()
+        if limit is not None and b.get("voice"):
+            # what a think, connected, meal or automation answer may take: by voice about two thirds, so the usual path
+            # can still answer; when the rest goes to the phone anyway, long enough to finish
+            b["path_seconds"] = self.HANDOFF_LATE / 2 if phone and not b.get("deadline") else \
+                min(getattr(self, "DEEP_VOICE_SECONDS", 6.0), max(0.5, 0.7 * (limit - (time.monotonic() - t_ask))))
         if ar:
             ask = self.automation_answer(b, who, ar, ask)  # "set up an automation to...": autodraft.draft()
         elif mr:
@@ -1555,12 +1610,13 @@ class App:
             # past HANDOFF_SECONDS by voice: say so, and send the whole answer to the person's phone when it's ready
             # (design step 19); without a phone the voice deadline and its best-note fallback stand as before
             task = asyncio.ensure_future(ask)
-            done, _ = await asyncio.wait({task}, timeout=self.HANDOFF_SECONDS)
+            done, _ = await asyncio.wait({task}, timeout=max(0.1, self.HANDOFF_SECONDS - (time.monotonic() - t_ask)))
             if not done and not stream_state["started"]:
                 stream_state["handed_off"] = True
                 async def finish():
                     try:
                         r = await task
+                        time_ask(self, b, r, t_ask, "ask, to the phone")
                         await self.ha.push(phone, {"title": "Home Mind", "message": r.get("answer") or
                                                 "Sorry, I couldn't find an answer."}, tier="important", now=True)
                     except Exception:  # noqa: BLE001
@@ -1568,23 +1624,28 @@ class App:
                 key = f"handoff-{id(task)}"
                 self._bg[key] = asyncio.ensure_future(finish())
                 self._bg[key].add_done_callback(lambda _t, k=key: self._bg.pop(k, None))
+                time_ask(self, b, {}, t_ask)
                 return ({"answer": "That's taking a moment. I'll send it to your phone.", "handoff": phone,
                           "hits": [], "model": None})
+            res = task.result() if done else await task
+        elif b.get("voice") and limit is not None:
+            # every path ends in time, also the parts with no limit of their own (a search, a project's notes): a
+            # second past it the person is told, and what's under way finishes on its own
+            task = asyncio.ensure_future(ask)
+            done, _ = await asyncio.wait({task}, timeout=max(0.1, limit + getattr(self, "LATE_GRACE", 1.0) - (time.monotonic() - t_ask)))
+            if not done and not stream_state["started"]:
+                stream_state["handed_off"] = True
+                self._bg[f"late-{id(task)}"] = task
+                task.add_done_callback(lambda t: (self._bg.pop(f"late-{id(t)}", None), t.cancelled() or t.exception()))
+                time_ask(self, b, {}, t_ask)
+                return {"answer": "Sorry, that's taking too long. Ask me again in a moment.", "hits": [], "model": None,
+                        "late": True}
             res = task.result() if done else await task
         else:
             res = await ask
         if who is not None:
             res["speaker_how"] = how
-        if getattr(self, "decisions", None) is not None:
-            try:
-                fe = b.get("front_end") or ("voice" if b.get("voice") else "api")
-                self.decisions.count("requests")
-                self.decisions.timing("ask", (time.monotonic() - t_ask) * 1000, fe, res.get("model"),
-                                   bool(res.get("fallback")) or res.get("model") in (self.mind.FALLBACK or []))
-                if not res.get("answer") or res.get("weak"):
-                    self.decisions.count("abstains")
-            except Exception:  # noqa: BLE001
-                log.exception("measure")
+        time_ask(self, b, res, t_ask)
         if b.get("voice") and who and not res.get("red_flag") and hasattr(self, "private_by_voice"):
             res = await self.private_by_voice(res, who)
         if b.get("voice") and not res.get("red_flag") and not res.get("deep") and getattr(self, "day", None) is not None:
@@ -1627,7 +1688,8 @@ class App:
                 res = await th.feedback(b["question"], b.get("conversation_id"), who)
             else:
                 res = await th.solve(b["question"], who=who, conversation_id=b.get("conversation_id"),
-                                     voice=bool(b.get("voice")), deadline=b.get("deadline"), why=why,
+                                     voice=bool(b.get("voice")), deadline=b.get("path_seconds") or b.get("deadline"),
+                                     why=why,
                                      house_only=house_only)
         except Exception:  # noqa: BLE001 - the usual path answers instead
             log.exception("think path")
@@ -1688,7 +1750,7 @@ class App:
             return None
 
         try:
-            res = await (asyncio.wait_for(run(), self.DEEP_VOICE_SECONDS) if voice else run())
+            res = await (asyncio.wait_for(run(), b.get("path_seconds") or self.DEEP_VOICE_SECONDS) if voice else run())
         except asyncio.TimeoutError:
             res = None
         if res is None:
@@ -1766,7 +1828,7 @@ class App:
             return None
 
         try:
-            res = await (asyncio.wait_for(run(), self.DEEP_VOICE_SECONDS) if voice else run())
+            res = await (asyncio.wait_for(run(), b.get("path_seconds") or self.DEEP_VOICE_SECONDS) if voice else run())
         except asyncio.TimeoutError:
             res = None
         if res is None:
@@ -1821,7 +1883,10 @@ class App:
                 hits, ctx = [], ""
             prior = self.mind._history(conv_id, st) if conv_id and hasattr(self.mind, "_history") else []
             system = CN.DEEP_SYSTEM + (CN.VOICE_DEEP if voice else "")
-            for m in self._deep_chain(who):
+            chain = self._deep_chain(who)
+            if voice and hasattr(self.mind, "askable"):
+                chain = await self.mind.askable(chain, b.get("path_seconds") or self.DEEP_VOICE_SECONDS)
+            for m in chain:
                 try:
                     m_obj = self.models.get(m)
                     safe_ctx = cloud_safe(ctx, q, m_obj, st) if ctx else ""
@@ -1859,7 +1924,7 @@ class App:
             return None
 
         try:
-            res = await (asyncio.wait_for(deep(), self.DEEP_VOICE_SECONDS) if voice else deep())
+            res = await (asyncio.wait_for(deep(), b.get("path_seconds") or self.DEEP_VOICE_SECONDS) if voice else deep())
         except asyncio.TimeoutError:
             res = None
         if res is None:
@@ -1914,7 +1979,10 @@ class App:
         eid = plan.get("entity_id") or ""
         if eid.split(".")[0] in ("cover",):
             return {"on": "open", "off": "close", "toggle": "open or close"}.get(a, a or "change")
-        return {"on": "turn on", "off": "turn off"}.get(a, a or "change")
+        # "I need a yes before I brightness the Den Lamp" was said
+        return {"on": "turn on", "off": "turn off", "run": "start", "brightness": "change the brightness of",
+                "color": "change the color of", "speed": "change the speed of",
+                "humidity": "change the humidity of"}.get(a, a or "change")
 
     async def ask_phone(self, plan, why=None, source="api"):
         """The riskiest actions (locks, garage doors, alarms, heaters): an approval request to the owner's phone.
@@ -3508,6 +3576,7 @@ def build(app_state):
     async def ask(q):
         b = model_ok(await read_body(q, question=str, conversation_id=str, speaker=str, user=str, deadline=float,
                                      front_end=str))
+        b.pop("t_start", None)              # the clock is ours
         return J(await A.answer(b, q.get("scope", "admin")))
 
     @r.get("/api/ask/inspect")
@@ -4118,7 +4187,10 @@ def build(app_state):
     async def home_do(q):
         b = model_ok(await read_body(q, text=str, source=str, conversation_id=str, deadline=float, area=str,
                                      device_id=str))
-        deadline = b.get("deadline") or (A.mind.VOICE_SECONDS if b.get("voice") else None)
+        # said by voice through this route (source "voice", as the slow ones in GET /api/timing were): the voice limit
+        # holds too, or a command could still act half a minute after it was said
+        spoken = b.get("voice") or b.get("source") in ("voice", "assist")
+        deadline = b.get("deadline") or (A.mind.VOICE_SECONDS if spoken else None)
         area = b.get("area") or None
         if not area and b.get("device_id") and A.ha and A.ha.available:
             try:

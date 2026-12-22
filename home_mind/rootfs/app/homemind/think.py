@@ -1047,7 +1047,7 @@ class Thinker:
         sk = self.skills.match(task)
         skill = sk[0] if sk else None
         tok = VIEWER.set(who if who is not None else VIEWER.get())
-        attempts = []
+        attempts, first_up = [], chain[0]
         try:
             for i, name in enumerate(chain):
                 if i > 0 and not self.is_local(name) and (private or any(a["personal"] for a in attempts)) and \
@@ -1055,6 +1055,10 @@ class Thinker:
                     break               # personal notes came into the work: with "never" they stay in the house
                 if dl is not None and dl - time.monotonic() < 1.0:
                     break
+                if i > 0 and dl is not None and hasattr(self.mind, "askable") and \
+                        name not in await self.mind.askable([first_up, name], dl - time.monotonic()):
+                    break               # the consultant isn't loaded: no time to load it, and it would push the
+                    #                     answering model off the GPU for the next question
                 run = await self.run_model(name, task, skill, deadline=dl, voice=voice)
                 attempts.append(run)
                 if run["ok"]:
