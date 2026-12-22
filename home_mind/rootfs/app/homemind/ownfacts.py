@@ -934,7 +934,8 @@ degrees gonna be should leave leaving head heading get work going chance winter 
             x = next(k for k in ("remaining_time", "time_remaining") if k in v)
             left = float(val(x)) * (60 if str((v[x].get("attributes") or {}).get("unit_of_measurement") or "min").startswith("h") else 1)
             if left > 0:
-                s += f", about {_span(left)} left (done around {clock(f.now + timedelta(minutes=left))})"
+                s += f", with about {_span(left)} to go once it's resumed" if "pause" in st else \
+                    f", about {_span(left)} left (done around {clock(f.now + timedelta(minutes=left))})"
         except (StopIteration, TypeError, ValueError):
             pass
         return name, True, s + "."

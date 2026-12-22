@@ -237,6 +237,9 @@ class DaySheet:
             days = sorted({*days, *Frame(q, now).days})
         for d in days[:4]:
             out += [f"{x}" for x in page if x.startswith(_day(d, today) + ":")]
+        for w in re.findall(rf"\b({'|'.join(DAYS)})s? night\b", q) if re.search(r"\b(?:slept|sleep)\b", q) else []:
+            m_ = next((re.search(rf"{w.title()} night \(woke ([^)]*)\): ([\d.]+ h)(?!.*{w.title()} night)", x) for x in page if x.startswith("SLEEP")), None)
+            out.append(f"{w.title()} night's sleep: " + (f"{m_.group(2)} (woke {m_.group(1)})." if m_ else "not logged."))
         hi = {}
         for d in days:
             x = next((re.search(r"high (-?[\d.]+)", x) for x in page if x.startswith(_day(d, today) + ": high")), None)
@@ -248,7 +251,7 @@ class DaySheet:
                 out.append(f"{a:%A} ({_day(a, today)}) is WARMER than {b:%A} ({_day(b, today)}): {hi[a]:g} against {hi[b]:g}. {b:%A} is COLDER than {a:%A}.")
         for rx, start in ((r"\b(?:free|empty|clear|nothing|off)\b", "DAYS WITH NOTHING"), (r"\b(?:earliest|first)\b", "EARLIEST"), (r"\b(?:work\w*|shifts?)\b", "WORK:"),
                           (r"\b(?:clash\w*|overlap\w*|double.?booked|same time)\b", "CLASHES"), (r"\b(?:between|gap|hours do i get)\b", "TIME BETWEEN"),
-                          (r"\b(?:lost|lose|losing|drop\w*|gain\w*|weigh\w*|scales?)\b", "WEIGH-INS"), (r"\b(?:slept|sleep\w*|nights?\b.*\bhours?)\b", "SLEEP"),
+                          (r"\b(?:lost|lose|losing|drop\w*|gain\w*|weigh\w*|scales?)\b", "WEIGH-INS"), (r"\b(?:slept|sleep\w*|nights?\b.*\bhours?)\b", "SLEEP"), (r"\bprint", "PRINTER"),
                           (MEAL, "MEALS"),
                           (r"\b(?:fridge|use up|using up|gone off|going off|off already|pantry)\b", "FOOD AT HOME"), (r"\b(?:overdue|due|to do|tasks?|sort\w*)\b", "TASKS")):
             if re.search(rx, q):
@@ -265,6 +268,12 @@ class DaySheet:
             for n in list(self._matched(question, due))[:3]:
                 t = due[n]
                 out.append(f"Task \"{n}\": " + ("no date" if t is None else f"due {_day(t.date(), today)}" + (", OVERDUE" if t.date() < today else ", the latest it can be left")) + ".")
+        if not mine and re.search(r"\b(?:when|whens|when's|what time|where|wheres|where's)\b", q):
+            text = {_stem(w) for w in _words(" ".join(page))}
+            gone = Frame(question, now).content({"should", "myself", "somebody", "someone", "said", "meant", "supposed", "actually"})[-1:]
+            gone = [w for w in gone if len(w) > 4 and _stem(w) not in text]
+            if gone and not any("Task" in x or "at home" in x for x in out):
+                out.append(f"Nothing on the PAGE is called \"{gone[0]}\". Don't give another entry in its place.")
         return ["MOST LIKELY WHAT IS ASKED ABOUT (from the PAGE):", *dict.fromkeys(out)] if out else []
 
     async def _weather(self, now):
@@ -313,7 +322,7 @@ class DaySheet:
                 d = today - timedelta(days=i)
                 got = p.meals_on(d.isoformat())["meals"]
                 s.append(f"{_day(d, today)}: " + ("; ".join(f"{clock(datetime.fromtimestamp(x['at']))} " + re.sub(r"^Ate:\s*", "", str(x.get("text") or "")).strip()
-                                                            for x in got) or "nothing logged (unknown)"))
+                                                            for x in got) or "not logged (unknown)"))
             out.append("MEALS LOGGED: " + " | ".join(s) + ".")
             items = sorted((i for i in p.items() if i["days_left"] is not None), key=lambda i: i["days_left"])[:15]
             if items:
@@ -355,7 +364,7 @@ class DaySheet:
         parts = [f"NOW: {now:%A %B} {now.day} {now.year}, {clock(now)}.", *self._calendar(now), *self._work(now), *await self._weather(now), *self._tasks(now)]
         if body:
             parts += self._body(now)
-        for label, q in (("BEDROOM LAST NIGHT", "how warm was my room last night?"), ("BEDROOM YESTERDAY", "how warm was my room yesterday?"),
+        for label, q in (("BEDROOM TODAY", "how warm has my room been today?"), ("BEDROOM LAST NIGHT", "how warm was my room last night?"), ("BEDROOM YESTERDAY", "how warm was my room yesterday?"),
                          ("PRINTER", "is the printer still going?")):
             if label == "PRINTER" and not re.search(r"\bprint", question, re.I) or label != "PRINTER" and not \
                     re.search(r"\b(?:room|bedroom|warm|hot|cold|cool|temp\w*|humid\w*|stuffy|chilly)\b", question, re.I):
@@ -363,6 +372,8 @@ class DaySheet:
             a = await self._said(q, who, now)
             if a:
                 parts.append(f"{label}: {a}")
+        if re.search(r"\b(?:in here|in my room|my (?:bed)?room|bedroom|inside|indoors)\b", question, re.I) and not any(x.startswith("BEDROOM") for x in parts):
+            parts.append("INDOORS: no reading. The weather is outside only.")
         try:
             parts += self._focus(question, now, parts)
         except Exception:  # noqa: BLE001 - the page alone does
@@ -404,7 +415,7 @@ def prompt(page, question, who, look=False):
 
 
 DOUBLE = re.compile(r"\b(?:and|or)\b.*\b(?:what|how|when|who|where|is|are|was|did|do|have|will)\b|\bbetween\b", re.I)      # more than one reading or part
-WHICH_DAY = re.compile(r"^(?!.*\b(?:why|how come|lately|usually|better|worse)\b).*\b(?:which|what|what's|whats|when's|whens) (?:the |my )?(?:\w+ )?(?:days?|nights?|evenings?|mornings?|earliest|latest|longest|"
+WHICH_DAY = re.compile(r"^(?!.*\b(?:why|how come|lately|usually|better|worse)\b).*\b(?:which|what|what's|whats|when's|whens) (?:the |my )?(?:\w+ ){0,3}(?:days?|nights?|evenings?|mornings?|earliest|latest|longest|"
                        r"shortest|busiest|quietest)\b", re.I)
 # what somebody else is up to isn't on the page, and a model finds something to say about it all the same
 THEIRS = re.compile(r"\b(?:free|busy|around|available|off|awake|asleep|gaps?|got on|up to|finish(?:es|ed|ing)?|start(?:s|ed|ing)?|work(?:s|ed|ing)?)\b", re.I)
