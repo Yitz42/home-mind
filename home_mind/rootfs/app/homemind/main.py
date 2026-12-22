@@ -5692,6 +5692,28 @@ def build(app_state):
     async def knowledge_get(q):
         return J(A.knowledge.summary())
 
+    # the Databases page (0.78.0, dbsearch.py): search and read every reference database from one page
+    @r.get("/api/db")
+    async def db_list(q):
+        from . import dbsearch
+        return J({"databases": dbsearch.listing(A.knowledge)})
+
+    @r.get("/api/db/search")
+    async def db_search(q):
+        from . import dbsearch
+        return J(await asyncio.to_thread(dbsearch.search, A.knowledge, q.query.get("q", ""),
+                                         q.query.get("db", "all"), num(q.query.get("n"), "n", 5, 1, dbsearch.MAX_N)))
+
+    @r.get("/api/db/open")
+    async def db_open(q):
+        from . import dbsearch
+        item = await asyncio.to_thread(dbsearch.open_item, A.knowledge, q.query.get("db", ""), q.query.get("id", ""),
+                                       num(q.query.get("offset"), "offset", 0, 0, 100_000_000),
+                                       num(q.query.get("chars"), "chars", dbsearch.OPEN_CHARS, 500, 50_000))
+        if item is None:
+            return J({"error": "that isn't on this machine"}, status=404)
+        return J(item)
+
     @r.get("/api/knowledge/food")
     async def knowledge_food(q):
         if q.query.get("upc"):

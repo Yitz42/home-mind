@@ -76,6 +76,8 @@ jobs:
         run: python tests/test_files.py
       - name: File viewers (Office, email, zip, invites, contacts)
         run: python tests/test_fileview.py
+      - name: Databases page (search and read every reference database)
+        run: python tests/test_dbsearch.py
       - name: Sketches (saving, handwriting words, search)
         run: python tests/test_sketch.py
       - name: Files, your own drive (keep, find by name or the words inside, send to the phone)

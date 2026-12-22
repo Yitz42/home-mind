@@ -165,7 +165,7 @@ def main(out):
             pg = ctx.new_page()
             errs = []
             pg.on("pageerror", lambda e: errs.append(str(e)))
-            pages = ("files", "fitness", "food", "health", "house", "system") if scheme == "light" else ("files", "food")
+            pages = ("files", "data", "fitness", "food", "health", "house", "system") if scheme == "light" else ("files", "food")
             for name in pages:
                 pg.goto(ORIGIN + "hm-" + name)
                 fr = None
