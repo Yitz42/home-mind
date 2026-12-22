@@ -216,6 +216,11 @@ class DaySheet:
                 its = "; ".join(e.say(end=True) for e in evs if e.on(d))
                 s.append(f"the day {beside.group(1)} it is {_day(d, today)}: {its or 'nothing'}")
             out.append(f"{t}: " + "; ".join(s) + ".")
+        firsts = [next((e for e in es if not e.all_day and e.start > now), None) for es in seen.values()]
+        firsts = sorted((e for e in firsts if e), key=lambda e: e.start)
+        if len(firsts) > 1:
+            e = firsts[0]
+            out.append(f"The first of these coming up: {e.title}, {_day(e.start.date(), today)} at {clock(e.start)}" + (f"; then {firsts[1].title}, {_day(firsts[1].start.date(), today)}." ))
         if re.search(r"\bhow many\b|\b(?:any|which|what) (?:more|other|days?)\b", q) and mine:
             mon = today - timedelta(days=today.weekday())
             for label, a, b in (("this week", mon, mon + timedelta(days=6)), ("next week", mon + timedelta(days=7), mon + timedelta(days=13)),
@@ -264,7 +269,7 @@ class DaySheet:
                           (r"\b(?:lost|lose|losing|drop\w*|gain\w*|weigh\w*|scales?)\b", "WEIGH-INS"), (r"\b(?:slept|sleep\w*|nights?\b.*\bhours?)\b", "SLEEP"), (r"\bprint", "PRINTER"),
                           (MEAL, "MEALS"),
                           (r"\b(?:fridge|use up|using up|gone off|going off|off already|pantry)\b", "FOOD AT HOME"), (r"\b(?:overdue|due|to do|tasks?|sort\w*)\b", "TASKS")):
-            if re.search(rx, q):
+            if re.search(rx, q) and not (start == "EARLIEST" and mine) and not (start == "SLEEP" and any("night's sleep" in x for x in out)):
                 if start == "MEALS" and "last night" in q:
                     out.append(f"\"Last night\" is the evening of {_day(today - timedelta(days=1), today)}.")
                 out += [x for x in page if x.startswith(start)]
@@ -372,7 +377,8 @@ class DaySheet:
         now = now or datetime.now()
         body = bool(BODY.search(question)) or self.names(question, food=True)
         indoors = bool(INDOORS.search(question))        # "how hot has it got in here": never the forecast
-        parts = [f"NOW: {now:%A %B} {now.day} {now.year}, {clock(now)}.", *self._calendar(now, question), *self._work(now),
+        # what changes with the minute and the question comes last: the model then keeps what it has already read of the page
+        parts = [*self._calendar(now, question), *self._work(now),
                  *([] if indoors else await self._weather(now)), *self._tasks(now)]
         if body:
             parts += self._body(now)
@@ -386,6 +392,7 @@ class DaySheet:
                 parts.append(f"{label}: {a}")
         if indoors and not any(x.startswith("BEDROOM") for x in parts):
             parts.append("HOW WARM IT IS INDOORS: no reading.")
+        parts.append(f"NOW: {now:%A %B} {now.day} {now.year}, {clock(now)}.")
         try:
             parts += self._focus(question, now, parts)
         except Exception:  # noqa: BLE001 - the page alone does
@@ -422,7 +429,7 @@ def prompt(page, question, who, look=False):
     who = who or "the person"
     sysm = RULES.format(who=who, none=f"{'write' if look else 'reply'} only {NONE}")
     if look:
-        sysm += "\nWrite two lines. FACTS: the one to three entries from the PAGE you need, copied exactly, and any sum. ANSWER: what to say, agreeing with the FACTS."
+        sysm += "\nWrite two lines. FACTS: the one to three entries from the PAGE you need, copied exactly but only the part you need, and any sum. ANSWER: what to say, agreeing with the FACTS."
     return sysm, [{"role": "user", "content": f"PAGE\n{page}\n\nQUESTION: {question}"}], 220 if look else 160
 
 
@@ -485,4 +492,4 @@ def read(text, page=None, question="", look=False):
         t = m.group(1).strip() if m else ""
     if not t or NONE in t.upper() or page is not None and not backed(t, page, question):
         return None
-    return t
+    return re.sub(r"^(Yes|No) (?=(?:it|you|your|the|there|that|they|this|nothing|today|tomorrow|tonight|\w+day)\b)", r"\1, ", t, flags=re.I)
