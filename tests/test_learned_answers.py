@@ -75,6 +75,13 @@ check("check: a number not in the note never", "numbers not in the note" in
 check("check: a sealed note never", "sealed" in (la.check_answer(st.get(S), "Safe combination 1234") or ""))
 check("check: 'I don't know' never", la.check_answer(st.get(G), "I don't know when the boiler was serviced.") is not None)
 
+check("check: true only at the time never", all(la.check_answer(st.get(G), a) == "true only at the time" for a in (
+    "The boiler is currently off.", "It is being serviced today.", "It broke last night.", "They come next week.")))
+check("check: a lasting answer still can", la.check_answer(st.get(B), "Tuesday night.") is None)
+for _src in ("evening", "home", "calendar", "weather"):
+    _i = st.remember(f"The hall was damp ({_src}).", title=f"Hall {_src}", source=_src)
+    check(f"check: a note Home Mind filed itself never ({_src})", "files itself" in (la.check_answer(st.get(gid(_i)), "The hall was damp.") or ""))
+
 # ---- learning -----------------------------------------------------------------------------------------------------
 ask("when was the boiler serviced?", G, "It was serviced in March 2025.")
 ask("when do the bins go out?", B, "Tuesday night.", weak=True)            # weak: no evidence either way

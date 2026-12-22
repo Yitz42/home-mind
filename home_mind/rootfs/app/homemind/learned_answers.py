@@ -13,7 +13,8 @@ case in cases.py; that's what is looked for).
 A reflex can never be stale: it answers only while its note is still the current version, unchanged since the answer
 was given. A changed note sends the question to the model again (and the template back to shadow to learn the new
 answer). Never for a sealed (sensitive) note, never for a note this viewer may not see, never with a number in the
-question (the note might hold several) or a "not" in it. Every number in the answer must be in the note.
+question (the note might hold several) or a "not" in it. Every number in the answer must be in the note. Never from a
+log, reading or summary Home Mind filed itself, nor an answer that was only true at the time ("... today").
 
 Tie-break (step 12): when the top two trusted templates are close, a small model may pick between them; how often
 that happens is counted (the design's line: under 10% of requests).
@@ -23,6 +24,7 @@ import re
 
 from .learned import (Learned, overlap, cosine, shape, PRIOR_A, PRIOR_B, REFLEX_MARGIN, AUDIT_RATE, MAX_EXAMPLES,
                       words)
+from .store import MACHINE_SOURCES
 
 ANSWER_SIM = 0.7              # questions have no device name to anchor them, so the bar is higher than a house reflex
 SETTLE = 900
@@ -30,6 +32,10 @@ MAX_ANSWER = 300
 NUM = re.compile(r"\d+(?:[.:]\d+)?")
 DONT_KNOW = re.compile(r"\b(don'?t know|do not know|not sure|no (?:record|note|information)|nothing in memory|"
                        r"can'?t find|couldn'?t find)\b", re.I)
+
+# true when it was said, not the next time it is asked
+PASSING = re.compile(r"\b(?:today|tonight|yesterday|tomorrow|currently|right now|at the moment|last night|"
+                     r"(?:this|last|next) (?:morning|afternoon|evening|week|weekend|month))\b", re.I)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS learned_answers (
@@ -106,6 +112,10 @@ class LearnedAnswers(Learned):
             return "no answer, or too long"
         if DONT_KNOW.search(answer):
             return "the answer was 'I don't know'"
+        if (item.get("source") or "") in MACHINE_SOURCES:
+            return "a log or a summary Home Mind files itself: the next one says something else"
+        if PASSING.search(answer):
+            return "true only at the time"
         have = set(NUM.findall(f"{item.get('title') or ''} {item.get('body') or ''}"))
         extra = [n for n in NUM.findall(answer) if n not in have]
         if extra:

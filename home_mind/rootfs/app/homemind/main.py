@@ -29,6 +29,7 @@ from .pantry import Pantry
 from .fitness import Fitness
 from .phrasebook import Phrasebook
 from .persona import Persona
+from . import briefs
 from . import nutrition
 from .patterns import FACTOR, Patterns
 from .knowledge import Knowledge
@@ -4724,6 +4725,7 @@ def build(app_state):
 
     @r.get("/api/evening")
     async def evening_preview(_):
+        A.evening._info = await briefs.live(A.ha)
         return J({"text": A.evening.build()})
 
     @r.post("/api/evening/send")
@@ -5986,6 +5988,7 @@ def build(app_state):
 
     @r.get("/api/morning")
     async def morning_preview(q):
+        A.morning._info = await briefs.live(A.ha)          # as it would be sent: with the weather and when to leave
         return J({"text": A.morning.build(num(q.query.get("hours"), "hours", 24.0, 1, 24 * 14, float))})
 
     @r.post("/api/morning/send")
