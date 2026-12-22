@@ -461,7 +461,7 @@ class Extras:
                     continue
                 self.db[name].open()
                 if name == "recalls":
-                    self._make_set = None
+                    self._make_set = self._all_make_list = None
                 self._part(name, state="ready", count=n, fetched=time.time())
             except Exception as e:  # noqa: BLE001 - one source down shouldn't hold back the others
                 log.exception("extras %s", name)
@@ -639,25 +639,94 @@ class Extras:
             log.info("vPIC decode failed: %s", e)
         return out
 
+    def _all_makes(self):
+        if getattr(self, "_all_make_list", None) is None:
+            try:
+                self._all_make_list = sorted((m for (m,) in self.db["recalls"].q("SELECT DISTINCT make FROM recalls")
+                                              if m and len(m) >= 2), key=len, reverse=True)
+            except Exception:  # noqa: BLE001
+                self._all_make_list = []
+        return self._all_make_list
+
+    def find_make(self, q):
+        """(make, the query without it): the longest make NHTSA lists that the query names, as a whole word."""
+        up = (q or "").upper()
+        for mk in self._all_makes():
+            m = re.search(rf"(?<![A-Z0-9]){re.escape(mk)}(?![A-Z0-9])", up)
+            if m:
+                return mk, (q[:m.start()] + " " + q[m.end():])
+        return None, q
+
+    def models_for(self, make, years, text):
+        """(matching models, every model NHTSA lists for the make in those years). Spaces and dashes don't count
+        ("RX 450h" is RX450H), a hybrid's "h" matches "Hybrid" either way (RX450H and RX HYBRID), and a model's
+        start matches its versions ("RX" finds RX350 and RX HYBRID)."""
+        sql, args = "SELECT DISTINCT model FROM recalls WHERE make = ?", [make]
+        if years:
+            sql += f" AND year IN ({','.join('?' * len(years))})"
+            args += years
+        listed = [m for (m,) in self.db["recalls"].q(sql, args) if m]
+        words = re.sub(r"\b(?:recalls?|recalled|any|are|there|is|on|for|of|my|a|an|the|car|truck|suv|vehicle|van|"
+                       r"open|check|model|year|what|which|has|have|had|been|ever|me|show|list|find)\b", " ", text or "",
+                       flags=re.I)
+        key = re.sub(r"[^A-Z0-9]", "", words.upper())
+        if not key:
+            return listed, listed
+        hy = re.fullmatch(r"([A-Z]+)(\d+)H", key)
+        hyw = re.fullmatch(r"([A-Z]+?)(\d*)HYBRID", key)
+        out = []
+        for m in listed:
+            mk = re.sub(r"[^A-Z0-9]", "", m.upper())
+            if mk == key or (len(key) >= 2 and mk.startswith(key) and not key[-1].isdigit()) or \
+                    (len(key) >= 2 and key[-1].isdigit() and re.fullmatch(re.escape(key) + r"[A-Z]{0,4}", mk)) or \
+                    (hy and mk in (hy.group(1) + "HYBRID", hy.group(1) + hy.group(2) + "HYBRID")) or \
+                    (hyw and re.fullmatch(re.escape(hyw.group(1)) + (re.escape(hyw.group(2)) if hyw.group(2) else r"\d+")
+                                          + "H", mk)):
+                out.append(m)
+        return out, listed
+
     def recalls(self, q, n=5):
-        """(campaigns, vin): campaigns grouped from the rows; vin is the decoded VIN when the query held one."""
+        """(campaigns, vin): campaigns grouped from the rows; vin is the decoded VIN when the query held one. When the
+        query names a make and a model NHTSA doesn't list for it, self.hint holds (make, years, the models it does)."""
         d = self.db["recalls"]
         vin = None
+        self.hint = None
         m = VIN.search(q or "")
         where, args = [], []
         if m and re.search(r"\d", m.group(1)) and re.search(r"[A-Z]", m.group(1), re.I):
             vin = self.decode_vin(m.group(1))
             if not vin.get("make"):
                 return [], vin
-            where += ["make = ?", "(model = ? OR model LIKE ?)"]
-            args += [vin["make"].upper(), vin.get("model", "").upper(), vin.get("model", "").upper() + " %"]
-            if vin.get("year"):
+            years = [vin["year"]] if vin.get("year") else []
+            models, listed = self.models_for(vin["make"].upper(), years, vin.get("model", ""))
+            if not models:
+                self.hint = (vin["make"].upper(), years, listed)
+                return [], vin
+            where += ["make = ?", f"model IN ({','.join('?' * len(models))})"]
+            args += [vin["make"].upper()] + models
+            if years:
                 where.append("year = ?")
-                args.append(vin["year"])
+                args.append(years[0])
         else:
             years = [int(y) for y in re.findall(r"\b(19[5-9]\d|20[0-4]\d)\b", q or "")]
             rest = re.sub(r"\b(19[5-9]\d|20[0-4]\d)\b", " ", q or "")
-            if re.fullmatch(r"\s*\d{2}[A-Za-z]\d{6}\s*", rest):
+            make, after = self.find_make(rest) if not re.fullmatch(r"\s*\d{2}[A-Za-z]\d{6}\s*", rest) else (None, rest)
+            if make:
+                models, listed = self.models_for(make, years, after)
+                fq = fts_query(after, prefix=False) if not models else ""
+                if models:
+                    where += ["make = ?", f"model IN ({','.join('?' * len(models))})"]
+                    args += [make] + models
+                elif fq and d.q("SELECT 1 FROM recalls WHERE make = ? AND id IN (SELECT rowid FROM recalls_fts WHERE "
+                                "recalls_fts MATCH ?)" + (f" AND year IN ({','.join('?' * len(years))})" if years else "")
+                                + " LIMIT 1", [make, fq] + years):
+                    # "honda airbag inflator": the words aren't a model, so they're searched within the make
+                    where += ["make = ?", "id IN (SELECT rowid FROM recalls_fts WHERE recalls_fts MATCH ?)"]
+                    args += [make, fq]
+                else:
+                    self.hint = (make, years, listed)
+                    return [], None
+            elif re.fullmatch(r"\s*\d{2}[A-Za-z]\d{6}\s*", rest):
                 where.append("campno = ?")
                 args.append(rest.strip().upper())
             else:
@@ -738,7 +807,8 @@ def _lines(self, question, my_car=""):
         has_vin = VIN.search(q) and re.search(r"\d", VIN.search(q).group(1))
         makes = self._makes()
         named = has_vin or re.search(r"\b\d{2}[A-Z]\d{6}\b", q) or (
-            re.search(r"\b(?:19[5-9]\d|20[0-4]\d)\b", q) and re.search(r"\b[A-Z][a-z]+\b", q)) or any(
+            re.search(r"\b(?:19[5-9]\d|20[0-4]\d)\b", q) and (re.search(r"\b[A-Z][a-z]+\b", q) or
+                                                       self.find_make(q)[0])) or any(
             re.search(rf"\b{re.escape(m)}\b", q, re.I) for m in makes)
         if not named and MY_CAR.search(q) and my_car:
             target, named = my_car, True
@@ -757,7 +827,10 @@ def _lines(self, question, my_car=""):
                            f"[NHTSA recall {c['campno']}{date}]:{warn} {c['defect'][:300]} Risk: "
                            f"{c['consequence'][:200]} Remedy: {c['remedy'][:200]}")
             if named and not camps and not (vin and not vin.get("make")):
-                out.append(f"- [NHTSA recalls]: no recall campaigns found for {target.strip()[:60]}")
+                h = getattr(self, "hint", None)
+                also = f" (NHTSA's {h[0].title()} models{' for ' + '/'.join(map(str, h[1])) if h[1] else ''}: " \
+                    f"{', '.join(m.title() for m in sorted(h[2])[:25])})" if h and h[2] else ""
+                out.append(f"- [NHTSA recalls]: no recall campaigns found for {target.strip()[:60]}{also}")
     # a product by barcode, or the ingredients/allergens of a named product
     if pr["foodfacts"]:
         codes = re.findall(r"\b\d{8,14}\b", q)

@@ -239,6 +239,14 @@ def _recalls(kn, q, n):
                          if vin.get("make") else "") + note,
                         sub=" · ".join(x for x in (vin.get("trim"), vin.get("body"), vin.get("source")) if x),
                         id="vin:" + vin["vin"]))
+    hint = getattr(kn.extras, "hint", None)
+    if hint and not camps:
+        make, years, listed = hint
+        yrs = "/".join(str(y) for y in years)
+        out.append(_res("recalls", f"No recalls listed for that {yrs + ' ' if yrs else ''}{make.title()} model",
+                        ("NHTSA lists these " + (yrs + " " if yrs else "") + make.title() + " models: " +
+                         ", ".join(m.title() for m in sorted(listed)[:40]) + ".") if listed else
+                        f"NHTSA lists no {make.title()} recalls{' for ' + yrs if yrs else ''}.", sub="NHTSA"))
     for c in camps:
         facts = [f"Recall {c['campno']}"]
         if c.get("date") and len(c["date"]) == 8:
