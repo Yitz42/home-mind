@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.80.0
+**Jeeves uses the new databases.** Recalls, grocery products, exercises and MedlinePlus topics now reach answers, by
+voice too, but only when a question plainly asks for one:
+
+- **Recalls:** "any recalls on a 2016 Honda Civic?", a VIN or a campaign number. "Do you recall…" and "recall the
+  meeting notes" never count: the question has to name a vehicle, a year, a make, a VIN or a campaign. Do Not Drive
+  warnings come first. New option **`my_car`** ("2015 Honda Civic" or its VIN) so "any recalls on my car?" works.
+- **Products:** "what's in barcode 038000138416?", or "what allergens are in Skippy peanut butter?" (the product
+  has to match by name or brand; a vague "cereal" doesn't guess one).
+- **Exercises:** "how do I do a bench press?", "what muscles does a back squat work?". Not "how do I do my workout
+  from Tuesday".
+- **Health topics:** "what is hypertension?" gets MedlinePlus' summary, only for a topic's exact name or other name,
+  and never for a question about your own numbers or symptoms ("what is my blood pressure").
+- The look-up tool (Claude over MCP) gets the same lines. Questions about codes and passwords are left alone, as with
+  the other databases; a barcode, UPC or VIN question isn't one.
+- **Tests:** in `tests/test_extras.py`, including the questions that must not trigger.
+
 ## 0.79.0
 **Four more databases** on the Databases page, each downloaded inside the download window and kept offline:
 

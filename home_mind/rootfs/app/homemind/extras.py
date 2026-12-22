@@ -460,6 +460,8 @@ class Extras:
                     finished = False
                     continue
                 self.db[name].open()
+                if name == "recalls":
+                    self._make_set = None
                 self._part(name, state="ready", count=n, fetched=time.time())
             except Exception as e:  # noqa: BLE001 - one source down shouldn't hold back the others
                 log.exception("extras %s", name)
@@ -694,3 +696,128 @@ class Extras:
     def campaign(self, campno):
         found, _ = self.recalls(campno, 1)
         return found[0] if found else None
+
+
+# ---- for Jeeves' answers (0.80.0) ------------------------------------------------------------------------------------
+# Each database answers only when the question plainly asks for it: "do you recall…" isn't a car recall, and "what is
+# my blood pressure" is the user's own number, not MedlinePlus'.
+RECALL_CUE = re.compile(r"\brecall(?:s|ed)?\b", re.I)
+VEHICLE = re.compile(r"\b(?:car|cars|vehicle|truck|suv|van|minivan|motorcycle|tires?|car seat|airbags?|my ride)\b", re.I)
+MY_CAR = re.compile(r"\bmy (?:car|vehicle|truck|suv|van|minivan|ride)\b", re.I)
+BARCODE_CUE = re.compile(r"\b(?:barcode|bar code|upc|ean|scanned|scan)\b", re.I)
+PRODUCT_CUE = re.compile(r"\b(?:ingredients?|allergens?|contains?|nutri-?score)\b.*?\b(?:in|of|does)\b\s+(.+)", re.I)
+EXERCISE_CUE = re.compile(
+    r"\b(?:how (?:do (?:i|you)|to) (?:do|perform)(?: an?)?|proper form (?:for|on)|what muscles? (?:does|do|is worked by)"
+    r"|muscles? (?:worked|used) (?:by|in)|exercises? (?:for|that work|to work|targeting))\s+(?:the\s+)?(.+)", re.I)
+HEALTH_CUE = re.compile(
+    r"\b(?:what (?:is|are)(?: an?)?|what causes|symptoms of|signs of|treatments? for|how is .+? treated|tell me about)"
+    r"\s+(.+)", re.I)
+TRAIL = re.compile(r"(?:[\s?.!]|\b(?:exercises?|please|again|exactly|work|works|hit|hits|target|targets|use|uses)\b)+$",
+                   re.I)
+
+
+def _tail(m):
+    return re.sub(r"^(?:an?|the)\s+", "", TRAIL.sub("", m.group(1)).strip(" ,;:'\""), flags=re.I) if m else ""
+
+
+def block(lines):
+    if not lines:
+        return ""
+    return ("REFERENCE DATA (Open Food Facts product labels, wger exercises, NHTSA recalls and MedlinePlus health "
+            "topics; general facts, not about the user. Name the source when you use it; a recall's remedy is free at "
+            "a dealer, and a Do Not Drive warning comes first):\n" + "\n".join(lines))
+
+
+def _lines(self, question, my_car=""):
+    q = question or ""
+    pr = self.parts_ready()
+    out = []
+    # recalls: the word, and a vehicle, year, make, VIN or campaign number with it
+    if pr["recalls"] and RECALL_CUE.search(q) and not re.search(r"\b(?:do|can|did) (?:you|i) recall\b|\brecall (?:what|when|that|if|how|the time)\b", q, re.I):
+        target = q
+        has_vin = VIN.search(q) and re.search(r"\d", VIN.search(q).group(1))
+        makes = self._makes()
+        named = has_vin or re.search(r"\b\d{2}[A-Z]\d{6}\b", q) or (
+            re.search(r"\b(?:19[5-9]\d|20[0-4]\d)\b", q) and re.search(r"\b[A-Z][a-z]+\b", q)) or any(
+            re.search(rf"\b{re.escape(m)}\b", q, re.I) for m in makes)
+        if not named and MY_CAR.search(q) and my_car:
+            target, named = my_car, True
+        if named or VEHICLE.search(q):
+            words = RECALL_CUE.sub(" ", MY_CAR.sub(" ", target))
+            words = re.sub(r"\b(?:any|are there|is there|open|on|for|my|a|the|car|vehicle|check)\b", " ", words, flags=re.I)
+            camps, vin = self.recalls(words if not has_vin else target, 3)
+            if vin and vin.get("make"):
+                out.append(f"- VIN {vin['vin']} [NHTSA vPIC]: {vin.get('year') or ''} {vin['make'].title()} "
+                           f"{vin.get('model', '')}".rstrip())
+            for c in camps:
+                warn = " DO NOT DRIVE until repaired." if c["do_not_drive"] else \
+                    " Park outside until repaired." if c["park_outside"] else ""
+                date = f", {c['date'][:4]}-{c['date'][4:6]}-{c['date'][6:]}" if len(c.get("date") or "") == 8 else ""
+                out.append(f"- {c['vehicles']}: {', '.join(c['components'][:2]).title().replace(':', ' › ')} "
+                           f"[NHTSA recall {c['campno']}{date}]:{warn} {c['defect'][:300]} Risk: "
+                           f"{c['consequence'][:200]} Remedy: {c['remedy'][:200]}")
+            if named and not camps and not (vin and not vin.get("make")):
+                out.append(f"- [NHTSA recalls]: no recall campaigns found for {target.strip()[:60]}")
+    # a product by barcode, or the ingredients/allergens of a named product
+    if pr["foodfacts"]:
+        codes = re.findall(r"\b\d{8,14}\b", q)
+        if codes and (BARCODE_CUE.search(q) or len(q.split()) <= 3):
+            prods = self.food(codes[0], 1)
+        else:
+            m = PRODUCT_CUE.search(q)
+            name = _tail(m)
+            prods = [p for p in self.food(name, 3) if _overlap(name, p["name"] + " " + (p.get("brands") or ""))][:1] \
+                if name and len(name.split()) >= 2 else []
+        for p in prods:
+            per = ", ".join(f"{v:g} {u}" for v, u in ((p["kcal"], "kcal"), (p["protein"], "g protein"),
+                                                       (p["sodium_mg"], "mg sodium")) if v is not None)
+            out.append(f"- {p['name']} ({p.get('brands') or 'no brand'}, barcode {p['code']}) [Open Food Facts label]: "
+                       + "; ".join(x for x in (("allergens " + p["allergens"]) if p.get("allergens") else "",
+                                               ("may contain " + p["traces"]) if p.get("traces") else "",
+                                               ("per 100 g " + per) if per else "",
+                                               ("ingredients " + p["ingredients"][:300]) if p.get("ingredients") else "")
+                                   if x))
+    # an exercise by name or muscle
+    if pr["exercises"]:
+        name = _tail(EXERCISE_CUE.search(q))
+        if name and not re.search(r"\b(?:my|i did|i've done|did i)\b", name, re.I):
+            for e in self.exercises(name, 2):
+                how = (e.get("description") or "").replace("\n", " ")[:300]
+                out.append(f"- {e['name']} [wger, {e.get('license') or 'CC'}]: works {e.get('muscles') or '?'}"
+                           + (f"; also {e['muscles2']}" if e.get("muscles2") else "")
+                           + (f"; equipment {e['equipment']}" if e.get("equipment") else "")
+                           + (f". How: {how}" if how else ""))
+    # a health topic, only by its exact name or other name, and never about the user's own numbers or symptoms
+    if pr["health"] and not re.search(r"\b(?:my|mine|i have|i've|i am|i'm)\b", q, re.I):
+        name = _tail(HEALTH_CUE.search(q))
+        if name:
+            t = next((t for t in self.health(name, 1) if _named(name, t)), None)
+            if t:
+                out.append(f"- {t['title']} [MedlinePlus, NIH]: {t['summary'][:600]}")
+    return out[:5]
+
+
+def _overlap(a, b):
+    wa = {w for w in re.findall(r"[a-z0-9']+", a.lower()) if w not in STOP}
+    wb = set(re.findall(r"[a-z0-9']+", b.lower()))
+    return wa and len(wa & wb) >= max(1, (len(wa) + 1) // 2)
+
+
+def _named(name, t):
+    n = re.sub(r"^(?:an?|the)\s+", "", name.lower()).strip()
+    names = [t["title"].lower()] + [x.strip().lower() for x in (t.get("also") or "").split(",") if x.strip()]
+    return n in names or n.rstrip("s") in names or (n + "s") in names
+
+
+def _makes(self):
+    if not hasattr(self, "_make_set") or self._make_set is None:
+        try:
+            self._make_set = {m for (m,) in self.db["recalls"].q(
+                "SELECT make FROM recalls GROUP BY make HAVING COUNT(*) >= 20") if len(m) >= 3 and m.isascii()}
+        except Exception:  # noqa: BLE001
+            self._make_set = set()
+    return self._make_set
+
+
+Extras.lines = _lines
+Extras._makes = _makes
