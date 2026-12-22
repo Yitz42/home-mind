@@ -108,6 +108,8 @@ jobs:
         run: python tests/test_localctl.py
       - name: House words (misheard names, live state, units, the scorer)
         run: python tests/test_house_words.py
+      - name: Test sets for grading a model come only from this repository
+        run: python tests/test_bench_set.py
       - name: Trends (the right day, gaps, pairs that move together) and how often it is fooled
         run: |
           python tests/test_trends.py

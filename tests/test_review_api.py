@@ -150,7 +150,7 @@ ROUTES = [
     ("POST", "/api/models/check", []),
     ("GET", "/api/models/loaded", []),
     ("POST", "/api/models/unload", ["name"]),
-    ("POST", "/api/models/try", ["model", "items"]),
+    ("POST", "/api/models/try", ["model", "items", "set", "from", "count"]),
     ("POST", "/api/converse", ["text", "conversation_id", "user_id", "device_id", "area", "language", "front_end"]),
     ("POST", "/api/ask", ["front_end", "question", "model", "use_brain", "expand", "voice", "deadline", "fallback",
                           "conversation_id", "speaker"]),
@@ -626,7 +626,9 @@ def contracts(app, A):
     check("models/try: one answer for each prompt", s == 200 and len(d["out"]) == 2 and all("text" in o or "error" in o for o in d["out"]), d)    # (the stand-in model has no answers)
     check("models/try: nothing is kept", len(call(app, "GET", "/api/events?limit=1000")[1]) == n0)
     for bad in ({"items": [{"prompt": "x"}]}, {"model": "nope", "items": [{"prompt": "x"}]}, {"model": "mock", "items": []},
-                {"model": "mock", "items": [{"messages": "x"}]}, {"model": "mock", "items": ["x"]}, {"model": "mock", "items": [{}] * 61}):
+                {"model": "mock", "items": [{"messages": "x"}]}, {"model": "mock", "items": ["x"]}, {"model": "mock", "items": [{}] * 61},
+                {"model": "mock", "set": "https://example.com/x.json"}, {"model": "mock", "set": "main/bench/a.json"},
+                {"model": "mock", "set": "a" * 40 + "/bench/../../../x.json"}, {"model": "mock", "set": "a" * 40 + "/bench/a.json?x=1"}):
         s, d = call(app, "POST", "/api/models/try", bad)
         check(f"models/try: {str(bad)[:50]} is a 400", s == 400, (s, d))
     s, d = call(app, "POST", "/api/tests", {"suite": "project", "arm": "state", "model": "mock+mock", "n": 1})

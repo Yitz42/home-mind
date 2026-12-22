@@ -3202,6 +3202,31 @@ async def read_body(req, optional=False, **types):
     return check_types(b, types)
 
 
+BENCH = "https://raw.githubusercontent.com/Yitz42/home-mind/"
+
+
+async def bench_set(session, name):
+    """A test set from this app's own repository at one commit: nowhere else, no redirects, at most 6 MB."""
+    if not re.fullmatch(r"[0-9a-f]{40}/bench/[A-Za-z0-9_-]{1,80}\.json", name):
+        raise ValueError('set is "<40-digit commit>/bench/<name>.json"')
+    import aiohttp
+    async with session.get(BENCH + name, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=60)) as r:
+        if r.status != 200:
+            raise ValueError(f"no such set ({r.status})")
+        raw = b""
+        async for part in r.content.iter_chunked(1 << 16):
+            raw += part
+            if len(raw) > 6 << 20:
+                raise ValueError("the set is over 6 MB")
+    try:
+        got = json.loads(raw)
+    except ValueError:
+        raise ValueError("the set isn't JSON") from None
+    if not isinstance(got, list):
+        raise ValueError("the set isn't a list")
+    return got
+
+
 def num(v, name, default, lo, hi, cast=int):
     """A number from a query parameter or body field, clamped to [lo, hi]: missing or empty is the default; text that
     isn't a number, nan and inf are a 400."""
@@ -3597,17 +3622,23 @@ def build(app_state):
     @r.post("/api/models/try")
     async def models_try(q):
         """Prompts straight to one of your own models, for grading it: {"model", "items": [{"system"?, "messages" (or
-        "prompt"), "schema"?, "max_tokens"?, "temperature"?}, ...]}, at most 60, one after another. Nothing is kept: no
-        notes, no history, no learning. Models that cost money (cloud) are refused."""
-        b = model_ok(await read_body(q, model=str))
+        "prompt"), "schema"?, "max_tokens"?, "temperature"?}, ...]}, at most 60, one after another. Instead of items,
+        "set": "<commit>/bench/<name>.json" reads them (a list, at most 400) from this app's own repository, with "from"
+        and "count" for a part. Nothing is kept: no notes, no history, no learning. Cloud models (they cost money) are
+        refused."""
+        b = model_ok(await read_body(q, model=str, set=str))
         if not b.get("model"):
             raise ValueError("say which model")
         m = A.models.get(b["model"].strip())
         if m.type not in ("ollama", "mock"):
             raise ValueError(f"{m.name} isn't one of your own (Ollama) models")
-        items = b.get("items") or []
-        if not isinstance(items, list) or not 1 <= len(items) <= 60 or not all(isinstance(i, dict) for i in items):
-            raise ValueError("items is a list of 1 to 60 objects")
+        items, most = b.get("items") or [], 60
+        if b.get("set"):
+            items, most = await bench_set(A.ha.session, b["set"]), 400
+            a = num(b.get("from"), "from", 0, 0, len(items))
+            items = items[a:a + num(b.get("count"), "count", 400, 1, 400)]
+        if not isinstance(items, list) or not 1 <= len(items) <= most or not all(isinstance(i, dict) for i in items):
+            raise ValueError(f"items is a list of 1 to {most} objects")
         jobs = []
         for i in items:
             msgs = i.get("messages") or [{"role": "user", "content": str(i.get("prompt") or "")}]

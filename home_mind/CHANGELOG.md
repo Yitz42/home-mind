@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.83.4
+- `/api/models/try` can read a test set from this app's own repository at a given commit (nowhere else), so the same set can be
+  run on any of your models.
+
 ## 0.83.3
 - **For grading a model (`/api/models/try`):** sends prompts straight to one of your own models and returns the answers.
   Nothing is kept: no notes, no history, no learning. Cloud models are refused.
