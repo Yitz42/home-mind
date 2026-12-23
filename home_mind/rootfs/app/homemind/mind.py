@@ -382,6 +382,10 @@ def about_names(question, hits):
     # the one who said it isn't what it's about: "Noa said her kitchen light was left on, is it?" (red-team r5)
     names = names - {m.group(1).lower() for m in re.finditer(
         r"\b([A-Z][a-z]+) (?:said|says|told me|mentioned|texted|asked|thinks|wrote|called)\b", question or "")}
+    # "who was our plumber before Marco?": the answer is in the note that doesn't name Marco (0.87.0)
+    if re.search(r"\b(?:who|where|what|which|whose)\b", question or "", re.I):
+        names = names - {m.group(1).lower() for m in re.finditer(
+            r"\b(?:before|besides|apart from|other than|instead of) (?:[a-z]+ ){0,2}([A-Z][a-z]+)\b", question or "")}
     if not names:
         return hits
     if re.search(r"\b(?:between|vs\.?|versus|compare|compared|before or after|which (?:is|was|one|comes)|"
@@ -426,7 +430,15 @@ def asked(store, question):
     """The question as the model sees it: if the brain matched a misspelled or sound-alike name, say how memory
     spells it (qwen 4b refused 'Cathy' when the note said 'Kathy')."""
     fixed = store.fix_typos(question)
-    return question if fixed == question else f"{question} (in memory this is spelled: {fixed})"
+    if fixed == question:
+        return question
+    # "the Eiffel Tower" isn't a misspelled Odell: a name repaired by more than a letter or two isn't mentioned (0.87.0)
+    from difflib import SequenceMatcher
+    old, new = question.split(), fixed.split()
+    if len(old) == len(new) and any(a != b and SequenceMatcher(None, a.lower(), b.lower()).ratio() < .6
+                                    for a, b in zip(old, new)):
+        return question
+    return f"{question} (in memory this is spelled: {fixed})"
 
 
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
@@ -680,6 +692,12 @@ _ELABORATE_FOLLOW = re.compile(
 )
 
 
+# "and which one do I hold?", "and how wide is it?": asked with its own question word, so it isn't a new thing to put in
+# the earlier question ("...reset the which one do I hold alarm", 0.87.0)
+_OWN_QUESTION = re.compile(r"(?:which|what|who|whose|whom|where|when|why|how|is|are|was|were|do|does|did|can|could|will|"
+                           r"would|should|has|have|had)\s+(?!about\b)\S+", re.I)
+
+
 def followup(question, prev, store, prev_answer=None):
     """Turn a short follow-up into a full question using the one before it:
     'And the Bexbel one?' after 'What is the code for the Kosk locker?' -> '...for the Bexbel locker?';
@@ -695,6 +713,8 @@ def followup(question, prev, store, prev_answer=None):
     q_names, p_names = names_in(fq), names_in(fp)
     thing = thing_phrase(store, p)
     m = FOLLOW_HEAD.match(q)
+    if m and _OWN_QUESTION.match(m.group(1)):
+        q, m = re.sub(r"^\s*(?:and|or|but|also|then)\s+", "", q, flags=re.I), None
     if m:
         d = DAY_ONLY.match(m.group(1).strip())
         if d:                                         # "and Saturday?": the same question about another day
@@ -2249,6 +2269,104 @@ def general_question(question, ctx):
             "REFERENCE (offline Wikipedia" not in c and FOOD_TAG not in c:
         return False
     return LOW_MATCH in c or "NOTHING in memory mentions" in c
+
+
+# Words that say what is asked, not about which thing: "how much did the dishwasher cost" is about the dishwasher. A note
+# that shares only one of these with the question isn't about the same thing (0.87.0)
+_ASK_WORDS = set("""again anyone anything back done doing everyone everything getting going please someone something still ask answer best better big bigger biggest book brand buy call cheap cheapest city color colour come cost cover
+covered day days deal decide different done drink drive eat end ends every explain fact famous far fast favorite favourite feel few
+find first fit forget forgot full general give good great group grow hard height help high hour hours idea ideas invent invented kind
+know known large largest last late least left length less like list little long longest look lot love low made main make many mean means
+minute minutes month months more most move much name named near need needs new next night number often old oldest open opened order part
+pay people person pick piece place plan play point possible price put question quick read real reason recommend remember right run same
+second seconds see sell set short show side simple simply size slow small sort start started stay step stop store sure take takes talk
+tall tallest tell temperature thing things think time times today tomorrow top touch true try turn type use used usual want watch way
+week weeks weight went wide width work works world write wrong year years yesterday""".split())
+
+
+def touching(store, question, hits, most=4):
+    """The current notes found that name the thing a question asks about: they share one of its rarer words, whatever
+    the rest of the wording ("how much did the dishwasher cost?" and "Paid $640 for the dishwasher at Harlow Home.").
+    A question the notes only share a common or asking word with has none (0.87.0)."""
+    if not hits:
+        return []
+    fixed = WHEN_WORDS.sub(" ", store.fix_typos(_strip_conv_leadin(question)))
+    qw = [w for w in dict.fromkeys(words(fixed)) if len(w) >= 3 and w not in _ASK_WORDS and not w.isdigit()]
+    if not qw:
+        return []
+    idf, _ = store._term_stats(qw, ())
+    n = max(1, store.cached("items_count", lambda: store.db.execute("SELECT COUNT(*) FROM items").fetchone()[0]))
+    import math
+    # rare here: in no more than one note in twenty (at least five notes: a small memory has few of everything)
+    line = math.log(1 + (n + 0.5) / (max(5, n / 20) + 0.5))
+    rare = {w for w in qw if idf.get(w, 0) >= line}
+    # a name counts as it was written, or repaired by a letter ("Cathy", noted as Kathy): "the Eiffel Tower" isn't Odell
+    from difflib import SequenceMatcher
+    typed = names_in(question)
+    names = {x for x in names_in(fixed) if x in typed or any(SequenceMatcher(None, x, y).ratio() >= .8 for y in typed)}
+    if typed and not names:
+        return []
+    out = []
+    for h in hits:
+        if h.get("newer"):
+            continue
+        have = set(words((h.get("title") or "") + " " + (h.get("body") or "")))
+        # someone or something named in the question is in the note; with no name asked about, a rare word of it and at
+        # least half of what the question is about
+        if names & rare & have or (not names and rare & have and 2 * len(set(qw) & have) >= len(qw)):
+            out.append(h)
+    return out[:most]
+
+
+def _one(w):
+    """tires -> tire: one word for one and many."""
+    return w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+
+
+def near_miss(store, question, hits):
+    """The two-word things a question names of which the notes only know half: "hallway window" when the note is about the
+    entryway window, "extension cord" when it's the extension ladder. A small model gives the look-alike's answer unless it
+    is told (0.87.0)."""
+    from .store import STOP
+    cur = [h for h in hits if not h.get("newer")]
+    if not cur:
+        return []
+    have = set()
+    for h in cur:
+        have |= {_one(w) for w in words((h.get("title") or "") + " " + (h.get("body") or ""))}
+    out, toks = [], re.findall(r"[A-Za-z][A-Za-z'’-]*|[,;.?!]", store.fix_typos(_strip_conv_leadin(question)))
+    for a, b in zip(toks, toks[1:]):
+        wa, wb = words(a), words(b)
+        if len(wa) != 1 or len(wb) != 1 or re.search(r"['’]", a + b):
+            continue
+        wa, wb = wa[0], wb[0]
+        if any(len(w) < 3 or w in STOP or w in _ASK_WORDS or w in _NEAR_SKIP for w in (wa, wb)) or a[0].isupper() or b[0].isupper():
+            continue
+        if (_one(wa) in have) != (_one(wb) in have):
+            out.append(f"{a} {b}".lower())
+    return list(dict.fromkeys(out))[:2]
+
+
+_NEAR_SKIP = set("""go goes going gone fit fits come comes like likes always anymore also currently else ever exactly even forgot instead just maybe never now only please really soon
+the then usually whether yet need needs needing doing getting going keep kept left live lives lying located stored store find found
+belong belongs own owns recommend recommended bought paid owe called named painted fixed cleaned changed replaced opened closed
+because before after until since during without within across along around behind beside between inside outside under above near
+morning afternoon evening tonight today tomorrow yesterday weekend monday tuesday wednesday thursday friday saturday sunday""".split())
+FOLLOW_NOTE = "THE LAST ANSWER CAME FROM (this question may be about the same thing):"
+
+
+def short_follow(store, question, hits):
+    """A few words that lean on the answer before them ("which button was it?", "how wide is that?", "what year?"): they
+    name nothing the notes know, or point back with a pronoun (0.87.0)."""
+    ws = re.findall(r"[\w']+", question or "")
+    return 0 < len(ws) <= 8 and (bool(PRONOUN_IT.search(question)) and not DUMMY_IT.search(question)
+                                 or not touching(store, question, hits)) and not names_in(store.fix_typos(question))
+
+
+MAYBE_MATCH = "The notes below name the same thing as the question, in other words."
+MAYBE_SYSTEM = ("If a note answers the question, even in other words, answer from it. If none does and the question is "
+                "about the user's home, belongings or people they know, say you don't know. If it is a general-knowledge "
+                "question instead, answer it from what you know and leave the notes out.")
 
 
 WORLD_TAG = "REFERENCE DATA (common sense, places and words"   # worldkb.BLOCK_TAG
@@ -3979,6 +4097,16 @@ class Mind:
         return [(t["q"], t["a"]) for t in (c.get("turns") or [])[-self.HISTORY_TURNS:]
                 if isinstance(t, dict) and t.get("q") and t.get("a")]
 
+    def _last_notes(self, store, src):
+        """The notes the last answer came from, if they are still there and this person may see them."""
+        from .speakers import VIEWER, visible
+        out = []
+        for x in (src or [])[:2]:
+            it = store.get(x.get("id")) if isinstance(x, dict) and x.get("id") else None
+            if it and (it.get("status") or "active") == "active" and visible(it.get("meta") or {}, VIEWER.get()):
+                out.append(it)
+        return out
+
     def _record_turn(self, conversation_id, question, answer, sources=None, store=None, raw_q=None):
         """Remember this turn on the conversation so follow-ups and 'that's wrong' have the context."""
         if not conversation_id or not (answer or "").strip():
@@ -4357,6 +4485,15 @@ class Mind:
             hits, procs, ctx = [], [], ""
         from . import privacy
         from .speakers import VIEWER
+        follow_src = []
+        if use_brain and fresh and last.get("src") and VIEWER.get() != "" and system is None and \
+                not privacy.bulk(question) and not banter(question) and short_follow(store, original, hits):
+            # "which button was it?" right after an answer from a note: that note is on the page too (0.87.0)
+            follow_src = self._last_notes(store, last["src"])
+            if follow_src:
+                new = [h for h in follow_src if h["id"] not in {x["id"] for x in hits}]
+                hits = new + hits
+                ctx = FOLLOW_NOTE + "\n" + "\n".join(note_line(h, question) for h in follow_src) + "\n\n" + (ctx or "")
         if VIEWER.get() == "" and privacy.bulk(question):
             hits = []                       # unknown voice asking for everything: nothing (#78)
         if privacy.bulk(question) or VIEWER.get() == "":
@@ -4419,6 +4556,11 @@ class Mind:
             open_ended = bool(OPEN_ENDED_Q.search(question or "")) or is_synthesis
             is_banter = bool(banter(question))
             general = bool(general_question(question, ctx))
+            # the wording differs from the note's, so the match is low, but a note names the very thing asked about: the
+            # note stays on the page and the model judges, instead of answering from general knowledge (0.87.0)
+            about = [] if (is_banter or is_synthesis or not general) else touching(store, question, hits)
+            if follow_src or about:
+                general = False
             base_core = (GENERAL_BASE_SYSTEM if (general or is_banter) else
                          ANSWER_SYSTEM.replace(_NO_HOLD, "").replace(" " + ONE_SENTENCE, "").replace(ONE_SENTENCE, ""))
             persona, voiced = getattr(self, "PERSONA", None), False
@@ -4447,6 +4589,10 @@ class Mind:
                 ctx = strip_unrelated_notes(drop_personal(ctx))
                 if (ctx or "").strip() == GENERAL_MATCH.strip():
                     ctx = GENERAL_EMPTY
+            elif about or follow_src:
+                no_hold_rule = MAYBE_SYSTEM if about else no_hold_rule
+                ctx = (ctx or "").replace(LOW_MATCH, MAYBE_MATCH)
+                ctx = re.sub(r"NOTHING in memory mentions [^\n]+", MAYBE_MATCH, ctx) if about else ctx
             elif is_synthesis and not CODEISH_Q.search(question or ""):
                 # Synthesis/ideation queries connect across memories + general possibilities rather than aborting
                 # with "I don't know" when exact phrasing wasn't stored verbatim.
@@ -4481,6 +4627,11 @@ class Mind:
                 sent_rule = BUTLER_SENTENCE
             else:
                 sent_rule = ONE_SENTENCE
+
+            if ctx and not general and not is_banter and not is_synthesis and not open_ended:
+                miss = near_miss(store, question, hits)
+                if miss:
+                    ctx += "\n\nNo note here says " + " or ".join(f'"{x}"' for x in miss) + ": a note about something similar isn't the answer."
 
             tail_parts = []
             if no_hold_rule:
@@ -4560,7 +4711,7 @@ class Mind:
             if is_banter and not re.search(
                     r"\b(?:another|one more|more|again|else|that|it|punchline|who'?s there)\b", question, re.I):
                 prior = []
-            elif general and not open_ended and not re.search(
+            elif general and not follow_src and not open_ended and not re.search(
                     r"\b(?:it|its|that|this|those|these|they|them|their|he|him|his|she|her|there|one|ones|"
                     r"first|second|third|last|previous|earlier|above|instead|same|more|else|again|another|"
                     r"why|how so|what about)\b", question, re.I):
