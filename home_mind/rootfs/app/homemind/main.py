@@ -990,7 +990,7 @@ class App:
             return False
         if b.get("model") not in (None, "", "auto") and not b.get("mode_model"):
             return False
-        return daysheet.wants(b.get("question") or "", self.own)
+        return bool(self._just_before(b)) or daysheet.wants(b.get("question") or "", self.own)
 
     async def sheet_answer(self, b, who, quick):
         """Answered from the day sheet by the house's own model, or the usual path's (quick) when the sheet doesn't hold it."""
@@ -1000,23 +1000,29 @@ class App:
             q = b["question"]
             if b.get("conversation_id") and hasattr(self.mind, "resolve"):
                 q = self.mind.resolve(q, b["conversation_id"], self.mind.store, save=False) or q
+            before = self._just_before(b)
             name = self.mind.first_choice()
             m = self.models.get(name) if name else None
             df = getattr(self.mind, "datafacts", None)
             if df is not None and not daysheet.DOUBLE.search(q) and df.answer(q):
                 m = None                # "how did I sleep last night": the usual path's code has it
             if m is not None and m.type in ("ollama", "mock"):          # the page stays in the house
-                page, body = await daysheet.DaySheet(self, self.own).text(q, who)
+                page, body = await daysheet.DaySheet(self, self.own).text(q, who, about=before[0] if before else "")
                 until = time.monotonic() + (b.get("path_seconds") or b.get("deadline") or 30)
-                for n_, look in enumerate(daysheet.order(q)):
+                for n_, how in enumerate(daysheet.order(q, page)):
                     left = until - time.monotonic()
                     if n_ and left < 3:
                         break
-                    system, msgs, n = daysheet.prompt(page, q, who, look)
+                    system, msgs, n = daysheet.prompt(page, q, who, how, before)
                     r = await asyncio.wait_for(m.chat(system, msgs, max_tokens=n, temperature=0.0), left)
-                    got = daysheet.read(r.get("text"), page, q, look)
+                    got = daysheet.read(r.get("text"), page + (" " + before[1] if before else ""), q, how)
                     if got:
                         break
+                gone = None if got else daysheet.absent(page)
+                if gone and not self._noted(gone):
+                    # nothing on the calendar, the tasks or in the notes goes by that name: said, not left to a small
+                    # model that then names the nearest other thing
+                    got = f"I don't see anything called \"{gone}\" on your calendar or in your notes."
                 if got:
                     res = {"answer": got, "hits": [], "model": name, "ms": r.get("ms"), "via": "sheet", "personal": body, "page_chars": len(page)}
         except Exception as e:  # noqa: BLE001 - the usual path answers instead
@@ -1026,7 +1032,31 @@ class App:
         quick.close()
         if b.get("conversation_id") and hasattr(self.mind, "_record_turn"):
             self.mind._record_turn(b["conversation_id"], b["question"], res["answer"])
+        self._day_said(b, q, res["answer"])
         return res
+
+    def _noted(self, word):
+        """Does any note (not one Home Mind filed itself) have this word?"""
+        from .store import _MACHINE_SQL
+        try:
+            return bool(self.mind.store.db.execute(f"SELECT 1 FROM items WHERE status IN ('active','faded') AND source NOT IN ({_MACHINE_SQL}) AND "
+                                                   "(title LIKE ? OR body LIKE ?) LIMIT 1", (f"%{word}%", f"%{word}%")).fetchone())
+        except Exception:  # noqa: BLE001 - then the usual path looks
+            return True
+
+    def _day_said(self, b, q, answer):
+        """Kept for a few minutes, in memory: what was asked and said about someone's day, for "and where is it?"."""
+        if b.get("conversation_id"):
+            d = self.__dict__.setdefault("_day_talk", {})
+            d[b["conversation_id"]] = (time.monotonic(), q, answer)
+            for k in list(d)[:-20]:
+                d.pop(k)
+
+    def _just_before(self, b):
+        """(question, answer) when this one only makes sense after the last one about their day ("how long is that?"), or None."""
+        from . import daysheet
+        t = (self.__dict__.get("_day_talk") or {}).get(b.get("conversation_id") or "")
+        return t[1:] if t and time.monotonic() - t[0] < 180 and daysheet.FOLLOWS.search(b.get("question") or "") else None
 
     def house_state(self, question, who=None, area=None):
         """A question about how the house is now, answered from its live state with no model ("is the bedroom light
@@ -1639,6 +1669,8 @@ class App:
             if st is None and getattr(self, "own", None) is not None:
                 st = await self.own_answer(b, who)                  # "what time is my alarm?": worked out, not guessed
             if st is not None:
+                if st.get("via") == "own" and hasattr(self, "_day_said"):
+                    self._day_said(b, b["question"], st["answer"])
                 if b.get("conversation_id") and hasattr(self.mind, "_record_turn"):
                     self.mind._record_turn(b["conversation_id"], b["question"], st["answer"])
                 if getattr(self, "decisions", None) is not None:

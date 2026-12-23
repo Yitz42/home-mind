@@ -40,7 +40,8 @@ NOT_FACT = re.compile(r"^about\b|\b(?:why|how (?:do|does|did|can|could|should|wo
 TWO = re.compile(r"(?:,|\band\b|;|\?)\s*(?:what|when|where|who|how|is|are|do|does|did|will)\b.+", re.I)
 # a sum over the calendar that the words alone don't give ("the day after the dentist", "how many shifts are left", "time for a
 # haircut before work"): the day sheet's (daysheet.py)
-SUM = re.compile(r"\b(?:day|night|morning|evening|week)s? (?:after|before) (?!tomorrow\b|yesterday\b|that\b|this\b|next\b|last\b|today\b)\w|"
+SUM = re.compile(r"\bhow many \w+(?: \w+)? (?:have|did|had) i (?:had|have|eaten|eat|drunk|drink)\b|"
+                 r"\b(?:day|night|morning|evening|week)s? (?:after|before) (?!tomorrow\b|yesterday\b|that\b|this\b|next\b|last\b|today\b)\w|"
                  r"\bhow many\b.*\b(?:left|remaining|to go|before|more)\b|\b(?:have i|do i have|is there|got|enough) (?:got )?(?:the )?time (?:for|to)\b(?!.*\bat\b)", re.I)
 
 STOP = set("""a an the my our your me i i'm im i've we we're us you it its it's is are am was were be been being do does did doing done

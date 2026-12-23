@@ -158,7 +158,7 @@ check("read: a comma after yes and no", D.read("No Thursday is warmer.", P) == "
 check("read: not on the page", D.read("NOT ON THE PAGE", P) is None and D.read("", P) is None)
 check("read: a time that isn't on the page is no answer", D.read("The dentist is at 5:00 PM.", P) is None)
 check("read: a number that isn't on the page is no answer", D.read("You weigh 168.2 lb.", P) is None)
-check("read: facts first", D.read("FACTS: Dentist 3:00 PM\nANSWER: At 3:00 PM.", P, look=True) == "At 3:00 PM." and D.read("FACTS: Dentist", P, look=True) is None)
+check("read: facts first", D.read("FACTS: Dentist 3:00 PM\nANSWER: At 3:00 PM.", P, how="look") == "At 3:00 PM." and D.read("FACTS: Dentist", P, how="look") is None)
 
 
 # ---- the whole path, with a stand-in model ----
@@ -179,25 +179,30 @@ class Model:
         return {"text": x, "ms": 5}
 
 
-def path(q, *says, type_="ollama", data=None):
+def path(q, *says, type_="ollama", data=None, talk=None):
     m = Model(*says)
     m.type = type_
     app = types.SimpleNamespace(own=OWN, models=types.SimpleNamespace(models={"m": m}, get=lambda n: m), mind=types.SimpleNamespace(
         store=A.mind.store, first_choice=lambda: "m", datafacts=types.SimpleNamespace(answer=lambda q: data, series=lambda *a: [])), **{k: getattr(A, k) for k in ("ha", "calendars", "pantry", "home", "wake_alarm", "ticktick")})
 
+    for n in ("_just_before", "_day_said", "_noted"):
+        setattr(app, n, getattr(App, n).__get__(app))
+
     async def usual():
         return {"answer": "usual", "hits": []}
-    return asyncio.run(App.sheet_answer(app, {"question": q}, "Sam", usual())), m
+    if talk:
+        app._day_talk = {"c": (__import__("time").monotonic(), *talk)}
+    return asyncio.run(App.sheet_answer(app, {"question": q, "conversation_id": "c"} if talk else {"question": q}, "Sam", usual())), m
 
 
 r, m = path("whens the dentist", "Thursday at 3:00 PM.")
 check("path: answered from the sheet", r["via"] == "sheet" and r["answer"] == "Thursday at 3:00 PM." and not r["personal"], r)
 check("path: temperature 0, the question last", m.asked[0][2]["temperature"] == 0.0 and m.asked[0][1].endswith("QUESTION: whens the dentist"))
-r, m = path("whens the dentist", "NOT ON THE PAGE", "FACTS: Dentist Thu Mar 11\nANSWER: Thursday at 3:00 PM.")
+r, m = path("whens the dentist", "NOT ON THE PAGE", "Thursday at 3:00 PM.")
 check("path: asked the other way when nothing came", r["via"] == "sheet" and len(m.asked) == 2, r)
 check("path: the usual path when neither knows", path("whens the dentist", "NOT ON THE PAGE", "NOT ON THE PAGE")[0]["answer"] == "usual")
 check("path: the usual path when the model fails", path("whens the dentist", RuntimeError("x"))[0]["answer"] == "usual")
-check("path: food and body answers are private", path("what did i eat yesterday", "FACTS: x\nANSWER: Nothing logged.")[0]["personal"])
+check("path: food and body answers are private", path("what did i eat yesterday", "Nothing logged.")[0]["personal"])
 r, m = path("whens the dentist", "x", type_="anthropic")
 check("path: the page never goes to a model outside the house", r["answer"] == "usual" and not m.asked)
 r, m = path("how did i sleep last night", "x", data={"answer": "7 h"})
