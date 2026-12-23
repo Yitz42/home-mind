@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.86.0
+**It works out which entry you mean.** When your words aren't the calendar's ("when's the foot doctor" for a chiropodist), the
+house's own model is shown the names of your entries and tasks and picks one, or none. It takes about a quarter of a second, and
+only runs when no entry already has the words. "None" also stops an entry that only shares a word from being offered.
+
+**Worked out by code now:**
+- "Will it stay dry tomorrow", "what needs eating in the next couple of days", "what's gone past its use by", "what do my hours
+  come to this week", days with no classes or no work, last night's sleep when you ask after midnight, from the end of one thing
+  to the start of the next.
+- "7:45 Sunday evening" was read as 7:45 in the morning.
+
+**Fewer wrong answers:**
+- An answer that names a weekday the page doesn't have, or stops halfway, is thrown away and asked again.
+- "What's Dana got on Friday" is no longer answered with your Friday.
+- "I don't see anything called …" isn't said to general questions.
+
 ## 0.85.0
 **The heater by voice** (option `voice_heater`, off by default). "Set the heater to 70", "turn the heat up a bit", "turn the heat
 off". Read by code, only between `input_number.mind_temp_min` and `mind_temp_max`, and always with a yes. While the heater is off,

@@ -42,6 +42,13 @@ TWO = re.compile(r"(?:,|\band\b|;|\?)\s*(?:what|when|where|who|how|is|are|do|doe
 # haircut before work"): the day sheet's (daysheet.py)
 # "Vet school open day" is not a trip to the vet: the first word only says what kind of school, talk or fair it is
 NOT_IT = re.compile(r"\b(\w+) (school|college|open day|conference|convention|workshop|fair|fundraiser|museum|exhibition|show|talk|webinar|course)\b", re.I)
+
+def loose(title, words):
+    """Is there much more to this entry's name than these words? Who it's with, where and in brackets don't count."""
+    head = re.split(r"[,(:]| with | at ", title or "")[0]
+    return sum(1 for t in _words(head) if len(t) > 2 and t not in ("the", "and", "for", "mrs") and not any(_same(w, t) for w in words)) >= 2
+
+
 SUM = re.compile(r"\bhow many \w+(?: \w+)? (?:have|did|had) i (?:had|have|eaten|eat|drunk|drink)\b|"
                  r"\b(?:day|night|morning|evening|week)s? (?:after|before) (?!tomorrow\b|yesterday\b|that\b|this\b|next\b|last\b|today\b)\w|"
                  r"\bhow many\b.*\b(?:left|remaining|to go|before|more)\b|\b(?:have i|do i have|is there|got|enough) (?:got )?(?:the )?time (?:for|to)\b(?!.*\bat\b)", re.I)
@@ -83,8 +90,10 @@ def _stem(w):
 
 def _same(a, b):
     """The same word, allowing for its ending and a misheard or misspelt letter in a long one ("therapy", "Theropy")."""
-    if a == b or _stem(a) == _stem(b) or (min(len(a), len(b)) >= 4 and max(len(a), len(b)) >= 7 and
+    if a == b or _stem(a) == _stem(b) or "work" not in (a, b) and (min(len(a), len(b)) >= 4 and max(len(a), len(b)) >= 7 and
                                           (a.startswith(b) or b.startswith(a))):      # "chem" and "chemistry"
+        return True
+    if any(x.endswith(("ing", "ed")) and _stem(x) + "e" == y for x, y in ((a, b), (b, a))):      # "the baking" and "Bake for the sale"
         return True
     if min(len(a), len(b)) < 5 or a[0] != b[0]:
         return False
@@ -181,8 +190,8 @@ class Frame:
             self.days, self.label, self.span, self.past = week(mon - timedelta(days=7)), "last week", True, True
         elif take(r"\bthis (?:whole |entire )?week\b|\bthe week\b"):
             self.days, self.label, self.span = week(mon), "this week", True
-        elif m := take(r"\b(?:in|the next|next|the coming) (\d+|a|an|one|two|three|four|five|six|seven|ten) (days?|weeks?)\b"):
-            n = NUM.get(m.group(1)) or (1 if m.group(1) in ("a", "an") else int(m.group(1)))
+        elif m := take(r"\b(?:in|the next|next|the coming) (\d+|(?:a )?couple(?: of)?|(?:a )?few|a|an|one|two|three|four|five|six|seven|ten) (days?|weeks?)\b"):
+            n = 2 if "couple" in m.group(1) else 3 if "few" in m.group(1) else NUM.get(m.group(1)) or (1 if m.group(1) in ("a", "an") else int(m.group(1)))
             n = min(n * (7 if m.group(2).startswith("week") else 1), 60)
             if m.group(0).strip().startswith("in"):
                 self.days = [T + timedelta(days=n)]
@@ -218,6 +227,8 @@ class Frame:
                     h = h % 12 + (12 if m.group(3).startswith("p") else 0)
                 elif h < 7:
                     h += 12              # "free at 3": the afternoon
+                elif h < 12 and isinstance(self.part, tuple) and self.part[0] >= 17:
+                    h += 12              # "at 7:45 sunday evening"
                 self.at = (h, int(m.group(2) or 0))
         self.rest = re.sub(r"\s+", " ", t).strip()
         if len(self.days) == 1 and not self.label:
@@ -293,7 +304,7 @@ class OwnFacts:
         if not 4 <= len(q) <= 160:
             return None
         lead = LEAD.match(q).group()
-        body = q[len(lead):].strip()
+        body = re.sub(r"^what(?: do|'re| are) my (?:work(?:ing)? )?hours\b(?: (?:come|add up|amount) to)?", "how many hours do i work", q[len(lead):].strip(), flags=re.I)
         if not body or not (QUESTION.search(body) or lead.strip()) or NOT_FACT.search(body) or SUM.search(body) or \
                 TWO.search(re.sub(r",\s*am i (?:free|available)\b", " am i free", body, flags=re.I)):
             return None
@@ -519,6 +530,8 @@ class OwnFacts:
         words = f.content()
         core = [w for w in words if _stem(w) not in AGENDA]
         named = [e for e in evs if self._has(e, core)] if core else []
+        if len(core) == 1 and _stem(core[0]) not in {_stem(c) for c in CLASS_WORDS} | WORK and named and all(loose(e.title, core) for e in named):
+            return None                 # "the doctor" against "Doctors and Nurses charity lunch": the model says which entry is meant
         if core and not named and re.search(r"\b(?:hebcal|shabb\w+|candle|parash\w*|havdalah|holiday|holidays)\b", ask):
             return None                                # the quiet calendars have their own wording
         shape = re.search(r"^(?:when|what|what's|which|where|where's|is|are|am|do|does|did|will|have|has|would|any|anything|how (?:long|many|soon)|next|last|show|list|read|give)\b", ask)
@@ -644,10 +657,10 @@ class OwnFacts:
 
     # ---- the weather -------------------------------------------------------------------------------------------------------
     WX = re.compile(r"\b(?:rain(?:ing|y|s)?|snow(?:ing|y|s)?|weather|forecast|umbrella|brolly|raincoat|jacket|coat|sunny|cloudy|windy|wet|storm(?:s|ing|y)?|"
-                    r"freez\w+|icy|(?:how|what(?:'s| is) the) (?:cold|warm|hot|temperature|temp|high|low)|(?:cold|warm|hot|chilly|nice)(?: out(?:side)?)?)\b", re.I)
+                    r"freez\w+|icy|(?:stay|be|keep|remain) dry|(?:how|what(?:'s| is) the) (?:cold|warm|hot|temperature|temp|high|low)|(?:cold|warm|hot|chilly|nice)(?: out(?:side)?)?)\b", re.I)
     WX_WORDS = set("""rain raining rainy rains snow snowing snowy snows weather forecast umbrella brolly raincoat jacket coat sunny cloudy windy wet storm storms
 storming stormy freeze freezing freezes icy ice cold warm hot chilly nice temperature temp high low outside out outdoors bring take wear look looking like
-degrees gonna be should leave leaving head heading get work going chance winter wind sun sunny it'll tonight""".split())
+degrees gonna be should leave leaving head heading get work going chance winter wind sun sunny it'll tonight dry stay keep remain""".split())
     WET = re.compile(r"rain|pour|snow|hail|sleet|storm|lightning", re.I)
     SKY = {"partlycloudy": "partly cloudy", "clear-night": "clear", "pouring": "heavy rain", "rainy": "rain", "snowy": "snow", "snowy-rainy": "sleet",
            "lightning": "thunderstorms", "lightning-rainy": "thunderstorms with rain", "windy-variant": "windy", "exceptional": "unusual weather"}
@@ -725,7 +738,8 @@ degrees gonna be should leave leaving head heading get work going chance winter 
         if not rows:
             last = wx["daily"][-1]["at"].date() if wx["daily"] else None
             return {"answer": f"The forecast only goes to {last:%A %b} {last.day}."} if last and days[0] > last else None
-        wetq = re.search(r"\b(?:rain\w*|snow\w*|umbrella|brolly|wet|storm\w*)\b", q, re.I)
+        dry = re.search(r"^(?:will|is|does|am|are|can)\b.*\bdry\b", q, re.I)
+        wetq = dry or re.search(r"\b(?:rain\w*|snow\w*|umbrella|brolly|wet|storm\w*)\b", q, re.I)
         snow = re.search(r"\bsnow\w*\b", q, re.I)
         said, any_wet = [], []
         for x in rows:
@@ -753,9 +767,9 @@ degrees gonna be should leave leaving head heading get work going chance winter 
             hits = [w for w in any_wet if w[0] and (not snow or w[1] == "snow")]
             what = "snow" if snow else "rain"
             if hits:
-                return {"answer": "Yes, " + _and(f"{k} is expected {n}{when}{much}" for _w, k, n, much, when in hits[:4]) + "."}
+                return {"answer": ("No, " if dry else "Yes, ") + _and(f"{k} is expected {n}{when}{much}" for _w, k, n, much, when in hits[:4]) + "."}
             other = [w for w in any_wet if w[0]] if snow else []
-            return {"answer": f"No, no {what} is expected {_and(w[2] for w in any_wet) if len(any_wet) < 3 else f.label or 'in the next days'}." +
+            return {"answer": f"{'Yes' if dry else 'No'}, no {what} is expected {_and(w[2] for w in any_wet) if len(any_wet) < 3 else f.label or 'in the next days'}." +
                     (f" Rain is, {other[0][2]}{other[0][3]}." if other else "")}
         return {"answer": ". ".join(said[:7]) + "."}
 
@@ -810,11 +824,12 @@ degrees gonna be should leave leaving head heading get work going chance winter 
 
     # ---- food ----------------------------------------------------------------------------------------------------------------
     def _food(self, q, f, who):
-        if not re.search(r"\b(?:expir\w+|go(?:ing|es)? (?:bad|off)|going to go bad|use up|used up|past (?:its|their) dates?|out of date|spoil\w*)\b", q, re.I) or \
+        if not re.search(r"\b(?:expir\w+|go(?:ing|es)? (?:bad|off)|going to go bad|use up|used up|past (?:its|their) (?:dates?|use.?by|sell.?by|best)|needs? (?:eating|using)|out of date|spoil\w*)\b", q, re.I) or \
                 not re.search(r"^(?:what|what's|which|is|are|has|have|do i|any|anything|show|list|how)\b", q, re.I):
             return None
         if f.content({"food", "foods", "expire", "expires", "expiring", "expired", "bad", "off", "use", "used", "past", "dates", "out", "fridge", "pantry",
-                      "freezer", "groceries", "soon", "about", "spoil", "spoiling", "spoiled", "eat", "stuff", "items", "kitchen", "gone", "go", "date"}):
+                      "freezer", "groceries", "soon", "about", "spoil", "spoiling", "spoiled", "eat", "stuff", "items", "kitchen", "gone", "go", "date",
+                      "need", "needs", "eating", "using", "by", "sell", "best", "already"}):
             return None                                    # "when does the milk expire": the pantry path knows the item
         p = getattr(self.app, "pantry", None)
         if p is None:

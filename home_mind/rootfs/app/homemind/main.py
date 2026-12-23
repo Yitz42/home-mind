@@ -1036,7 +1036,7 @@ class App:
                     got = daysheet.read(r.get("text"), page + (" " + before[1] if before else ""), q, how)
                     if got:
                         break
-                gone = None if got or before else daysheet.absent(page)
+                gone = None if got or before or re.search(r"\bshould (?:i|we|you)\b|^(?:when|where) (?:was|were|did)\b(?!.*\b(?:i|my|we|our)\b)", q, re.I) else daysheet.absent(page)       # advice isn't about an entry
                 if gone and not self._noted(gone):
                     # nothing on the calendar, the tasks or in the notes goes by that name: said, not left to a small
                     # model that then names the nearest other thing

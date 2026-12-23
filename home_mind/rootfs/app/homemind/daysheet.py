@@ -11,7 +11,7 @@ import re
 from datetime import datetime, timedelta
 
 from .calendars import QUIET_ASK
-from .ownfacts import CLASS_WORDS, NOT_IT, STOP, WORK, Frame, _same, _span, _words, _stem, clock, someone_else
+from .ownfacts import CLASS_WORDS, NOT_IT, loose, STOP, WORK, Frame, _same, _span, _words, _stem, clock, someone_else
 
 log = logging.getLogger("home_mind.daysheet")
 BACK, AHEAD = 7, 14                 # days shown one by one
@@ -53,6 +53,7 @@ def _date(d, today):
 # a question about one entry, and one about how two stand to each other
 ONE_THING = re.compile(r"^(?:(?:hey|ok|okay|so|um|uh|er|and|wait|right|well|please|jeeves|like)\b[\s,]*)*(?:when|whens|when's|what time|what time's|where|wheres|where's|what's the address|whats the address|"
                        r"will|is|what's|whats)\b", re.I)
+MANY = re.compile(r"\b(?:any|all|every|how many|list|which of)\b", re.I)
 RELATES = re.compile(r"\b(?:between|and|before|after|from|till|til|until|clash\w*|overlap\w*|run into|way of|in time|than|as well as)\b", re.I)
 
 
@@ -197,7 +198,7 @@ class DaySheet:
             return None
         ents = self.entries(now, question)
         m = self._matched(question, [t for t, _ in ents])
-        if not ents or any(all(any(_same(w, t) for t in _words(n)) for w in want) for n in m):
+        if not ents or any(all(any(_same(w, t) for t in _words(n)) for w in want) and not (len(want) == 1 and loose(n, want)) for n in m):
             return None
         lst = "\n".join(f"{i}. {t}" + (f" ({p})" if p else "") for i, (t, p) in enumerate(ents, 1))
         return PICK, [{"role": "user", "content": f"{lst}\n\nThey said: {question}\nNumber:"}], 6, [t for t, _ in ents]
@@ -223,7 +224,9 @@ class DaySheet:
             best |= {n for n, k in got.items() if w in k and len(k) == top}
         out = {n: k for n, k in got.items() if n in best}
         two = RELATES.search(question)
-        if self.pick and self.pick in list(names):      # the entry the model says is meant (picking)
+        if self.pick and self.pick in list(names) and MANY.search(question):
+            out.setdefault(self.pick, {"(meant)"})      # "do I owe any assignments": more than the one it picked
+        elif self.pick and self.pick in list(names):      # the entry the model says is meant (picking)
             mine = got.get(self.pick) or set()
             out = {self.pick: mine or {"(meant)"}, **({n: k for n, k in out.items() if n != self.pick and k - mine} if two else {})}
         elif self.pick == "" and ONE_THING.search(question) and not two:
@@ -321,7 +324,9 @@ class DaySheet:
                 b = next((x for x in evs if x.title in m and m[x.title] != m[a.title] and not x.all_day and x.start > a.start and x.start.date() == a.start.date()), None)
                 if b and not a.all_day:
                     gap = (b.start - end(a)).total_seconds() / 60
-                    if re.search(r"\bhow long\b", q):
+                    if re.search(r"\b(?:how long|hours|time|gap)\b", q) and re.search(r"\b(?:finish\w*|ends?|over|done|leav\w+|knock off|get off|out of)\b", q) and gap > 0:
+                        out.insert(0, f"From the END of {a.title} ({clock(end(a))}) to the start of {b.title} ({clock(b.start)}): {_span(gap)}.")
+                    elif re.search(r"\bhow long\b", q):
                         out.insert(0, f"From the start of {a.title} to the start of {b.title}: {_span((b.start - a.start).total_seconds() / 60)}.")
                     out.append(f"{_day(a.start.date(), today)}: {a.title} starts {clock(a.start)}" + (f" and ends {clock(a.end)}" if a.end else "") + f", {b.title} starts {clock(b.start)}. "
                                f"Start to start {_span((b.start - a.start).total_seconds() / 60)}; " +
@@ -358,8 +363,26 @@ class DaySheet:
         for w in re.findall(rf"\b({'|'.join(DAYS)})s? night\b", q) if re.search(SLEPT, q) else []:
             m_ = next((re.search(rf"{w.title()} night \(woke ([^)]*)\): ([\d.]+ h)(?!.*{w.title()} night)", x) for x in page if x.startswith("SLEEP")), None)
             out.append(f"{w.title()} night's sleep: " + (f"{m_.group(2)} (woke {m_.group(1)})." if m_ else "not logged."))
-        if len(days) > 1 and re.search(r"\bhours?\b", q):
-            sh = [(d, sum(e.hours() for e in evs if e.on(d) and e.start.date() == d and any(_stem(w) in WORK for w in _words(e.title)))) for d in days]
+        if re.search(SLEPT, q) and "last night" in q and not re.search(r"\bnight before\b|\bthan\b", q):
+            woke = today - timedelta(days=1 if now.hour < 5 else 0)     # at 12:35 AM, last night is the one before
+            m_ = next((re.search(rf"\(woke {re.escape(_day(woke, today))}\): ([\d.]+ h)", x) for x in page if x.startswith("SLEEP")), None)
+            out.append(f"Last night's sleep (woke {_day(woke, today)}): " + (f"{m_.group(1)}." if m_ else "not logged."))
+        without = re.search(r"\b(?:no|without|free of|(?:don'?t|not) have(?: any)?|haven'?t (?:got )?any|not got(?: any)?|not)\s+(class\w*|lectures?|seminars?|labs?|work\w*|shifts?)\b", q)
+        if without and re.search(r"\bdays?\b", q):
+            job = _stem(without.group(1)) in WORK or without.group(1).startswith("work")
+            has = [e for e in evs if (any(_stem(w) in WORK for w in _words(e.title)) if job else
+                                      COURSE.search(e.title) or any(_same(w, t) for w in ("class", "lecture", "seminar", "lab") for t in _words(e.title)))]
+            if has:
+                what, w_ = "NO WORK" if job else "NO CLASSES", Frame(q, now)
+                span = [d for d in (w_.days if w_.span else [today + timedelta(days=i) for i in range(AHEAD + 1)]) if d >= today]
+                none = [d for d in span if not any(e.on(d) for e in has)]
+                out.insert(0, f"DAYS WITH {what}" + (f" {w_.label}" if w_.span else "") + ": " + (", ".join(_day(d, today) for d in none[:8]) or "none") + "." + (f" The first is {_day(none[0], today)}." if none else ""))
+        if INDOORS.search(question):
+            out[:0] = [x for x in page if x.startswith("BEDROOM") and ("yesterday" not in q or x.startswith("BEDROOM YEST")) and ("last night" not in q or x.startswith("BEDROOM LAST"))]
+        wk = Frame(q, now) if not named and re.search(r"\bweek\b", q) else None
+        count = wk.days if wk and wk.span else days
+        if len(count) > 1 and re.search(r"\bhours?\b", q):
+            sh = [(d, sum(e.hours() for e in evs if e.on(d) and e.start.date() == d and any(_stem(w) in WORK for w in _words(e.title)))) for d in count]
             out.insert(0, "WORK HOURS on those days: " + ", ".join(f"{_day(d, today)} {h:g}" for d, h in sh) + f"; together {sum(h for _, h in sh):g} hours.")
         hi = {}
         for d in days:
@@ -370,6 +393,8 @@ class DaySheet:
             a, b = sorted(hi, key=lambda d: -hi[d])[0], sorted(hi, key=lambda d: hi[d])[0]
             if hi[a] != hi[b]:
                 out.append(f"{a:%A} ({_day(a, today)}) is WARMER than {b:%A} ({_day(b, today)}): {hi[a]:g} against {hi[b]:g}. {b:%A} is COLDER than {a:%A}.")
+        if re.search(OUT, q) and not days and not near and not INDOORS.search(question):
+            out += [x for x in page if x.startswith(_day(today, today) + ": high")]       # no day named: today
         if re.search(r"\b(?:warmest|hottest|coldest|chilliest|wettest|driest)\b", q):
             wx = [(float(m_.group(1)), x) for x in page for m_ in [re.match(r"\w{3} \w{3} \d+, [^:]*: high (-?[\d.]+)", x)] if m_]
             wk = re.search(r"\b(this|next) week\b", q)
@@ -404,8 +429,8 @@ class DaySheet:
                           (r"\b(?:clash\w*|overlap\w*|double.?booked|same time)\b", "CLASHES"), (r"\b(?:between|gap|hours do i get)\b", "TIME BETWEEN"),
                           (r"\b(?:lost|lose|losing|drop\w*|gain\w*|weigh\w*|scales?)\b", "WEIGH-INS"), (SLEPT + r"|\bnights?\b.*\bhours?\b", "SLEEP"), (r".", "PRINTER"),
                           (MEAL, "MEALS"),
-                          (r"\b(?:overdue|due|to do|tasks?|sort\w*|needs? doing|late|not done|haven'?t done|should'?(?:ve| have| of)|by now|forgot\w*|outstanding|missed)\b", "TASKS")):
-            if re.search(rx, q) and not (start == "EARLIEST" and mine) and not (start == "SLEEP" and any("night's sleep" in x for x in out)) and \
+                          (r"\b(?:overdue|due|to do|tasks?|sort\w*|needs? doing|late|not done|haven'?t done|should'?(?:ve| have| of)|by now|forgot\w*|outstanding|missed|owe|assignments|homework|coursework|deadlines?)\b", "TASKS")):
+            if re.search(rx, q) and not (start == "EARLIEST" and (mine or without)) and not (start == "SLEEP" and any("night's sleep" in x for x in out)) and \
                     not (start in ("DAYS WITH NOTHING", "MEALS") and re.search(FOOD, q)):
                 if start == "MEALS" and "last night" in q:
                     out.append(f"\"Last night\" is the evening of {_day(today - timedelta(days=1), today)}.")
@@ -436,6 +461,7 @@ class DaySheet:
             text = {_stem(w) for w in _words(" ".join(page))}
             gone = Frame(question, now).content({"should", "myself", "somebody", "someone", "said", "meant", "supposed", "actually"})[-1:]
             gone = [w for w in gone if len(w) > 4 and _stem(w) not in text] or sorted(unlike)
+            gone = [w for w in gone if _stem(w) not in WORK]
             if gone and not any("Task" in x or "at home" in x for x in out):
                 out.append(f"Nothing on the PAGE is called \"{gone[0]}\". Don't give another entry in its place.")
         ate = re.search(r"\bhow many (\w+)(?: \w+)? (?:have|did|had) i (?:had|have|eaten|eat|drunk|drink)\b", q)
@@ -579,7 +605,7 @@ class DaySheet:
 
 # ---- asking --------------------------------------------------------------------------------------------------------------
 ABOUT_ME = re.compile(r"\b(?:i|i'm|im|i've|ive|i'll|i'd|me|my|mine|we|our|us|today|tonight|tomorrow|yesterday|this week|next week|weekends?|this month|"
-                      r"mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|satur|sun)(?:day)?s?\b|\b(?:rain|snow|weather|forecast|umbrella|coat|overdue|fridge|print(?:er|ing)?|warmest|coldest)\w*\b", re.I)
+                      r"mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|satur|(?<!the )sun(?! (?:rises?|sets?|goes|comes|up|down)))(?:day)?s?\b|\b(?:rain|snow|weather|forecast|umbrella|coat|overdue|fridge|print(?:er|ing)?|warmest|coldest)\w*\b", re.I)
 RULES = """You answer {who}'s question about {who}'s own days. Everything known is on the PAGE below; it was made by a program and is correct.
 - Use only the PAGE. Never guess. If the PAGE does not hold the answer, or the question is about another person's plans, about the world in general, or asks for advice, {none}.
 - The question was spoken: ignore filler words, and match a sloppy or misheard word to the entry on the PAGE it must mean.
@@ -650,7 +676,7 @@ AT_WORK = re.compile(r"\b(?:does|did|is|will|when's|whens)\s+(?!(?:i|we|you|it|m
 
 
 FREE_WHO = re.compile(r"\b(?:is|are|will)\s+(?!(?:i|we|you|it|there|my|our|the|this|that|any|anything|everything|nothing|next|today|tomorrow|tonight|\w+day|mornings?|afternoons?|evenings?|lunch\w*|"
-                      r"weekends?)\b)[a-z']+\s+(?:be\s+)?(?:free|available|busy|around)\b|\b(?:what's|whats|what is|what are)\s+(?!(?:i|we|you|it|there|my|our|the|this|that|everyone|going)\b)[a-z']+\s+(?:doing|up to)\b", re.I)
+                      r"weekends?)\b)[a-z']+\s+(?:be\s+)?(?:free|available|busy|around)\b|\b(?:what's|whats|what is|what are)\s+(?!(?:i|we|you|it|there|my|our|the|this|that|everyone|going)\b)[a-z']+\s+(?:doing|up to|got on|got planned)\b", re.I)
 
 
 HOME = re.compile(r"\b(?:is|are|will|what time (?:does|will|is)|when (?:does|will|is))\s+(?:(?:mr|mrs|ms|dr|doctor)\b\.?\s*)?([a-z']+)\s+(?:going to |gonna )?(?:be (?:home|in|out|back|there|at)|in\b|out\b|home\b|back\b(?! on)|"
@@ -663,6 +689,8 @@ def theirs(question):
     q = (question or "").replace("’", "'")
     m = WHOSE.search(q)
     h = HOME.search(q)
+    if h and re.search(r"\b(?:which|what) (?:room|building|hall)\b", q, re.I):       # "which room is stats in"
+        h = None
     if AT_WORK.search(q) or FREE_WHO.search(q) or h and h.group(1).lower() not in NOBODY and h.group(1).lower() not in DAYS:
         return True
     return bool(m and THEIRS.search(q[m.end(1) - len(m.group(1).split()[-1]) - 1:]) and (PERSON.search(m.group(1)) or someone_else(q) and not
@@ -700,8 +728,10 @@ def _times(s):
 
 
 def backed(answer, page, question=""):
-    """Is every time and number in the answer on the page (or in the question)? A small count may be the model's own."""
+    """Is every time, weekday and number in the answer on the page (or in the question)? A small count may be the model's own."""
     src = page + " " + question
+    if set(re.findall(r"\b(mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)\b", answer.lower())) - set(re.findall(r"\b(mon|tue|wed|thu|fri|sat|sun)", src.lower())):
+        return False
     if _times(answer) - _times(src):
         return False
     have = {n.lstrip("0") or "0" for n in NUM.findall(src.replace(",", ""))}
@@ -714,6 +744,7 @@ def read(text, page=None, question="", how="page"):
     if how == "look":
         m = re.search(r"ANSWER:\s*(.+)", t, re.S)
         t = m.group(1).strip() if m else ""
-    if not t or NONE in t.upper() or page is not None and not backed(t, page, question):
+    t = " ".join(x for x in re.split(r"(?<=[.!?])\s+", t) if not re.search(r"\bPAGE\b", x) or NONE in x.upper())       # the page is ours, not something to mention
+    if not t or NONE in t.upper() or re.search(r"\b(?:had|has|is|was|are|the|a|an|at|on|from|to|and|of)$", t) or page is not None and not backed(t, page, question):
         return None
     return re.sub(r"^(Yes|No) (?=(?:it|you|your|the|there|that|they|this|nothing|today|tomorrow|tonight|\w+day)\b)", r"\1, ", t, flags=re.I)
