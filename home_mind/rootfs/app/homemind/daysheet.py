@@ -260,11 +260,11 @@ class DaySheet:
             if nxt:
                 s.append(f"next is {_day(nxt.start.date(), today)}, " + ((f"all day, until {_day(nxt.days()[1], today)}: {(nxt.days()[1] - nxt.start.date()).days + 1} days" if nxt.days()[1] > nxt.start.date() else "all day") if nxt.all_day else clock(nxt.start) + (f" to {clock(nxt.end)}" if nxt.end else "")) + tail(nxt))
                 near.append(nxt)
-            else:
-                s.append("none coming up")
                 again = [e for e in es if e.start > nxt.start][:3]
                 if again:
                     s.append("then " + ", ".join(_date(e.start.date(), today) + ("" if e.all_day else f" at {clock(e.start)}") for e in again))
+            else:
+                s.append("none coming up")
             if was:
                 s.append(f"last was {_day(was.start.date(), today)}" + ("" if was.all_day else f" at {clock(was.start)}"))
             if nxt and not nxt.all_day and nxt.start > now and nxt.start - now < timedelta(days=3) and re.search(r"\b(?:how (?:long|many hours|soon)|till|til|until)\b", q):
@@ -459,7 +459,8 @@ class DaySheet:
                 out.append(f"Task \"{n}\": " + ("no date" if t is None else f"due {_day(t.date(), today)}" + (", OVERDUE" if t.date() < today else ", the latest it can be left")) + ".")
         if not mine and re.search(r"\b(?:when|whens|when's|what time|where|wheres|where's)\b", q):
             text = {_stem(w) for w in _words(" ".join(page))}
-            gone = Frame(question, now).content({"should", "myself", "somebody", "someone", "said", "meant", "supposed", "actually"})[-1:]
+            gone = Frame(question, now).content({"should", "myself", "somebody", "someone", "said", "meant", "supposed", "actually"})
+            gone = ([w for w in gone if w not in PLAIN] or gone)[-1:]       # "dermatologist appointment": the dermatologist
             gone = [w for w in gone if len(w) > 4 and _stem(w) not in text] or sorted(unlike)
             gone = [w for w in gone if _stem(w) not in WORK]
             if gone and not any("Task" in x or "at home" in x for x in out):
@@ -619,6 +620,7 @@ PICK = """You are given someone's calendar entries and tasks, numbered, and some
 Reply with its number only. Reply 0 if they don't mean one of these: they ask about a whole day, about something that isn't listed, about another person's plans, or an entry only shares a word with it."""
 GENERIC = set("thing things stuff place bit time again still later next last first another other long many much hours hour days need needs get getting going doing done have head sort sorted "
               "early late free busy work working shift shifts morning afternoon evening night week weekend month weather rain raining cold warm sleep slept eat ate eaten food fridge weigh weight".split())
+PLAIN = set("appointment appointments appt meeting visit class lesson session event thing booking".split())
 NONE = "NOT ON THE PAGE"
 # "when's the boiler man coming" is read straight off the page. For the rest the model copies the entries first: asked straight
 # out it says "No, Wednesday will be colder than Tuesday", and forgets the second half of a double question

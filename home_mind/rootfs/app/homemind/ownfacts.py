@@ -247,6 +247,7 @@ class Frame:
 
 # ---- the calendar --------------------------------------------------------------------------------------------------------
 _END = re.compile(r"(\d{1,2}:\d\d [AP]M) to (?:(\w+ \w+ \d{1,2} \d{4}) )?(\d{1,2}:\d\d [AP]M)")
+_DEPT = re.compile(r"([A-Z]{2,5}) ?\d{2,4}\b")             # the department in a course's name
 _LOC = re.compile(r", at ([^.]+?)\.(?:\s|$)")
 
 
@@ -631,6 +632,10 @@ class OwnFacts:
                         (f" to {clock(e.end)}" if e.end else "") + (" each day." if len(es) > 1 else ".")}
             return {"answer": yes + ". ".join(f"{e.start:%a %b} {e.start.day}: {e.say(end=True)}" for e in es[:8]) + "."}
         if not ahead:
+            kin = {m.group(1) for e in named if (m := _DEPT.match(e.title))}         # "my next rocks class": GEOL 101 is over, GEOL 202 is next
+            more = next((e for e in evs if e.start > now and not e.all_day and (m := _DEPT.match(e.title)) and m.group(1) in kin), None) if kin else None
+            if more and re.search(r"\b(?:when|next)\b", ask):
+                return {"answer": f"The next {more.title} is {daytext(more.start.date(), today)} at {clock(more.start)}. {gone[-1].title} is over; the last was {daytext(gone[-1].start.date(), today)}."}
             return {"answer": f"There's no {label} coming up on your calendar." + (f" The last was {daytext(gone[-1].start.date(), today)}." if gone else "")} \
                 if re.search(r"\b(?:when|next|do i|is there|any|how long)\b", ask) else None
         e = ahead[0]
