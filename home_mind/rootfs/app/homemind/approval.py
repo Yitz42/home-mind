@@ -79,6 +79,8 @@ def level(home, entity_id, action=None, value=None):
         unit = (c.get("attrs") or {}).get("temperature_unit") or c.get("unit")
         if (action or "").lower() in ("temperature", "set_temperature") and extreme(value, unit):
             return PHONE
+        if (action or "").lower() in ("temperature", "set_temperature") and heater(entity_id, c.get("name")) and c.get("state") == "off":
+            return PHONE        # setting a heater that is off starts it
         return PHONE if (action or "").lower() in ("on", "turn_on", "heat") and heater(entity_id, c.get("name")) \
             else CONFIRM
     if heater(entity_id, c.get("name")) and (action or "").lower() not in ("off", "turn_off"):

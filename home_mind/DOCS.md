@@ -1452,6 +1452,8 @@ you turn them on are listed after the tables.
 | `home` | on | Watch the house |
 | `home_controls` | empty | Things the brain may control |
 | `home_fan_max` | 100 | Highest fan speed the brain may set (%) |
+| `voice_heater` | false | Set the heater by voice: a temperature or off, within `input_number.mind_temp_min` / `mind_temp_max`, always with a yes (your phone when it is off) |
+| `house_log_days` | 90 | Sensor and switch notes older than this become one a day and the raw ones are deleted (30 or more; 0 keeps all) |
 | `house_notices` | on | Notices about unusual house events |
 | `comfort` | on | Bedroom comfort brain |
 | `comfort_rooms` | empty | Comfort rooms |

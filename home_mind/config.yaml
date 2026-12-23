@@ -47,6 +47,8 @@ options:
   home: true
   home_controls: []
   home_fan_max: 100
+  voice_heater: false
+  house_log_days: 90
   fallback:
     - haiku
   voice_seconds: 8
@@ -246,6 +248,8 @@ schema:
   home_controls:
     - str
   home_fan_max: int(0,100)
+  voice_heater: bool?
+  house_log_days: int(0,3650)?
   fallback:
     - str
   voice_seconds: int(2,60)

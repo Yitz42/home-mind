@@ -101,6 +101,7 @@ class Home:
         self.store, self.ha = store, ha
         o = opts or {}
         self.controls = o.get("home_controls") or DEFAULT_CONTROLS
+        self.voice_heater = bool(o.get("voice_heater"))
         fm = o.get("home_fan_max")
         self.fan_max = max(0, min(100, int(fm))) if fm not in (None, "") else 100     # 0 is a real limit
         self.catalog = {}          # entity_id -> {"name", "kind", "domain", "unit", "state"}
@@ -586,6 +587,10 @@ class Home:
     def allowed(self, eid):
         return any(eid == p or fnmatch.fnmatchcase(eid, p) for p in self.controls)
 
+    def heat_ok(self, eid, action):
+        """May this be done to a heater by words (heat.py; option voice_heater)? Only a temperature, or off."""
+        return bool(getattr(self, "voice_heater", False)) and str(eid).startswith("climate.") and (action or "").lower() in ("temperature", "off")
+
     def sensitive(self, eid):
         """Locks, alarms, valves, and garage doors / gates / doors: opening one needs the person's yes."""
         dom = eid.split(".")[0]
@@ -717,9 +722,10 @@ class Home:
             if not m:
                 raise ValueError(f"don't know {entity_id!r}")
             entity_id = m[0]
-        if not self.allowed(entity_id):
+        heat = self.heat_ok(entity_id, action)
+        if not self.allowed(entity_id) and not heat:
             raise PermissionError(f"{entity_id} is not on the control list (option home_controls)")
-        if self.access_of(entity_id) != "act":
+        if (self.access.effective(entity_id, True, self.risky(entity_id), self.access_groups(entity_id)) if heat else self.access_of(entity_id)) != "act":
             raise PermissionError(f"{entity_id} is set to {self.access_of(entity_id)} access: Home Mind may not move it")
         from .approval import ApprovalNeeded, PHONE, CONFIRM
         need, tell = self.level(entity_id, action, value)
@@ -781,6 +787,14 @@ class Home:
                 raise ValueError(f"speed needs a number from 0 to {self.fan_max}, not {value!r}")
             v = max(0, min(self.fan_max, int(round(v))))
             svc, data["percentage"] = ("fan", "set_percentage"), v
+        elif a == "temperature" and dom == "climate":
+            from .heat import refusal
+            no = await refusal(self, entity_id, value)
+            if no:
+                raise ValueError(no)
+            svc, data["temperature"] = ("climate", "set_temperature"), float(value)
+            if (self.catalog[entity_id].get("state") or "") == "off":
+                data["hvac_mode"] = "heat"          # only reached with the phone's approval (approval.level)
         elif a == "humidity" and dom == "humidifier":
             lo = _f((await self.ha.state("input_number.mind_humidity_min") or {}).get("state")) or 30
             hi = _f((await self.ha.state("input_number.mind_humidity_max") or {}).get("state")) or 55

@@ -158,6 +158,10 @@ def names_a_command(app, text):
         return True
     if planner.VERB.match(planner._clean(text)) and hasattr(app, "_before_model") and app._before_model(text):
         return True                 # "make the lounge 70 degrees", "kill the pouch light": code can settle it
+    if getattr(home, "voice_heater", False):
+        from . import heat
+        if heat.read(text, home):
+            return True             # "heat to 70"
     return planner.explicit(text, planner.plan(text, home.catalog, home.allowed))
 
 
