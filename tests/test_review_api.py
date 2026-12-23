@@ -374,6 +374,7 @@ ROUTES = [
     ("GET", "/api/knowledge/world", ["q"]),
     ("GET", "/api/knowledge/guides", ["q"]),
     ("GET", "/api/knowledge/library", ["q"]),
+    ("POST", "/api/links/tidy", ["drop"]),
     ("GET", "/api/db", []),
     ("GET", "/api/db/search", ["q", "db", "n"]),
     ("GET", "/api/db/open", ["db", "id", "offset", "chars"]),

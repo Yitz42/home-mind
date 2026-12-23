@@ -1,5 +1,5 @@
 name: Home Mind
-version: "0.84.2"
+version: "0.85.0"
 slug: home_mind
 description: A brain for small models — memory, model connections, updates and tests
 url: https://github.com/Yitz42/home-mind
@@ -47,6 +47,8 @@ options:
   home: true
   home_controls: []
   home_fan_max: 100
+  voice_heater: false
+  house_log_days: 90
   fallback:
     - haiku
   voice_seconds: 8
@@ -246,6 +248,8 @@ schema:
   home_controls:
     - str
   home_fan_max: int(0,100)
+  voice_heater: bool?
+  house_log_days: int(0,3650)?
   fallback:
     - str
   voice_seconds: int(2,60)

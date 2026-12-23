@@ -43,6 +43,14 @@ configuration:
   home_fan_max:
     name: Highest fan speed the brain may set (%)
     description: A fan asked to go higher is set to this. 0 = the brain may not run fans.
+  voice_heater:
+    name: Set the heater by voice
+    description: >-
+      "Set the heater to 70". Only between input_number.mind_temp_min and mind_temp_max, and always with a yes: spoken while it is
+      on, on your phone when it is off (setting it then starts it).
+  house_log_days:
+    name: Keep raw house logs for (days)
+    description: Older sensor and switch notes become one note a day each, and the raw ones are deleted. 30 or more; 0 = keep everything.
   fallback:
     name: Fallback models
     description: Names of models to try, in order, when the chosen one fails or is too slow. If none answers, Home Mind gives the best matching note.

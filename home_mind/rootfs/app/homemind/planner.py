@@ -210,7 +210,7 @@ def _clause(text, catalog, allowed):
 
 
 # "75 degrees", "72°", "the temperature to 70": a temperature, which is not a percentage of anything
-TEMPERATURE = re.compile(r"\d\s*(?:°|degrees?\b|deg\b|fahrenheit\b|celsius\b)|\b(?:temperature|thermostat|heat(?:ing)?)\b"
+TEMPERATURE = re.compile(r"\d\s*(?:°|degrees?\b|deg\b|fahrenheit\b|celsius\b)|\b(?:temperature|thermostat|heat(?:ing|er)?)\b"
                          r"[^%]*\b(?:to|at)\s+\d+(?!\s*(?:%|percent))", re.I)
 PERCENT_ACTIONS = ("brightness", "speed", "humidity")
 

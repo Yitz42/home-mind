@@ -158,8 +158,9 @@ sums a small model gets wrong are already on it: time between things, clashes, f
 colder. What the question names is repeated at the end with its place, next and last time. The house's own model only reads it.
 
 - A time or number in the answer that isn't on the page is not said; the question is asked another way, then goes to your notes.
-- "When" and "who" questions are read straight off. For the rest the model first copies the lines it needs, which takes a
-  second or so longer and gets more right.
+- What the question names is tried first, on a page of a few lines. Double questions, and ones that page can't answer, get the
+  whole page.
+- A question that leans on the last one ("where is it", "and after that?") is asked together with it, for three minutes.
 - The page is only ever sent to a model in your house, only for someone whose voice or login is known, and an answer about
   food or your body follows the same rules as any private answer.
 - Background calendars (`calendar_quiet`: holidays, candle times) stay off the page unless you ask about them.
@@ -1452,6 +1453,8 @@ you turn them on are listed after the tables.
 | `home` | on | Watch the house |
 | `home_controls` | empty | Things the brain may control |
 | `home_fan_max` | 100 | Highest fan speed the brain may set (%) |
+| `voice_heater` | false | Set the heater by voice: a temperature or off, within `input_number.mind_temp_min` / `mind_temp_max`, always with a yes (your phone when it is off) |
+| `house_log_days` | 90 | Sensor and switch notes older than this become one a day and the raw ones are deleted (30 or more; 0 keeps all) |
 | `house_notices` | on | Notices about unusual house events |
 | `comfort` | on | Bedroom comfort brain |
 | `comfort_rooms` | empty | Comfort rooms |
@@ -1666,6 +1669,7 @@ note), 502 (a model failed) or 500.
 | GET | `/api/recall` | read | search for a caller that writes its own answer (`q`, `limit`, `shelf`, `kind`, `old=1`, `raw=1`); secrets not asked for are masked |
 | POST | `/api/ask` | read | answer a question (`question`, `model?`, `use_brain`, `voice`, `deadline`, `conversation_id`, `user`/`speaker`) |
 | GET | `/api/daysheet` | read | the page a question about your day is answered from (`q`, `who`) |
+| POST | `/api/links/tidy` | admin | old topic links that touch notes Home Mind filed itself: counted; `drop: true` deletes them, after saving them to a file beside the database |
 | GET | `/api/ask/inspect` | read | PII-redacted diagnostic bundle of recent or flagged ("that's wrong") answers (`limit`, `flagged=1`) |
 | POST | `/api/think/solve` | read | work a task out on the think path alone (`question`): answer, who solved it, the skill, each tool step |
 | GET | `/api/think` | read | the think path: on or off, which models, stats per day (`days`), every skill with its record |

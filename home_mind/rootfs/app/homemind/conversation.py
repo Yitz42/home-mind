@@ -49,6 +49,8 @@ def inverse(d):
         if a.get("humidity") is not None and d.get("action") == "humidity":
             return "humidity", a["humidity"]
         return "on", None
+    if dom == "climate" and d.get("action") in ("temperature", "off"):
+        return ("off", None) if prior == "off" else ("temperature", a["temperature"]) if a.get("temperature") is not None else None
     if dom in ("switch", "input_boolean", "media_player"):
         return ("on", None) if prior == "on" else ("off", None) if prior in ("off", "standby") else None
     if dom == "cover":
@@ -67,6 +69,8 @@ def _back(dom, action, value):
         return {"open": "open", "unlock": "unlocked"}[action]
     if action == "brightness":
         return f"at {value}%"
+    if action == "temperature":
+        return f"at {value:g} degrees"
     if action == "speed":
         return f"at speed {value}%"
     return "on"
@@ -89,7 +93,8 @@ async def undo(app, conversation_id=None, source="voice", why=None):
     w = dict(why or {}, request=f"undo {d['id']}", conversation_id=conversation_id)
     act = getattr(app, "act_checked", None) or app.home.act
     try:
-        r = await act(d["entity_id"], action, value, source, why=w)
+        # putting a heater back is a yes in itself: it was asked for in as many words, and it is within the limits
+        r = await act(d["entity_id"], action, value, source, why=w, **({"confirm": True} if d["entity_id"].startswith("climate.") else {}))
     except (ValueError, PermissionError) as e:
         return {"answer": f"I couldn't undo that: {e}", "undo": d["id"], "error": str(e)}
     if r.get("approval_sent"):

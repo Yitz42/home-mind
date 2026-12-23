@@ -144,12 +144,43 @@ focus("have i got singing tonight", "Choir practise: next is Tue Mar 9, today")
 focus("how many shifts are left this week", "still to come")
 focus("how late can i leave the problem set", 'Task "Physics problem set": due Tue Mar 9, today, the latest it can be left')
 focus("is the spinach still ok", "spinach at home: use by")
+focus("will i get wet at the dentist", "weather that day: high", now=T0)
+focus("will i have time to change before the dentist", "before it that day:")
+focus("how many hours till choir", "it starts in 11 hours 30 min")
+focus("what's gone off and what needs using by thursday", "FOOD PAST ITS DATE (all of it):", "FOOD TO USE BY Thu Mar 11", no=("DAYS WITH NOTHING",))
+focus("which day this week is the warmest", "WARMEST in the forecast for this week: Wed Mar 10")
+EVENTS.append(ev("Vet school open day", 5, 10, 2))
+EVENTS.append(ev("Lunch with Odette", 2, 12, 1))
+asyncio.run(A.calendars.sync())
+focus("when am i taking the cat to the vet", 'Nothing on the PAGE is called "', no=("open day: next",))
+check("nor by the code that answers plain questions", "open day" not in str(asyncio.run(OWN.answer("when is my vet appointment", "Sam", T0))) and
+      "open day" in str(asyncio.run(OWN.answer("when is the vet school open day", "Sam", T0))))
+focus("when's the vet school open day", "Vet school open day: next is Sun Mar 14")
+EVENTS.append(ev("Priya's birthday", 6, 9, 1))
+asyncio.run(A.calendars.sync())
+focus("when am i having lunch with priya", 'No entry of that kind is with "priya"')
+focus("when am i having lunch with odette", "Lunch with Odette: next is", no=("No entry",))
+focus("when's lunch with odette's mum", 'is with "mum"')
+focus("how long from the alarm people to the dentist", "From the start of", ": 5 hours.")
+check("one line that code already put in words is said as it is", D.plain("x\n" + D.FOCUS + "\nPRINTER: The A1 printer is PAUSED (not printing now) on a cup, 40% done.") ==
+      "The A1 printer is paused on a cup, 40% done." and D.plain("x\n" + D.FOCUS + "\nPRINTER: a\nDentist: b") is None and D.plain("x") is None)
+focus("which evening next week have i got nothing on after six", "EVENINGS WITH NOTHING AFTER 6 PM next week, first to last: Mon Mar 15")
+check("where is that: read with the question before it", "Dentist: next is" in asyncio.run(S.text("where is that", "Sam", T0, about="whens the dentist"))[0])
 check("the same page twice for the same question", page("whens the bank call or the dentist") == page("whens the bank call or the dentist"))
 
 for q in ("uh whens that alarm guy coming", "have i got anything on thursday", "is it gonna rain", "dentist when", "whens my shift finish", "is the spinach ok"):
     check("gets a sheet: " + q, D.wants(q, OWN))
 for q in ("what time does priya finish work", "are the grandkids free on thursday", "whats my housemate got on today", "is doctor abara around on friday", "who wrote the magic flute", "hm"):
     check("no sheet: " + q, not D.wants(q, OWN))
+
+for q in ("is priya free on sunday", "what's priya doing for the holidays"):
+    check("no sheet, it's about someone else: " + q, not D.wants(q, OWN))
+for q in ("is friday free", "is anything free on sunday", "am i free sunday"):
+    check("gets a sheet: " + q, D.wants(q, OWN))
+from homemind.mind import followup  # noqa: E402
+for q, prev, want in (("and saturday?", "what have i got on tomorrow", "what have i got on saturday"), ("what about tomorrow", "do I work on friday?", "do I work tomorrow?"),
+                      ("and next week?", "how many shifts this week", "how many shifts next week"), ("and on monday", "is it raining", "is it raining on monday?")):
+    check(f"follow-up: {prev!r} then {q!r}", followup(q, prev, A.mind.store) == want, followup(q, prev, A.mind.store))
 
 P = "Thu Mar 11: 3:00 PM to 4:00 PM Dentist (1 hour). Weight 171.4 lb."
 check("read: an answer", D.read("The dentist is Thursday at 3:00 PM.", P) == "The dentist is Thursday at 3:00 PM.")
@@ -158,7 +189,7 @@ check("read: a comma after yes and no", D.read("No Thursday is warmer.", P) == "
 check("read: not on the page", D.read("NOT ON THE PAGE", P) is None and D.read("", P) is None)
 check("read: a time that isn't on the page is no answer", D.read("The dentist is at 5:00 PM.", P) is None)
 check("read: a number that isn't on the page is no answer", D.read("You weigh 168.2 lb.", P) is None)
-check("read: facts first", D.read("FACTS: Dentist 3:00 PM\nANSWER: At 3:00 PM.", P, look=True) == "At 3:00 PM." and D.read("FACTS: Dentist", P, look=True) is None)
+check("read: facts first", D.read("FACTS: Dentist 3:00 PM\nANSWER: At 3:00 PM.", P, how="look") == "At 3:00 PM." and D.read("FACTS: Dentist", P, how="look") is None)
 
 
 # ---- the whole path, with a stand-in model ----
@@ -179,25 +210,38 @@ class Model:
         return {"text": x, "ms": 5}
 
 
-def path(q, *says, type_="ollama", data=None):
+def path(q, *says, type_="ollama", data=None, talk=None):
     m = Model(*says)
     m.type = type_
     app = types.SimpleNamespace(own=OWN, models=types.SimpleNamespace(models={"m": m}, get=lambda n: m), mind=types.SimpleNamespace(
         store=A.mind.store, first_choice=lambda: "m", datafacts=types.SimpleNamespace(answer=lambda q: data, series=lambda *a: [])), **{k: getattr(A, k) for k in ("ha", "calendars", "pantry", "home", "wake_alarm", "ticktick")})
 
+    for n in ("_just_before", "_day_said", "_noted"):
+        setattr(app, n, getattr(App, n).__get__(app))
+
     async def usual():
         return {"answer": "usual", "hits": []}
-    return asyncio.run(App.sheet_answer(app, {"question": q}, "Sam", usual())), m
+    if talk:
+        app._day_talk = {"c": (__import__("time").monotonic(), *talk)}
+    return asyncio.run(App.sheet_answer(app, {"question": q, "conversation_id": "c"} if talk else {"question": q}, "Sam", usual())), m
 
 
 r, m = path("whens the dentist", "Thursday at 3:00 PM.")
 check("path: answered from the sheet", r["via"] == "sheet" and r["answer"] == "Thursday at 3:00 PM." and not r["personal"], r)
 check("path: temperature 0, the question last", m.asked[0][2]["temperature"] == 0.0 and m.asked[0][1].endswith("QUESTION: whens the dentist"))
-r, m = path("whens the dentist", "NOT ON THE PAGE", "FACTS: Dentist Thu Mar 11\nANSWER: Thursday at 3:00 PM.")
+r, m = path("whens the dentist", "NOT ON THE PAGE", "Thursday at 3:00 PM.")
 check("path: asked the other way when nothing came", r["via"] == "sheet" and len(m.asked) == 2, r)
 check("path: the usual path when neither knows", path("whens the dentist", "NOT ON THE PAGE", "NOT ON THE PAGE")[0]["answer"] == "usual")
 check("path: the usual path when the model fails", path("whens the dentist", RuntimeError("x"))[0]["answer"] == "usual")
-check("path: food and body answers are private", path("what did i eat yesterday", "FACTS: x\nANSWER: Nothing logged.")[0]["personal"])
+r, m = path("where is it", "At 40 Mill Lane.", talk=("whens the dentist", "Thursday at 3:00 PM."))
+check("path: a question that leans on the last one gets both", r["via"] == "sheet" and "JUST BEFORE, Sam asked: whens the dentist" in m.asked[0][1] and "Dentist: next is" in m.asked[0][1], (r, m.asked))
+check("path: 'where are we meeting?' leans on the last one too", "JUST BEFORE" in path("where are we meeting", "At 40 Mill Lane.", talk=("whens the dentist", "Thursday."))[1].asked[0][1])
+check("path: ... but a new question doesn't", "JUST BEFORE" not in path("whens the bank call", "Today at 4:00 PM.", talk=("whens the dentist", "x"))[1].asked[0][1])
+r, m = path("when is my orthodontist", "NOT ON THE PAGE", "NOT ON THE PAGE")
+check("path: a name that is nowhere is said to be nowhere", 'anything called "orthodontist"' in r["answer"], r)
+r, m = path("whens the dentist", "Thursday at 3:00 PM.")
+check("path: the short page first", "MOST LIKELY" in m.asked[0][1] and "CALENDAR, day by day" not in m.asked[0][1])
+check("path: food and body answers are private", path("what did i eat yesterday", "Nothing logged.")[0]["personal"])
 r, m = path("whens the dentist", "x", type_="anthropic")
 check("path: the page never goes to a model outside the house", r["answer"] == "usual" and not m.asked)
 r, m = path("how did i sleep last night", "x", data={"answer": "7 h"})

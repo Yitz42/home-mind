@@ -40,7 +40,10 @@ NOT_FACT = re.compile(r"^about\b|\b(?:why|how (?:do|does|did|can|could|should|wo
 TWO = re.compile(r"(?:,|\band\b|;|\?)\s*(?:what|when|where|who|how|is|are|do|does|did|will)\b.+", re.I)
 # a sum over the calendar that the words alone don't give ("the day after the dentist", "how many shifts are left", "time for a
 # haircut before work"): the day sheet's (daysheet.py)
-SUM = re.compile(r"\b(?:day|night|morning|evening|week)s? (?:after|before) (?!tomorrow\b|yesterday\b|that\b|this\b|next\b|last\b|today\b)\w|"
+# "Vet school open day" is not a trip to the vet: the first word only says what kind of school, talk or fair it is
+NOT_IT = re.compile(r"\b(\w+) (school|college|open day|conference|convention|workshop|fair|fundraiser|museum|exhibition|show|talk|webinar|course)\b", re.I)
+SUM = re.compile(r"\bhow many \w+(?: \w+)? (?:have|did|had) i (?:had|have|eaten|eat|drunk|drink)\b|"
+                 r"\b(?:day|night|morning|evening|week)s? (?:after|before) (?!tomorrow\b|yesterday\b|that\b|this\b|next\b|last\b|today\b)\w|"
                  r"\bhow many\b.*\b(?:left|remaining|to go|before|more)\b|\b(?:have i|do i have|is there|got|enough) (?:got )?(?:the )?time (?:for|to)\b(?!.*\bat\b)", re.I)
 
 STOP = set("""a an the my our your me i i'm im i've we we're us you it its it's is are am was were be been being do does did doing done
@@ -404,6 +407,9 @@ class OwnFacts:
         if not words:
             return True
         title, rest = _words(e.title), _words(e.text)
+        kind = NOT_IT.search(e.title)
+        if kind and any(_same(w, kind.group(1).lower()) for w in words) and not any(_same(w, t) for w in words for t in _words(kind.group(2))):
+            return False
         codes = [t.lower() for t in re.findall(r"\b[A-Z]{3,}\b", e.title)]              # "BIOL 151": bio, biology
         skip = False
         for i, w in enumerate(words):
@@ -602,7 +608,7 @@ class OwnFacts:
                         (f" The next is {daytext(nxt.start.date(), today)}" + ("." if nxt.all_day else f" at {clock(nxt.start)}.") if nxt and not f.past else "")}
             if re.search(r"\b(?:end|ends|finish|finishes|over|done|get off|off|out)\b", ask) and es[0].end:
                 return {"answer": f"{es[0].title} ends at {clock(es[0].end)} {daytext(es[0].end.date(), today)}."}
-            yes = "Yes: " if re.search(r"^(?:do|am|is|are|will|did|have|does|any)\b", ask) else ""
+            yes = "Yes: " if re.search(r"^(?:do|am|is|are|will|did|have|does|any)\b", ask) else f"{len(es)}: " if re.search(r"\bhow many\b", ask) and not re.search(r"\bhow many (?:days|hours|minutes|weeks)\b", ask) else ""
             if len(es) == 1 or len({e.start.date() for e in es}) == 1:
                 return {"answer": f"{yes}{_cap(daytext(es[0].start.date(), today))}, " + "; ".join(e.say(end=True) for e in es) + "."}
             hrs = {(e.start.time(), (e.end or e.start).time()) for e in es}

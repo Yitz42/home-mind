@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.85.0
+**The heater by voice** (option `voice_heater`, off by default). "Set the heater to 70", "turn the heat up a bit", "turn the heat
+off". Read by code, only between `input_number.mind_temp_min` and `mind_temp_max`, and always with a yes. While the heater is off,
+setting it would start it, so your phone is asked instead. "Undo" puts the old temperature back.
+
+**Questions about your day: more right, and quicker.**
+- What the question names, with its sums, is tried first on a page of a few lines; the whole page only when that isn't enough.
+- **Follow-ups work:** "where is it", "how long is that", "what have I got after that", "and Saturday?".
+- More worked out by code: the weather at an event's time, free time before it, what's before or after it, the longest day,
+  hours until, days with no classes, weight over a month, sleep against the night before, food past its date.
+- "The car thing", "the eye place", "my homework": everyday words for what the calendar calls something else.
+- When nothing on your calendar or in your notes has the name you asked for, it says so instead of offering the nearest thing.
+- "How many shifts next week" starts with the number.
+
+**Housekeeping.** Raw sensor and switch notes have their own age limit, `house_log_days` (90; 30 is the least). `/api/links/tidy`
+counts, saves and removes old topic links that touch notes Home Mind filed itself.
+
 ## 0.84.2
 - **Answers about your day come quicker:** they aren't sent through a second model call to be reworded, which also garbled one
   now and then, and the model keeps what it has already read of the page between questions.

@@ -15,7 +15,7 @@ import secrets
 import time
 
 SCOPES = ("read", "write", "admin")
-ADMIN_PATHS = [r"^/api/tokens", r"^/api/item/\d+/purge$", r"^/api/purge_about$", r"^/api/automations/(?!draft$)",
+ADMIN_PATHS = [r"^/api/links/tidy$", r"^/api/tokens", r"^/api/item/\d+/purge$", r"^/api/purge_about$", r"^/api/automations/(?!draft$)",
                r"^/api/house/suggestion/[^/]+/create$", r"^/api/updates/apply$", r"^/api/backup", r"^/api/restore",
                r"^/api/import", r"^/api/control/", r"^/api/export", r"^/api/vault/key$", r"^/api/compare/run$",
                r"^/api/control_model/", r"^/api/trainer/", r"^/api/email/check$", r"^/api/home/act$", r"^/api/do$",
