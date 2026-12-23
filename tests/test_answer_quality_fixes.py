@@ -66,8 +66,7 @@ class AnswerQualityFixesTest(unittest.TestCase):
         self.assertNotIn("take facts only from the notes", sys_msg)
         self.assertNotIn("passport", sys_msg.lower())
         self.assertNotIn("MEMORY:", user_msg)
-        self.assertIn("REFERENCE:", user_msg)
-        self.assertIn(M.GENERAL_EMPTY, user_msg)
+        self.assertNotIn("REFERENCE", user_msg)      # nothing to look up: no heading over an empty shelf (0.88.0)
         self.assertNotIn("notes below are about other things", user_msg)
         self.assertNotIn(M.LOW_MATCH, user_msg)
 

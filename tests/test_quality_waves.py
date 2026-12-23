@@ -50,7 +50,7 @@ from homemind.weblook import _select_results, clean_query
 class _SchemaSpyModel:
     """Fake model recording every schema passed to chat()."""
 
-    def __init__(self, reply_text, type="ollama", name="local-spy", cfg=None):
+    def __init__(self, reply_text, type="openai", name="local-spy", cfg=None):      # Ollama is asked plainly first (0.88.0)
         self.reply_text = reply_text
         self.type = type
         self.name = name

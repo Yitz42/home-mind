@@ -71,7 +71,7 @@ async def main():
     gcall = f.calls[-1]
     guser = gcall["messages"][-1]["content"]
     check("general question: unrelated personal notes stripped from MEMORY",
-          "Check-in: fog" not in guser and "drill" not in guser and "GENERAL QUESTION" in guser, guser)
+          "Check-in: fog" not in guser and "drill" not in guser and "GENERAL QUESTION" in gcall["system"], guser)
     check("general question: standalone query drops unrelated personal history",
           len(gcall["messages"]) == 1, gcall["messages"])
     check("factual lookup uses sharper temperature (0.1)", gcall["temperature"] == 0.1, gcall["temperature"])
@@ -176,11 +176,11 @@ async def main():
     check("ordinary note lines hide raw database #ids when NOTES_FIRST is off",
           "| #" not in user_plain and "MEMORY:" in user_plain, user_plain)
 
-    # General question uses REFERENCE: framing instead of MEMORY:
+    # A general question with nothing to look up has no MEMORY: page and no empty REFERENCE: one (0.88.0)
     await m.ask("Is the world perfectly round?", "local", fallback=False)
     gen_user = f.calls[-1]["messages"][-1]["content"]
-    check("general question framed as REFERENCE: instead of MEMORY:",
-          "\nREFERENCE:\n" in gen_user and "\nMEMORY:\n" not in gen_user, gen_user)
+    check("general question with nothing to look up: no page at all",
+          "\nREFERENCE:\n" not in gen_user and "\nMEMORY:\n" not in gen_user, gen_user)
 
     # 10. Tail-note pruning drops weak tail matches while preserving top 3, special hits, and list queries
     fake_hits = [
