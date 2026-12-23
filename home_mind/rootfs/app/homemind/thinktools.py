@@ -324,6 +324,8 @@ def date_tool(text, today=None):
     today = today or date.today()
     t = (text or "").strip().lower().replace("’", "'").rstrip("?.! ")
     t = re.sub(r"^(?:what(?:'s| is| was| will be)?|how many|calculate|compute|tell me|find)\s+", "", t)
+    # "2026-12-23 20:40 + 172 minutes": a clock question with the day written in front (0.88.0)
+    t = re.sub(r"^\d{4}-\d{2}-\d{2}[ t]+(?=\d{1,2}:\d{2}\s*(?:am|pm)?\s*(?:\+|-|plus|minus)\s*\d+\s*(?:min|h))", "", t)
     t = re.sub(r"^(?:the )?time (?:is it|will it be|was it|is|be)?\s*(?:at\s+)?", "", t)
     try:
         # clock times first ("9:40 + 135 minutes", "minutes between 9:40 and 11:55")

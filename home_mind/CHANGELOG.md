@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.88.0
+
+- Device commands the rules can't read are carried out. The model named the right device but was allowed to leave out what to do
+  with it, so nothing happened: 0 of 26 invented requests came out right, now 51 of 52.
+- Replies in a set format (device plans, facts from chats, meal ideas and about twenty others) are asked for plainly first, and
+  held to the format only when the reply isn't right. Held to it from the start, the small model often printed nothing but
+  blanks for 6 to 14 seconds. Facts read out of a chat: 6 of 20 right before, 14 of 20 now.
+- A short follow-up says what it was asked after, and only the note it's about is on the page.
+- A general question with nothing to look up no longer tells the model to use passages that aren't there. It gave up on many
+  plain questions "as the reference doesn't cover it"; right answers went from 25 to 43 of 70, though it is also wrong more
+  often (15, from 4).
+- The date tool reads "2026-12-23 20:40 + 172 minutes".
+
 ## 0.87.0
 
 - A note asked about in other words is found. "How much did the dishwasher cost?" shares one word with "Paid $640 for the

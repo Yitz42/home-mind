@@ -81,11 +81,14 @@ async def main():
     for q in ("how tall is the Eiffel Tower", "why does bread go stale", "what is the capital of Australia",
               "Is the world perfectly round?"):
         s, p = await page(q)
-        check(f"{q!r}: still general, no notes", "GENERAL QUESTION" in p and "dishwasher" not in p and "Odell" not in p, p)      # (Eiffel isn't Odell)
+        check(f"{q!r}: nothing to look up, so nothing about passages", "REFERENCE" not in p and "REFERENCE" not in s, s + p)
+        check(f"{q!r}: still general, no notes", "GENERAL QUESTION" in s and "dishwasher" not in p and "Odell" not in p, p)      # (Eiffel isn't Odell)
 
     await page("how do i reset the smoke alarm", "Hold the reset pin for 12 seconds.", "c1")
     s, p = await page("and which one do i hold", "The reset pin.", "c1")
     check("a follow-up with its own question word isn't put into the last question", "the which one" not in p, p)
+    check("... it says what it was asked after", 'asked right after: "how do i reset the smoke alarm"' in p, p)
+    check("... with no other note beside it", "cortado" not in p and "downspouts" not in p, p)
     check("... and the note the last answer came from is on the page", "hold the reset pin for 12 seconds" in p.split(M.FOLLOW_NOTE)[-1], p)
     await page("how big is the nursery window", "It's 33 by 57 inches.", "c2")
     s, p = await page("which number is the width", "33 inches.", "c2")

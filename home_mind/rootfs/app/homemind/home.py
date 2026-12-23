@@ -837,17 +837,16 @@ DO_ACTION_SCHEMA = {
                                                         "humidity", "run", "open", "close", "lock", "unlock", None]},
         "value": {"type": ["number", "string", "null"]},
     },
+    # every part is asked for: left optional, a small model held to the schema skipped "action" and put "off" or 30 in
+    # "value", so no command it planned could be carried out (0.88.0)
+    "required": ["entity_id", "action", "value"],
 }
-DO_SCHEMA = {
+DO_SCHEMA = {"anyOf": [DO_ACTION_SCHEMA, {
     "type": "object",
-    "properties": {
-        "entity_id": {"type": ["string", "null"]},
-        "action": {"type": ["string", "null"], "enum": ["on", "off", "toggle", "brightness", "color", "speed",
-                                                        "humidity", "run", "open", "close", "lock", "unlock", None]},
-        "value": {"type": ["number", "string", "null"]},
-        "actions": {"type": "array", "items": DO_ACTION_SCHEMA},
-    },
-}
+    "properties": {"actions": {"type": "array", "items": DO_ACTION_SCHEMA}},
+    "required": ["actions"],
+}]}
+_ACTIONS = {"on", "off", "toggle", "run", "open", "close", "lock", "unlock"}
 
 
 async def plan_action(model, request, things):
@@ -885,6 +884,15 @@ def _shape(plan):
             not isinstance(plan.get("action"), (str, type(None))):
         return {"entity_id": None}
     plan = {k: plan.get(k) for k in ("entity_id", "action", "value")}
+    if plan["action"] is None and plan["value"] is not None and not isinstance(plan["value"], bool):
+        # the action written as the value, or left out beside a number that can only mean one thing
+        v, dom = plan["value"], plan["entity_id"].split(".")[0]
+        if isinstance(v, str) and v.strip().lower() in _ACTIONS:
+            plan["action"], plan["value"] = v.strip().lower(), None
+        elif isinstance(v, (int, float)) or re.fullmatch(r"\s*\d+(?:\.\d+)?\s*%?\s*", str(v)):
+            plan["action"] = {"light": "brightness", "fan": "speed", "humidifier": "humidity"}.get(dom)
+        elif dom == "light" and re.fullmatch(r"[a-z ]{3,20}", str(v).strip().lower()):
+            plan["action"] = "color"
     if not isinstance(plan.get("value"), (str, int, float, type(None))) or isinstance(plan.get("value"), bool):
         plan["value"] = None
     return plan

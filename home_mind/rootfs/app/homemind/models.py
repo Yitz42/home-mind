@@ -6,6 +6,7 @@ Every model is used the same way: chat(system, messages) -> {"text", "ms", "toke
 """
 import asyncio
 import contextlib
+import json
 import os
 import re
 import logging
@@ -96,15 +97,55 @@ def sends_temperature(model):
     return major < 4 or (major == 4 and minor <= 6)
 
 
+def json_in(text):
+    """The JSON object or list in a reply, or None: fences, a lead-in or a closing remark around it don't matter."""
+    t = text or ""
+    starts = [k for k in (t.find("{"), t.find("[")) if k >= 0]
+    if not starts:
+        return None
+    try:
+        v, _ = json.JSONDecoder().raw_decode(t[min(starts):])
+    except ValueError:
+        return None
+    return v if isinstance(v, (dict, list)) else None
+
+
+def _fits(v, schema):
+    """Has the reply the shape asked for: object or list, with the keys it must have?"""
+    if v is None:
+        return False
+    if isinstance(schema.get("anyOf"), list):
+        return any(_fits(v, s) for s in schema["anyOf"] if isinstance(s, dict))
+    kind = schema.get("type")
+    if kind == "array":
+        return isinstance(v, list)
+    if kind == "object":
+        return isinstance(v, dict) and set(schema.get("required") or []) <= set(v)
+    return True
+
+
 async def chat_json(model, system, messages, schema=None, **kw):
-    """Call model.chat with a JSON schema where supported (Ollama / OpenAI-compatible servers constrain decoding to
-    it), falling back cleanly when a test mock or adapter doesn't accept the schema keyword."""
+    """Call model.chat for a JSON reply. An Ollama model is asked in plain words first and the reply checked; only one that
+    isn't the JSON asked for is asked again held to the schema. Held to it from the start, a small model printed blanks up
+    to its limit (6 to 14 seconds for an empty reply) or left parts out: of the same device requests 46 of 60 came out
+    right, against 51 of 52 asked plainly, in a quarter of the time (0.88.0). OpenAI-compatible servers get the schema."""
     if schema is None:
         return await model.chat(system, messages, **kw)
+    first = None
+    if getattr(model, "type", "") == "ollama":
+        sys_ = system or ""
+        if "json" not in (sys_ + " ".join(str(m.get("content")) for m in messages)).lower():
+            sys_ = (sys_ + "\nReply with JSON only, on one line.").strip()
+        first = await model.chat(sys_, messages, **kw)
+        if _fits(json_in(first.get("text")), schema):
+            return first
     try:
-        return await model.chat(system, messages, schema=schema, **kw)
+        r = await model.chat(system, messages, schema=schema, **kw)
     except TypeError:
-        return await model.chat(system, messages, **kw)
+        return first or await model.chat(system, messages, **kw)
+    if first is not None and json_in(r.get("text")) is None:
+        return first
+    return r
 
 
 def default_model(models, names):
