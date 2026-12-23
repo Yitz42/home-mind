@@ -972,6 +972,8 @@ class App:
         """The asker's schedule, forecast, tasks, meals and logs, worked out by code (ownfacts.py), or None. A follow-up
         ("and tomorrow?") is read with the question before it."""
         q = b["question"]
+        if hasattr(self, "_just_before") and self._just_before(b):
+            return None                 # "what have I got after that": the day sheet's, with what was just said
         try:
             if b.get("conversation_id") and hasattr(self.mind, "resolve"):
                 q = self.mind.resolve(q, b["conversation_id"], self.mind.store, save=False) or q
@@ -1018,7 +1020,7 @@ class App:
                     got = daysheet.read(r.get("text"), page + (" " + before[1] if before else ""), q, how)
                     if got:
                         break
-                gone = None if got else daysheet.absent(page)
+                gone = None if got or before else daysheet.absent(page)
                 if gone and not self._noted(gone):
                     # nothing on the calendar, the tasks or in the notes goes by that name: said, not left to a small
                     # model that then names the nearest other thing
@@ -1056,7 +1058,11 @@ class App:
         """(question, answer) when this one only makes sense after the last one about their day ("how long is that?"), or None."""
         from . import daysheet
         t = (self.__dict__.get("_day_talk") or {}).get(b.get("conversation_id") or "")
-        return t[1:] if t and time.monotonic() - t[0] < 180 and daysheet.FOLLOWS.search(b.get("question") or "") else None
+        q = b.get("question") or ""
+        if not t or time.monotonic() - t[0] > 180:
+            return None
+        bare = daysheet.BARE_WH.match(q) and not daysheet.DaySheet(self, self.own).names(q)      # "where are we meeting?"
+        return t[1:] if daysheet.FOLLOWS.search(q) or bare else None
 
     def house_state(self, question, who=None, area=None):
         """A question about how the house is now, answered from its live state with no model ("is the bedroom light

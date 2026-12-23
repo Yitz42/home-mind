@@ -23,10 +23,11 @@ BODY = re.compile(r"\b(?:weigh\w*|weight|heav\w+|pounds?|lbs|kilos?|scales?|sle(
 # words people use for what a calendar or task list calls something else
 SAME_AS = [set(x.split()) for x in ("exam midterm final test quiz", "singing choir", "call ring phone telephone", "doctor dr gp physician", "optician eye eyes glasses optometrist",
                                     "dentist dental teeth tooth", "car garage mechanic mot tyres tires", "homework assignment coursework essay worksheet problem", "parcel package delivery post",
-                                    "therapy therapist counselling counseling counsellor counselor", "haircut hair barber",
-                                    "gym workout training exercise", "flight plane fly", "class lecture seminar", "bin bins trash rubbish garbage",
+                                    "therapy therapist counselling counseling counsellor counselor",
+                                    "gym workout training exercise weights lifting", "cleaner cleaning housework clean tidy", "barber hairdresser salon haircut trim hair", "movie cinema film pictures",
+                                    "football soccer match game", "swim swimming pool", "run running jog jogging", "gig concert show", "dinner meal restaurant", "accountant tax taxes", "flight plane fly", "class lecture seminar", "bin bins trash rubbish garbage",
                                     "shift work", "visit visiting staying stay", "meeting meet", "buy order get", "pay bill")]
-OUT = r"\b(?:rain\w*|wet|dry|snow\w*|weather|forecast|umbrella|coat|jacket|warm\w*|cold\w*|hot|sunny|windy|nice out)\b"
+OUT = r"\b(?:rain\w*|wet|dry|snow\w*|weather|forecast|umbrella|coat|jacket|warm\w*|cold\w*|hot|sunny|windy|nice out|(?:what|what's|whats) (?:is )?it (?:doing|like))\b"
 INDOORS = re.compile(r"\b(?:in here|my (?:bed)?room|bedroom|indoors)\b", re.I)
 FOOD = r"\b(?:fridge|kitchen|pantry|use up|using up|needs? using|gone off|going off|goes off|off already|had it|need\w* eating|(?:need|have|got) to eat|expir\w*)\b"
 SLEPT = r"\b(?:slept|sleep\w*|kip|shut.?eye)\b"
@@ -211,7 +212,7 @@ class DaySheet:
             was = next((e for e in reversed(es) if (e.days()[1] < today if e.all_day else end(e) <= now)), None)
             s = []
             if nxt:
-                s.append(f"next is {_day(nxt.start.date(), today)}, " + ("all day" if nxt.all_day else clock(nxt.start) + (f" to {clock(nxt.end)}" if nxt.end else "")) + tail(nxt))
+                s.append(f"next is {_day(nxt.start.date(), today)}, " + ((f"all day, until {_day(nxt.days()[1], today)}: {(nxt.days()[1] - nxt.start.date()).days + 1} days" if nxt.days()[1] > nxt.start.date() else "all day") if nxt.all_day else clock(nxt.start) + (f" to {clock(nxt.end)}" if nxt.end else "")) + tail(nxt))
                 near.append(nxt)
             else:
                 s.append("none coming up")
@@ -513,6 +514,7 @@ ABOUT_ME = re.compile(r"\b(?:i|i'm|im|i've|ive|i'll|i'd|me|my|mine|we|our|us|tod
 RULES = """You answer {who}'s question about {who}'s own days. Everything known is on the PAGE below; it was made by a program and is correct.
 - Use only the PAGE. Never guess. If the PAGE does not hold the answer, or the question is about another person's plans, about the world in general, or asks for advice, {none}.
 - The question was spoken: ignore filler words, and match a sloppy or misheard word to the entry on the PAGE it must mean.
+- An entry that only shares a word with the question is not the answer: a bank holiday is not a visit to the bank. Then it is not on the PAGE.
 - Find the right day by its date and weekday. "This weekend" is the coming Saturday and Sunday. "Next" means after NOW.
 - A task's "due" day is the latest it can be left. An OVERDUE task is late.
 - "nothing" on a day means nothing is planned. "not logged" means unknown: say it isn't logged, never zero or none.
@@ -552,8 +554,10 @@ def prompt(page, question, who, how="page", before=None):
 
 
 # only means something after the last question: "how long is that", "where is it", "and after that?"
+BARE_WH = re.compile(r"^(?:(?:and|so|ok|okay|but|oh)\b[\s,]*)*(?:where|what time|how long|who|which one|how far)\b(?!.*\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tomorrow|tonight|yesterday|week|weekend|my|the)\b)"
+                     r".{0,40}$", re.I)
 FOLLOWS = re.compile(r"^(?=.{3,70}$)(?:(?:and|so|ok|okay|but|oh)\b[\s,]*)*(?:(?:how long|where|when|what time|what|who|which|is|does|do i|will|how)\b(?=.*\b(?:it|that|those|they|them|there|then|one)\b)|"
-                     r"(?:what|how) about\b|(?:after|before) that\b)", re.I)
+                     r"(?:what|how) about\b|(?:after|before) that\b|(?:the )?(?:day|one) (?:after|before)\b)", re.I)
 DOUBLE = re.compile(r"\b(?:and|or)\b.*\b(?:what|how|when|who|where|is|are|was|did|do|have|will)\b|\b(?:between|fortnight|over|during|since the)\b", re.I)      # more than one reading or part
 WHICH_DAY = re.compile(r"^(?!.*\b(?:why|how come|lately|usually|better|worse)\b).*\b(?:which|what|what's|whats|when's|whens) (?:the |my )?(?:\w+ ){0,3}(?:days?|nights?|evenings?|mornings?|earliest|latest|longest|"
                        r"shortest|busiest|quietest)\b", re.I)
@@ -568,11 +572,15 @@ PERSON = re.compile(r"^(?:(?:mum|mom|mother|dad|father|wife|husband|partner|girl
 AT_WORK = re.compile(r"\b(?:does|did|is|will|when's|whens)\s+(?!(?:i|we|you|it|my|our|the|there|any|this|that)\b)[a-z']+\s+(?:finish|start|leave|get off|at|going to|go to|back from|off)?\s*(?:work(?:ing)?|class(?:es)?|school|lectures?|uni|college)\b", re.I)
 
 
+FREE_WHO = re.compile(r"\b(?:is|are|will)\s+(?!(?:i|we|you|it|there|my|our|the|this|that|any|anything|everything|nothing|next|today|tomorrow|tonight|\w+day|mornings?|afternoons?|evenings?|lunch\w*|"
+                      r"weekends?)\b)[a-z']+\s+(?:be\s+)?(?:free|available|busy|around)\b|\b(?:what's|whats|what is|what are)\s+(?!(?:i|we|you|it|there|my|our|the|this|that|everyone|going)\b)[a-z']+\s+(?:doing|up to)\b", re.I)
+
+
 def theirs(question):
     """Is this about when another person is free, working or home ("are the grandkids free on Thursday")?"""
     q = (question or "").replace("’", "'")
     m = WHOSE.search(q)
-    if AT_WORK.search(q):
+    if AT_WORK.search(q) or FREE_WHO.search(q):
         return True
     return bool(m and THEIRS.search(q[m.end(1) - len(m.group(1).split()[-1]) - 1:]) and (PERSON.search(m.group(1)) or someone_else(q) and not
                 re.search(r"\b(?:i|i'm|i've|me|we)\b", q, re.I)))

@@ -604,6 +604,10 @@ DUMMY_IT = re.compile(r"\b(?:is|was|will|does|did) it (?:going to |gonna |still 
 # a word after "the" that is an attribute of the thing asked about before ("what's the code for it?"), not a new thing
 ATTR_WORDS = {"code", "codes", "combination", "password", "pin", "location", "color", "colour", "number", "name",
               "address", "lead", "owner", "room", "place", "date", "time", "price", "size", "model", "key", "one"}
+_DAY = (r"(?:(?:on |this |next |last |the )*(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|weekend)(?: (?:morning|afternoon|evening|night))?|(?:this|next|last) week|"
+        r"tomorrow(?: (?:morning|afternoon|evening|night))?|today|tonight|yesterday|(?:the )?day after tomorrow)")
+DAY_ONLY = re.compile(_DAY + r"\s*$", re.I)
+DAY_WORDS = re.compile(r"\b" + _DAY + r"\b", re.I)
 FOLLOW_HEAD = re.compile(r"^\s*(?:and|or|but|also|then)?\s*(?:what about|how about|and|what of|same for|same with)\s+(.+?)\s*\??\s*$", re.I)
 
 
@@ -692,6 +696,13 @@ def followup(question, prev, store, prev_answer=None):
     thing = thing_phrase(store, p)
     m = FOLLOW_HEAD.match(q)
     if m:
+        d = DAY_ONLY.match(m.group(1).strip())
+        if d:                                         # "and Saturday?": the same question about another day
+            new = d.group(0)
+            old = DAY_WORDS.search(p)
+            if old:
+                return p[:old.start()] + ("on " if re.match(r"on\b", old.group(0), re.I) and not re.match(r"on\b|to|next|this|last|yes", new, re.I) else "") + new + p[old.end():]
+            return f"{p.rstrip('?')} {new}?"
         x = re.sub(r"^(?:the|my)\s+", "", m.group(1)).strip()
         x = re.sub(r"\s+one$", "", x)
         from .store import STOP, CALENDAR

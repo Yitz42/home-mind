@@ -603,7 +603,7 @@ class OwnFacts:
                         (f" The next is {daytext(nxt.start.date(), today)}" + ("." if nxt.all_day else f" at {clock(nxt.start)}.") if nxt and not f.past else "")}
             if re.search(r"\b(?:end|ends|finish|finishes|over|done|get off|off|out)\b", ask) and es[0].end:
                 return {"answer": f"{es[0].title} ends at {clock(es[0].end)} {daytext(es[0].end.date(), today)}."}
-            yes = "Yes: " if re.search(r"^(?:do|am|is|are|will|did|have|does|any)\b", ask) else ""
+            yes = "Yes: " if re.search(r"^(?:do|am|is|are|will|did|have|does|any)\b", ask) else f"{len(es)}: " if re.search(r"\bhow many\b", ask) and not re.search(r"\bhow many (?:days|hours|minutes|weeks)\b", ask) else ""
             if len(es) == 1 or len({e.start.date() for e in es}) == 1:
                 return {"answer": f"{yes}{_cap(daytext(es[0].start.date(), today))}, " + "; ".join(e.say(end=True) for e in es) + "."}
             hrs = {(e.start.time(), (e.end or e.start).time()) for e in es}
