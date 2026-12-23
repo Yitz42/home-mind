@@ -50,9 +50,15 @@ def _date(d, today):
     return f"{d:%a %b} {d.day}" + (f" {d.year}" if d.year != today.year else "")
 
 
+# a question about one entry, and one about how two stand to each other
+ONE_THING = re.compile(r"^(?:(?:hey|ok|okay|so|um|uh|er|and|wait|right|well|please|jeeves|like)\b[\s,]*)*(?:when|whens|when's|what time|what time's|where|wheres|where's|what's the address|whats the address|"
+                       r"will|is|what's|whats)\b", re.I)
+RELATES = re.compile(r"\b(?:between|and|before|after|from|till|til|until|clash\w*|overlap\w*|run into|way of|in time|than|as well as)\b", re.I)
+
+
 class DaySheet:
     def __init__(self, app, own):
-        self.app, self.own = app, own
+        self.app, self.own, self.pick, self.not_it, self.shares = app, own, None, {}, {}
 
     def _evs(self, now, question=""):
         """Their events. A background calendar (holidays, candle times) only comes in when the question asks for it: kept on
@@ -173,6 +179,29 @@ class DaySheet:
             out.append(f"next shift: {_day(nxt.start.date(), today)}, {nxt.say(end=True)}")
         return ["WORK: " + "; ".join(out) + "." + (f" Next day without work: {_day(off, today)}." if off else "")]
 
+    def entries(self, now, question=""):
+        """[(what it's called, where)]: every calendar entry and open task once, soonest first; what a question may be about."""
+        today, out = now.date(), {}
+        evs = [e for e in self._evs(now, question) if -EARLIER <= (e.start.date() - today).days <= LATER]
+        for e in [e for e in evs if e.start >= now] + [e for e in reversed(evs) if e.start < now]:
+            out.setdefault(e.title, (e.place or "").split(",")[0][:30])
+        tt = getattr(self.app, "ticktick", None)
+        tasks = [(d["meta"].get("summary") or d["title"]) for d in tt.open_tasks()] if tt is not None else []
+        return [(t, "task") for t in dict.fromkeys(tasks)][:25] + list(out.items())[:60]
+
+    def picking(self, question, now):
+        """(system, messages, max_tokens, entries) to ask which entry the question means when its words don't say so
+        ("the foot doctor" for Chiropodist), or None: every word is in an entry already, or there is nothing to look for."""
+        want = [w for w in Frame(question, now).content(GENERIC) if len(w) > 2 and w not in DAYS]
+        if not want:
+            return None
+        ents = self.entries(now, question)
+        m = self._matched(question, [t for t, _ in ents])
+        if not ents or any(all(any(_same(w, t) for t in _words(n)) for w in want) for n in m):
+            return None
+        lst = "\n".join(f"{i}. {t}" + (f" ({p})" if p else "") for i, (t, p) in enumerate(ents, 1))
+        return PICK, [{"role": "user", "content": f"{lst}\n\nThey said: {question}\nNumber:"}], 6, [t for t, _ in ents]
+
     def _matched(self, question, names):
         """{name: how many of the question's own words it has}, only the best: "the chemistry exam" is the midterm, not the lab."""
         f = Frame(question, datetime.now())
@@ -192,7 +221,16 @@ class DaySheet:
         for w in {w for k in got.values() for w in k}:
             top = max(len(k) for k in got.values() if w in k)
             best |= {n for n, k in got.items() if w in k and len(k) == top}
-        return {n: k for n, k in got.items() if n in best}
+        out = {n: k for n, k in got.items() if n in best}
+        two = RELATES.search(question)
+        if self.pick and self.pick in list(names):      # the entry the model says is meant (picking)
+            mine = got.get(self.pick) or set()
+            out = {self.pick: mine or {"(meant)"}, **({n: k for n, k in out.items() if n != self.pick and k - mine} if two else {})}
+        elif self.pick == "" and ONE_THING.search(question) and not two:
+            # it says none is: an entry that shares a word ("Dentistry open day", "Landlord inspection") isn't it either
+            self.shares = {n: k for n, k in out.items() if not all(any(_same(w, t) for t in _words(n)) for w in ws)}
+            out = {n: k for n, k in out.items() if n not in self.shares}
+        return out
 
     def _food(self, question, p):
         have = {i["name"]: i for i in p.items() if i["days_left"] is not None}
@@ -203,7 +241,7 @@ class DaySheet:
         q, today = question.lower(), now.date()
         evs = [e for e in self._evs(now, question) if -EARLIER <= (e.start.date() - today).days <= LATER]
         out, m = [], self._matched(question, [e.title for e in evs])
-        unlike = {w for k in self.not_it.values() for w in k}
+        unlike = {w for k in [*self.not_it.values(), *self.shares.values()] for w in k}
         mine = [e for e in evs if e.title in m]
         end = lambda e: e.end or e.start  # noqa: E731
         tail = lambda e: (f", at {e.place}" if e.place else "")  # noqa: E731
@@ -221,14 +259,20 @@ class DaySheet:
                 near.append(nxt)
             else:
                 s.append("none coming up")
+                again = [e for e in es if e.start > nxt.start][:3]
+                if again:
+                    s.append("then " + ", ".join(_date(e.start.date(), today) + ("" if e.all_day else f" at {clock(e.start)}") for e in again))
             if was:
                 s.append(f"last was {_day(was.start.date(), today)}" + ("" if was.all_day else f" at {clock(was.start)}"))
             if nxt and not nxt.all_day and nxt.start > now and nxt.start - now < timedelta(days=3) and re.search(r"\b(?:how (?:long|many hours|soon)|till|til|until)\b", q):
                 s.append(f"it starts in {_span((nxt.start - now).total_seconds() / 60)}")
-            if nxt and not nxt.all_day and re.search(r"\b(?:before|after|time (?:for|to)|between|straight|rush|make it|in time|once|then|next)\b", q):
+            if nxt and not nxt.all_day and re.search(r"\b(?:before|after|time (?:for|to)|between|straight|rush|make it|in time|once|then|next|earlier)\b", q):
                 day = [e for e in evs if e.start.date() == nxt.start.date() and not e.all_day and e is not nxt]
                 a = max((e for e in day if end(e) <= nxt.start), key=end, default=None)
                 b = min((e for e in day if e.start >= end(nxt)), key=lambda e: e.start, default=None)
+                more = [e for e in day if a and e is not a and end(e) <= nxt.start]
+                if more:
+                    s.append("earlier that day: " + ", ".join(f"{e.title} at {clock(e.start)}" for e in more + [a]))
                 s.append(f"before it that day: {a.title}, until {clock(end(a))}, so {_span((nxt.start - end(a)).total_seconds() / 60) or 'no time'} free in between" if a else "nothing else before it that day, so there is time before it")
                 s.append(f"after it that day: {b.title}, from {clock(b.start)}" if b else "nothing after it that day")
             if nxt and re.search(OUT, q):
@@ -286,6 +330,8 @@ class DaySheet:
                     break
             else:
                 a, b = near[0], near[1]
+                if not a.all_day and not b.all_day and re.search(r"\b(?:how long|long after|time|gap|hours)\b", q):
+                    out.insert(0, f"From the end of {a.title} ({end(a):%a} {clock(end(a))}) to the start of {b.title} ({b.start:%a} {clock(b.start)}): {_span((b.start - end(a)).total_seconds() / 60)}.")
                 n, over = (b.start.date() - a.start.date()).days, a.days()[1] - a.start.date() if a.all_day else timedelta()
                 out.append(f"From {a.title} to {b.title}: {n} day{'s' if n != 1 else ''}" + (f"; from the end of {a.title} ({_day(a.days()[1], today)}): {n - over.days} days" if over else "") + ".")
         if near and re.search(r"\b(?:between now|before|until|till|til|after|since)\b", q):
@@ -312,6 +358,9 @@ class DaySheet:
         for w in re.findall(rf"\b({'|'.join(DAYS)})s? night\b", q) if re.search(SLEPT, q) else []:
             m_ = next((re.search(rf"{w.title()} night \(woke ([^)]*)\): ([\d.]+ h)(?!.*{w.title()} night)", x) for x in page if x.startswith("SLEEP")), None)
             out.append(f"{w.title()} night's sleep: " + (f"{m_.group(2)} (woke {m_.group(1)})." if m_ else "not logged."))
+        if len(days) > 1 and re.search(r"\bhours?\b", q):
+            sh = [(d, sum(e.hours() for e in evs if e.on(d) and e.start.date() == d and any(_stem(w) in WORK for w in _words(e.title)))) for d in days]
+            out.insert(0, "WORK HOURS on those days: " + ", ".join(f"{_day(d, today)} {h:g}" for d, h in sh) + f"; together {sum(h for _, h in sh):g} hours.")
         hi = {}
         for d in days:
             x = next((re.search(r"high (-?[\d.]+)", x) for x in page if x.startswith(_day(d, today) + ": high")), None)
@@ -338,7 +387,7 @@ class DaySheet:
             span = [d for d in Frame(wk.group(0), now).days if d >= today] if wk else [today + timedelta(days=i) for i in range(8)]
             eve = [d for d in span if not any(e.on(d) and not e.all_day and (e.end or e.start + timedelta(hours=1)) > datetime.combine(d, datetime.min.time()) + timedelta(hours=18) for e in evs)]
             out.append(f"EVENINGS WITH NOTHING AFTER 6 PM {wk.group(0) if wk else 'in the next 7 days'}, first to last: " + (", ".join(_day(d, today) for d in eve) or "none") + ".")
-        if re.search(r"\b(?:longest|busiest|quietest|shortest)\b", q):
+        if re.search(r"\b(?:longest|busiest|quietest|shortest|most on|the most)\b", q):
             wk = Frame("next week" if "next week" in q else "this week", now).days
             rows = [(d, [e for e in evs if e.on(d) and not e.all_day]) for d in wk]
             rows = [(d, es, (max(end(e) for e in es) - min(e.start for e in es)).total_seconds() / 60) for d, es in rows if es]
@@ -355,7 +404,7 @@ class DaySheet:
                           (r"\b(?:clash\w*|overlap\w*|double.?booked|same time)\b", "CLASHES"), (r"\b(?:between|gap|hours do i get)\b", "TIME BETWEEN"),
                           (r"\b(?:lost|lose|losing|drop\w*|gain\w*|weigh\w*|scales?)\b", "WEIGH-INS"), (SLEPT + r"|\bnights?\b.*\bhours?\b", "SLEEP"), (r".", "PRINTER"),
                           (MEAL, "MEALS"),
-                          (r"\b(?:overdue|due|to do|tasks?|sort\w*|needs? doing|late)\b", "TASKS")):
+                          (r"\b(?:overdue|due|to do|tasks?|sort\w*|needs? doing|late|not done|haven'?t done|should'?(?:ve| have| of)|by now|forgot\w*|outstanding|missed)\b", "TASKS")):
             if re.search(rx, q) and not (start == "EARLIEST" and mine) and not (start == "SLEEP" and any("night's sleep" in x for x in out)) and \
                     not (start in ("DAYS WITH NOTHING", "MEALS") and re.search(FOOD, q)):
                 if start == "MEALS" and "last night" in q:
@@ -540,6 +589,10 @@ RULES = """You answer {who}'s question about {who}'s own days. Everything known 
 - "nothing" on a day means nothing is planned. "not logged" means unknown: say it isn't logged, never zero or none.
 - Totals and durations are already worked out on the PAGE: use them.
 - Answer every part of the question, in one or two short spoken sentences to {who} ("you"), naming the thing and its exact time, day, place or number. Only what was asked."""
+PICK = """You are given someone's calendar entries and tasks, numbered, and something they said. Which entry do they mean? They may describe it, or use a nickname, its purpose, its place or the kind of person it is with.
+Reply with its number only. Reply 0 if they don't mean one of these: they ask about a whole day, about something that isn't listed, about another person's plans, or an entry only shares a word with it."""
+GENERIC = set("thing things stuff place bit time again still later next last first another other long many much hours hour days need needs get getting going doing done have head sort sorted "
+              "early late free busy work working shift shifts morning afternoon evening night week weekend month weather rain raining cold warm sleep slept eat ate eaten food fridge weigh weight".split())
 NONE = "NOT ON THE PAGE"
 # "when's the boiler man coming" is read straight off the page. For the rest the model copies the entries first: asked straight
 # out it says "No, Wednesday will be colder than Tuesday", and forgets the second half of a double question
@@ -575,10 +628,13 @@ def prompt(page, question, who, how="page", before=None):
 
 
 # only means something after the last question: "how long is that", "where is it", "and after that?"
+# asked about an entry, without a word that says whose: "when's the foot doctor"
+SOFT = re.compile(r"^(?:(?:hey|ok|okay|so|um|uh|er|and|wait|right|well|please|jeeves|like)\b[\s,]*)*(?:when's|whens|when is|when are|what time's|what time is|what times|where's|wheres|where is|"
+                  r"what's the address|whats the address|who's|whos|which room|is the|is that)\b", re.I)
 BARE_WH = re.compile(r"^(?:(?:and|so|ok|okay|but|oh)\b[\s,]*)*(?:where|what time|how long|who|which one|how far)\b(?!.*\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tomorrow|tonight|yesterday|week|weekend|my|the)\b)"
                      r".{0,40}$", re.I)
 FOLLOWS = re.compile(r"^(?=.{3,70}$)(?:(?:and|so|ok|okay|but|oh)\b[\s,]*)*(?:(?:how long|where|when|what time|what|who|which|is|does|do i|will|how)\b(?=.*\b(?:it|that|those|they|them|there|then|one)\b)|"
-                     r"(?:what|how) about\b|(?:after|before) that\b|(?:the )?(?:day|one) (?:after|before)\b)", re.I)
+                     r"what'?s (?:the|its) (?:address|place|time|room)\W*$|(?:what|how) about\b|(?:after|before) that\b|(?:the )?(?:day|one) (?:after|before)\b)", re.I)
 DOUBLE = re.compile(r"\b(?:and|or)\b.*\b(?:what|how|when|who|where|is|are|was|did|do|have|will)\b|\b(?:between|fortnight|over|during|since the)\b", re.I)      # more than one reading or part
 WHICH_DAY = re.compile(r"^(?!.*\b(?:why|how come|lately|usually|better|worse)\b).*\b(?:which|what|what's|whats|when's|whens) (?:the |my )?(?:\w+ ){0,3}(?:days?|nights?|evenings?|mornings?|earliest|latest|longest|"
                        r"shortest|busiest|quietest)\b", re.I)
@@ -597,11 +653,17 @@ FREE_WHO = re.compile(r"\b(?:is|are|will)\s+(?!(?:i|we|you|it|there|my|our|the|t
                       r"weekends?)\b)[a-z']+\s+(?:be\s+)?(?:free|available|busy|around)\b|\b(?:what's|whats|what is|what are)\s+(?!(?:i|we|you|it|there|my|our|the|this|that|everyone|going)\b)[a-z']+\s+(?:doing|up to)\b", re.I)
 
 
+HOME = re.compile(r"\b(?:is|are|will|what time (?:does|will|is)|when (?:does|will|is))\s+(?:(?:mr|mrs|ms|dr|doctor)\b\.?\s*)?([a-z']+)\s+(?:going to |gonna )?(?:be (?:home|in|out|back|there|at)|in\b|out\b|home\b|back\b(?! on)|"
+                  r"get (?:home|back|there|in|up)|gets? (?:home|back|there|in|up)|leave|leaves|go(?:es)? (?:to|home|out))", re.I)
+NOBODY = set("i we you it there my our the this that any anything everything nothing next today tomorrow tonight lunch dinner work rain".split())
+
+
 def theirs(question):
     """Is this about when another person is free, working or home ("are the grandkids free on Thursday")?"""
     q = (question or "").replace("’", "'")
     m = WHOSE.search(q)
-    if AT_WORK.search(q) or FREE_WHO.search(q):
+    h = HOME.search(q)
+    if AT_WORK.search(q) or FREE_WHO.search(q) or h and h.group(1).lower() not in NOBODY and h.group(1).lower() not in DAYS:
         return True
     return bool(m and THEIRS.search(q[m.end(1) - len(m.group(1).split()[-1]) - 1:]) and (PERSON.search(m.group(1)) or someone_else(q) and not
                 re.search(r"\b(?:i|i'm|i've|me|we)\b", q, re.I)))
@@ -612,7 +674,7 @@ def wants(question, own=None, now=None):
     q = question or ""
     if not 4 <= len(q) <= 400 or theirs(q):
         return False
-    if ABOUT_ME.search(q):
+    if ABOUT_ME.search(q) or SOFT.search(q):
         return True
     return bool(own) and DaySheet(own.app, own).names(q)
 

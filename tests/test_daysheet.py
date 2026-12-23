@@ -237,8 +237,20 @@ r, m = path("where is it", "At 40 Mill Lane.", talk=("whens the dentist", "Thurs
 check("path: a question that leans on the last one gets both", r["via"] == "sheet" and "JUST BEFORE, Sam asked: whens the dentist" in m.asked[0][1] and "Dentist: next is" in m.asked[0][1], (r, m.asked))
 check("path: 'where are we meeting?' leans on the last one too", "JUST BEFORE" in path("where are we meeting", "At 40 Mill Lane.", talk=("whens the dentist", "Thursday."))[1].asked[0][1])
 check("path: ... but a new question doesn't", "JUST BEFORE" not in path("whens the bank call", "Today at 4:00 PM.", talk=("whens the dentist", "x"))[1].asked[0][1])
-r, m = path("when is my orthodontist", "NOT ON THE PAGE", "NOT ON THE PAGE")
+r, m = path("when is my orthodontist", "0", "NOT ON THE PAGE", "NOT ON THE PAGE")
 check("path: a name that is nowhere is said to be nowhere", 'anything called "orthodontist"' in r["answer"], r)
+n_ = [t for t, _ in S.entries(datetime.now())].index("Dentist") + 1
+r, m = path("when's the tooth man", str(n_), "Thursday at 3:00 PM.")
+check("pick: a question in other words asks which entry is meant", r["via"] == "sheet" and f"{n_}. Dentist" in m.asked[0][1] and "Dentist: next is" in m.asked[1][1], (r, m.asked))
+r, m = path("when's the next eclipse", "0")
+check("pick: none of theirs is meant, so the usual path answers", r["answer"] == "usual" and len(m.asked) == 1, r)
+r, m = path("when's dinner with the dentist", "0", "NOT ON THE PAGE", "NOT ON THE PAGE")
+check("pick: an entry that only shares a word is dropped", "Dentist: next is" not in m.asked[1][1], m.asked[1][1][-300:])
+check("pick: not asked when the words are the entry's own", S.picking("whens the dentist", T0) is None and S.picking("what am i doing tomorrow", T0) is None)
+for x in ("what time does priya get home", "will mr lindgren be home friday", "is dorothea going to be in this morning"):
+    check("no sheet, somebody else's day: " + x, not D.wants(x, OWN))
+for x in ("what time do i get home", "is dinner at 7", "when's choir back on"):
+    check("a sheet: " + x, D.wants(x, OWN))
 r, m = path("whens the dentist", "Thursday at 3:00 PM.")
 check("path: the short page first", "MOST LIKELY" in m.asked[0][1] and "CALENDAR, day by day" not in m.asked[0][1])
 check("path: food and body answers are private", path("what did i eat yesterday", "Nothing logged.")[0]["personal"])
