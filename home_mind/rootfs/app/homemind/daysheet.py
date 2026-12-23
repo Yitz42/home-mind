@@ -33,6 +33,7 @@ FOOD = r"\b(?:fridge|kitchen|pantry|use up|using up|needs? using|gone off|going 
 SLEPT = r"\b(?:slept|sleep\w*|kip|shut.?eye)\b"
 MEAL = r"\b(?:ate|eat|eaten|eating|meals?|breakfast|lunch|dinner|supper|tea)\b"
 COURSE = re.compile(r"\b[A-Z]{2,5} ?\d{2,4}\b")
+NOT_IT = re.compile(r"\b(\w+) (school|college|open day|conference|convention|workshop|fair|fundraiser|museum|exhibition|show|talk|webinar|course)\b", re.I)
 DAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
 
 
@@ -183,6 +184,10 @@ class DaySheet:
             k = {w for w in ws if any(_means(w, t, bool(COURSE.search(n))) for t in ts if len(t) > 1) or _stem(w) in {_stem(c) for c in CLASS_WORDS} and COURSE.search(n)}
             if k:
                 got[n] = k
+        # "Vet school open day" is not a trip to the vet: a word that only says what kind of school, talk or fair it is
+        self.not_it = {n: k for n, k in got.items() if (x := NOT_IT.search(n)) and x.group(1).lower() in {t for w in k for t in _words(n) if _means(w, t)}
+                       and not re.search(rf"\b{x.group(2)}", question, re.I)}
+        got = {n: k for n, k in got.items() if n not in self.not_it}
         # each word goes to the names that have it and the most others
         best = set()
         for w in {w for k in got.values() for w in k}:
@@ -199,6 +204,7 @@ class DaySheet:
         q, today = question.lower(), now.date()
         evs = [e for e in self._evs(now, question) if -EARLIER <= (e.start.date() - today).days <= LATER]
         out, m = [], self._matched(question, [e.title for e in evs])
+        unlike = {w for k in self.not_it.values() for w in k}
         mine = [e for e in evs if e.title in m]
         end = lambda e: e.end or e.start  # noqa: E731
         tail = lambda e: (f", at {e.place}" if e.place else "")  # noqa: E731
@@ -225,8 +231,7 @@ class DaySheet:
                 a = max((e for e in day if end(e) <= nxt.start), key=end, default=None)
                 b = min((e for e in day if e.start >= end(nxt)), key=lambda e: e.start, default=None)
                 s.append(f"before it that day: {a.title}, until {clock(end(a))}, so {_span((nxt.start - end(a)).total_seconds() / 60) or 'no time'} free in between" if a else "nothing else before it that day, so there is time before it")
-                if b:
-                    s.append(f"after it that day: {b.title}, from {clock(b.start)}")
+                s.append(f"after it that day: {b.title}, from {clock(b.start)}" if b else "nothing after it that day")
             if nxt and re.search(OUT, q):
                 w = next((x for x in page if x.startswith(_day(nxt.start.date(), today) + ": high")), None)
                 r_ = re.search(r"(rain|snow) (?:\(later, not yet\) )?from (\d+:\d\d [AP]M) to (\d+:\d\d [AP]M)", w or "")
@@ -242,6 +247,9 @@ class DaySheet:
             out.append(f"{t}: " + "; ".join(s) + ".")
         firsts = [next((e for e in es if not e.all_day and e.start > now), None) for es in seen.values()]
         firsts = sorted((e for e in firsts if e), key=lambda e: e.start)
+        words = set().union(*m.values()) if m else set()
+        if len(words) > 1 and max(map(len, m.values())) == 1 and not re.search(r"\b(?:and|or|between|before|after|from|till|til|until|than|first|to)\b", q):
+            out.append("No entry has all of " + ", ".join(f'"{w}"' for w in sorted(words)) + ": if that is what was asked, it is not on the PAGE.")
         if len(firsts) > 1:
             e = firsts[0]
             out.append(f"The first of these coming up: {e.title}, {_day(e.start.date(), today)} at {clock(e.start)}" + (f"; then {firsts[1].title}, {_day(firsts[1].start.date(), today)}." ))
@@ -318,6 +326,11 @@ class DaySheet:
             d = next((d for d in (today + timedelta(days=i) for i in range(1, AHEAD + 1)) if not any(e.on(d) for e in evs)), None)
             if d:
                 out.append(f"FIRST DAY WITH NOTHING ON after today: {_day(d, today)}.")
+        if re.search(r"\b(?:evenings?|nights?|after (?:six|seven|six ?pm|work|6|7))\b", q) and re.search(r"\b(?:free|empty|clear|nothing)\b", q):
+            wk = re.search(r"\b(?:this|next) week\b", q)
+            span = [d for d in Frame(wk.group(0), now).days if d >= today] if wk else [today + timedelta(days=i) for i in range(8)]
+            eve = [d for d in span if not any(e.on(d) and not e.all_day and (e.end or e.start + timedelta(hours=1)) > datetime.combine(d, datetime.min.time()) + timedelta(hours=18) for e in evs)]
+            out.append(f"EVENINGS WITH NOTHING AFTER 6 PM {wk.group(0) if wk else 'in the next 7 days'}, first to last: " + (", ".join(_day(d, today) for d in eve) or "none") + ".")
         if re.search(r"\b(?:longest|busiest|quietest|shortest)\b", q):
             wk = Frame("next week" if "next week" in q else "this week", now).days
             rows = [(d, [e for e in evs if e.on(d) and not e.all_day]) for d in wk]
@@ -366,7 +379,7 @@ class DaySheet:
         if not mine and re.search(r"\b(?:when|whens|when's|what time|where|wheres|where's)\b", q):
             text = {_stem(w) for w in _words(" ".join(page))}
             gone = Frame(question, now).content({"should", "myself", "somebody", "someone", "said", "meant", "supposed", "actually"})[-1:]
-            gone = [w for w in gone if len(w) > 4 and _stem(w) not in text]
+            gone = [w for w in gone if len(w) > 4 and _stem(w) not in text] or sorted(unlike)
             if gone and not any("Task" in x or "at home" in x for x in out):
                 out.append(f"Nothing on the PAGE is called \"{gone[0]}\". Don't give another entry in its place.")
         ate = re.search(r"\bhow many (\w+)(?: \w+)? (?:have|did|had) i (?:had|have|eaten|eat|drunk|drink)\b", q)
@@ -543,6 +556,7 @@ def order(question, page=""):
 def prompt(page, question, who, how="page", before=None):
     """(system, messages, max_tokens). before: the (question, answer) this one follows on from."""
     who = who or "the person"
+    question = re.sub(r"\bwhat(?:'?s| is) it (?:doing|like)(?: out(?:side)?)?\b", "what's the weather", question, flags=re.I)
     look = how == "look"
     if how == "short":
         page = page[page.rindex("\nNOW: ") + 1:]
