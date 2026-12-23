@@ -121,11 +121,11 @@ pf.file_notes({}, now=T[0])
 check("old preference observations are pruned, recent kept",
       [r[0] for r in s.db.execute("SELECT ts FROM pref_obs")] == [T[0] - 86400])
 
-# the upkeep loop runs it with events_keep_days, daily, beside prune_events
+# the upkeep loop runs it with house_log_days, daily, beside prune_events
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "home_mind", "rootfs", "app", "homemind",
                         "main.py")).read()
-check("the upkeep loop rolls up readings with events_keep_days",
-      'roll_up_house_log(int(self.opts.get("events_keep_days")' in src)
+check("the upkeep loop rolls up readings with house_log_days",
+      'roll_up_house_log(int(self.opts.get("house_log_days"' in src)
 
 print(f"\n{len(FAILS)} failures" if FAILS else "\nall ok")
 sys.exit(1 if FAILS else 0)
