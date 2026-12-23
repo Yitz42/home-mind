@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.87.0
+
+- A note asked about in other words is found. "How much did the dishwasher cost?" shares one word with "Paid $640 for the
+  dishwasher at Harlow Home.", so the question was taken for general knowledge and the model never saw the note. A note that
+  names the very thing asked about now stays on the page. On 196 invented questions put to the same model, right answers went
+  from 135 to 179.
+- A short follow-up brings the note the last answer came from: "which button was it?", "how wide is that?", "what year?".
+  "And which one do I hold?" is no longer put into the earlier question as if it were a thing.
+- "Who was our plumber before Marco?" finds the note that doesn't name Marco.
+- A look-alike is pointed out to the model: asked about the hallway window with only the entryway window noted, it says it
+  doesn't know instead of giving the other one's size.
+- "The Eiffel Tower" is no longer called a misspelling of a name in the notes.
+
 ## 0.86.1
 - Asking about something that is only in the past no longer loses the short page (a crash that was caught and logged).
 - When a course has ended and the next one in the same department is coming up, "when's my next class" names that one.
