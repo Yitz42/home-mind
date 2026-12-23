@@ -48,7 +48,7 @@ def ev(title, day, hour, hours, **k):
 
 EVENTS = [ev("Work", d, 8.5, 8) for d in (-1, 0, 1, 3)] + [
     ev("Dentist", 2, 15, 1, location="40 Mill Lane, Easton"), ev("Dentist", -8, 15, 1), ev("Choir practise", 0, 19, 2),
-    ev("Alarm company visit", 2, 10, 1), ev("BIOL 201 Genetics", 7, 11, 1.25),
+    ev("GEOL 101: Rocks and Minerals", -20, 9, 1), ev("GEOL 202", 8, 9, 1), ev("Alarm company visit", 2, 10, 1), ev("BIOL 201 Genetics", 7, 11, 1.25),
     {"summary": "Rent due", "start": {"date": "2027-03-12"}, "end": {"date": "2027-03-13"}}]
 
 
@@ -124,6 +124,7 @@ says("am I free at 7:45 this evening", "^No", "Choir")                          
 says("what needs eating in the next couple of days?", "Use soon|Nothing expires in the next 2 days|pantry")
 says("what food has gone past its use by", "[Pp]ast")
 says("will it stay dry tomorrow", "^(?:Yes, no|No, )")
+says("when is my next rocks class", "The next GEOL 202 is Wednesday Mar 17 at 9:00 AM. GEOL 101: Rocks and Minerals is over; the last was Wednesday Feb 17")
 says("do I work on Thursday?", "no Work on your calendar")
 says("do I work Friday", "^Yes")
 says("when is my next day off?", "Thursday Mar 11", "Dentist")

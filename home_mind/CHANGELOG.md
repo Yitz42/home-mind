@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.86.1
+- Asking about something that is only in the past no longer loses the short page (a crash that was caught and logged).
+- When a course has ended and the next one in the same department is coming up, "when's my next class" names that one.
+- "I don't see anything called …" names the thing you asked for, not the word "appointment" or "lesson".
+
 ## 0.86.0
 **It works out which entry you mean.** When your words aren't the calendar's ("when's the foot doctor" for a chiropodist), the
 house's own model is shown the names of your entries and tasks and picks one, or none. It takes about a quarter of a second, and

@@ -5,6 +5,7 @@ answer, and the whole path with a stand-in model. Exits 1 on a failure.
   python tests/test_daysheet.py
 """
 import asyncio
+import logging
 import os
 import re
 import sys
@@ -30,6 +31,15 @@ from homemind.pantry import Pantry  # noqa: E402
 from homemind.store import Store  # noqa: E402
 
 FAILS = []
+
+
+class Crashes(logging.Handler):              # the page alone does when its short end fails, so a crash there is only logged
+    def emit(self, r):
+        FAILS.append(f"logged: {r.getMessage()}")
+        print("FAIL a crash was logged:", r.getMessage(), r.exc_info and r.exc_info[1])
+
+
+logging.getLogger("home_mind.daysheet").addHandler(Crashes(level=logging.ERROR))
 T0 = datetime(2027, 3, 9, 7, 30)                 # a Tuesday morning
 MID = T0.replace(hour=0, minute=0)
 
@@ -48,7 +58,7 @@ def ev(title, day, hour, hours, **k):
 
 EVENTS = [ev("Work", d, 8.5, 8) for d in (-1, 0, 1, 3)] + [
     ev("Dentist", 2, 15, 1, location="40 Mill Lane, Easton"), ev("Dentist", -8, 15, 1), ev("Choir practise", 0, 19, 2),
-    ev("Alarm company visit", 2, 10, 1), ev("BIOL 201 Genetics", 7, 11, 1.25),
+    ev("Pottery taster", -4, 18, 1), ev("Alarm company visit", 2, 10, 1), ev("BIOL 201 Genetics", 7, 11, 1.25),
     {"summary": "Rent due", "start": {"date": "2027-03-12"}, "end": {"date": "2027-03-13"}}]
 
 
@@ -133,7 +143,7 @@ asyncio.run(A.calendars.sync())
 has("a clash is found, on its day and in the list", page("hm")[0], "CLASH: Phone call with the bank starts before Work ends.", "CLASHES in the next 7 days: Work (8:30 AM to 4:30 PM) and Phone call with the bank")
 t = page("how hot has it got in here today")[0]
 has("indoors is never answered with the forecast", t, "BEDROOM", no=("WEATHER OUTSIDE",))
-focus("whens my guitar lesson", 'Nothing on the PAGE is called "lesson"')
+focus("whens my guitar lesson", 'Nothing on the PAGE is called "guitar"')
 focus("so whens that dentist thing again", "Dentist: next is Thu Mar 11, in 2 days, 3:00 PM to 4:00 PM, at 40 Mill Lane", "last was Mon Mar 1")
 focus("whats on the day after the dentist", "the day after it is Fri Mar 12, in 3 days", "Work")
 focus("how long from the alarm people leaving to the dentist", "Start to start 5 hours; from the end of one to the start of the other 4 hours")
@@ -153,6 +163,8 @@ focus("how hot did my room get yesterday", "BEDROOM YESTERDAY")
 focus("how long after work finishes is choir", "From the END of Work (4:30 PM) to the start of Choir practise (7:00 PM): 2 hours 30 min")
 focus("is it gonna be chucking it down later", "Tue Mar 9, today: high")
 check("sunrise somewhere isn't about Sunday", not D.wants("what time does the sun rise in reykjavik") and D.wants("anything on sun"))
+focus("when is the pottery taster", "Pottery taster: none coming up; last was Fri Mar 5")
+focus("whens my dermatologist appointment", 'Nothing on the PAGE is called "dermatologist"')
 focus("how many hours till choir", "it starts in 11 hours 30 min")
 focus("what's gone off and what needs using by thursday", "FOOD PAST ITS DATE (all of it):", "FOOD TO USE BY Thu Mar 11", no=("DAYS WITH NOTHING",))
 focus("which day this week is the warmest", "WARMEST in the forecast for this week: Wed Mar 10")
