@@ -205,7 +205,8 @@ class DaySheet:
         for e in mine:
             seen.setdefault(e.title, []).append(e)
         beside = re.search(r"\bday (after|before)\b(?! (?:tomorrow|yesterday))", q)
-        for t, es in sorted(seen.items(), key=lambda x: -len(m[x[0]]))[:5]:
+        soon = {t: next((e.start for e in es if e.start > now), datetime.max) for t, es in seen.items()}
+        for t, es in sorted(seen.items(), key=lambda x: (-len(m[x[0]]), soon[x[0]]))[:5]:
             nxt = next((e for e in es if (e.days()[1] >= today if e.all_day else end(e) > now)), None)
             was = next((e for e in reversed(es) if (e.days()[1] < today if e.all_day else end(e) <= now)), None)
             s = []
@@ -218,15 +219,20 @@ class DaySheet:
                 s.append(f"last was {_day(was.start.date(), today)}" + ("" if was.all_day else f" at {clock(was.start)}"))
             if nxt and not nxt.all_day and nxt.start > now and nxt.start - now < timedelta(days=3) and re.search(r"\b(?:how (?:long|many hours|soon)|till|til|until)\b", q):
                 s.append(f"it starts in {_span((nxt.start - now).total_seconds() / 60)}")
-            if nxt and not nxt.all_day and re.search(r"\b(?:before|after|time (?:for|to)|between|straight|rush|make it|in time)\b", q):
+            if nxt and not nxt.all_day and re.search(r"\b(?:before|after|time (?:for|to)|between|straight|rush|make it|in time|once|then|next)\b", q):
                 day = [e for e in evs if e.start.date() == nxt.start.date() and not e.all_day and e is not nxt]
                 a = max((e for e in day if end(e) <= nxt.start), key=end, default=None)
                 b = min((e for e in day if e.start >= end(nxt)), key=lambda e: e.start, default=None)
-                s.append(f"before it that day: {a.title}, until {clock(end(a))}, {_span((nxt.start - end(a)).total_seconds() / 60) or 'no time'} earlier" if a else "nothing else before it that day")
+                s.append(f"before it that day: {a.title}, until {clock(end(a))}, so {_span((nxt.start - end(a)).total_seconds() / 60) or 'no time'} free in between" if a else "nothing else before it that day, so there is time before it")
                 if b:
                     s.append(f"after it that day: {b.title}, from {clock(b.start)}")
             if nxt and re.search(OUT, q):
                 w = next((x for x in page if x.startswith(_day(nxt.start.date(), today) + ": high")), None)
+                r_ = re.search(r"(rain|snow) (?:\(later, not yet\) )?from (\d+:\d\d [AP]M) to (\d+:\d\d [AP]M)", w or "")
+                if r_ and not nxt.all_day:
+                    a_, b_ = (datetime.combine(nxt.start.date(), datetime.strptime(x, "%I:%M %p").time()) for x in r_.groups()[1:])
+                    b_ += timedelta(days=1) if b_ <= a_ else timedelta()
+                    s.append(f"at that time: {r_.group(1)}" if a_ < end(nxt) and nxt.start < b_ else f"at that time: dry, no {r_.group(1)}")
                 s.append(f"weather that day: {w.split(': ', 1)[1]}" if w else "that day is past the end of the forecast, so its weather isn't known")
             if beside and nxt:
                 d = nxt.start.date() + timedelta(days=1 if beside.group(1) == "after" else -1)
@@ -283,6 +289,8 @@ class DaySheet:
         days = sorted({Frame(("last " if past and w in DAYS else "") + w, now).days[0] for w in named})
         if re.search(r"\bweekend\b", q):
             days = sorted({*days, *Frame(q, now).days})
+            if today.weekday() >= 5 and not past:       # said on a Sunday, "at the weekend" is as likely the next one
+                days += [d + timedelta(days=7) for d in days if d.weekday() >= 5]
         for d in days[:4]:
             out += [f"{x}" for x in page if x.startswith(_day(d, today) + ":")]
         for w in re.findall(rf"\b({'|'.join(DAYS)})s? night\b", q) if re.search(SLEPT, q) else []:
@@ -305,17 +313,34 @@ class DaySheet:
                 wx = [x for x in wx if x[1].split(": ")[0] in keep]
             if wx:
                 out += ["WARMEST in the forecast" + (f" for {wk.group(0)}" if wk else "") + ": " + max(wx)[1], "COLDEST: " + min(wx)[1], "The forecast ends there: later days aren't known."]
+        if re.search(r"\b(?:first|next)\b.*\b(?:free|empty|clear)\b|\b(?:free|empty|clear)\b.*\bfirst\b", q):
+            d = next((d for d in (today + timedelta(days=i) for i in range(1, AHEAD + 1)) if not any(e.on(d) for e in evs)), None)
+            if d:
+                out.append(f"FIRST DAY WITH NOTHING ON after today: {_day(d, today)}.")
+        if re.search(r"\b(?:longest|busiest|quietest|shortest)\b", q):
+            wk = Frame("next week" if "next week" in q else "this week", now).days
+            rows = [(d, [e for e in evs if e.on(d) and not e.all_day]) for d in wk]
+            rows = [(d, es, (max(end(e) for e in es) - min(e.start for e in es)).total_seconds() / 60) for d, es in rows if es]
+            if rows:
+                out.append("LONGEST DAY, first thing to last: " + (lambda r: f"{_day(r[0], today)}, {clock(min(e.start for e in r[1]))} to {clock(max(end(e) for e in r[1]))}, {_span(r[2])}")(max(rows, key=lambda r: r[2])) + ". " +
+                           "MOST THINGS ON: " + (lambda r: f"{_day(r[0], today)}, {len(r[1])}")(max(rows, key=lambda r: len(r[1]))) + ".")
+        if re.search(SLEPT, q) and re.search(r"\b(?:better|worse|longer|more|less|than)\b", q):
+            df = getattr(getattr(self.app, "mind", None), "datafacts", None)
+            two = {d: v for d, v in (df.series("sleep", today - timedelta(days=1), today) if df is not None else [])}
+            if len(two) == 2:
+                a, b = two[today], two[today - timedelta(days=1)]
+                out.append(f"LAST NIGHT {a:.1f} h, the night before {b:.1f} h: last night was {abs(a - b):.1f} h {'longer, so better' if a > b else 'shorter, so worse'}.")
         for rx, start in ((r"\b(?:free|empty|clear|nothing|off)\b", "DAYS WITH NOTHING"), (r"\b(?:earliest|first)\b", "EARLIEST"), (r"\b(?:work\w*|shifts?)\b", "WORK:"),
                           (r"\b(?:clash\w*|overlap\w*|double.?booked|same time)\b", "CLASHES"), (r"\b(?:between|gap|hours do i get)\b", "TIME BETWEEN"),
                           (r"\b(?:lost|lose|losing|drop\w*|gain\w*|weigh\w*|scales?)\b", "WEIGH-INS"), (SLEPT + r"|\bnights?\b.*\bhours?\b", "SLEEP"), (r".", "PRINTER"),
                           (MEAL, "MEALS"),
-                          (r"\b(?:overdue|due|to do|tasks?|sort\w*)\b", "TASKS")):
+                          (r"\b(?:overdue|due|to do|tasks?|sort\w*|needs? doing|late)\b", "TASKS")):
             if re.search(rx, q) and not (start == "EARLIEST" and mine) and not (start == "SLEEP" and any("night's sleep" in x for x in out)) and \
                     not (start in ("DAYS WITH NOTHING", "MEALS") and re.search(FOOD, q)):
                 if start == "MEALS" and "last night" in q:
                     out.append(f"\"Last night\" is the evening of {_day(today - timedelta(days=1), today)}.")
                 out += [x for x in page if x.startswith(start)]
-        if re.search(r"\b(?:get(?:ting)? up|wake|up early|alarm|lie.?in|out of bed)\b", q):
+        if re.search(r"\b(?:get(?:ting)? up|be up|wake|up early|alarm|lie.?in|out of bed)\b", q):
             al = [(x.split(":")[0], m_.group(1)) for x in page for m_ in [re.search(r" Alarm:? ([^.]+)\.", x)] if m_]
             out.append("ALARMS: " + "; ".join(f"{d}: {a}" for d, a in al[:7]) + ".")
         out += self._weights(q, today)
@@ -343,6 +368,9 @@ class DaySheet:
             gone = [w for w in gone if len(w) > 4 and _stem(w) not in text]
             if gone and not any("Task" in x or "at home" in x for x in out):
                 out.append(f"Nothing on the PAGE is called \"{gone[0]}\". Don't give another entry in its place.")
+        ate = re.search(r"\bhow many (\w+)(?: \w+)? (?:have|did|had) i (?:had|have|eaten|eat|drunk|drink)\b", q)
+        if ate:                 # counted things aren't logged; "coffee with Sam" on the calendar isn't a coffee drunk
+            out = [f"HOW MANY {ate.group(1)}: not logged (unknown)."] + [x for x in page if x.startswith("MEALS")]
         return [FOCUS, *dict.fromkeys(out)] if out else []
 
     def _weights(self, q, today):
@@ -358,14 +386,16 @@ class DaySheet:
         last = (first.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
         got = df.series("weight", first - timedelta(days=20), today)
         near = lambda d: min(got, key=lambda x: abs((x[0] - d).days), default=None)  # noqa: E731
+        within = [x for x in got if first <= x[0] <= last]
         if m.group(1) in ("over", "during", "in"):
-            a, b = near(first), near(min(last, today))
+            a, b = (within[0], within[-1]) if len(within) > 1 else (near(first), near(min(last, today)))
         else:
-            a, b = near({"end": last, "middle": first + timedelta(days=14)}.get(m.group(2), first)), got[-1] if got else None
+            a = within[-1] if within and m.group(2) == "end" else near({"end": last, "middle": first + timedelta(days=14)}.get(m.group(2), first))
+            b = got[-1] if got else None
         if not a or not b or a[0] == b[0]:
             return []
         n = b[1] - a[1]
-        return [f"WEIGHT {m.group(0)}: {a[1]:.1f} lb on {_date(a[0], today)}, {b[1]:.1f} lb on {_date(b[0], today)}: {'up' if n > 0 else 'down'} {abs(n):.1f} lb."]
+        return [f"WEIGHT {m.group(0)}: {'UP' if n > 0 else 'DOWN'} {abs(n):.1f} lb, from {a[1]:.1f} on {_date(a[0], today)} to {b[1]:.1f} on {_date(b[0], today)}."]
 
     async def _weather(self, now):
         try:
@@ -466,7 +496,7 @@ class DaySheet:
                 continue
             a = await self._said(q, who, now)
             if a and (label != "PRINTER" or re.search(r"\bprint", question, re.I) or self._matched(question, [a])):
-                parts.append(f"{label}: {a}")
+                parts.append(f"{label}: " + re.sub(r"\bis paused\b", "is PAUSED (not printing now)", a))
         if indoors and not any(x.startswith("BEDROOM") for x in parts):
             parts.append("HOW WARM IT IS INDOORS: no reading.")
         parts.append(f"NOW: {now:%A %B} {now.day} {now.year}, {clock(now)}.")
@@ -496,9 +526,14 @@ STRAIGHT = re.compile(r"^(?:(?:hey|ok|okay|so|um|uh|er|and|wait|right|well|pleas
                       r"after|before|between|longest|earliest|latest)\b)", re.I)
 
 
+TWO_PART = re.compile(r"\band\b.*\b(?:what|what's|whats|how|when|who|who's|where|which|is|are|was|did|do|does|have|will)\b", re.I)
+
+
 def order(question, page=""):
     """The ways to ask, first to last. "short": only what the question names and its sums, when code found them; quick, and
     a small model reads ten lines better than a hundred. "look": the page, copying what's needed first. "page": straight off it."""
+    if TWO_PART.search(question or ""):
+        return ("look", "short") if FOCUS in (page or "") else ("look", "page")       # the short page may hold only half of it
     rest = ("page", "look") if STRAIGHT.search(question or "") else ("look", "page")
     return ("short",) + rest[:1] if FOCUS in (page or "") else rest
 
