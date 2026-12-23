@@ -6188,6 +6188,12 @@ def build(app_state):
         return J(A.knowledge.summary())
 
     # the Databases page (0.78.0, dbsearch.py): search and read every reference database from one page
+    @r.post("/api/links/tidy")
+    async def links_tidy(q):
+        """Old topic links that touch notes Home Mind filed itself: counted, and with {"drop": true} deleted (saved to a file first)."""
+        b = await read_body(q, drop=bool)
+        return J(await asyncio.to_thread(A.mind.store.machine_links, b.get("drop") is True))
+
     @r.get("/api/db")
     async def db_list(q):
         from . import dbsearch

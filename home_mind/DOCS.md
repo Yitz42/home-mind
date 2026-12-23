@@ -1668,6 +1668,7 @@ note), 502 (a model failed) or 500.
 | GET | `/api/recall` | read | search for a caller that writes its own answer (`q`, `limit`, `shelf`, `kind`, `old=1`, `raw=1`); secrets not asked for are masked |
 | POST | `/api/ask` | read | answer a question (`question`, `model?`, `use_brain`, `voice`, `deadline`, `conversation_id`, `user`/`speaker`) |
 | GET | `/api/daysheet` | read | the page a question about your day is answered from (`q`, `who`) |
+| POST | `/api/links/tidy` | admin | old topic links that touch notes Home Mind filed itself: counted; `drop: true` deletes them, after saving them to a file beside the database |
 | GET | `/api/ask/inspect` | read | PII-redacted diagnostic bundle of recent or flagged ("that's wrong") answers (`limit`, `flagged=1`) |
 | POST | `/api/think/solve` | read | work a task out on the think path alone (`question`): answer, who solved it, the skill, each tool step |
 | GET | `/api/think` | read | the think path: on or off, which models, stats per day (`days`), every skill with its record |

@@ -2836,6 +2836,29 @@ class Store:
             self.log("prune_events", None, n=cur.rowcount, days=keep_days)
         return cur.rowcount
 
+    def machine_links(self, drop=False):
+        """Topic links ("same thing", "shared topic") that touch a note Home Mind filed itself. None are made any more
+        (_autolink and _link_concepts look past those notes); this counts the old ones, and with drop=True deletes them,
+        after writing them to a file beside the database so they can be put back. A log entry's link to its device stays."""
+        where = (f"kind IN ('same_thing','shared_concept') AND (a IN (SELECT id FROM items WHERE source IN ({_MACHINE_SQL})) "
+                 f"OR b IN (SELECT id FROM items WHERE source IN ({_MACHINE_SQL})))")
+        with self.lock:
+            rows = [list(r) for r in self.db.execute(f"SELECT a, b, kind FROM links WHERE {where}").fetchall()]
+            kinds = {}
+            for _a, _b, k in rows:
+                kinds[k] = kinds.get(k, 0) + 1
+            out = {"links": len(rows), "kinds": kinds, "of": self.db.execute("SELECT COUNT(*) FROM links").fetchone()[0]}
+            if not drop or not rows:
+                return out
+            weights = [list(r) for r in self.db.execute(f"SELECT a, b, kind, weight FROM link_weights WHERE {where}").fetchall()]
+            name = f"removed-links-{time.strftime('%Y%m%d-%H%M%S')}.json"
+            with open(os.path.join(os.path.dirname(self.path) or ".", name), "w", encoding="utf-8") as f:
+                json.dump({"links": rows, "weights": weights}, f)
+            self.db.execute(f"DELETE FROM link_weights WHERE {where}")
+            self.db.execute(f"DELETE FROM links WHERE {where}")
+            self.db.commit()
+        return dict(out, removed=len(rows), saved=name)
+
     def roll_up_house_log(self, keep_days):
         """The house log (home/readings: a note per sensor every half hour it moves; home/devices: a note per switch)
         is the bulk of what the database gains each day, kept forever. Past `keep_days` each thing's notes for a day

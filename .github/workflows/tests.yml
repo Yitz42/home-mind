@@ -108,6 +108,8 @@ jobs:
         run: python tests/test_localctl.py
       - name: House words (misheard names, live state, units, the scorer)
         run: python tests/test_house_words.py
+      - name: Old topic links to self-filed notes (counted, saved, removed)
+        run: python tests/test_links_tidy.py
       - name: The heater by voice (limits, the yes it needs, the phone when it is off)
         run: python tests/test_heat.py
       - name: Test sets for grading a model come only from this repository
