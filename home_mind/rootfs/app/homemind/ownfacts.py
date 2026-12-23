@@ -40,6 +40,8 @@ NOT_FACT = re.compile(r"^about\b|\b(?:why|how (?:do|does|did|can|could|should|wo
 TWO = re.compile(r"(?:,|\band\b|;|\?)\s*(?:what|when|where|who|how|is|are|do|does|did|will)\b.+", re.I)
 # a sum over the calendar that the words alone don't give ("the day after the dentist", "how many shifts are left", "time for a
 # haircut before work"): the day sheet's (daysheet.py)
+# "Vet school open day" is not a trip to the vet: the first word only says what kind of school, talk or fair it is
+NOT_IT = re.compile(r"\b(\w+) (school|college|open day|conference|convention|workshop|fair|fundraiser|museum|exhibition|show|talk|webinar|course)\b", re.I)
 SUM = re.compile(r"\bhow many \w+(?: \w+)? (?:have|did|had) i (?:had|have|eaten|eat|drunk|drink)\b|"
                  r"\b(?:day|night|morning|evening|week)s? (?:after|before) (?!tomorrow\b|yesterday\b|that\b|this\b|next\b|last\b|today\b)\w|"
                  r"\bhow many\b.*\b(?:left|remaining|to go|before|more)\b|\b(?:have i|do i have|is there|got|enough) (?:got )?(?:the )?time (?:for|to)\b(?!.*\bat\b)", re.I)
@@ -405,6 +407,9 @@ class OwnFacts:
         if not words:
             return True
         title, rest = _words(e.title), _words(e.text)
+        kind = NOT_IT.search(e.title)
+        if kind and any(_same(w, kind.group(1).lower()) for w in words) and not any(_same(w, t) for w in words for t in _words(kind.group(2))):
+            return False
         codes = [t.lower() for t in re.findall(r"\b[A-Z]{3,}\b", e.title)]              # "BIOL 151": bio, biology
         skip = False
         for i, w in enumerate(words):

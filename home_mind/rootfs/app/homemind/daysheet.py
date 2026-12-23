@@ -11,7 +11,7 @@ import re
 from datetime import datetime, timedelta
 
 from .calendars import QUIET_ASK
-from .ownfacts import CLASS_WORDS, STOP, WORK, Frame, _same, _span, _words, _stem, clock, someone_else
+from .ownfacts import CLASS_WORDS, NOT_IT, STOP, WORK, Frame, _same, _span, _words, _stem, clock, someone_else
 
 log = logging.getLogger("home_mind.daysheet")
 BACK, AHEAD = 7, 14                 # days shown one by one
@@ -33,7 +33,6 @@ FOOD = r"\b(?:fridge|kitchen|pantry|use up|using up|needs? using|gone off|going 
 SLEPT = r"\b(?:slept|sleep\w*|kip|shut.?eye|lie.?in)\b"
 MEAL = r"\b(?:ate|eat|eaten|eating|meals?|breakfast|lunch|dinner|supper|tea)\b"
 COURSE = re.compile(r"\b[A-Z]{2,5} ?\d{2,4}\b")
-NOT_IT = re.compile(r"\b(\w+) (school|college|open day|conference|convention|workshop|fair|fundraiser|museum|exhibition|show|talk|webinar|course)\b", re.I)
 DAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
 
 

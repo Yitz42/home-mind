@@ -153,6 +153,8 @@ EVENTS.append(ev("Vet school open day", 5, 10, 2))
 EVENTS.append(ev("Lunch with Odette", 2, 12, 1))
 asyncio.run(A.calendars.sync())
 focus("when am i taking the cat to the vet", 'Nothing on the PAGE is called "', no=("open day: next",))
+check("nor by the code that answers plain questions", "open day" not in str(asyncio.run(OWN.answer("when is my vet appointment", "Sam", T0))) and
+      "open day" in str(asyncio.run(OWN.answer("when is the vet school open day", "Sam", T0))))
 focus("when's the vet school open day", "Vet school open day: next is Sun Mar 14")
 EVENTS.append(ev("Priya's birthday", 6, 9, 1))
 asyncio.run(A.calendars.sync())
