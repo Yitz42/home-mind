@@ -157,7 +157,9 @@ events further out), work totals, forecast, tasks and, only when asked about, me
 sums a small model gets wrong are already on it: time between things, clashes, free days and evenings, days since, warmer or
 colder. What the question names is repeated at the end with its place, next and last time. The house's own model only reads it.
 
-- A time or number in the answer that isn't on the page is not said; the question is asked another way, then goes to your notes.
+- When none of your entries has the words you used ("the foot doctor"), the model first picks which entry you mean from a list of
+  their names, or none (0.86).
+- A time, weekday or number in the answer that isn't on the page is not said; the question is asked another way, then goes to your notes.
 - What the question names is tried first, on a page of a few lines. Double questions, and ones that page can't answer, get the
   whole page.
 - A question that leans on the last one ("where is it", "and after that?") is asked together with it, for three minutes.

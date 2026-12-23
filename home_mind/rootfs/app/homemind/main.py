@@ -972,6 +972,9 @@ class App:
         """The asker's schedule, forecast, tasks, meals and logs, worked out by code (ownfacts.py), or None. A follow-up
         ("and tomorrow?") is read with the question before it."""
         q = b["question"]
+        from .daysheet import theirs
+        if theirs(q):
+            return None                 # when somebody else gets home isn't on this calendar
         if hasattr(self, "_just_before") and self._just_before(b):
             return None                 # "what have I got after that": the day sheet's, with what was just said
         try:
@@ -1009,8 +1012,20 @@ class App:
             if df is not None and not daysheet.DOUBLE.search(q) and df.answer(q):
                 m = None                # "how did I sleep last night": the usual path's code has it
             if m is not None and m.type in ("ollama", "mock"):          # the page stays in the house
-                page, body = await daysheet.DaySheet(self, self.own).text(q, who, about=before[0] if before else "")
-                until, r = time.monotonic() + (b.get("path_seconds") or b.get("deadline") or 30), None
+                sheet, until = daysheet.DaySheet(self, self.own), time.monotonic() + (b.get("path_seconds") or b.get("deadline") or 30)
+                ask = None if before else sheet.picking(q, datetime.now())
+                if ask:                 # "the foot doctor": which entry is that? a list and a number, a quarter of a second
+                    try:
+                        r = await asyncio.wait_for(m.chat(ask[0], ask[1], max_tokens=ask[2], temperature=0.0), 3)
+                        n = re.match(r"\s*(\d+)", r.get("text") or "")
+                        if n and int(n.group(1)) <= len(ask[3]):
+                            sheet.pick = ask[3][int(n.group(1)) - 1] if int(n.group(1)) else ""
+                    except asyncio.TimeoutError:
+                        pass
+                if sheet.pick == "" and not daysheet.ABOUT_ME.search(q) and not sheet.names(q) and not sheet.shares:
+                    raise LookupError       # nothing of theirs is meant: the usual path
+                page, body = await sheet.text(q, who, about=before[0] if before else "")
+                r = None
                 got = None if before or daysheet.TWO_PART.search(q) else daysheet.plain(page)
                 for n_, how in enumerate(() if got else daysheet.order(q, page)):
                     left = until - time.monotonic()
@@ -1021,7 +1036,7 @@ class App:
                     got = daysheet.read(r.get("text"), page + (" " + before[1] if before else ""), q, how)
                     if got:
                         break
-                gone = None if got or before else daysheet.absent(page)
+                gone = None if got or before or re.search(r"\bshould (?:i|we|you)\b|^(?:when|where) (?:was|were|did)\b(?!.*\b(?:i|my|we|our)\b)", q, re.I) else daysheet.absent(page)       # advice isn't about an entry
                 if gone and not self._noted(gone):
                     # nothing on the calendar, the tasks or in the notes goes by that name: said, not left to a small
                     # model that then names the nearest other thing
