@@ -1010,8 +1010,9 @@ class App:
                 m = None                # "how did I sleep last night": the usual path's code has it
             if m is not None and m.type in ("ollama", "mock"):          # the page stays in the house
                 page, body = await daysheet.DaySheet(self, self.own).text(q, who, about=before[0] if before else "")
-                until = time.monotonic() + (b.get("path_seconds") or b.get("deadline") or 30)
-                for n_, how in enumerate(daysheet.order(q, page)):
+                until, r = time.monotonic() + (b.get("path_seconds") or b.get("deadline") or 30), None
+                got = None if before or daysheet.TWO_PART.search(q) else daysheet.plain(page)
+                for n_, how in enumerate(() if got else daysheet.order(q, page)):
                     left = until - time.monotonic()
                     if n_ and left < 3:
                         break
@@ -1026,7 +1027,7 @@ class App:
                     # model that then names the nearest other thing
                     got = f"I don't see anything called \"{gone}\" on your calendar or in your notes."
                 if got:
-                    res = {"answer": got, "hits": [], "model": name, "ms": r.get("ms"), "via": "sheet", "personal": body, "page_chars": len(page)}
+                    res = {"answer": got, "hits": [], "model": name, "ms": (r or {}).get("ms"), "via": "sheet", "personal": body, "page_chars": len(page)}
         except Exception as e:  # noqa: BLE001 - the usual path answers instead
             log.info("day sheet: %s", type(e).__name__)
         if res is None:
