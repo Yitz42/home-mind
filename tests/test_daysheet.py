@@ -157,6 +157,15 @@ for q in ("uh whens that alarm guy coming", "have i got anything on thursday", "
 for q in ("what time does priya finish work", "are the grandkids free on thursday", "whats my housemate got on today", "is doctor abara around on friday", "who wrote the magic flute", "hm"):
     check("no sheet: " + q, not D.wants(q, OWN))
 
+for q in ("is priya free on sunday", "what's priya doing for the holidays"):
+    check("no sheet, it's about someone else: " + q, not D.wants(q, OWN))
+for q in ("is friday free", "is anything free on sunday", "am i free sunday"):
+    check("gets a sheet: " + q, D.wants(q, OWN))
+from homemind.mind import followup  # noqa: E402
+for q, prev, want in (("and saturday?", "what have i got on tomorrow", "what have i got on saturday"), ("what about tomorrow", "do I work on friday?", "do I work tomorrow?"),
+                      ("and next week?", "how many shifts this week", "how many shifts next week"), ("and on monday", "is it raining", "is it raining on monday?")):
+    check(f"follow-up: {prev!r} then {q!r}", followup(q, prev, A.mind.store) == want, followup(q, prev, A.mind.store))
+
 P = "Thu Mar 11: 3:00 PM to 4:00 PM Dentist (1 hour). Weight 171.4 lb."
 check("read: an answer", D.read("The dentist is Thursday at 3:00 PM.", P) == "The dentist is Thursday at 3:00 PM.")
 check("read: 3 pm is 3:00 PM", D.read("It's at 3 pm.", P))
@@ -210,6 +219,7 @@ check("path: the usual path when neither knows", path("whens the dentist", "NOT 
 check("path: the usual path when the model fails", path("whens the dentist", RuntimeError("x"))[0]["answer"] == "usual")
 r, m = path("where is it", "At 40 Mill Lane.", talk=("whens the dentist", "Thursday at 3:00 PM."))
 check("path: a question that leans on the last one gets both", r["via"] == "sheet" and "JUST BEFORE, Sam asked: whens the dentist" in m.asked[0][1] and "Dentist: next is" in m.asked[0][1], (r, m.asked))
+check("path: 'where are we meeting?' leans on the last one too", "JUST BEFORE" in path("where are we meeting", "At 40 Mill Lane.", talk=("whens the dentist", "Thursday."))[1].asked[0][1])
 check("path: ... but a new question doesn't", "JUST BEFORE" not in path("whens the bank call", "Today at 4:00 PM.", talk=("whens the dentist", "x"))[1].asked[0][1])
 r, m = path("when is my orthodontist", "NOT ON THE PAGE", "NOT ON THE PAGE")
 check("path: a name that is nowhere is said to be nowhere", 'anything called "orthodontist"' in r["answer"], r)

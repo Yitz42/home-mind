@@ -158,8 +158,9 @@ sums a small model gets wrong are already on it: time between things, clashes, f
 colder. What the question names is repeated at the end with its place, next and last time. The house's own model only reads it.
 
 - A time or number in the answer that isn't on the page is not said; the question is asked another way, then goes to your notes.
-- "When" and "who" questions are read straight off. For the rest the model first copies the lines it needs, which takes a
-  second or so longer and gets more right.
+- What the question names is tried first, on a page of a few lines. Double questions, and ones that page can't answer, get the
+  whole page.
+- A question that leans on the last one ("where is it", "and after that?") is asked together with it, for three minutes.
 - The page is only ever sent to a model in your house, only for someone whose voice or login is known, and an answer about
   food or your body follows the same rules as any private answer.
 - Background calendars (`calendar_quiet`: holidays, candle times) stay off the page unless you ask about them.
