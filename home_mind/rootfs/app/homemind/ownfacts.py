@@ -607,7 +607,7 @@ class OwnFacts:
             return {"answer": f"The last {label} was {daytext(e.start.date(), today)}" + ("" if e.all_day else f" at {clock(e.start)}") +
                     f", {_ago((today - e.start.date()).days)}."}
         if re.search(r"^where\b|^where's\b|\bwhat(?:'s| is) the (?:address|location)\b", ask):
-            e = next((e for e in ahead if not f.explicit or e.on(f.days[0])), None)
+            e = next((e for e in ahead if not f.explicit or any(e.on(d) for d in f.days)), None)
             if e is None or not e.place or len([w for w in core if any(_same(w, t) for t in _words(e.title))]) < len(core):
                 return None
             return {"answer": f"{e.title} {daytext(e.start.date(), today)} is at {e.place}."}
@@ -685,8 +685,18 @@ degrees gonna be should leave leaving head heading get work going chance winter 
         for kind in ("hourly", "daily"):
             r = await ha.post_json("services/weather/get_forecasts?return_response", {"entity_id": ids[0], "type": kind}, timeout=6)
             rows = (((r or {}).get("service_response") or {}).get(ids[0]) or {}).get("forecast") or []
-            out[kind] = [dict(x, at=datetime.fromisoformat(str(x["datetime"]).replace("Z", "+00:00")).astimezone().replace(tzinfo=None)
-                              if len(str(x["datetime"])) > 10 else datetime.fromisoformat(str(x["datetime"]))) for x in rows if x.get("datetime")]
+            parsed = []
+            for x in rows:
+                if not x.get("datetime"):
+                    continue
+                try:
+                    raw_dt = str(x["datetime"])
+                    at_dt = datetime.fromisoformat(raw_dt.replace("Z", "+00:00")).astimezone().replace(tzinfo=None) \
+                        if len(raw_dt) > 10 else datetime.fromisoformat(raw_dt)
+                except ValueError:
+                    continue
+                parsed.append(dict(x, at=at_dt))
+            out[kind] = parsed
         if not (out["hourly"] or out["daily"]):
             return None
         self._wx = (time.monotonic(), out)

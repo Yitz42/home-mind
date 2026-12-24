@@ -99,15 +99,25 @@ def sends_temperature(model):
 
 def json_in(text):
     """The JSON object or list in a reply, or None: fences, a lead-in or a closing remark around it don't matter."""
-    t = text or ""
-    starts = [k for k in (t.find("{"), t.find("[")) if k >= 0]
-    if not starts:
-        return None
-    try:
-        v, _ = json.JSONDecoder().raw_decode(t[min(starts):])
-    except ValueError:
-        return None
-    return v if isinstance(v, (dict, list)) else None
+    t, dec, i = text or "", json.JSONDecoder(), 0
+    for _ in range(64):
+        starts = [k for k in (t.find("{", i), t.find("[", i)) if k >= 0]
+        if not starts:
+            return None
+        pos = min(starts)
+        try:
+            v, _ = dec.raw_decode(t, pos)
+        except ValueError:
+            # a real object that is broken or cut off is no answer: the pieces inside it would pass for the whole
+            # ("turn off the lamp and lock the door" did only the lamp)
+            if re.match(r'\{\s*"|\[\s*[\[{"]', t[pos:]):
+                return None
+            i = pos + 1
+            continue
+        if isinstance(v, (dict, list)):
+            return v
+        i = pos + 1
+    return None
 
 
 def _fits(v, schema):

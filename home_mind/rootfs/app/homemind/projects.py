@@ -636,11 +636,9 @@ def query_schema(book):
 
 
 async def chat_json(model, system, messages, schema, **kw):
-    """model.chat with a JSON schema where the model type takes one (scripted test models may not)."""
-    try:
-        return await model.chat(system, messages, schema=schema, **kw)
-    except TypeError:
-        return await model.chat(system, messages, **kw)
+    """model.chat with a JSON schema where the model type takes one (plain-first for Ollama via models.chat_json)."""
+    from .models import chat_json as _chat_json
+    return await _chat_json(model, system, messages, schema=schema, **kw)
 
 
 def query_prompt(book, question):

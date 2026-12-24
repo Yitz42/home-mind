@@ -44,7 +44,10 @@ def _start(ev):
         x = x.get("dateTime") or x.get("date")
     if not x or len(x) == 10:
         return None
-    return datetime.fromisoformat(x.replace("Z", "+00:00")).astimezone().replace(tzinfo=None)
+    try:
+        return datetime.fromisoformat(str(x).replace("Z", "+00:00")).astimezone().replace(tzinfo=None)
+    except ValueError:
+        return None
 
 
 def _text(ev):

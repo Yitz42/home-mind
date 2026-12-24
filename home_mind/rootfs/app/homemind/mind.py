@@ -4130,9 +4130,11 @@ class Mind:
         if getattr(store, "vault_key", None):
             q_save, a_save = mask_all(q_save), mask_all(a_save)
         turns.append({"q": q_save, "a": a_save})
-        cur.update(q=question, a=answer, t=time.time(), turns=turns[-self.HISTORY_TURNS:])
+        cur.update(q=question, raw=raw_q or question, a=answer, t=time.time(), turns=turns[-self.HISTORY_TURNS:])
         if sources is not None:
             cur["src"] = sources
+        else:
+            cur.pop("src", None)
         convs[conversation_id] = cur
         self._save_conversations(store)
 
@@ -4503,7 +4505,8 @@ class Mind:
             if follow_src:
                 own = [h for h in touching(store, question, hits) if h["id"] not in {x["id"] for x in follow_src}]
                 if not own:         # the few words found nothing of their own: the notes they did find are noise
-                    ctx = "\n\n".join(b for b in (strip_unrelated_notes(ctx).replace(LOW_MATCH, "")).split("\n\n") if b.strip())
+                    cleaned = re.sub(r"NOTHING in memory mentions [^\n]+", "", strip_unrelated_notes(ctx).replace(LOW_MATCH, ""))
+                    ctx = "\n\n".join(b for b in cleaned.split("\n\n") if b.strip())
                     hits = []
                 hits = [h for h in follow_src if h["id"] not in {x["id"] for x in hits}] + hits
                 ctx = FOLLOW_NOTE + "\n" + "\n".join(note_line(h, question) for h in follow_src) + ("\n\n" + ctx if ctx else "")
@@ -4605,7 +4608,7 @@ class Mind:
             elif about or follow_src:
                 no_hold_rule = MAYBE_SYSTEM if about else no_hold_rule
                 ctx = (ctx or "").replace(LOW_MATCH, MAYBE_MATCH)
-                ctx = re.sub(r"NOTHING in memory mentions [^\n]+", MAYBE_MATCH, ctx) if about else ctx
+                ctx = re.sub(r"NOTHING in memory mentions [^\n]+", MAYBE_MATCH, ctx)
             elif is_synthesis and not CODEISH_Q.search(question or ""):
                 # Synthesis/ideation queries connect across memories + general possibilities rather than aborting
                 # with "I don't know" when exact phrasing wasn't stored verbatim.

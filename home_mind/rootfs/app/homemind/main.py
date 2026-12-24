@@ -1029,7 +1029,7 @@ class App:
                 got = None if before or daysheet.TWO_PART.search(q) else daysheet.plain(page)
                 for n_, how in enumerate(() if got else daysheet.order(q, page)):
                     left = until - time.monotonic()
-                    if n_ and left < 3:
+                    if left <= 0 or (n_ and left < 3):
                         break
                     system, msgs, n = daysheet.prompt(page, q, who, how, before)
                     r = await asyncio.wait_for(m.chat(system, msgs, max_tokens=n, temperature=0.0), left)
@@ -1054,11 +1054,16 @@ class App:
         return res
 
     def _noted(self, word):
-        """Does any note (not one Home Mind filed itself) have this word?"""
+        """Does any note visible to the current viewer (not one Home Mind filed itself) have this word?"""
+        from .speakers import VIEWER, visible
         from .store import _MACHINE_SQL
         try:
-            return bool(self.mind.store.db.execute(f"SELECT 1 FROM items WHERE status IN ('active','faded') AND source NOT IN ({_MACHINE_SQL}) AND "
-                                                   "(title LIKE ? OR body LIKE ?) LIMIT 1", (f"%{word}%", f"%{word}%")).fetchone())
+            esc = str(word).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            rows = self.mind.store.db.execute(
+                f"SELECT meta FROM items WHERE status IN ('active','faded') AND source NOT IN ({_MACHINE_SQL}) AND "
+                "(title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') LIMIT 20", (f"%{esc}%", f"%{esc}%")).fetchall()
+            who = VIEWER.get()
+            return any(visible(json.loads(r["meta"] or "{}"), who) for r in rows)
         except Exception:  # noqa: BLE001 - then the usual path looks
             return True
 
@@ -3792,6 +3797,9 @@ def build(app_state):
                 return {"text": r_["text"], "ms": r_["ms"], "tokens_in": r_["tokens_in"], "tokens_out": r_["tokens_out"]}
             except ModelError as e:
                 return {"error": str(e)}
+            except Exception as e:  # noqa: BLE001 - report unexpected failures instead of letting a background run die silently
+                log.warning("models/try: %s: %s", type(e).__name__, e)
+                return {"error": f"{type(e).__name__}: {e}"}
         if b.get("job"):
             if any(not t["task"].done() for t in TRIES.values()):
                 raise ValueError("a run is still going; stop it or wait")
