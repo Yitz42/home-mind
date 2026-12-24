@@ -197,15 +197,15 @@ class DaySheet:
         if not want:
             return None
         ents = self.entries(now, question)
-        m = self._matched(question, [t for t, _ in ents])
+        m = self._matched(question, [t for t, _ in ents], now)
         if not ents or any(all(any(_same(w, t) for t in _words(n)) for w in want) and not (len(want) == 1 and loose(n, want)) for n in m):
             return None
         lst = "\n".join(f"{i}. {t}" + (f" ({p})" if p else "") for i, (t, p) in enumerate(ents, 1))
         return PICK, [{"role": "user", "content": f"{lst}\n\nThey said: {question}\nNumber:"}], 6, [t for t, _ in ents]
 
-    def _matched(self, question, names):
+    def _matched(self, question, names, now=None):
         """{name: how many of the question's own words it has}, only the best: "the chemistry exam" is the midterm, not the lab."""
-        f = Frame(question, datetime.now())
+        f = Frame(question, now or datetime.now())
         ws = [w for w in f.content() if len(w) > 2 and w not in DAYS]
         got = {}
         for n in dict.fromkeys(names):
@@ -235,15 +235,15 @@ class DaySheet:
             out = {n: k for n, k in out.items() if n not in self.shares}
         return out
 
-    def _food(self, question, p):
+    def _food(self, question, p, now=None):
         have = {i["name"]: i for i in p.items() if i["days_left"] is not None}
-        return [have[n] for n in list(self._matched(question, have))[:3]]
+        return [have[n] for n in list(self._matched(question, have, now))[:3]]
 
     def _focus(self, question, now, page):
         """What the question most likely needs, said again at the end of the page, with the sums between the things it names."""
         q, today = question.lower(), now.date()
         evs = [e for e in self._evs(now, question) if -EARLIER <= (e.start.date() - today).days <= LATER]
-        out, m = [], self._matched(question, [e.title for e in evs])
+        out, m = [], self._matched(question, [e.title for e in evs], now)
         unlike = {w for k in [*self.not_it.values(), *self.shares.values()] for w in k}
         mine = [e for e in evs if e.title in m]
         end = lambda e: e.end or e.start  # noqa: E731
@@ -284,7 +284,8 @@ class DaySheet:
                 if r_ and not nxt.all_day:
                     a_, b_ = (datetime.combine(nxt.start.date(), datetime.strptime(x, "%I:%M %p").time()) for x in r_.groups()[1:])
                     b_ += timedelta(days=1) if b_ <= a_ else timedelta()
-                    s.append(f"at that time: {r_.group(1)}" if a_ < end(nxt) and nxt.start < b_ else f"at that time: dry, no {r_.group(1)}")
+                    ev_end = nxt.end or (nxt.start + timedelta(minutes=30))
+                    s.append(f"at that time: {r_.group(1)}" if a_ < ev_end and nxt.start < b_ else f"at that time: dry, no {r_.group(1)}")
                 s.append(f"weather that day: {w.split(': ', 1)[1]}" if w else "that day is past the end of the forecast, so its weather isn't known")
             if beside and nxt:
                 d = nxt.start.date() + timedelta(days=1 if beside.group(1) == "after" else -1)
@@ -449,12 +450,12 @@ class DaySheet:
                 for d in (days or [today + timedelta(days=1), today + timedelta(days=7)])[-2:]:
                     if d >= today:
                         out.append(f"FOOD TO USE BY {_day(d, today)} (all of it): " + (", ".join(f"{i['name']} ({_day(by(i), today)})" for i in got if i not in past and by(i) <= d) or "none") + ".")
-            for i in self._food(question, p):
+            for i in self._food(question, p, now):
                 out.append(f"{i['name']} at home: use by {_day(datetime.fromtimestamp(i['use_by']).date(), today)}" + (", PAST it" if i["days_left"] < 0 else ", still in date") + ".")
         tt = getattr(self.app, "ticktick", None)
         if tt is not None:
             due = {(d["meta"].get("summary") or d["title"]): tt._due(d) for d in tt.open_tasks()}
-            for n in list(self._matched(question, due))[:3]:
+            for n in list(self._matched(question, due, now))[:3]:
                 t = due[n]
                 out.append(f"Task \"{n}\": " + ("no date" if t is None else f"due {_day(t.date(), today)}" + (", OVERDUE" if t.date() < today else ", the latest it can be left")) + ".")
         if not mine and re.search(r"\b(?:when|whens|when's|what time|where|wheres|where's)\b", q):
@@ -563,23 +564,24 @@ class DaySheet:
                     out.append(f"{name}: none logged.")
         return out
 
-    def names(self, question, food=False):
+    def names(self, question, food=False, now=None):
         """Does the question name something on the page: food at home, a task, a calendar entry?"""
         p, tt = getattr(self.app, "pantry", None), getattr(self.app, "ticktick", None)
+        now = now or datetime.now()
         try:
             have = [i["name"] for i in p.items()] if p is not None else []
             if not food:
                 have += [d["meta"].get("summary") or d["title"] for d in tt.open_tasks()] if tt is not None else []
-                have += [e.title for e in self._evs(datetime.now(), question)]
+                have += [e.title for e in self._evs(now, question)]
         except Exception:  # noqa: BLE001
             return False
-        return bool(self._matched(question, have))
+        return bool(self._matched(question, have, now))
 
     async def text(self, question, who, now=None, about=""):
         """(the page, is it about food or the body). about: the question before, when this one leans on it."""
         question = f"{question} {about}".strip()
         now = now or datetime.now()
-        body = bool(BODY.search(question)) or self.names(question, food=True)
+        body = bool(BODY.search(question)) or self.names(question, food=True, now=now)
         indoors = bool(INDOORS.search(question))        # "how hot has it got in here": never the forecast
         # what changes with the minute and the question comes last: the model then keeps what it has already read of the page
         parts = [*self._calendar(now, question), *self._work(now),
@@ -592,7 +594,7 @@ class DaySheet:
                     re.search(r"\b(?:room|bedroom|warm|hot|cold|cool|temp\w*|humid\w*|stuffy|chilly)\b", question, re.I):
                 continue
             a = await self._said(q, who, now)
-            if a and (label != "PRINTER" or re.search(r"\bprint", question, re.I) or self._matched(question, [a])):
+            if a and (label != "PRINTER" or re.search(r"\bprint", question, re.I) or self._matched(question, [a], now)):
                 parts.append(f"{label}: " + re.sub(r"\bis paused\b", "is PAUSED (not printing now)", a))
         if indoors and not any(x.startswith("BEDROOM") for x in parts):
             parts.append("HOW WARM IT IS INDOORS: no reading.")
@@ -646,7 +648,7 @@ def prompt(page, question, who, how="page", before=None):
     who = who or "the person"
     question = re.sub(r"\bwhat(?:'?s| is) it (?:doing|like)(?: out(?:side)?)?\b", "what's the weather", question, flags=re.I)
     look = how == "look"
-    if how == "short":
+    if how == "short" and "\nNOW: " in page:
         page = page[page.rindex("\nNOW: ") + 1:]
     sysm = RULES.format(who=who, none=f"{'write' if look else 'reply'} only {NONE}")
     if look:
@@ -706,7 +708,7 @@ def wants(question, own=None, now=None):
         return False
     if ABOUT_ME.search(q) or SOFT.search(q):
         return True
-    return bool(own) and DaySheet(own.app, own).names(q)
+    return bool(own) and DaySheet(own.app, own).names(q, now=now)
 
 
 def plain(page):

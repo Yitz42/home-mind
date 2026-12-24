@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.88.1
+
+- Conversation state: non-memory answers (calendar, weather, day sheet, device state, heater) now clear stale note sources and update the last raw question so follow-ups and "that's wrong" never target an earlier unrelated note.
+- Follow-ups that bring their source note no longer leave a contradictory "NOTHING in memory mentions ..." notice on the page.
+- Heater control: owner `mind_temp_min`/`mind_temp_max` limits are honoured when Home Assistant reports `unit_of_measurement` as `null` or blank; added missing spoken tens ("thirty", "forty", "ninety"), explicit °C/°F conversion, zero-delta handling, and live setpoint lookup.
+- Plain-first JSON parsing: `json_in` scans past bracketed lead-in remarks, `plan_action` and `keys.py` use `json_in` instead of greedy `{.*}` matching, and `projects.chat_json` shares the plain-first Ollama path.
+- Day sheet & own facts: fixed point-event rain overlap checks, forwarded `now` consistently across `wants`/`names`/`_focus`, guarded `NOW:` slicing and zero/negative timeouts, checked all days in multi-day "where is ..." queries, scoped `_noted()` to the current viewer with escaped SQL `LIKE` wildcards, scoped `"my battery"` lookups to the known speaker, guarded malformed weather/wake-alarm timestamps, and caught unexpected exceptions in background `/api/models/try` runs.
+
 ## 0.88.0
 
 - Device commands the rules can't read are carried out. The model named the right device but was allowed to leave out what to do

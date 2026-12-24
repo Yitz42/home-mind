@@ -12,7 +12,7 @@ from . import planner
 
 LIMITS = {"°F": (64.0, 76.0), "°C": (18.0, 24.0)}        # when the two helpers aren't there
 STEP = {"°F": 2.0, "°C": 1.0}                             # "a bit warmer"
-_TENS = {"fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "twenty": 20}
+_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
 _ONES = {w: i + 1 for i, w in enumerate("one two three four five six seven eight nine".split())}
 _HEAT = r"(?:heat(?:er|ing)?|thermostat|temperature|temp)"
 _N = r"(-?\d{1,3}(?:\.\d)?)"
@@ -68,7 +68,7 @@ def read(text, home):
     if m:
         got = {"action": "off", "value": None, "where": m.group(1) or m.group(2)}
     elif (m := MOVE.match(t)) and re.search(rf"\b{_HEAT}\b", t, re.I):
-        by = float(m.group(4)) if m.group(4) else None
+        by = float(m.group(4)) if m.group(4) is not None else None
         got = {"action": "temperature", "by": (by, -1 if re.search(r"\b(?:down|lower)\b", t, re.I) else 1), "where": m.group("where") or m.group("w2") or m.group("w3")}
     elif m := BARE.match(t) or SET.match(t):
         where = (m.group("where") or "").strip().lower()
@@ -77,7 +77,7 @@ def read(text, home):
             return None                 # "set the bedroom to 70": a light's brightness, as likely as not
         if not heat and where not in HERE and not _which(home, where)[0]:
             return None
-        got = {"action": "temperature", "value": float(m.group(2)), "where": where}
+        got = {"action": "temperature", "value": float(m.group(2)), "where": where, "deg": (m.group("deg") or "").lower()}
     else:
         return None
     eid, names = _which(home, got["where"])
@@ -85,15 +85,25 @@ def read(text, home):
         return {"answer": "Which heater: " + ", ".join(names) + "?"} if names else None
     if later:
         return {"answer": "I can only set the heater right now, not for later, so I didn't change anything."}
+    live = getattr(home, "live", None)
+    ls = live(eid) if live else None
+    a = (ls.get("attributes") if isinstance(ls, dict) else None) or home.catalog[eid].get("attrs") or {}
+    unit = a.get("temperature_unit") or "°F"
     if got.get("by"):
-        a = home.catalog[eid].get("attrs") or {}
-        unit = a.get("temperature_unit") or "°F"
         try:
             now = float(a.get("temperature"))
         except (TypeError, ValueError):
             return {"answer": "I can't tell what the heater is set to. Give me a temperature instead."}
         by, way = got["by"]
-        got["value"] = now + way * (by if by else STEP.get(unit, 2.0))
+        if by == 0:
+            return {"answer": f"The {home.catalog[eid].get('name') or 'heater'} is already at {now:g} degrees, so I didn't change anything."}
+        got["value"] = now + way * (STEP.get(unit, 2.0) if by is None else by)
+    elif got.get("deg"):
+        deg = got["deg"]
+        if "F" in unit and re.search(r"(?:°\s*c|\bc(?:elsius)?)\b", deg):
+            got["value"] = round((got["value"] * 9 / 5 + 32) * 2) / 2
+        elif "C" in unit and re.search(r"(?:°\s*f|\bf(?:ahrenheit)?)\b", deg):
+            got["value"] = round(((got["value"] - 32) * 5 / 9) * 2) / 2
     v = got["value"]
     return {"entity_id": eid, "action": got["action"], "value": int(v) if v is not None and v == int(v) else v}
 
@@ -105,7 +115,7 @@ async def refusal(home, eid, value):
     lo, hi = LIMITS.get(unit, LIMITS["°F"])
     for i, h in enumerate(("input_number.mind_temp_min", "input_number.mind_temp_max")):
         s = await home.ha.state(h) or {}
-        if (s.get("attributes") or {}).get("unit_of_measurement", unit) != unit:
+        if ((s.get("attributes") or {}).get("unit_of_measurement") or unit) != unit:
             continue
         try:
             v = float(s.get("state"))

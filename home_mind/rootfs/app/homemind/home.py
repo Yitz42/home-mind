@@ -850,7 +850,7 @@ _ACTIONS = {"on", "off", "toggle", "run", "open", "close", "lock", "unlock"}
 
 
 async def plan_action(model, request, things):
-    from .models import chat_json
+    from .models import chat_json, json_in
 
     def _nm(n):            # a device's name is data: one line, no instructions (red-team)
         from .store import INSTRUCTION
@@ -865,10 +865,8 @@ async def plan_action(model, request, things):
     lst = "\n".join(_line(t) for t in things)
     r = await chat_json(model, DO_SYSTEM, [{"role": "user", "content": f"Things you can control:\n{lst}\n\nRequest: {request}"}],
                         schema=DO_SCHEMA, max_tokens=400, temperature=0)
-    m = re.search(r"\{.*\}", r["text"], re.S)
-    try:
-        plan = json.loads(m.group(0)) if m else {}
-    except ValueError:
+    plan = json_in(r.get("text"))
+    if plan is None:
         return {}
     if not isinstance(plan, dict):
         return {"entity_id": None}

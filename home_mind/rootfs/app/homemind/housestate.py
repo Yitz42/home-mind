@@ -210,6 +210,9 @@ def _reading(home, q, area=None, who=None):
         if all(any(w == n or (len(w) >= 5 and n.endswith(w)) for n in name | _set(areas.get(e))) for w in want):
             rows.append((dom != "sensor", len(name - want - FILLER), e, st, val))
     rows = [r for r in rows if r[3] not in GONE]
+    if not want and mine and who:
+        w = _set(who)
+        rows = [r for r in rows if w <= _set(home.catalog[r[2]].get("name"))] or rows
     if not want and area:                        # "how warm is it in here?": the room it was said in, if it has one
         rows = [r for r in rows if (areas.get(r[2]) or "") == area.lower()] or rows
     if any(not r[0] for r in rows):
