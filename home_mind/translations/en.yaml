@@ -429,6 +429,12 @@ configuration:
   knowledge_medlineplus:
     name: Health topics (MedlinePlus)
     description: Download MedlinePlus' health topic summaries from the NIH (public domain, about 5 MB, inside the download window), weekly, for the Databases page. Kept out of backups.
+  knowledge_shelf:
+    name: Kiwix shelf
+    description: Offline libraries from Kiwix for the Databases page, downloaded inside the download window and checked monthly. Stack Exchange Q&A (3dprinting, electronics, engineering, cooking, diy, mechanics, arduino, raspberrypi, robotics, ham; CC BY-SA), ifixit (repair guides, about 4 GB; CC BY-NC-SA, personal use), libretexts_eng (engineering textbooks), and DevDocs sets (devdocs_python, devdocs_javascript, devdocs_c, devdocs_cpp, devdocs_bash, devdocs_git). Remove an entry to skip it. All of them together are about 12 GB. Kept out of backups.
+  lan_hosts:
+    name: Extra names for the Databases page
+    description: Optional, comma-separated. Host names other computers use to reach the Databases page on port 8099 besides IP addresses, one-word names and home-network names (.local, .lan, .home, .internal, .home.arpa, .ts.net), like "ha.example.com". Anything else is refused, so a web page elsewhere can't reach it through your browser.
   my_car:
     name: My car
     description: Optional. Your car as year, make and model (like "2015 Honda Civic") or its VIN, so "any recalls on my car?" is answered from NHTSA's recall list without naming it.

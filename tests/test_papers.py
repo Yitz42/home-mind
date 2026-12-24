@@ -192,7 +192,7 @@ def main():
     lib = L.Library(kd, {"knowledge_travel": False, "knowledge_local": False, "knowledge_books": False})
     check("library: papers wanted by default and due", lib.want["papers"] and lib.due())
     off = L.Library(os.path.join(tmp, "k2"), {"knowledge_travel": False, "knowledge_local": False,
-                                              "knowledge_books": False, "knowledge_papers": False, "knowledge_foodfacts": False, "knowledge_exercises": False, "knowledge_recalls": False, "knowledge_medlineplus": False})
+                                              "knowledge_books": False, "knowledge_papers": False, "knowledge_foodfacts": False, "knowledge_exercises": False, "knowledge_recalls": False, "knowledge_medlineplus": False, "knowledge_shelf": []})
     check("library: switched off, nothing due", not off.due())
     pp.db.close()
     os.replace(path, os.path.join(kd, "papers.db"))

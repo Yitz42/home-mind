@@ -92,6 +92,8 @@ jobs:
         run: python tests/test_dbsearch.py
       - name: More databases (Open Food Facts, wger, NHTSA recalls, MedlinePlus)
         run: python tests/test_extras.py
+      - name: Kiwix shelf and the Databases page for other computers
+        run: python tests/test_shelf.py
       - name: Sketches (saving, handwriting words, search)
         run: python tests/test_sketch.py
       - name: Files, your own drive (keep, find by name or the words inside, send to the phone)
