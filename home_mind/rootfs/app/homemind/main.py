@@ -3384,13 +3384,104 @@ def whole(v, name="id"):
     return int(v)
 
 
+# ---- other computers on the network (0.90.0) --------------------------------------------------------------------
+# The Databases page (/db) and its key exchange (/api/db/key) are the only things on the direct port that answer
+# without a token. A Databases-only key (tokens.py, scope "databases") sent in the X-Home-Mind-Token header, or kept
+# in the HttpOnly cookie that /api/db/key sets, reaches /api/db, /api/db/search and /api/db/open and nothing else.
+# A request that relies on the page or the cookie must name this machine in Host (an IP address, a one-word name or a
+# home-network name: .local .lan .home .internal .home.arpa .ts.net, or one in option lan_hosts) and may only come
+# from its own page (Origin), so a web page elsewhere can't use a browser on the network to reach it. Database
+# requests are limited to 120 a minute per address, and 10 wrong keys in 10 minutes lock an address out for 10.
+DB_COOKIE = "hm_db"
+_LAN_SUFFIX = (".local", ".lan", ".home", ".internal", ".home.arpa", ".ts.net")
+_BAD, _HITS = {}, {}
+
+
+def _host_ok(host, extra=()):
+    h = (host or "").strip().lower()
+    h = h[1:h.index("]")] if h.startswith("[") and "]" in h else h.rsplit(":", 1)[0] if h.count(":") == 1 else h
+    if not h:
+        return False
+    try:
+        import ipaddress
+        ipaddress.ip_address(h)
+        return True
+    except ValueError:
+        pass
+    return "." not in h or h.endswith(_LAN_SUFFIX) or h in {x.strip().lower() for x in extra if x}
+
+
+def _origin_ok(request):
+    o = request.headers.get("Origin")
+    if not o:
+        return True
+    from urllib.parse import urlsplit
+    return urlsplit(o).netloc.lower() == _req_host(request).lower()
+
+
+def _req_host(request):
+    return getattr(request, "host", None) or (getattr(request, "headers", None) or {}).get("Host") or ""
+
+
+def _locked(peer, now=None):
+    now = now or time.time()
+    _BAD[peer] = [t for t in _BAD.get(peer, []) if now - t < 600]
+    return len(_BAD[peer]) >= 10
+
+
+def _bad_key(peer):
+    _BAD.setdefault(peer, []).append(time.time())
+    if len(_BAD) > 5000:
+        _BAD.clear()
+
+
+def _too_many(peer, now=None):
+    now = now or time.time()
+    hits = [t for t in _HITS.get(peer, []) if now - t < 60]
+    hits.append(now)
+    _HITS[peer] = hits
+    if len(_HITS) > 5000:
+        _HITS.clear()
+    return len(hits) > 120
+
+
 def build(app_state):
+    lan_hosts = [h for h in str((getattr(app_state, "opts", None) or {}).get("lan_hosts") or "").split(",") if h.strip()]
+
     @web.middleware
     async def auth(request, handler):
         if request.method == "OPTIONS":
             return web.Response(status=204)
         peer = request.remote or ""
         tok = request.headers.get("X-Home-Mind-Token") or request.headers.get("Authorization", "").removeprefix("Bearer ")
+        if peer not in INGRESS_IPS:
+            from .tokens import needed as _needed
+            if _locked(peer):
+                return web.json_response({"error": "too many wrong keys from this address: try again in 10 minutes"},
+                                         status=429)
+            open_page = (request.method in ("GET", "HEAD") and request.path == "/db") or request.path == "/api/db/key"
+            cookie = (getattr(request, "cookies", None) or {}).get(DB_COOKIE) if not tok else None
+            if open_page or cookie:
+                if not _host_ok(_req_host(request), lan_hosts) or not _origin_ok(request):
+                    return web.json_response({"error": "not from this machine's own address or page"}, status=403)
+            if _needed(request.method, request.path) == "databases" and _too_many(peer):
+                return web.json_response({"error": "too many requests: slow down"}, status=429)
+            if open_page:
+                return await handler(request)
+            if cookie:
+                rec = app_state.tokens.check(cookie)
+                if rec and _needed(request.method, request.path) == "databases":
+                    request["scope"], request["token"] = "databases", rec
+                    from .speakers import VIEWER
+                    tv = VIEWER.set("")
+                    try:
+                        return await handler(request)
+                    finally:
+                        VIEWER.reset(tv)
+                if not rec:
+                    _bad_key(peer)
+                return web.json_response({"error": "sign in again on the Databases page" if not rec else
+                                          "this key only reaches the Databases page"}, status=401 if not rec else 403)
         if peer in INGRESS_IPS or (tok and secrets.compare_digest(tok.encode("utf-8", "surrogateescape"),
                                                                   str(app_state.token).encode())):
             request["scope"] = "admin"
@@ -3431,6 +3522,8 @@ def build(app_state):
             return await handler(request)
         if os.environ.get("HOME_MIND_OPEN") == "1" and peer in ("127.0.0.1", "::1"):
             return await handler(request)
+        if tok and peer not in INGRESS_IPS:
+            _bad_key(peer)
         return web.json_response({"error": "not allowed: send the token from /data/token, or one made on the Models tab "
                                            "(Access tokens), as header X-Home-Mind-Token" if not tok else
                                            "not allowed: that token is unknown or was revoked"}, status=401)
@@ -6293,6 +6386,40 @@ def build(app_state):
         return J(await asyncio.to_thread(dbsearch.search, A.knowledge, q.query.get("q", ""),
                                          q.query.get("db", "all"), num(q.query.get("n"), "n", 5, 1, dbsearch.MAX_N)))
 
+    # the Databases page for other computers (0.90.0): /db, signed in with a Databases-only key kept in a cookie
+    @r.get("/db")
+    async def db_page(q):
+        return web.FileResponse(os.path.join(WEB, "db.html"), headers={
+            "Cache-Control": "no-cache", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; "
+                                       "script-src 'self' 'unsafe-inline'; frame-ancestors 'none'"})
+
+    @r.post("/api/db/key")
+    async def db_key(q):
+        try:
+            b = await q.json() if q.can_read_body else {}
+        except ValueError:
+            b = {}
+        key = str((b if isinstance(b, dict) else {}).get("key") or "").strip()
+        rec = A.tokens.check(key) if key else None
+        if not rec:
+            if q.remote not in INGRESS_IPS:
+                _bad_key(q.remote or "")
+            return J({"error": "that key isn't right, or was revoked"}, status=401)
+        if rec["scope"] != "databases":
+            return J({"error": "use a Databases-only key here (System › Access tokens › scope: databases), not a "
+                               f"{rec['scope']} one"}, status=400)
+        resp = J({"ok": True, "name": rec["name"]})
+        days = max(1, int(((rec.get("expires") or 0) - time.time()) // 86400)) if rec.get("expires") else 3650
+        resp.set_cookie(DB_COOKIE, key, max_age=min(days, 3650) * 86400, httponly=True, samesite="Strict", path="/")
+        return resp
+
+    @r.delete("/api/db/key")
+    async def db_key_forget(q):
+        resp = J({"ok": True})
+        resp.del_cookie(DB_COOKIE, path="/")
+        return resp
+
     @r.get("/api/db/open")
     async def db_open(q):
         from . import dbsearch
@@ -6432,7 +6559,7 @@ def build(app_state):
     async def knowledge_op(q):
         op = q.match_info["op"]
         if op in ("food", "wiki", "wiki_sense", "wiki_rerank", "wiki_df", "science", "science_compile", "world", "world_compile",
-                  "guides", "guides_compile", "library", "extras"):
+                  "guides", "guides_compile", "library", "extras", "shelf"):
             return J({"state": A.knowledge.start_now(op)})
         return J({"error": "unknown"}, status=404)
 

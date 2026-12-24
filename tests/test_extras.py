@@ -390,7 +390,7 @@ async def build_all():
     status2 = {}
     X.RCL_ZIPS = (base + "/missing.zip",)
     ex3 = X.Extras(tempfile.mkdtemp(), {"knowledge_foodfacts": False, "knowledge_exercises": False,
-                                       "knowledge_medlineplus": False}, status2, lambda: None, lambda: True, download)
+                                       "knowledge_medlineplus": False, "knowledge_shelf": []}, status2, lambda: None, lambda: True, download)
     await ex3.build(force_window=True)
     check("a source that's down is an error for that part only",
           status2["extras"]["parts"]["recalls"]["state"] == "error" and "404" in status2["extras"]["parts"]["recalls"]

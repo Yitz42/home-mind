@@ -41,6 +41,12 @@ DATABASES = (
     ("places", "Nearby", "OpenStreetMap Maryland: shops, services, parks and stations"),
     ("books", "Books", "Project Gutenberg catalog and texts"),
     ("papers", "Papers", "arXiv titles, authors and abstracts"),
+    # the Kiwix shelf (0.90.0, shelf.py)
+    ("stackexchange", "Q&A", "Stack Exchange: 3D printing, electronics, engineering, cooking, home improvement, cars, "
+                             "Arduino, Raspberry Pi, robotics, ham radio"),
+    ("ifixit", "Repair guides", "iFixit: step-by-step repair guides for devices, appliances, cars and tools"),
+    ("libretexts", "Textbooks", "LibreTexts: open engineering textbooks"),
+    ("devdocs", "Programming docs", "DevDocs: Python, JavaScript, C, C++, Bash and Git reference"),
 )
 KEYS = [d[0] for d in DATABASES]
 LINE = re.compile(r"^-\s*(.+?)\s*\[([^\]]+)\]:\s*(.*)$", re.S)
@@ -68,6 +74,8 @@ def ready(kn):
         "papers": bool(parts.get("papers")),
         **({p: bool(v) for p, v in kn.extras.parts_ready().items()} if getattr(kn, "extras", None) is not None
            else {"foodfacts": False, "exercises": False, "recalls": False, "health": False}),
+        **(kn.shelf.groups_ready() if getattr(kn, "shelf", None) is not None
+           else {"stackexchange": False, "ifixit": False, "libretexts": False, "devdocs": False}),
     }
 
 
@@ -263,9 +271,26 @@ def _recalls(kn, q, n):
     return out
 
 
+def _se_link(book, path):
+    from .shelf import BOOKS
+    site = re.match(r"([a-z0-9]+)", BOOKS[book][2]).group(1)
+    return f"https://{site}.stackexchange.com/{path.lstrip('/')}" if path.startswith(("questions/", "q/", "a/")) \
+        else None
+
+
+def _shelf(group):
+    def run(kn, q, n):
+        return [_res(group, h["title"], h["text"], sub=f"{h['book_title']} · {h['licence']}",
+                     id=f"{h['book']}:{h['path']}", can_open=True,
+                     link=_se_link(h["book"], h["path"]) if group == "stackexchange" else None)
+                for h in kn.shelf.search(group, q, n)]
+    return run
+
+
 SEARCH = {"wiki": _wiki, "food": _food, "science": _science, "world": _world, "guides": _guides,
           "travel": _travel, "places": _places, "books": _books, "papers": _papers, "foodfacts": _foodfacts,
-          "exercises": _exercises, "health": _health, "recalls": _recalls}
+          "exercises": _exercises, "health": _health, "recalls": _recalls,
+          **{g: _shelf(g) for g in ("stackexchange", "ifixit", "libretexts", "devdocs")}}
 
 
 def search(kn, q, db="all", n=5):
@@ -323,6 +348,17 @@ def open_item(kn, db, id, offset=0, chars=OPEN_CHARS):
             return None
         row = lb.db.execute("SELECT title, authors FROM books WHERE id = ?", (bid,)).fetchone()
         return {"db": db, "id": bid, "title": row[0] if row else "", "sub": row[1] if row else "", **t}
+    if db in ("stackexchange", "ifixit", "libretexts", "devdocs"):
+        book, _, path = str(id).partition(":")
+        from .shelf import BOOKS
+        if book not in BOOKS or BOOKS[book][0] != db or not path:
+            return None
+        a = kn.shelf.read(book, path)
+        if not a:
+            return None
+        return {"db": db, "id": id, "title": a["title"],
+                "sub": " · ".join(x for x in (a["book_title"], a["date"] and "Kiwix " + a["date"], a["licence"]) if x),
+                "paras": a["paras"], "link": _se_link(book, path) if db == "stackexchange" else None}
     ex = getattr(kn, "extras", None)
     if db == "foodfacts":
         p = ex.product(str(id))

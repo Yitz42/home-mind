@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Databases · Home Mind</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1c2330; --mute:#667085; --line:#e3e6eb; --acc:#3b6fd8; --acc-ink:#2f5fc4;
+          --chip:#eef3fd; --bad:#c2412d; --r:14px; color-scheme: light dark }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111418; --card:#1a1f26; --ink:#e7ebf0; --mute:#9aa4b2; --line:#2a313b; --acc:#6f9bff; --acc-ink:#8fb2ff;
+            --chip:#1f2a3d; --bad:#ff7a66 } }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif }
+  main { max-width:860px; margin:0 auto; padding:20px 16px 60px }
+  h1 { font-size:24px; margin:0 } .top { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap }
+  .mute { color:var(--mute) } .sub { color:var(--mute); font-size:13px }
+  .search { display:flex; align-items:center; gap:8px; margin-top:14px; background:var(--card); border:1px solid var(--line);
+            border-radius:999px; padding:10px 16px }
+  .search input { flex:1; border:0; background:none; color:inherit; font:inherit; font-size:16px; outline:none; min-width:0 }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:12px 0 4px }
+  button { font:inherit; cursor:pointer }
+  .chips button { border:1px solid var(--line); background:var(--card); color:var(--ink); font-weight:600; font-size:13px;
+                  padding:7px 12px; border-radius:999px }
+  .chips button.on { background:var(--acc); border-color:var(--acc); color:#fff } .chips button.off { opacity:.5 }
+  .grp { margin-top:18px } .grp h2 { font-size:15px; margin:0 0 8px; display:flex; gap:8px; align-items:center }
+  .list { display:grid; gap:8px }
+  .r { background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:12px 14px }
+  .r b { display:block } .r p { margin:6px 0 0; font-size:14px }
+  .facts { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px }
+  .facts span { font-size:12px; padding:3px 8px; border-radius:999px; background:var(--chip) }
+  .acts { display:flex; gap:14px; margin-top:8px; font-size:13px; font-weight:600 }
+  .acts a, .acts button, .link { color:var(--acc-ink); background:none; border:0; padding:0; text-decoration:none; font-weight:600 }
+  .soft { border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:999px; padding:6px 12px; font-size:13px }
+  .soft:disabled { opacity:.4; cursor:default }
+  .read h2 { font-size:22px; margin:10px 0 2px } .read h3 { font-size:16px; margin:18px 0 6px }
+  .read p, .read pre { margin:0 0 10px; white-space:pre-wrap; overflow-wrap:anywhere; font:inherit }
+  .read pre.code { font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace; background:var(--card); border:1px solid var(--line);
+                   border-radius:10px; padding:10px 12px; overflow-x:auto; white-space:pre; overflow-wrap:normal }
+  .nav { display:flex; gap:10px; align-items:center; margin:12px 0 }
+  .key { max-width:420px; margin:12vh auto 0; background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:22px }
+  .key input { width:100%; margin:12px 0; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:inherit; font:inherit }
+  .go { background:var(--acc); color:#fff; border:0; border-radius:999px; padding:9px 16px; font-weight:600 }
+  .bad { color:var(--bad) } .hide { display:none !important }
+</style>
+</head>
+<body>
+<main>
+  <section id="key" class="key hide">
+    <h1>Databases</h1>
+    <p class="mute">Home Mind's offline reference databases. Enter a Databases-only key: in Home Mind, System › Access tokens, scope <b>databases</b>. It's kept on this computer in a secure cookie.</p>
+    <form onsubmit="event.preventDefault(); signIn()">
+      <input id="k" type="password" autocomplete="off" placeholder="hm_…" aria-label="Databases key">
+      <button class="go" type="submit">Open</button> <span id="kerr" class="bad"></span>
+    </form>
+  </section>
+  <section id="app" class="hide">
+    <div class="top"><h1>Databases</h1><span class="sub" id="stats"></span><span style="flex:1"></span><button class="link" onclick="signOut()">Sign out</button></div>
+    <label class="search"><input id="q" type="search" enterkeyhint="search" placeholder="Search Wikipedia, Q&amp;A, repair guides, recalls…" aria-label="Search the databases" autofocus></label>
+    <div class="chips" id="chips" role="group" aria-label="Which database"></div>
+    <div id="out" aria-live="polite"></div>
+    <div id="read" class="read hide"></div>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const S = { list: [], pick: 'all', res: {}, timer: null, seq: 0 };
+async function get(path) {
+  const r = await fetch(path, { credentials: 'same-origin' });
+  if (r.status === 401) { show('key'); throw new Error('key'); }
+  return r.json();
+}
+function show(which) { $('#key').classList.toggle('hide', which !== 'key'); $('#app').classList.toggle('hide', which !== 'app'); if (which === 'key') $('#k').focus(); }
+async function signIn() {
+  $('#kerr').textContent = '';
+  const r = await fetch('api/db/key', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: $('#k').value.trim() }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { $('#kerr').textContent = j.error || 'That key didn’t work.'; return; }
+  $('#k').value = ''; start();
+}
+async function signOut() { await fetch('api/db/key', { method: 'DELETE', credentials: 'same-origin' }); show('key'); }
+async function start() {
+  let r; try { r = await get('api/db'); } catch (e) { return; }
+  S.list = r.databases || [];
+  $('#stats').textContent = `${S.list.filter(d => d.ready).length} of ${S.list.length} on this machine`;
+  show('app'); chips(); intro();
+}
+function chips() {
+  $('#chips').innerHTML = [{ key: 'all', name: 'All', ready: true }].concat(S.list).map(d =>
+    `<button class="${d.key === S.pick ? 'on' : ''}${d.ready ? '' : ' off'}" aria-pressed="${d.key === S.pick}" title="${esc(d.about || '')}" data-k="${esc(d.key)}">${esc(d.name)}</button>`).join('');
+}
+$('#chips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.pick = b.dataset.k; chips(); $('#q').value.trim() ? search() : intro(); });
+function back() { $('#read').classList.add('hide'); $('#out').classList.remove('hide'); $('#chips').classList.remove('hide'); }
+function intro() {
+  back();
+  const ds = S.pick === 'all' ? S.list : S.list.filter(d => d.key === S.pick);
+  $('#out').innerHTML = '<div class="list" style="margin-top:14px">' + ds.map(d => `<div class="r"><b>${esc(d.name)}</b><span class="sub">${esc(d.about)}${d.ready ? '' : ' · not downloaded yet'}</span></div>`).join('') + '</div>';
+}
+$('#q').addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
+$('#q').addEventListener('input', () => { clearTimeout(S.timer); S.timer = setTimeout(() => { const v = $('#q').value.trim(); v.length >= 3 ? search() : (!v && intro()); }, 450); });
+async function search() {
+  clearTimeout(S.timer);
+  const q = $('#q').value.trim(); if (!q) return intro();
+  back(); const my = ++S.seq;
+  $('#out').innerHTML = '<p class="mute" style="margin-top:14px">Searching…</p>';
+  let r; try { r = await get(`api/db/search?q=${encodeURIComponent(q)}&db=${encodeURIComponent(S.pick)}&n=${S.pick === 'all' ? 4 : 15}`); } catch (e) { return; }
+  if (my !== S.seq) return;
+  if (r.error) { $('#out').innerHTML = `<p class="bad">${esc(r.error)}</p>`; return; }
+  const gs = (r.groups || []).filter(g => g.results.length || (S.pick !== 'all' && g.error));
+  if (!gs.length) { $('#out').innerHTML = `<p class="mute" style="margin-top:14px">Nothing found for “${esc(q)}”.</p>`; return; }
+  S.res = {};
+  $('#out').innerHTML = gs.map(g => `<div class="grp"><h2>${esc(g.name)}${S.pick === 'all' && g.results.length >= 4 ? ` <button class="soft" data-more="${esc(g.key)}">More</button>` : ''}</h2>`
+    + (g.error ? `<p class="mute">${esc(g.error)}</p>` : '<div class="list">' + g.results.map((x, i) => {
+      const k = g.key + i; S.res[k] = x;
+      return `<div class="r"><b>${esc(x.title)}</b>${x.sub ? `<span class="sub">${esc(x.sub)}</span>` : ''}`
+        + (x.facts && x.facts.length ? `<div class="facts">${x.facts.map(f => `<span>${esc(f)}</span>`).join('')}</div>` : '')
+        + (x.text ? `<p>${esc(x.text)}</p>` : '')
+        + (x.open || x.link ? `<div class="acts">${x.open ? `<button data-open="${esc(k)}">Read</button>` : ''}${x.link ? `<a href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">Online ↗</a>` : ''}</div>` : '')
+        + '</div>';
+    }).join('') + '</div>') + '</div>').join('');
+}
+$('#out').addEventListener('click', e => {
+  const o = e.target.closest('[data-open]'); if (o) return openItem(o.dataset.open, 0);
+  const m = e.target.closest('[data-more]'); if (m) { S.pick = m.dataset.more; chips(); search(); }
+});
+async function openItem(k, offset) {
+  const x = S.res[k]; if (!x) return;
+  let r; try { r = await get(`api/db/open?db=${encodeURIComponent(x.db)}&id=${encodeURIComponent(x.id)}&offset=${offset || 0}`); } catch (e) { return; }
+  if (r.error) { alert(r.error); return; }
+  let body = '';
+  if (r.paras) body = r.paras.map(p => p.startsWith('## ') ? `<h3>${esc(p.slice(3))}</h3>` : p.startsWith('```') ? `<pre class="code">${esc(p.replace(/^```\n?|\n?```$/g, ''))}</pre>` : `<p>${esc(p)}</p>`).join('');
+  else if (r.sections) body = r.sections.map(s => `<h3>${esc(s.name)}</h3><pre>${esc(s.text)}</pre>`).join('');
+  else if (r.text != null) {
+    const pg = Math.floor(r.offset / 6000) + 1, of = Math.max(1, Math.ceil(r.total / 6000));
+    const nav = `<div class="nav"><button class="soft" ${r.offset <= 0 ? 'disabled' : ''} data-page="${Math.max(0, r.offset - 6000)}">‹ Back</button><span class="mute">Page ${pg} of ${of}</span><button class="soft" ${r.offset + 6000 >= r.total ? 'disabled' : ''} data-page="${r.offset + 6000}">Next ›</button></div>`;
+    body = nav + `<pre>${esc(r.text)}</pre>` + nav;
+  }
+  const out = r.link || x.link;
+  const pic = r.image && /^https:\/\//.test(r.image) ? `<img src="${esc(r.image)}" alt="" referrerpolicy="no-referrer" style="display:block;max-width:100%;max-height:240px;margin:12px 0;border-radius:12px;background:#fff">` : '';
+  $('#read').innerHTML = `<div class="nav"><button class="soft" data-back>‹ Results</button>${out ? `<a class="link" style="margin-left:auto" href="${esc(out)}" target="_blank" rel="noopener noreferrer">Online ↗</a>` : ''}</div><h2>${esc(r.title)}</h2><span class="sub">${esc(r.sub || '')}</span>${pic}<div style="margin-top:12px">${body}</div>`;
+  $('#read').dataset.k = k;
+  $('#read').classList.remove('hide'); $('#out').classList.add('hide'); $('#chips').classList.add('hide');
+  window.scrollTo(0, 0);
+}
+$('#read').addEventListener('click', e => {
+  if (e.target.closest('[data-back]')) return back();
+  const p = e.target.closest('[data-page]'); if (p) openItem($('#read').dataset.k, +p.dataset.page);
+});
+start();
+</script>
+</body>
+</html>
