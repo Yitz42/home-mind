@@ -135,7 +135,7 @@ class MedsHabits:
 
     def _streak(self, hid, ref_day):
         days = {r["day"] for r in self.store.db.execute(
-            "SELECT day FROM habit_logs WHERE habit_id=? AND day <= ? ORDER BY day DESC LIMIT 90",
+            "SELECT day FROM habit_logs WHERE habit_id=? AND day <= ? ORDER BY day DESC LIMIT 4000",
             (int(hid), ref_day),
         )}
         d = date.fromisoformat(ref_day)

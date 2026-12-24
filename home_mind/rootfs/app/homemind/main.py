@@ -690,6 +690,8 @@ class App:
             # let them finish before the session closes (never hang). Home Assistant kills the add-on STOP_GRACE
             # seconds after SIGTERM (config.yaml timeout), so the whole shutdown has to fit inside it.
             await asyncio.wait(live, timeout=TASKS_GRACE)
+        if getattr(self, "printing", None) is not None:
+            await self.printing.stop()
         await self.models.stop()
 
     def _start_decisions(self):
@@ -2758,7 +2760,8 @@ class App:
                 await self.home.refresh()
                 n = self.home.log_changes(first=last["home_first"])
                 try:
-                    self.prefs.observe(self.home.catalog, getattr(self.home, "own", {}), now)    # #30
+                    self.prefs.observe(self.home.catalog, getattr(self.home, "own", {}), now,    # #30
+                                       self.decisions.channel_of if self.decisions is not None else None)
                     if now - last.get("prefs", 0) > 6 * 3600:
                         last["prefs"] = now
                         self.prefs.file_notes({e: c["name"] for e, c in self.home.catalog.items()})
@@ -3102,7 +3105,7 @@ class App:
                     finally:
                         self._tired_refreshing = False
 
-                asyncio.create_task(_refresh())
+                self._tired_task = asyncio.create_task(_refresh())      # kept: a task nobody holds can be dropped midway
             return c[1]
         try:
             t = bool((await asyncio.wait_for(self.pantry.today(), 3)).get("tired"))

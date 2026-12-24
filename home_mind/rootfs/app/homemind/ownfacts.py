@@ -310,7 +310,7 @@ class OwnFacts:
                 TWO.search(re.sub(r",\s*am i (?:free|available)\b", " am i free", body, flags=re.I)):
             return None
         f = Frame(body.strip(" ?.!"), now)
-        for fn in (self._alarm, self._leave, self._weather, self._tasks, self._food, self._meals, self._printer, self._room,
+        for fn in (self._alarm, self._drive, self._leave, self._weather, self._tasks, self._food, self._meals, self._printer, self._room,
                    self._calendar):
             try:
                 r = fn(body, f, who)
@@ -399,6 +399,24 @@ class OwnFacts:
         away = (go - f.now).total_seconds() / 60
         s = f"Leave by {clock(go)} {daytext(go.date(), f.today)} for {e.title} at {clock(e.start)}, allowing {tr} minutes to get there"
         return {"answer": s + (f". That's {'in ' + _span(away) if away >= 1 else 'now'}." if away < 36 * 60 else ".")}
+
+    def _drive(self, q, f, who):
+        """"How far is it to work?": the minutes the wake alarm allows for it, said as that (it isn't a distance), unless
+        a note says more."""
+        if f.past or not re.search(r"^how (?:far|long|many (?:minutes|miles))\b.{0,30}\b(?:to (?:get to )?(?:my )?work|commute)(?: from (?:here|home))?\W*$", q, re.I) or \
+                re.search(r"\b(?:until|till|before|have to|need to|shift|walk|bike|biking|walking|bus)\b", q, re.I):
+            return None
+        wa = getattr(self.app, "wake_alarm", None)
+        if not getattr(wa, "enabled", False):
+            return None
+        st = getattr(getattr(self.app, "mind", None), "store", None)
+        for r in st.db.execute("SELECT title, body FROM items WHERE status='active' AND source NOT IN ('home', 'automations') AND "
+                               "(body LIKE '%work%' OR body LIKE '%commute%') ORDER BY created DESC LIMIT 400") if st is not None else ():
+            if re.search(r"\b(?:work|commute)\b", r["body"], re.I) and re.search(r"\b(?:drive|commute|away|far|get to)\b", r["body"], re.I) and \
+                    re.search(r"\d\s*-?\s*(?:miles?|mi|km|minutes?|mins?)\b", r["body"], re.I):
+                return None                                 # a note has it: the brain reads that
+        n = wa._int("wake_alarm_work_minutes", 20)
+        return {"answer": f"I don't have the distance. Your wake alarm allows {n} minutes to get to work."}
 
     # ---- the calendar ----------------------------------------------------------------------------------------------------
     def _events(self, ahead=None, now=None, quiet=False):

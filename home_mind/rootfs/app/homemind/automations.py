@@ -276,6 +276,7 @@ class Engine:
         self.running = {}       # entity_id -> task (the newest run)
         self.runs = {}          # entity_id -> every run of it still going
         self.locks = {}
+        self._side = set()
         self.pending_for = {}   # (auto, trigger index) -> task
         self.waiters = []       # (predicate, future)
         self.last_tick = time.time()
@@ -450,6 +451,12 @@ class Engine:
             raise RuntimeError(str(r.get("error")))
         return r.get("result")
 
+    def _spawn(self, coro):
+        """A task on the side, held until it's done (asyncio itself keeps only a weak reference)."""
+        t = asyncio.create_task(coro)
+        self._side.add(t)
+        t.add_done_callback(self._side.discard)
+
     async def run_forever(self):
         """Connect to Home Assistant's websocket, follow state changes, tick the clock. Reconnects on its own."""
         while True:
@@ -457,6 +464,8 @@ class Engine:
                 await self._session()
             except asyncio.CancelledError:
                 raise
+            except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:      # Home Assistant restarting: every 10 s
+                log.warning("Home Assistant isn't answering (%s); trying again", f"{type(e).__name__}: {e}"[:160])
             except Exception:  # noqa: BLE001
                 log.exception("automation engine")
             self._ws = None
@@ -501,7 +510,7 @@ class Engine:
                             self.on_state(ev["data"])
                         else:
                             for fn in self.event_handlers.get(ev.get("event_type"), ()):
-                                asyncio.create_task(_safe(fn, ev.get("data") or {}))
+                                self._spawn(_safe(fn, ev.get("data") or {}))
                             self.on_event(ev.get("event_type"), ev.get("data") or {})
             finally:
                 ticker.cancel()
@@ -660,7 +669,7 @@ class Engine:
             except Exception:  # noqa: BLE001 - a listener must never stop the automations
                 log.exception("state listener")
         if eid and any(t.get("trigger", t.get("platform")) == "template" for a in self.owned for t in self._triggers(a)):
-            asyncio.create_task(_safe(lambda _: self._templates(eid), {}))
+            self._spawn(_safe(lambda _: self._templates(eid), {}))
         if eid and eid.startswith("automation.") and eid in self.autos and new:
             self.autos[eid]["ha_state"] = new["state"]
             if new["state"] == "on":

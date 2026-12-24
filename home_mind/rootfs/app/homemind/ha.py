@@ -270,7 +270,11 @@ class HA:
         if ob is None or not self.available:
             return 0
         n = 0
+        from .outbox import PROMPT
+        quiet = self.in_quiet()
         for r in ob.take("failed"):
+            if quiet and r["tier"] != "safety" and ob.clock() - r["created"] > PROMPT:
+                continue                # Home Assistant came back at 2 AM: this one waits for the morning, or expires
             target = r["target"] if "." in r["target"] else "notify." + r["target"]
             dom, svc = target.split(".", 1)
             try:

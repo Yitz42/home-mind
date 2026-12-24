@@ -111,6 +111,8 @@ TIMER_START_RX = re.compile(
     r"timer\s+for\s+(.+))\s*[.!?]?$",
     re.I,
 )
+# "set time for ten minutes": how a microphone hears "timer"
+TIME_FOR_RX = re.compile(r"^(.*?\b(?:set|start)\s+(?:an?\s+|the\s+)?)time(\s+for\s+\S+(?:\s+\S+){0,3}\s+(?:seconds?|minutes?|hours?)\s*[.!]?)$", re.I)
 TIMER_CTRL_RX = re.compile(
     _POLITE + r"(cancel|stop|pause|resume)\s+(?:the\s+|my\s+)?(?:(.+?)\s+)?timer\s*[.!?]?$",
     re.I,
@@ -209,11 +211,16 @@ def _parse_clock(raw):
 
 def _parse_duration(raw):
     """Parse '10 minutes', '1 hour 30 minutes', '45s', 'half an hour' -> total seconds or None."""
-    s = (raw or "").strip().lower()
+    from .langs import digits
+    s = digits((raw or "").strip().lower())             # "ten minutes", "twenty five minutes"
     if not s:
         return None
-    if re.search(r"\bhalf\s+an?\s+hour\b", s):
+    if re.search(r"\bhour and a half\b", s):
+        return 5400
+    if re.search(r"(?<!and a )\bhalf\s+(?:an?\s+)?hour\b", s):
         return 1800
+    s = re.sub(r"\b(\d+) and a half\b", r"\1.5", s)     # "two and a half minutes"
+    s = re.sub(r"\ban? (?=(?:hour|minute|second)\b)", "1 ", s)      # "an hour and 10 minutes"
     if re.fullmatch(r"(?:an?\s+)?hour", s):
         return 3600
     if re.fullmatch(r"(?:a\s+)?minute", s):
@@ -817,7 +824,8 @@ async def _handle_timer(app, text, who):
                     "timer": {"name": key, "op": "cancel"}, "via": "action"}
         return {"answer": "There isn't an active timer to change right now.", "hits": [], "model": None}
 
-    ms = TIMER_START_RX.match(text)
+    from .langs import digits
+    ms = TIMER_START_RX.match(TIME_FOR_RX.sub(r"\1timer\2", digits(text)))
     if not ms:
         return None
     if ms.group(3):

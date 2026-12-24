@@ -15,7 +15,8 @@ import time
 
 EXPIRES = {"safety": 3600, "important": 6 * 3600, "routine": 12 * 3600}
 DEDUP_SECONDS = 600
-MAX_TRIES = 30
+MAX_TRIES = 12 * 60        # once a minute for as long as the longest of EXPIRES: the expiry ends it, not the count
+PROMPT = 600                # tried again this soon, a message may still go out in quiet hours: it was meant for now
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS outbox (

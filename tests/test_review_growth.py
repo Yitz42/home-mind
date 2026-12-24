@@ -114,8 +114,8 @@ check("the search index does not keep growing in steady state", fts_kb() <= k0 *
 # preference observations: only the last prefs.DAYS are read; older ones were kept for ever
 from homemind import prefs as P  # noqa: E402
 pf = P.Prefs(s)
-s.db.execute("INSERT INTO pref_obs VALUES('light.desk', ?, 50, 'evening')", (T[0] - (P.DAYS + 5) * 86400,))
-s.db.execute("INSERT INTO pref_obs VALUES('light.desk', ?, 50, 'evening')", (T[0] - 86400,))
+s.db.execute("INSERT INTO pref_obs (eid, ts, value, band) VALUES('light.desk', ?, 50, 'evening')", (T[0] - (P.DAYS + 5) * 86400,))
+s.db.execute("INSERT INTO pref_obs (eid, ts, value, band) VALUES('light.desk', ?, 50, 'evening')", (T[0] - 86400,))
 s.db.commit()
 pf.file_notes({}, now=T[0])
 check("old preference observations are pruned, recent kept",
