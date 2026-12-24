@@ -432,6 +432,9 @@ configuration:
   knowledge_shelf:
     name: Kiwix shelf
     description: Offline libraries from Kiwix for the Databases page, downloaded inside the download window and checked monthly. Stack Exchange Q&A (3dprinting, electronics, engineering, cooking, diy, mechanics, arduino, raspberrypi, robotics, ham; CC BY-SA), ifixit (repair guides, about 4 GB; CC BY-NC-SA, personal use), libretexts_eng (engineering textbooks), and DevDocs sets (devdocs_python, devdocs_javascript, devdocs_c, devdocs_cpp, devdocs_bash, devdocs_git). Remove an entry to skip it. All of them together are about 12 GB. Kept out of backups.
+  knowledge_shelf_passages:
+    name: Kiwix shelf passages for Jeeves
+    description: Cut the Kiwix shelf's pages into short passages in one full-text index, so Jeeves and other computers' AI tools (MCP mind_databases) get the few hundred words that answer a question, with the source. Built inside the download window, a book at a time, picking up where it stopped; a big book takes a few nights the first time. Adds roughly half the shelf's text size on disk. Kept out of backups.
   lan_hosts:
     name: Extra names for the Databases page
     description: Optional, comma-separated. Host names other computers use to reach the Databases page on port 8099 besides IP addresses, one-word names and home-network names (.local, .lan, .home, .internal, .home.arpa, .ts.net), like "ha.example.com". Anything else is refused, so a web page elsewhere can't reach it through your browser.

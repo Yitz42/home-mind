@@ -1278,6 +1278,8 @@ class Knowledge:
         self.my_car = str(o.get("my_car") or "").strip()[:80]
         from .shelf import Shelf
         self.shelf = Shelf(self.dir, o, self.status, self._save, self.in_window, self._download)
+        from .passages import Passages
+        self.shelf_passages = Passages(self.dir, self.shelf, o, self.in_window)
 
     # ---- status --------------------------------------------------------------------------------------------------
     def _load(self):
@@ -1314,6 +1316,9 @@ class Knowledge:
         s["extras_on"] = dict(self.extras.want)
         s["shelf_ready"] = self.shelf.ready_books()
         s["shelf_on"] = list(self.shelf.want)
+        s["passages"] = {k: {"passages": b["passages"], "done": b["done"],
+                             "pct": round(100 * (b["next"] or 0) / b["total"]) if b["total"] else 0}
+                         for k, b in self.shelf_passages.books().items()}
         return s
 
     def in_window(self, now=None):
@@ -2972,14 +2977,25 @@ class Knowledge:
 
     def data_ready(self):
         return self.science.ready() or self.world.ready() or self.guides.ready() or self.library.ready() or \
-            self.extras.ready()
+            self.extras.ready() or self.shelf_passages.ready()
 
     def data_lines(self, question, personal_ok=False):
         """Exact values and statements from the science data (science.py) and the common sense, places and words data
         (worldkb.py), as '- label [source]: ...' lines."""
         return self.science_lines(question, personal_ok) + self.world_lines(question, personal_ok) + \
             [f"- {p['title']}, {p['section']}: {p['text']}" for p in self.guide_passages(question, personal_ok)] + \
-            self.library_lines(question, personal_ok) + self.extras_lines(question, personal_ok)
+            self.library_lines(question, personal_ok) + self.extras_lines(question, personal_ok) + \
+            self.passage_lines(question, personal_ok)
+
+    def passage_lines(self, question, personal_ok=False):
+        """Up to two shelf passages (passages.py, 0.91.0) when most of the question's words are in them."""
+        if not self.shelf_passages.ready() or (not personal_ok and CODEISH.search(question or "")):
+            return []
+        try:
+            return self.shelf_passages.lines(question)
+        except Exception as e:  # noqa: BLE001
+            log.warning("passage lines failed: %s", e)
+            return []
 
     def lookup(self, query, n=3):
         """For a model's own search (the look-up tool, Claude over MCP): exact data lines when the science data has
@@ -2999,10 +3015,11 @@ class Knowledge:
         from .guides import block as guides_block
         from .library import block as library_block
         from .extras import block as extras_block
+        from .passages import block as passages_block
         fl = self.food_lines(question, extra=food_extra)
         parts = [food_block(fl), block(self.science_lines(question)), world_block(self.world_lines(question)),
                  guides_block(self.guide_passages(question)), library_block(self.library_lines(question)),
-                 extras_block(self.extras_lines(question))]
+                 extras_block(self.extras_lines(question)), passages_block(self.passage_lines(question))]
         ps = self.passages(question, guesses=guesses, hyde=hyde, personal_ok=personal_ok, named=named)
         if ps:
             parts.append(self.wiki_block(ps))
@@ -3224,6 +3241,10 @@ class Knowledge:
             return
         if self.shelf.due() and self.in_window():
             self._task = asyncio.create_task(self._run(self.shelf.build(), "shelf"))
+            return
+        pa = self.status.get("passages", {})
+        if self.shelf_passages.due() and self.in_window() and time.time() - (pa.get("tried") or 0) > 1800:
+            self._task = asyncio.create_task(self._run(self._passages_build(), "passages"))
 
     # ---- keeping Wikipedia fresh ----------------------------------------------------------------------------------
     def wiki_age_days(self, now=None):
@@ -3274,9 +3295,25 @@ class Knowledge:
             else self.guides.compile() if what == "guides_compile" \
             else self.library.build(force_window=True) if what == "library" \
             else self.extras.build(force_window=True) if what == "extras" \
-            else self.shelf.build(force_window=True) if what == "shelf" else self.get_wiki(force_window=True)
+            else self.shelf.build(force_window=True) if what == "shelf" \
+            else self._passages_build(force_window=True) if what == "passages" else self.get_wiki(force_window=True)
         self._task = asyncio.create_task(self._run(coro, what))
         return "started"
+
+    async def _passages_build(self, force_window=False):
+        """Cut the shelf's books into passages (passages.py), in a worker thread, inside the window unless asked now."""
+        st = self.status.setdefault("passages", {})
+        st.update(state="indexing", tried=time.time(), error="")
+        self._save()
+        if force_window:
+            self.shelf_passages.in_window = lambda: True
+        try:
+            done = await asyncio.to_thread(self.shelf_passages.build)
+        finally:
+            self.shelf_passages.in_window = self.in_window
+        st.update(state="ready" if done else "paused until the download window")
+        self._save()
+        return done
 
     async def _run(self, coro, key):
         try:

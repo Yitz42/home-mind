@@ -230,8 +230,8 @@ async def access():
         check("a databases key lists the databases", r.status == 200 and (await r.json())["databases"])
         r = await c.get("/api/db/search", params={"q": "clogged nozzle", "db": "stackexchange"}, headers=H)
         check("a databases key searches", r.status == 200 and (await r.json())["groups"][0]["results"])
-        for path in ("/api/knowledge", "/api/items", "/", "/api/tokens", "/mcp"):
-            rr = await (c.get(path, headers=H) if path != "/mcp" else c.post(path, headers=H, json={}))
+        for path in ("/api/knowledge", "/api/items", "/", "/api/tokens"):      # /mcp: only the database tools
+            rr = await c.get(path, headers=H)
             check(f"a databases key can't reach {path}", rr.status in (401, 403), rr.status)
         r = await c.post("/api/search", headers=H, json={"q": "x"})
         check("a databases key can't search notes", r.status == 403, r.status)

@@ -88,7 +88,8 @@ def minimal_args(A, nid):
     sample = {"text": "the blue bike is in the shed", "id": nid, "name": "zqxname", "confirm": False,
               "query": "bike", "q": "SELECT count(*) AS n FROM notes", "request": "turn the porch light on at dusk",
               "config": {"alias": "x", "trigger": [], "action": []}, "helpful": True, "question": "where is the bike?",
-              "model": models[0], "suite": list(suites.SUITE_INFO)[0], "entity_id": "light.porch", "action": "on"}
+              "model": models[0], "suite": list(suites.SUITE_INFO)[0], "entity_id": "light.porch", "action": "on",
+              "db": "wiki"}
     out = {}
     for name, _, schema in MCPM.TOOLS:
         out[name] = {k: sample[k] for k in schema["required"]}

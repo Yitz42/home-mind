@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.91.0
+**Jeeves and other computers' AI tools can use the Kiwix shelf.**
+
+- **Passages** (new `passages.py`, option `knowledge_shelf_passages`): every shelf page is cut at its headings into
+  passages of about 250 words (code kept with the text around it) in one full-text index with BM25 ranking and
+  stemming, keyed by book, page and file date. Built inside the download window a book at a time; it saves its
+  place every 2,000 pages and picks up there the next night, and starts a book over when a newer copy arrives. User
+  and tag pages and near-empty pages are skipped. The System card shows each book's progress and passage count.
+- **Jeeves**: at most two passages, and only when most of a question's words are in one and in its title or
+  heading. A Q&A passage gives the question's start and the answer that follows. The block says they're community
+  answers and guides, not checked facts, and to name the source.
+- **MCP for other computers**: two new tools, `mind_databases` (ranked passages with source and licence, then the best
+  hits per database; `db` narrows it, `list` gives the keys) and `mind_databases_read` (one result in full). A
+  **databases** key can now reach `/mcp` and sees only those two tools. Read and higher keys get them with the rest.
+- The 120-a-minute limit applies only to databases keys and the Databases page's cookie (in 0.90.0 it also caught
+  other `/mcp` clients).
+- **Tests:** `tests/test_passages.py`.
+
 ## 0.90.1
 
 Bugs found by reading a week of a running house's logs, then the code the audit hadn't covered.

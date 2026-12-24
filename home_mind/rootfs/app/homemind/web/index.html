@@ -2830,8 +2830,10 @@ function refParts(k) {
   for (const key of (k.shelf_on || [])) {
     const p = sb[key] || {};
     const size = p.size ? ` · ${(p.size / 1e9).toFixed(p.size > 1e9 ? 1 : 2)} GB` : '';
+    const ps = (k.passages || {})[key];
+    const pass = ps ? (ps.done ? ` · ${n(ps.passages)} passages` : ` · passages ${ps.pct}%`) : '';
     out.push(row(sr[key], 'Kiwix: ' + key.replace('devdocs_', 'DevDocs ').replace('_eng', ' engineering'),
-                 sr[key] ? `${p.date || ''}${size}${p.state && p.state !== 'ready' ? ' · ' + st(p, '') : ' · ready'}` : st(p, 'not downloaded yet')));
+                 sr[key] ? `${p.date || ''}${size}${pass}${p.state && p.state !== 'ready' ? ' · ' + st(p, '') : ' · ready'}` : st(p, 'not downloaded yet')));
   }
   return out.join('');
 }
