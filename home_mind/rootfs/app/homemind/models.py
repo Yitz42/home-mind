@@ -108,6 +108,10 @@ def json_in(text):
         try:
             v, _ = dec.raw_decode(t, pos)
         except ValueError:
+            # a real object that is broken or cut off is no answer: the pieces inside it would pass for the whole
+            # ("turn off the lamp and lock the door" did only the lamp)
+            if re.match(r'\{\s*"|\[\s*[\[{"]', t[pos:]):
+                return None
             i = pos + 1
             continue
         if isinstance(v, (dict, list)):

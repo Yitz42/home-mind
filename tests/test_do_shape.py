@@ -66,6 +66,14 @@ check("a prompt that never says JSON is told", "JSON only" in m.systems[0], m.sy
 m = Ollama(GOOD)
 m.type = "openai"
 check("other servers get the schema at once", ask(m, H.DO_SCHEMA) == GOOD and m.held == [True], m.held)
+BOTH = ('{"actions": [{"entity_id": "light.den", "action": "off", "value": null}, '
+        '{"entity_id": "lock.front", "action": "lock", "value": null}]}')
+for what, first in (("cut off", BOTH[:-30]), ("with a slip in the second part", BOTH.replace('"lock",', "lock,"))):
+    m = Ollama(first, BOTH)
+    check(f"two devices, the reply {what}: asked again, never only the first of them",
+          ask(m, H.DO_SCHEMA) == BOTH and m.held == [False, True], m.held)
+    check(f"... json_in finds nothing in a reply {what}", MD.json_in(first) is None, MD.json_in(first))
+check("json_in: past a bracketed remark", MD.json_in("For [both]: " + BOTH) == MD.json_in(BOTH) is not None)
 check("json_in: a lead-in and a remark around it", MD.json_in('Here: {"a": [1]} ok?') == {"a": [1]} and MD.json_in("none") is None and MD.json_in('{"a": ') is None)
 
 print(f"\n{len(FAILS)} failed" if FAILS else "\nall passed")
