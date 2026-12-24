@@ -64,8 +64,8 @@ def meds_lines(meds, tracking, question, viewer, now=None):
     if not (MEDS_Q.search(question or "") or hit):
         return ""
     if hit:
-        items = [x for x in items if x["name"] in hit] or items
-        log = [m for m in log if m["name"] in hit] or log
+        items = [x for x in items if x["name"] in hit]
+        log = [m for m in log if m["name"] in hit]
     out = []
     for x in items[:12]:
         week = sum(1 for d in x["week"] if d)

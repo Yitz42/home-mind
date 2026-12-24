@@ -34,6 +34,8 @@ def inverse(d):
     if dom == "light":
         if prior == "off":
             return "off", None
+        if d.get("action") in ("color", "set_color"):
+            return None                 # the colour it had isn't kept: say so, rather than set the brightness and call it undone
         if a.get("brightness") is not None:
             return "brightness", max(1, round(float(a["brightness"]) * 100 / 255))
         return "on", None

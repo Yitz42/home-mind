@@ -319,7 +319,16 @@ class Comfort:
         if room is not None and (room < lo - BREAK_DEGREES or room > hi + BREAK_DEGREES):
             self.out_since = self.out_since or self.clock()
             if self.clock() - self.out_since >= BREAK_MINUTES * 60:
-                await self.ha.call("input_boolean", "turn_off", {"entity_id": self.vars["enabled"]})
+                got = await self.ha.call("input_boolean", "turn_off", {"entity_id": self.vars["enabled"]})
+                if isinstance(got, int) and got >= 400:
+                    state["action"] = f"couldn't pause: Home Assistant answered {got}"
+                    if not getattr(self, "told_stuck", False):
+                        self.told_stuck = True
+                        await self.ha.notify("Home Mind comfort", f"The {self.name} has been at {room}°F, outside your limits {lo:g}-{hi:g}°F, for "
+                                             f"{BREAK_MINUTES} minutes, and Home Assistant refused to pause comfort control. "
+                                             f"Turn {self.vars['enabled']} off by hand.", "home_mind_comfort")
+                        self._log("pause", state["action"])
+                    return state
                 msg = (f"Home Mind turned comfort control off: the {self.name} has been at {room}°F, outside your limits "
                        f"{lo:g}-{hi:g}°F by more than {BREAK_DEGREES:g}° for {BREAK_MINUTES} minutes (window open? "
                        f"heater fault?). Turn {self.vars['enabled']} back on when it's fixed.")
@@ -328,7 +337,7 @@ class Comfort:
                 state["action"] = "paused (breaking point)"
                 return state
         else:
-            self.out_since = None
+            self.out_since, self.told_stuck = None, False
         writes, why = {}, []
         lv = self.last.get("vote")
         recent = lv and self.clock() - lv["ts"] < NUDGE_MINUTES * 60
@@ -356,9 +365,15 @@ class Comfort:
         hum = round((hl + hh) / 2)
         if v.get("humidity") is None or abs(hum - v["humidity"]) >= 1:
             writes["humidity"] = hum
-        for k, val in writes.items():
-            await self.ha.call("input_number", "set_value", {"entity_id": self.vars[k], "value": val})
-        if writes:
+        refused = []
+        for k, val in list(writes.items()):
+            got = await self.ha.call("input_number", "set_value", {"entity_id": self.vars[k], "value": val})
+            if isinstance(got, int) and got >= 400:
+                refused.append(k)
+                writes.pop(k)
+        if refused and not writes:
+            state["action"] = "Home Assistant refused: " + ", ".join(refused)
+        elif writes:
             base = (f"{sit}: preferred {pref:.1f}°F from {len([x for x in model.votes if x['situation'] == sit])} "
                     f"votes" + (f", {used['signal']} moved it {used['adjust']:+.1f}" if used else ""))
             msg = "; ".join([base] + why) + " -> " + ", ".join(f"{k} {val:g}" for k, val in writes.items())

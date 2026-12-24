@@ -129,6 +129,24 @@ UNIT_DAYS = {"day": 1, "week": 7, "month": 30, "year": 365}
 STARTING = re.compile(r"\b(?:starting|from|beginning) (?:on )?(.+?)(?:[.;,]|$)", re.I)
 
 
+_DOW = "(?:" + "|".join(WEEKDAYS) + ")"
+NTH = re.compile(rf"\b(?:the )?(first|second|third|fourth|last|1st|2nd|3rd|4th) ({_DOW}) (?:of|in) (?:every|each|the) month\b", re.I)
+NTHS = {"first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4, "last": -1}
+DOWS = re.compile(rf"\b(?:every|each|on)\s+({_DOW}s?(?:\s*,\s*(?:and\s+)?{_DOW}s?|\s+(?:and|&)\s+{_DOW}s?)+)", re.I)
+WEEKDAY = re.compile(r"\b(?:every|each) (weekday|weekend)\b|\bon (weekday|weekend)s\b", re.I)
+N_WEEKS_ON = re.compile(rf"\bevery (two|2|three|3|four|4) weeks,? on (?:a )?({_DOW})s?\b", re.I)
+YEARLY = re.compile(r"\b(?:every|each) year\b|\byearly\b|\bannually\b|\bevery " + MON + r"\.? \d{1,2}\b", re.I)
+
+
+def _nth_day(y, mo, n, dow):
+    """The first Monday (n 1..4), or the last (-1), of a month."""
+    if n < 0:
+        d = date(y, mo, calendar.monthrange(y, mo)[1])
+        return d - timedelta(days=(d.weekday() - dow) % 7)
+    d = date(y, mo, 1)
+    return d + timedelta(days=(dow - d.weekday()) % 7 + 7 * (n - 1))
+
+
 def recurrence(text, now_ts):
     """How often something repeats, or None. weekly: {"kind": "weekly", "dow", "every": 1|2, "anchor"};
     monthly: {"kind": "monthly", "dom"}; interval: {"kind": "interval", "days", "anchor"}. The anchor of 'every other'
@@ -150,6 +168,25 @@ def recurrence(text, now_ts):
                 sd = (today + timedelta(days=ahead)).date()
         if sd:
             start = datetime.combine(sd, datetime.min.time())
+    m = NTH.search(t)
+    if m:                                   # "the first Monday of every month"
+        return {"kind": "nth", "n": NTHS[m.group(1).lower()], "dow": WEEKDAYS.index(m.group(2).lower())}
+    base = start or _day(now_ts)
+    m = N_WEEKS_ON.search(t)
+    if m:                                   # "every two weeks on Tuesday"
+        wd = WEEKDAYS.index(m.group(2).lower())
+        k, anchor = _n(m.group(1)), (base + timedelta(days=(wd - base.weekday()) % 7)).timestamp()
+        return {"kind": "weekly", "dow": wd, "every": 2, "anchor": anchor} if k == 2 else \
+            {"kind": "interval", "days": 7 * k, "months": 0, "anchor": anchor}
+    m, w = DOWS.search(t), WEEKDAY.search(t)
+    if m or w:                              # "Mondays, Wednesdays and Fridays", "every weekday"
+        ds = sorted({WEEKDAYS.index(x.lower()) for x in re.findall(_DOW, m.group(1), re.I)}) if m else \
+            [5, 6] if "end" in (w.group(1) or w.group(2)).lower() else [0, 1, 2, 3, 4]
+        return {"kind": "weekly", "dow": ds[0], "dows": ds, "every": 1, "anchor": base.timestamp()}
+    if YEARLY.search(t):                    # "April 15 every year": the date said, not the day it was noted
+        d = parse_date(re.sub(r"\b\d{4}\b", "", t), now_ts, future=True) if re.search(rf"\b{MON}\.? \d{{1,2}}\b", t, re.I) else None
+        if d:
+            return {"kind": "interval", "days": 365, "months": 12, "anchor": datetime.combine(d, datetime.min.time()).timestamp()}
     m = EVERY_DOW.search(t)
     if not m and re.search(r"\b(weekly|every week|each week|once a week)\b", t, re.I):
         m = re.search(r"\b()(?:on )(" + "|".join(WEEKDAYS) + r")()()\b", t, re.I)
@@ -179,6 +216,16 @@ def recurrence(text, now_ts):
 def next_time(rec, now_ts):
     """The next date (on or after today) a repeating thing happens."""
     today = _day(now_ts)
+    if rec["kind"] == "nth":
+        y, mo = today.year, today.month
+        for _ in range(2):
+            d = _nth_day(y, mo, rec["n"], rec["dow"])
+            if d >= today.date():
+                return d
+            y, mo = (y + 1, 1) if mo == 12 else (y, mo + 1)
+        return _nth_day(y, mo, rec["n"], rec["dow"])
+    if rec["kind"] == "weekly" and rec.get("dows"):
+        return (today + timedelta(days=min((x - today.weekday()) % 7 for x in rec["dows"]))).date()
     if rec["kind"] == "weekly":
         anchor = _day(rec["anchor"])
         if rec.get("every", 1) == 1:
@@ -264,14 +311,20 @@ def chore(text):
         return None
     verb, thing = (m.group(1), m.group(2)) if m.group(1) else (m.group(4), m.group(3))
     thing = re.sub(rf"^{ART}", "", thing.strip(), flags=re.I)
+    thing = re.sub(rf"\s+(?:on\s+)?the\s+(?:\d{{1,2}}(?:st|nd|rd|th)|(?:first|second|third|fourth|last)\s+{_DOW})(?:\s+of)?$", "", thing, flags=re.I)
     return {"verb": verb.lower(), "thing": thing.lower()} if thing else None
+
+
+NOT_DONE = re.compile(r"\b(?:not|never|nobody|no one|(?:have|has|had|did|was|is|were)n'?t|haven\u2019t|hasn\u2019t|didn\u2019t|forgot|need(?:s|ed)?|"
+                      r"should|must|ha(?:s|ve) to|to be|get|getting|want(?:s|ed)?|until|if|when|before)\b[^.;]*$", re.I)
 
 
 def done_of(text):
     """'I changed the furnace filter today' -> ("changed", "furnace filter")."""
-    m = DONE.search((text or "").strip())
-    if not m:
-        return None
+    t = (text or "").strip()
+    m = DONE.search(t)
+    if not m or NOT_DONE.search(re.split(r"[.;]|\bbut\b", t[:m.start(1)])[-1]):
+        return None                     # "I haven't changed the filter yet", "it needs to be changed"
     return m.group(1).lower(), re.sub(rf"^{ART}", "", m.group(2).strip().lower(), flags=re.I)
 
 
@@ -508,6 +561,9 @@ def chore_states(store, now, pick=None):
                 t = eff(d)
                 last = t if last is None or t > last else last
         due = (_day(last or c["created"]) + timedelta(days=ch["every_days"])).date()
+        rec = recurrence(c["body"], c["created"])
+        if rec and rec["kind"] in ("weekly", "monthly", "nth"):     # "every Monday" is due on a Monday, not a week after it was noted
+            due = next_time(rec, last + (86400 if rec.get("dows") else 2 * 86400) if last else c["created"]) or due
         out.append({"id": c["id"], "verb": ch["verb"], "thing": ch["thing"], "every": ch["every_days"], "last": last,
                     "due": due, "left": (due - today.date()).days})
     return out

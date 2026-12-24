@@ -102,8 +102,9 @@ async def set_guest(app, on):
     for eid in cat:
         if eid.startswith("switch.") and eid.endswith("_mute"):
             try:
-                await ha.call("switch", "turn_on" if on else "turn_off", {"entity_id": eid}, approved=True)
-                muted.append(eid)
+                got = await ha.call("switch", "turn_on" if on else "turn_off", {"entity_id": eid}, approved=True)
+                if not (isinstance(got, int) and got >= 400):       # one that refused is still listening: never listed as muted
+                    muted.append(eid)
             except Exception:  # noqa: BLE001 - best effort: the switch may be gone
                 pass
     return {"on": bool(on), "microphones": muted}

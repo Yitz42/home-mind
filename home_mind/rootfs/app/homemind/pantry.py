@@ -131,7 +131,10 @@ def parse_plan(text):
     plan = {}
     f = re.search(r'"focus"\s*:\s*"((?:[^"\\]|\\.)*)"', text or "")
     if f:
-        plan["focus"] = json.loads('"' + f.group(1) + '"')
+        try:
+            plan["focus"] = json.loads('"' + re.sub(r"\s+", " ", f.group(1)) + '"')
+        except ValueError:
+            pass
     meals = []
     for chunk in re.findall(r"\{[^{}]*\}", text or ""):   # each meal is a flat object
         try:
@@ -216,17 +219,61 @@ def guess_aisle(name, hint=""):
         if h == a or (h and h in a):
             return a
     low = _norm(name)
-    for a, kws in AISLE_HINTS.items():
-        if any(re.search(rf"\b{re.escape(k)}s?\b", low) for k in kws):
-            return a
-    return "other"
+    if re.search(r"\bfrozen\b", low):
+        return "frozen"
+    if re.search(r"\b(?:canned|jarred|dried|powder(?:ed)?|sauce|broth|stock|paste|oil|vinegar|chips)\b", low) or \
+            re.search(r"\b(?:peanut|almond|cashew) butter\b|\b(?:black|white|ground) pepper\b", low):
+        return "pantry & dry"
+    # the longest name that fits ("coconut milk" before "milk"), then the one nearest the end ("apple pie" is a pie)
+    best = max(((len(k), m.end(), a) for a, kws in AISLE_HINTS.items() for k in kws
+                for m in [re.search(rf"\b{re.escape(k)}s?\b", low)] if m), default=None)
+    return best[2] if best else "other"
+
+
+def _single(w):
+    """apples -> apple, berries -> berry, tomatoes -> tomato, radishes -> radish; hummus stays."""
+    if len(w) <= 3 or not w.endswith("s") or w.endswith(("ss", "us", "is")):
+        return w
+    if w.endswith("ies"):
+        return w[:-3] + "y"
+    if w.endswith("ves"):
+        return w[:-3] + "f" if w[:-3] in ("loa", "lea", "hal") else w[:-1]
+    if w.endswith(("oes", "shes", "ches", "xes", "sses", "zzes")):
+        return w[:-2]
+    return w[:-1]
 
 
 def _stem(name):
-    n = _norm(name)
-    toks = [w[:-2] if w.endswith("es") and len(w) > 4 else (w[:-1] if w.endswith("s") and len(w) > 3 else w)
-            for w in n.split()]
-    return " ".join(toks)
+    return " ".join(_single(w) for w in _norm(name).split())
+
+
+# a word that makes another food of the one it goes with, in front ("peanut butter") or behind ("tomato sauce")
+OTHER_KIND = {"butter": {"peanut", "almond", "cashew", "apple", "nut", "cookie", "cocoa"},
+              "milk": {"coconut", "almond", "oat", "soy", "rice", "cashew", "condensed", "evaporated", "chocolate"},
+              "cream": {"ice", "sour", "coconut", "shaving"}, "potato": {"sweet"}, "rice": {"cauliflower"}, "bean": {"green", "coffee", "jelly"},
+              "pepper": {"black", "white", "cayenne"}, "cheese": {"cottage", "cream", "mac", "macaroni"}, "corn": {"pop"}}
+MADE_OF = {"sauce", "juice", "broth", "stock", "powder", "soup", "chip", "oil", "paste", "bread", "jam", "jelly", "cake", "pie", "vinegar",
+           "butter", "milk", "cream", "seed", "flour", "tea", "yogurt", "cookie", "cracker", "cereal", "noodle", "salad"}
+
+
+def _same_food(a, b):
+    """Could these names mean one food: "chicken" and "chicken breast" yes; "milk" and "coconut milk", "tomato" and "tomato
+    sauce", "apple juice" and "orange juice" no."""
+    drop = {"the", "a", "an", "some", "my", "of", "our"}
+    wa, wb = [[w for w in _stem(x).split() if w not in drop] for x in (a, b)]
+    if not wa or not wb:
+        return False
+    if set(wa) == set(wb):
+        return True
+    short, long_ = (wa, wb) if len(wa) < len(wb) else (wb, wa)
+    if not set(short) < set(long_):
+        return False
+    more = set(long_) - set(short)
+    if long_[-1] not in short:          # "chicken ramen" is ramen, "chicken breast" is chicken
+        kl, ks = _tail_match(" ".join(long_)), _tail_match(" ".join(short))
+        if kl and ks and _stem(kl[0]) != _stem(ks[0]) and not set(_stem(kl[0]).split()) <= set(short):
+            return False
+    return not (more & OTHER_KIND.get(short[-1], set())) and not (long_[-1] in MADE_OF and long_[-1] not in short)
 
 
 def _parse_qty(amount):
@@ -234,15 +281,15 @@ def _parse_qty(amount):
     s = (amount or "").strip().lower()
     if not s:
         return None
-    m = re.match(r"^(\d+(?:\.\d+)?|\d+/\d+)\s*(.*)$", s)
+    m = re.match(r"^(?:(\d+)\s+)?(\d+)/(\d+)\s*(.*)$", s) or re.match(r"^(\d+(?:\.\d+)?)()()\s*(.*)$", s)
     if not m:
         return None
-    raw_n, unit = m.group(1), m.group(2).strip()
+    unit = m.group(4).strip()
     try:
-        val = float(raw_n.split("/")[0]) / float(raw_n.split("/")[1]) if "/" in raw_n else float(raw_n)
+        val = float(m.group(1) or 0) + (float(m.group(2)) / float(m.group(3)) if m.group(2) else 0)
     except (ValueError, ZeroDivisionError):
         return None
-    u_norm = re.sub(r"s$", "", unit) if len(unit) > 2 and unit not in ("oz", "lbs") else unit
+    u_norm = _single(unit) if len(unit) > 2 and unit not in ("oz", "lbs") else unit
     if u_norm == "lbs":
         u_norm = "lb"
     return val, u_norm, unit
@@ -262,7 +309,7 @@ def _merge_amounts(amounts):
         if not unit:
             return num_s
         if total != 1 and unit not in ("lb", "oz", "g", "kg", "ml", "l", "tbsp", "tsp") and not unit.endswith("s"):
-            unit += "s"
+            unit += "es" if unit.endswith(("x", "ch", "sh")) else "s"
         return f"{num_s} {unit}"
     # Different units: keep unique strings joined cleanly
     return " + ".join(dict.fromkeys(clean))
@@ -272,12 +319,7 @@ def _in_stock_match(item_name, stock_stems):
     st = _stem(item_name)
     if not st:
         return False
-    if st in stock_stems:
-        return True
-    for s in stock_stems:
-        if len(st) >= 4 and (f" {st} " in f" {s} " or f" {s} " in f" {st} "):
-            return True
-    return False
+    return st in stock_stems or any(len(st) >= 4 and _same_food(st, s) for s in stock_stems)
 
 
 def _parse_need_item(raw):
@@ -288,7 +330,7 @@ def _parse_need_item(raw):
     s = str(raw or "").strip()
     if not s:
         return "", "", ""
-    q_m = re.match(r"^(\d+(?:[./]\d+)?\s*(?:lb|lbs|oz|g|kg|cup|cups|tbsp|tsp|can|cans|head|heads|bunch|bunches|clove|cloves|pack|packs|bag|bags|dozen|box|boxes|jar|jars|bottle|bottles)?)\s+(.+)$", s, re.I)
+    q_m = re.match(r"^((?:\d+\s+)?\d+(?:[./]\d+)?\s*(?:lb|lbs|oz|g|kg|cup|cups|tbsp|tsp|can|cans|head|heads|bunch|bunches|clove|cloves|pack|packs|bag|bags|dozen|box|boxes|jar|jars|bottle|bottles)?)\s+(.+)$", s, re.I)
     if q_m and len(q_m.group(2).strip()) >= 2:
         return q_m.group(2).strip(), q_m.group(1).strip(), ""
     return s, "", ""
@@ -327,7 +369,7 @@ def build_shopping_list(days_list, in_stock_items=()):
     for d in (days_list or ()):
         if not isinstance(d, dict):
             continue
-        day_lbl = (d.get("day") or "").split()[0] or "Day"
+        day_lbl = ((d.get("day") or "").split() or ["Day"])[0]
         for m in (d.get("meals") or ()):
             if not isinstance(m, dict) or m.get("skipped"):
                 continue
@@ -913,8 +955,9 @@ class Pantry:
         exact = [r for r in rows if _norm(r["name"]) == n]
         if exact:
             return exact
-        words = set(n.split()) - {"the", "a", "some", "my", "of"}
-        scored = [(len(words & set(_norm(r["name"]).split())), r) for r in rows]
+        words = set(_stem(n).split()) - {"the", "a", "some", "my", "of"}
+        # the same food, singular or plural, never one that only shares a word ("apple juice" took the orange juice off)
+        scored = [(len(words & set(_stem(r["name"]).split())), r) for r in rows if _same_food(n, r["name"])]
         best = max((s for s, _ in scored), default=0)
         return [r for s, r in scored if s == best and s > 0]
 
@@ -972,6 +1015,9 @@ class Pantry:
         if re.fullmatch(r"half\s+a\s+dozen(?:\s+.*)?", s):
             rest = re.sub(r"^half\s+a\s+dozen\s*", "", s).strip()
             return 6.0, rest, False
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)\s+dozen(?:\s+of)?(?:\s+(.*))?", s)
+        if m:                                  # "1 dozen" is 12, not one of something
+            return 12.0 * float(m.group(1)), (m.group(2) or "").strip(), False
         m = re.fullmatch(r"(?:about\s+|~)?(\d+)\s*/\s*(\d+)\s*(?:left|remaining)?", s)
         if m and int(m.group(2)) > 0:
             return float(m.group(1)) / float(m.group(2)), "", True
@@ -1078,6 +1124,8 @@ class Pantry:
                             done, new_amt = True, ""
                         else:
                             new_amt = self._fmt_qty(rem_val, c_unit)
+                    elif not uu and cu and u_val > c_val:
+                        new_amt = f"{old_amt} (used {u_str})"[:60]        # 2 carrots out of 1 bag isn't the bag
                     elif not uu or not cu or cu.rstrip("s") == uu.rstrip("s"):
                         rem_val = c_val - u_val
                         if rem_val <= 0.04:
@@ -1123,7 +1171,7 @@ class Pantry:
             if m:                     # "a bag of baby carrots": the container is the amount
                 out.append((m.group(2).strip(), "1 " + m.group(1).lower()))
                 continue
-            m = re.match(r"^((?:\d+(?:\.\d+)?|a dozen|dozen|half a|a couple|a few|one|two|three|four|five|six)"
+            m = re.match(r"^((?:(?:\d+\s+)?\d+/\d+|\d+(?:\.\d+)?|a dozen|dozen|half a|a couple|a few|one|two|three|four|five|six)"
                          r"(?:\s*(?:lb|lbs|pounds?|oz|ounces?|kg|g|bags?|boxes?|cans?|jars?|bunch(?:es)?|cartons?|"
                          r"packs?|bottles?|heads?|loaf|loaves|dozen|pieces?))?(?:\s+of)?)\s+(.+)$", p, re.I)
             out.append((m.group(2).strip(), m.group(1).strip()) if m else (p, ""))
@@ -1160,7 +1208,9 @@ class Pantry:
         done = []
         for it in items:
             try:
-                await self.ha.call("todo", "add_item", {"entity_id": entity, "item": it})
+                status = await self.ha.call("todo", "add_item", {"entity_id": entity, "item": it})
+                if isinstance(status, int) and status >= 400:
+                    raise RuntimeError(f"Home Assistant answered {status}")
                 done.append(it)
             except Exception as e:  # noqa: BLE001
                 log.warning("shopping list %s: %s", it, e)
@@ -2157,6 +2207,11 @@ class Pantry:
         self._enrich_week_nutrition(out, fit_targets)
         return out
 
+    async def _event(self, payload):
+        status = await self.ha.call("calendar", "create_event", payload)
+        if isinstance(status, int) and status >= 400:
+            raise RuntimeError(f"Home Assistant didn't add \"{payload['summary']}\" (error {status})")
+
     async def add_to_calendar(self, include="prep", entity=None, prep_time=None):
         """Create Home Assistant calendar event(s) for the saved weekly meal plan ('prep' session only, or 'all' meals)."""
         saved = self.week_plan()
@@ -2173,9 +2228,10 @@ class Pantry:
         if not cal_eid:
             states = await self.ha.states() or []
             cals = [(s["entity_id"], (s.get("attributes") or {}).get("friendly_name") or s["entity_id"])
-                    for s in states if str(s.get("entity_id", "")).startswith("calendar.")]
+                    for s in states if str(s.get("entity_id", "")).startswith("calendar.")
+                    and int((s.get("attributes") or {}).get("supported_features", 1)) & 1]       # not a feed that can only be read
             if not cals:
-                raise RuntimeError("no Home Assistant calendar entity found")
+                raise RuntimeError("no Home Assistant calendar that takes events found")
             skip = re.compile(r"journal|holiday|birthday|week_number|trash|garbage", re.I)
             picked = next(((e, n) for e, n in cals if not skip.search(f"{e} {n}")), cals[0])
             cal_eid, cal_name = picked
@@ -2215,7 +2271,7 @@ class Pantry:
             }
             if items_txt:
                 payload["description"] = "\n".join(f"• {x}" for x in items_txt)
-            await self.ha.call("calendar", "create_event", payload)
+            await self._event(payload)
             created.append({"summary": payload["summary"], "start": payload["start_date_time"]})
 
         # 2. Optional daily meals
@@ -2249,7 +2305,7 @@ class Pantry:
                     }
                     if desc_parts:
                         payload["description"] = " · ".join(desc_parts)
-                    await self.ha.call("calendar", "create_event", payload)
+                    await self._event(payload)
                     created.append({"summary": payload["summary"], "start": payload["start_date_time"]})
 
         return {"calendar": cal_eid, "calendar_name": cal_name, "created": created, "count": len(created)}

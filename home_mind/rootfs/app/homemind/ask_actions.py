@@ -20,7 +20,7 @@ _POLITE_START = re.compile(r"^\s*(?:can you|could you|would you)\b", re.I)
 # ---- 1. Remember / save a note -----------------------------------------------------------------------------------
 REMEMBER_RX = re.compile(
     r"^\s*(?:please\s+)?"
-    r"(?:remember(?:\s+(privately|for me))?\s+(?!to\b)(?:that\s+)?|"
+    r"(?:remember(?:\s+(privately|for me))?\s+(?!to\b|(?:what|where|which|who|whose|whether|how|if)\b(?!.*:))(?:that\s+)?|"
     r"(?:make a |save (?:a |this )?|file (?:a |this )?)?note(?:\s+(privately))?\s*(?:that\s+|:\s*)|"
     r"don'?t forget\s+(?!to\b)(?:that\s+)?)"
     r"(.+)$|"
@@ -43,9 +43,15 @@ TODO_DONE_RX = re.compile(
 )
 REMINDER_ADD_RX = re.compile(
     _POLITE + r"(?:remind me(?:\s+to)?\s+|remember to\s+|"
-    r"add\s+(?:a\s+)?(?:to-?do|task|reminder)(?:\s+to|\s*:)?\s+)(.+?)\s*[.!?]?$",
+    r"(?:add|set|create|make)\s+(?:me\s+)?(?:a\s+)?(?:to-?do|task|reminder)(?:\s+to|\s*:)?\s+(?!lists?\b|automation\b))(.+?)\s*[.!?]?$",
     re.I,
 )
+# "remind me what time the dentist is": a question, asked with "remind me" and heard without its question mark
+REMIND_ASKS = re.compile(r"\bremind me\s+(?:again\s+)?(?:what|where|who|whose|which|why|how|if|whether|when)\b", re.I)
+_HOME = r"(?:i\s+(?P<ev>get|arrive|come|am|leave|go\s+out)(?:\s+back)?(?:\s+(?:home|the\s+house))?|i'?m\s+home)"
+REMIND_PLACE_RX = re.compile(_POLITE + rf"remind me(?:\s+to)?\s+(?P<a>.+?)\s+(?:when|once|as soon as)\s+{_HOME}\s*[.!?]?$", re.I)
+PLACE_REMIND_RX = re.compile(rf"^\s*(?:when|once|as soon as)\s+{_HOME},?\s+(?:please\s+)?remind me\s+(?:to\s+)?(?P<a>.+?)\s*[.!?]?$", re.I)
+PLACE_MID_RX = re.compile(_POLITE + rf"remind me\s+(?:when|once|as soon as)\s+{_HOME},?\s+to\s+(?P<a>.+?)\s*[.!?]?$", re.I)
 TT_DONE_RX = re.compile(
     _POLITE + r"(?:check off|cross off|mark|complete|finish(?:ed)?|i (?:just )?(?:finished|did))\s+(.+?)"
     r"(?:\s+(?:as\s+)?(?:done|complete|completed|finished))?\s+(?:in|on|from)\s+(?:my\s+)?tick\s?tick\s*[.!?]?$",
@@ -121,18 +127,19 @@ TIMER_CTRL_RX = re.compile(
 # ---- 6. Weigh-ins, fitness goals & nudges ------------------------------------------------------------------------
 WEIGH_RX = re.compile(
     r"^\s*(?:(?:i\s+)?(?:weigh|weighed(?:\s+in\s+at)?)|my\s+weight\s+is|log\s+(?:my\s+)?weight(?:\s+of)?|"
-    r"weight\s*:)\s*(\d{2,3}(?:\.\d+)?)\s*(lb|lbs|pounds?|kg|kilograms?)?\s*[.!]?$",
+    r"weight\s*:)\s*(\d{2,3}(?:\.\d+)?)\s*(lb|lbs|pounds?|kg|kilograms?)?"
+    r"(?:\s+(?:today|this\s+morning|tonight|right\s+now|now))?\s*[.!]?$",
     re.I,
 )
 FITNESS_GOAL_RX = re.compile(
     _POLITE + r"(?:set|change|update)\s+(?:my\s+)?(protein|calories?|kcal|carbs?|fiber|sugar|fat|steps?|"
     r"workouts?(?:\s+per\s+week)?|target\s+weight|weight\s+target|weight\s+goal|body\s+fat(?:\s+target|\s+goal)?|"
     r"sleep(?:\s+hours?|\s+goal)?|bedtime)\s*(?:goal|target)?\s*(?:to|at)\s*"
-    r"([0-9:.]+(?:\s*(?:am|pm|g|grams?|kcal|cal|lb|lbs|pounds?|kg|kilograms?|%|h|hrs?|hours?))?)\s*[.!?]?$",
+    r"([0-9:.,]*[0-9](?:\s*(?:am|pm|g|grams?|kcal|cal|lb|lbs|pounds?|kg|kilograms?|%|h|hrs?|hours?))?)\s*[.!?]?$",
     re.I,
 )
 NUDGE_TIME_RX = re.compile(
-    _POLITE + r"nudge me(?:\s+to)?\s+(.+?)\s+at\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*[.!?]?$",
+    _POLITE + r"nudge me(?:\s+to)?\s+(.+?)\s+at\s+(\d{1,2}(?::\d{2})?\s*(?:[ap]\.?\s?m)?)\s*[.!?]*$",
     re.I,
 )
 NUDGE_PLACE_RX = re.compile(
@@ -155,7 +162,8 @@ EMAIL_RX = re.compile(
     re.I,
 )
 
-_QUESTION_START = re.compile(r"^\s*(?:what|which|where|when|who|why|how|did|do|does|is|are|was|were|have|has)\b", re.I)
+_QUESTION_START = re.compile(r"^\s*(?:(?:what|which|where|when|who|why|how|did|does|is|are|was|were|has)\b|"
+                             r"(?:do|have)\s+(?:i|we|you|they|he|she|it|the|my|our|any)\b)", re.I)
 
 
 def _strip_polite_q(text):
@@ -180,12 +188,17 @@ def claims_command(text):
         or FITNESS_GOAL_RX.match(t)
         or MODE_RX.match(t)
         or BACKUP_RX.match(t)
+        or (re.match(r"(?:please\s+)?set\b", t, re.I) and REMINDER_ADD_RX.match(t))
     )
 
 
 def _split_items(raw):
     """Split 'milk, eggs and avocados' into ['milk', 'eggs', 'avocados'] cleanly."""
-    parts = re.split(r"\s*,\s*|\s+and\s+", (raw or "").strip(), flags=re.I)
+    from .pantry import COMBOS
+    raw = raw or ""
+    for c in COMBOS:                        # "mac and cheese" is one thing to buy
+        raw = re.sub(rf"\b{c}\b", lambda m: re.sub(r"\s+and\s+", " & ", m.group(), flags=re.I), raw, flags=re.I)
+    parts = [p.replace(" & ", " and ") for p in re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", raw.strip(), flags=re.I)]
     out = []
     for p in parts:
         s = re.sub(r"^(?:some|a|an|the)\s+", "", p.strip().rstrip(".!"), flags=re.I).strip()
@@ -196,7 +209,8 @@ def _split_items(raw):
 
 def _parse_clock(raw):
     """Parse '3pm', '10:30 pm', '15:00' -> (hour, minute) or None."""
-    m = re.match(r"^\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*$", raw or "", re.I)
+    raw = re.sub(r"([ap])\.\s?m\b\.?", r"\1m", raw or "", flags=re.I)
+    m = re.match(r"^\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*$", raw, re.I)
     if not m:
         return None
     h, mn, ap = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
@@ -265,72 +279,196 @@ _MONTHS = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
            "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
 
 
+_NUM_UNIT = r"(?=\s+(?:minutes?|mins?|hours?|hrs?|days?|weeks?|months?|o'?clock|[ap]\.?m\b))"
+_PART_AT = {"morning": (9, 0), "afternoon": (14, 0), "evening": (18, 0), "night": (20, 0)}
+_DAYWORD = r"(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
+_MONTH = (r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|"
+          r"nov(?:ember)?|dec(?:ember)?")
+
+
+def _plain_times(s):
+    """The same words in the forms read below: "ten minutes" -> "10 minutes", "3 p.m." -> "3pm", "at five" -> "at 5"."""
+    from .langs import digits
+    words_ = r"(?:(?:twenty|thirty|forty|fifty)(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|" \
+             r"seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)"
+    s = re.sub(rf"\b{words_}\b{_NUM_UNIT}", lambda m: digits(m.group()), s, flags=re.I)
+    s = re.sub(rf"\bat {words_}\b(?! (?:of|people))", lambda m: digits(m.group()), s, flags=re.I)
+    return re.sub(r"(\d)\s*([ap])\.\s?m\b\.?", r"\1\2m", s, flags=re.I)
+
+
+def _near(h, mn, now, day=None, part=None):
+    """A clock time said without am or pm -> (hour, minute, days on from `day` or today). On a day ahead: 7 to 11 is the
+    morning, 12 to 6 the afternoon. Today: the next time it comes round between 7 AM and 11 PM."""
+    if h > 12 or h == 0:
+        pick = [h]
+    elif part:
+        return (h % 12 if part == "morning" else h % 12 + 12), mn, 0
+    elif day is not None and day != now.date():
+        return (h if 7 <= h <= 11 else h % 12 + 12), mn, 0
+    else:
+        pick = [x for x in (h % 12, h % 12 + 12) if 7 <= x <= 22]
+    ahead = [x for x in pick if (x, mn) > (now.hour, now.minute)]
+    if ahead or day is not None:
+        return (ahead or pick[-1:])[0], mn, 0
+    return pick[0], mn, 1
+
+
 def _extract_when(text, now_dt=None):
     """Extract (clean_text, date_obj_or_None, (h, m)_or_None, duration_secs) from a phrase like
-    'dentist Tuesday at 2pm for 30 minutes'."""
+    'dentist Tuesday at 2pm for 30 minutes', 'check the oven in 20 minutes' or 'lunch tomorrow 12-1pm'."""
     now = now_dt or datetime.now()
+    now = now.replace(tzinfo=None)
     today = now.date()
-    s = (text or "").strip()
-    dur = 3600
-    d_obj = None
-    hm = None
+    box = {"s": _plain_times((text or "").strip())}
+    dur, d_obj, hm, bare, part = 3600, None, None, False, None
 
-    m_dur = re.search(r"\bfor\s+(\d+(?:\.\d+)?\s*(?:hours?|hrs?|minutes?|mins?)|an?\s+hour|half\s+an?\s+hour)\b", s, re.I)
-    if m_dur:
-        parsed_d = _parse_duration(m_dur.group(1))
-        if parsed_d:
-            dur = parsed_d
-            s = (s[:m_dur.start()] + " " + s[m_dur.end():]).strip()
+    def take(rx):
+        """The first match, cut out of the words."""
+        m = re.search(rx, box["s"], re.I)
+        if m:
+            box["s"] = re.sub(r"\s+", " ", box["s"][:m.start()] + " " + box["s"][m.end():]).strip()
+        return m
 
-    m_time = re.search(r"\b(?:at\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm))\b|\bat\s+(\d{1,2}:\d{2})\b", s, re.I)
-    if m_time:
-        raw_t = m_time.group(1) or m_time.group(2)
-        hm = _parse_clock(raw_t)
-        if hm is not None:
-            s = (s[:m_time.start()] + " " + s[m_time.end():]).strip()
+    # "in 20 minutes", "in an hour and a half", "in 3 days"
+    m = take(r"\bin\s+(an?\s+hour\s+and\s+a\s+half|half\s+an?\s+hour|(?:\d+(?:\.\d+)?|an?|a\s+couple(?:\s+of)?|a\s+few)\s+"
+             r"(minutes?|mins?|hours?|hrs?|days?|weeks?|months?))\b(?!\s+(?:ago|or))")
+    if m:
+        unit = (m.group(2) or "hour").lower()
+        num = re.match(r"\d+(?:\.\d+)?", m.group(1))
+        n = 1.5 if "and a half" in m.group(1).lower() else 0.5 if m.group(1).lower().startswith("half") else float(num.group()) if num else \
+            2 if "couple" in m.group(1).lower() else 3 if "few" in m.group(1).lower() else 1
+        if unit[0] in "h" or unit.startswith("min"):
+            at = now + timedelta(minutes=min(n, 10000) * (60 if unit[0] == "h" else 1))
+            return _tidy_when(box["s"]), at.date(), (at.hour, at.minute), dur
+        d_obj = today + timedelta(days=int(min(n, 3650) * (7 if unit[0] == "w" else 30 if unit.startswith("month") else 1)))
 
-    m_iso = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", s)
-    if m_iso:
+    # "2-3pm", "from 2pm to 4pm", "from 2 to 4"
+    m = take(r"\b(?:from\s+|at\s+)?(\d{1,2}(?::\d{2})?)\s*(am|pm)?\s*(?:-|\u2013|to|until|till)\s*(\d{1,2}(?::\d{2})?)\s*(am|pm)\b") or \
+        take(r"\bfrom\s+(\d{1,2}(?::\d{2})?)()\s*(?:-|\u2013|to|until|till)\s*(\d{1,2}(?::\d{2})?)()\b")
+    if m:
+        ap1, ap2 = (m.group(2) or "").lower(), (m.group(4) or "").lower()
+        end = _parse_clock(m.group(3) + ap2)
+        start = _parse_clock(m.group(1) + (ap1 or ap2))
+        if start and end:
+            if not ap2:                         # "from 2 to 4"
+                start, end, bare = (start[0], start[1]), (end[0], end[1]), True
+            elif not ap1 and start > end:       # "11-1pm"
+                start = ((start[0] + 12) % 24, start[1])
+            hm = start
+            span = ((end[0] * 60 + end[1]) - (start[0] * 60 + start[1])) % (12 * 60 if bare else 24 * 60)
+            dur = span * 60 or dur
+
+    m = take(r"\bfor\s+(an?\s+hour\s+and\s+a\s+half|\d+(?:\.\d+)?\s*(?:hours?|hrs?|minutes?|mins?)|an?\s+hour|half\s+an?\s+hour)\b")
+    if m:
+        dur = _parse_duration(m.group(1)) or dur
+
+    if hm is None:
+        m = take(r"\b(?:at\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm))\b")
+        if m:
+            hm = _parse_clock(m.group(1))
+    if hm is None:
+        m = take(r"\b(?:at\s+)?(noon|midnight)\b")
+        if m:
+            hm = (12, 0) if m.group(1).lower() == "noon" else (0, 0)
+    if hm is None:
+        m = take(rf"\bat\s+(\d{{1,2}}:\d{{2}}|\d{{1,2}}(?=\s*(?:o'?clock\b|$|[,.;!?]|on\b|to\b|this\b|in the\b|next\b|{_DAYWORD}\b)))(?:\s*o'?clock)?")
+        if m:
+            hm = _parse_clock(m.group(1))
+            bare = hm is not None and not m.group(1).startswith("0")
+
+    # the part of the day: "tonight", "tomorrow morning", "in the evening"
+    if take(r"\btonight\b"):
+        d_obj, part = d_obj or today, "night"
+        if hm is not None and not bare and hm[0] < 5:
+            d_obj = today + timedelta(days=1)       # "at midnight tonight" is tomorrow's date
+    else:
+        m = re.search(rf"\b({_DAYWORD})\s+(morning|afternoon|evening|night)\b", box["s"], re.I)
+        if m:
+            part = m.group(2).lower()
+            box["s"] = box["s"][:m.end(1)] + box["s"][m.end():]
+        else:
+            m = take(r"\b(?:first thing\s+)?(this|in the|at)\s+(morning|afternoon|evening|night)\b")
+            if m:
+                part = m.group(2).lower()
+                d_obj = d_obj or (today if m.group(1).lower() == "this" else None)
+
+    m_iso = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", box["s"])
+    if d_obj is None and m_iso:
         try:
             d_obj = date.fromisoformat(m_iso.group(1))
-            s = (s[:m_iso.start()] + " " + s[m_iso.end():]).strip()
+            take(r"\b(?:on\s+)?\d{4}-\d{2}-\d{2}\b")
         except ValueError:
             pass
+    if d_obj is None and take(r"\b(?:on\s+)?(?:the\s+)?day after tomorrow\b"):
+        d_obj = today + timedelta(days=2)
     if d_obj is None:
-        m_rel = re.search(r"\b(?:on\s+)?(today|tomorrow)\b", s, re.I)
-        if m_rel:
-            d_obj = today if m_rel.group(1).lower() == "today" else today + timedelta(days=1)
-            s = (s[:m_rel.start()] + " " + s[m_rel.end():]).strip()
+        m = take(r"\b(?:on\s+)?(today|tomorrow)\b")
+        if m:
+            d_obj = today if m.group(1).lower() == "today" else today + timedelta(days=1)
     if d_obj is None:
-        m_mon = re.search(r"\b(?:on\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
-                          r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
-                          r"\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(\d{4}))?\b", s, re.I)
-        if m_mon:
-            mon = _MONTHS[m_mon.group(1)[:3].lower()]
-            day = int(m_mon.group(2))
-            yr = int(m_mon.group(3)) if m_mon.group(3) else today.year
-            try:
-                cand = date(yr, mon, day)
-                if not m_mon.group(3) and cand < today:
-                    cand = date(yr + 1, mon, day)
+        for rx, md in ((rf"\b(?:on\s+)?({_MONTH})\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:,?\s*(\d{{4}}))?\b", (1, 2)),
+                       (rf"\b(?:on\s+)?(?:the\s+)?(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({_MONTH})\b(?:,?\s*(\d{{4}}))?", (2, 1)),
+                       (r"\b(?:on|by)\s+(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?\b", (1, 2))):
+            m = re.search(rx, box["s"], re.I)
+            if not m:
+                continue
+            g = m.group(md[0])
+            yr = int(m.group(3)) if m.group(3) else None
+            yr = yr + 2000 if yr is not None and yr < 100 else yr
+            cand = _date(yr or today.year, int(g) if g.isdigit() else _MONTHS[g[:3].lower()], int(m.group(md[1])))
+            if cand and yr is None and cand < today:
+                cand = _date(today.year + 1, cand.month, cand.day)
+            if cand:
                 d_obj = cand
-                s = (s[:m_mon.start()] + " " + s[m_mon.end():]).strip()
-            except ValueError:
-                pass
+                box["s"] = (box["s"][:m.start()] + " " + box["s"][m.end():]).strip()
+                break
     if d_obj is None:
-        m_wd = re.search(r"\b(?:on\s+)?(?:(next)\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b",
-                         s, re.I)
+        m = re.search(r"\b(?:on\s+)?the\s+(\d{1,2})(?:st|nd|rd|th)(?=\s*(?:$|[,.;!?]|at\b|to\b|by\b|for\b))", box["s"], re.I)
+        if m:
+            d_obj = _next_dom(today, int(m.group(1)))
+            if d_obj:
+                box["s"] = (box["s"][:m.start()] + " " + box["s"][m.end():]).strip()
+    if d_obj is None:
+        m_wd = take(r"\b(?:on\s+)?(?:(next|this)\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b")
         if m_wd:
-            target = _WEEKDAYS[m_wd.group(2).lower()]
-            delta = (target - today.weekday()) % 7
-            if delta == 0 or (m_wd.group(1) and delta < 7):
-                delta = delta + 7 if delta == 0 else delta
-            d_obj = today + timedelta(days=delta)
-            s = (s[:m_wd.start()] + " " + s[m_wd.end():]).strip()
+            d_obj = today + timedelta(days=(_WEEKDAYS[m_wd.group(2).lower()] - today.weekday()) % 7 or 7)
+        elif take(r"\bnext week\b"):
+            d_obj = today + timedelta(days=7 - today.weekday())
 
+    if hm is not None and bare:
+        h, mn, on = _near(hm[0], hm[1], now, d_obj, part)
+        hm = (h, mn)
+        if on:
+            d_obj = today + timedelta(days=1)
+    elif hm is None and part:
+        hm = _PART_AT[part]
+    if hm is not None and d_obj is None and hm <= (now.hour, now.minute):
+        d_obj = today + timedelta(days=1)       # "at 8am" said in the afternoon
+    return _tidy_when(box["s"]), d_obj, hm, dur
+
+
+def _date(y, m, d):
+    try:
+        return date(y, m, d)
+    except ValueError:
+        return None
+
+
+def _next_dom(today, n):
+    """The next 15th (today counts), skipping months too short for it."""
+    y, m = today.year, today.month
+    for _ in range(4):
+        d = _date(y, m, n)
+        if d and d >= today:
+            return d
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return None
+
+
+def _tidy_when(s):
     s = re.sub(r"\s+", " ", s).strip(" ,.-")
-    s = re.sub(r"\b(?:on|at|for)\s*$", "", s, flags=re.I).strip(" ,.-")
-    return s, d_obj, hm, dur
+    s = re.sub(r"\b(?:on|at|for|by|from)\s*$", "", s, flags=re.I).strip(" ,.-")
+    return re.sub(r"^(?:(?:for|on|at|by)\s+)*to\s+", "", s, flags=re.I)
 
 
 # ---- 1b. Ideas and journal entries, by voice or typed (0.39) -------------------------------------------------------
@@ -420,6 +558,31 @@ async def _handle_remember(app, text, who, voice):
             "remembered": out, "via": "action"}
 
 
+async def _did(ha, dom, svc, data):
+    """Call a service; False when Home Assistant refused it or didn't answer, so nothing is said to be done that wasn't."""
+    try:
+        status = await ha.call(dom, svc, data)
+    except Exception as e:  # noqa: BLE001
+        log.warning("%s.%s: %s", dom, svc, e)
+        return False
+    return not (isinstance(status, int) and status >= 400)
+
+
+def _not_done(what):
+    return {"answer": f"Home Assistant didn't take that, so {what}.", "hits": [], "model": None, "error": "refused"}
+
+
+def _todo_match(target, names):
+    """The list item these words mean, or None: the same words, else one that holds all of them or is held by them (whole
+    words, so "tea" isn't in "steak"), the closest in length."""
+    def ws(x):
+        return {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in re.findall(r"[a-z0-9']+", x.lower())} - {"the", "a", "an", "my", "some"}
+    want = ws(target)
+    same = [n for n in names if n.lower().strip() == target.lower().strip()] or [n for n in names if want and ws(n) == want]
+    near = [n for n in names if want and ws(n) and (want <= ws(n) or ws(n) <= want)]
+    return same[0] if same else min(near, key=lambda n: abs(len(ws(n)) - len(want))) if near else None
+
+
 async def _pick_reminder_list(ha):
     """First non-shopping HA todo.* entity, or None."""
     from .hub import SHOPPING
@@ -451,10 +614,12 @@ async def _handle_todo(app, text, who, voice, now_dt=None):
                 return {"answer": f"Added {', '.join(added)} to your shopping list.",
                         "hits": [], "model": None, "shopping_added": added, "via": "action"}
         if ha_ok:
-            for it in items:
-                await ha.call("todo", "add_item", {"entity_id": SHOPPING, "item": it})
-            return {"answer": f"Added {', '.join(items)} to your shopping list.",
-                    "hits": [], "model": None, "shopping_added": items, "via": "action"}
+            if pantry is None:
+                added = [it for it in items if await _did(ha, "todo", "add_item", {"entity_id": SHOPPING, "item": it})]
+                if added:
+                    return {"answer": f"Added {', '.join(added)} to your shopping list.",
+                            "hits": [], "model": None, "shopping_added": added, "via": "action"}
+            return _not_done("nothing was added to your shopping list")
         return {"answer": "Home Assistant isn't reachable right now, so I couldn't update your shopping list.",
                 "hits": [], "model": None}
 
@@ -491,16 +656,21 @@ async def _handle_todo(app, text, who, voice, now_dt=None):
             lists = ([e for e in all_todo if e != SHOPPING] + [SHOPPING]) if which_list else \
                 ([SHOPPING] + [e for e in all_todo if e != SHOPPING])
         for ent in lists[:5]:
-            for it in await _todo(ha, ent):
-                summary = (it.get("summary") or "").strip()
-                uid = it.get("uid") or summary
-                if summary and (target == summary.lower() or target in summary.lower() or summary.lower() in target):
-                    await ha.call("todo", "update_item", {"entity_id": ent, "item": uid, "status": "completed"})
+            found = {(it.get("summary") or "").strip(): it for it in await _todo(ha, ent) if (it.get("summary") or "").strip()}
+            summary = _todo_match(target, list(found))
+            if summary:
+                    if not await _did(ha, "todo", "update_item", {"entity_id": ent, "item": found[summary].get("uid") or summary, "status": "completed"}):
+                        return _not_done(f"{summary} is still on the list")
                     return {"answer": f"Checked off {summary}.", "hits": [], "model": None,
                             "todo_done": {"entity": ent, "item": summary}, "via": "action"}
         return {"answer": f"I couldn't find '{raw_item}' on your list.", "hits": [], "model": None}
 
     # 3. Add a reminder / to-do
+    placed = PLACE_MID_RX.match(text) or REMIND_PLACE_RX.match(text)
+    if REMIND_ASKS.search(text) and not placed:
+        return None                     # a question for the brain
+    if placed and getattr(app, "tracking", None) is not None:
+        return _place_reminder(app, placed, who)
     mr = REMINDER_ADD_RX.match(text) or TODO_LIST_ADD_RX.match(text)
     if mr:
         raw = (mr.group(1) or "").strip()
@@ -529,7 +699,8 @@ async def _handle_todo(app, text, who, voice, now_dt=None):
             elif hm:
                 today_d = (now_dt or datetime.now()).date()
                 payload["due_datetime"] = f"{today_d.isoformat()} {hm[0]:02d}:{hm[1]:02d}:00"
-            await ha.call("todo", "add_item", payload)
+            if not await _did(ha, "todo", "add_item", payload):
+                return _not_done("the reminder wasn't saved")
             when_str = f" for {d_obj.strftime('%a %b %d')}" if d_obj else ""
             if hm:
                 when_str += f" at {datetime(2000, 1, 1, hm[0], hm[1]).strftime('%I:%M %p').lstrip('0')}"
@@ -545,6 +716,16 @@ async def _handle_todo(app, text, who, voice, now_dt=None):
             return {"answer": f"Saved task: {raw}.", "hits": [], "model": None,
                     "remembered": out, "via": "action"}
     return None
+
+
+def _place_reminder(app, m, who):
+    """"... when I get home" / "... when I leave": sent once, the next time that happens."""
+    typ = "leave" if (m.group("ev") or "").lower().startswith(("leave", "go")) else "arrive"
+    msg = m.group("a").strip()
+    nid = app.tracking.add_nudge(goal=msg, trigger={"type": typ, "place": "home", "once": True}, message=msg, owner=who or None)
+    return {"answer": f"I'll remind you to {msg} when you {'leave' if typ == 'leave' else 'get home'}." if not msg.lower().startswith("about ") else
+            f"I'll remind you {msg} when you {'leave' if typ == 'leave' else 'get home'}.",
+            "hits": [], "model": None, "nudge_id": nid, "via": "action"}
 
 
 async def _tt_complete(tt, words, required=False):
@@ -567,21 +748,47 @@ async def _tt_complete(tt, words, required=False):
     return None
 
 
-async def _handle_pantry(app, text, who, voice):
+SLOT_AT = {"breakfast": (8, 0), "brunch": (11, 0), "lunch": (12, 30), "dinner": (18, 30), "supper": (18, 30)}
+# bought, but not to eat ("I bought a new car" went into the pantry)
+NOT_FOOD = re.compile(r"\b(?:cars?|trucks?|bikes?|tickets?|house|home|condo|phones?|laptops?|computers?|tablets?|ipads?|games?|books?|shirts?|shoes?|"
+                      r"pants|jeans|clothes|dress(?:es)?|jackets?|coats?|socks|gifts?|presents?|gas|gasoline|stocks|shares|printers?|filament|tvs?|chairs?|"
+                      r"tables?|desks?|lamps?|beds?|mattress(?:es)?|tools?|drills?|screws|paper towels|toilet paper|tissues|napkins|batter(?:y|ies)|soap|"
+                      r"shampoo|toothpaste|detergent|bleach|cleaner|trash bags|light ?bulbs?|filters?|flowers|plants?|furniture|headphones|watch(?:es)?|"
+                      r"(?:dog|cat|pet) food|toys?|insurance|subscription|flights?|course|supplies)\b", re.I)
+
+
+def _eaten_at(food, slot, now):
+    """(the food, when it was eaten or None for now): "pizza last night", "eggs yesterday", breakfast told in the evening."""
+    day = now.date()
+    m = re.search(r"\s*\b(yesterday|last night)\b", food, re.I)
+    if m:
+        day -= timedelta(days=1)
+        food = (food[:m.start()] + food[m.end():]).strip()
+        h, mn = SLOT_AT.get(slot) or ((20, 0) if m.group(1).lower() == "last night" else (12, 30))
+    elif slot in SLOT_AT and now.hour * 60 + now.minute > SLOT_AT[slot][0] * 60 + SLOT_AT[slot][1] + 180:
+        h, mn = SLOT_AT[slot]
+    else:
+        return food, None
+    return food, datetime(day.year, day.month, day.day, h, mn).timestamp()
+
+
+async def _handle_pantry(app, text, who, voice, now_dt=None):
     pantry = getattr(app, "pantry", None)
     if pantry is None:
         return None
     src = "voice" if voice else "ask"
 
     # 1. Meal eaten
+    now = now_dt or datetime.now()
     ma = ATE_RX.match(text)
     if ma:
         food = (ma.group(1) or ma.group(2) or ma.group(3) or ma.group(6) or "").strip()
         slot = (ma.group(4) or ma.group(5) or "").strip().lower()
         if food and len(food) >= 2:
+            food, at = _eaten_at(food, slot, now)
             full = f"{food} ({slot})" if slot else food
             try:
-                out = pantry.ate(full, source=src)
+                out = pantry.ate(full, source=src, when=at)
             except ValueError:
                 return None             # a question, not a meal: it is answered instead
             if out.get("id") and hasattr(app, "_spawn"):
@@ -596,6 +803,8 @@ async def _handle_pantry(app, text, who, voice):
         raw = (mp.group(1) or mp.group(3) or "").strip()
         loc = (mp.group(2) or mp.group(4) or "").strip().lower() or None
         parsed = pantry.parse_list(raw)
+        if not mp.group(3) and not loc:
+            parsed = [(n, a) for n, a in parsed if not NOT_FOOD.search(n)]
         if parsed:
             added = [pantry.add(n, a, loc, source=src) for n, a in parsed]
             names = ", ".join(x.get("name") or n for x, (n, _) in zip(added, parsed))
@@ -604,7 +813,8 @@ async def _handle_pantry(app, text, who, voice):
                     "pantry_added": added, "via": "action"}
 
     # 3a. Pantry partial consumption ("I used half the milk", "I took 2 eggs", "I only used part of the chicken")
-    mpt = PANTRY_PART_RX.match(text)
+    from .langs import digits
+    mpt = PANTRY_PART_RX.match(re.sub(r"\b(used|took)\s+an?\s+(?!half|quarter|third|bit|little|dozen)", r"\1 1 ", digits(text), flags=re.I))
     if mpt:
         used_s = (mpt.group(1) or "").strip()
         item_name = (mpt.group(2) or "").strip()
@@ -617,8 +827,7 @@ async def _handle_pantry(app, text, who, voice):
                     ans = f"Marked {res['name']} as used up."
                 return {"answer": ans, "hits": [], "model": None,
                         "pantry_part": res, "via": "action"}
-            return {"answer": f"I couldn't find {item_name} in your pantry.", "hits": [], "model": None,
-                    "pantry_part": res, "via": "action"}
+            # not something in the pantry: "I took 2 ibuprofen", "I took some photos" are somebody else's to answer
 
     # 3. Pantry used / finished / tossed
     mu = PANTRY_USE_RX.match(text)
@@ -630,7 +839,13 @@ async def _handle_pantry(app, text, who, voice):
         if names:
             done = [pantry.use(n, status) for n in names]
             label = "tossed" if status == "tossed" else "used up"
-            return {"answer": f"Marked as {label}: {', '.join(names)}.", "hits": [], "model": None,
+            gone = [d["name"] for d in done if d.get("found")]
+            if not gone:
+                if not mu.group(1):
+                    return None             # "I finished my homework"
+                return {"answer": f"I didn't have {_say_list(names)} in the pantry list, so there was nothing to take off.", "hits": [],
+                        "model": None, "pantry_used": done, "via": "action"}
+            return {"answer": f"Marked as {label}: {', '.join(gone)}.", "hits": [], "model": None,
                     "pantry_used": done, "via": "action"}
     return None
 
@@ -709,7 +924,8 @@ async def _handle_automation_ctrl(app, text):
         if owned:
             await eng.run_now(eid)
         elif ha and getattr(ha, "available", False):
-            await ha.call("automation", "trigger", {"entity_id": eid})
+            if not await _did(ha, "automation", "trigger", {"entity_id": eid}):
+                return _not_done("it didn't run")
         else:
             return {"answer": "Home Assistant isn't reachable right now.", "hits": [], "model": None}
         return {"answer": f"Triggered automation {name}.", "hits": [], "model": None,
@@ -718,14 +934,16 @@ async def _handle_automation_ctrl(app, text):
         if owned:
             await eng.retire([eid])
         elif ha and getattr(ha, "available", False):
-            await ha.call("automation", "turn_off", {"entity_id": eid})
+            if not await _did(ha, "automation", "turn_off", {"entity_id": eid}):
+                return _not_done("it's still on")
         else:
             return {"answer": "Home Assistant isn't reachable right now.", "hits": [], "model": None}
         return {"answer": f"Turned off automation {name}.", "hits": [], "model": None,
                 "automation_action": {"entity_id": eid, "op": "turn_off"}, "via": "action"}
     # turn on / enable / resume
     if ha and getattr(ha, "available", False):
-        await ha.call("automation", "turn_on", {"entity_id": eid})
+        if not await _did(ha, "automation", "turn_on", {"entity_id": eid}):
+            return _not_done("it's still off")
         return {"answer": f"Turned on automation {name}.", "hits": [], "model": None,
                 "automation_action": {"entity_id": eid, "op": "turn_on"}, "via": "action"}
     return {"answer": "Home Assistant isn't reachable right now.", "hits": [], "model": None}
@@ -741,6 +959,9 @@ async def _pick_calendar(app):
         return None, None
     cals = [(s["entity_id"], (s.get("attributes") or {}).get("friendly_name") or s["entity_id"])
             for s in states if str(s.get("entity_id", "")).startswith("calendar.")]
+    # one that takes events: a subscribed feed or a holiday calendar can only be read (CREATE_EVENT is feature 1)
+    can = {s["entity_id"]: (s.get("attributes") or {}).get("supported_features") for s in states}
+    cals = [(e, n) for e, n in cals if can.get(e) is None or int(can[e]) & 1]
     if not cals:
         return None, None
     # Prefer a writable personal/household calendar over journal/holiday/birthday calendars
@@ -768,7 +989,7 @@ async def _handle_calendar(app, text, now_dt=None):
             return None
     eid, cname = await _pick_calendar(app)
     if not eid:
-        return {"answer": "I couldn't find a Home Assistant calendar to add that event to.",
+        return {"answer": "I couldn't find a Home Assistant calendar that takes new events.",
                 "hits": [], "model": None}
     payload = {"entity_id": eid, "summary": title[:200]}
     if hm is not None:
@@ -781,7 +1002,8 @@ async def _handle_calendar(app, text, now_dt=None):
         payload["start_date"] = d_obj.isoformat()
         payload["end_date"] = (d_obj + timedelta(days=1)).isoformat()
         when_str = f"{d_obj.strftime('%a %b %d')} (all day)"
-    await app.ha.call("calendar", "create_event", payload)
+    if not await _did(app.ha, "calendar", "create_event", payload):
+        return _not_done("the event wasn't added")
     cal_mod = getattr(app, "calendars", None)
     if cal_mod is not None and hasattr(app, "_spawn"):
         app._spawn("cal_sync", cal_mod.sync)
@@ -789,85 +1011,28 @@ async def _handle_calendar(app, text, now_dt=None):
             "calendar_event": payload, "via": "action"}
 
 
-async def _handle_timer(app, text, who):
+async def _ha_timers(ha):
+    if not (ha and getattr(ha, "available", False)):
+        return []
+    try:
+        return [s for s in (await ha.states() or []) if str(s.get("entity_id", "")).startswith("timer.")]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _timer_name(s):
+    return (s.get("attributes") or {}).get("friendly_name") or s["entity_id"]
+
+
+def _said_timer(label):
+    return f"{label} timer" if label.lower() != "timer" else "the timer"
+
+
+def _start_local(app, label, secs, words, who):
+    """A timer kept here: a notification when it's done. app._ask_timers holds the running tasks, _ask_timer_info when each
+    ends, or what was left of one that is paused."""
     ha = getattr(app, "ha", None)
-    ha_ok = bool(ha and getattr(ha, "available", False))
-    timers = app.__dict__.setdefault("_ask_timers", {})
-
-    mc = TIMER_CTRL_RX.match(text)
-    if mc:
-        op = mc.group(1).lower()
-        label = (mc.group(2) or "").strip().lower()
-        ha_timers = []
-        if ha_ok:
-            try:
-                ha_timers = [s for s in (await ha.states() or [])
-                             if str(s.get("entity_id", "")).startswith("timer.")]
-            except Exception:  # noqa: BLE001
-                pass
-        if ha_timers:
-            pick = next((s for s in ha_timers if label and label in
-                         ((s.get("attributes") or {}).get("friendly_name") or s["entity_id"]).lower()), None) \
-                or next((s for s in ha_timers if s.get("state") in ("active", "paused")), ha_timers[0])
-            svc = "cancel" if op in ("cancel", "stop") else ("pause" if op == "pause" else "start")
-            await ha.call("timer", svc, {"entity_id": pick["entity_id"]})
-            tname = (pick.get("attributes") or {}).get("friendly_name") or pick["entity_id"]
-            past = {"cancel": "Cancelled", "pause": "Paused", "start": "Resumed"}[svc]
-            return {"answer": f"{past} {tname}.", "hits": [], "model": None,
-                    "timer": {"entity_id": pick["entity_id"], "op": svc}, "via": "action"}
-        if op in ("cancel", "stop") and timers:
-            key = next((k for k in timers if label and label in k.lower()), next(iter(timers)))
-            task = timers.pop(key, None)
-            if task and not task.done():
-                task.cancel()
-            return {"answer": f"Cancelled {key} timer.", "hits": [], "model": None,
-                    "timer": {"name": key, "op": "cancel"}, "via": "action"}
-        return {"answer": "There isn't an active timer to change right now.", "hits": [], "model": None}
-
-    from .langs import digits
-    ms = TIMER_START_RX.match(TIME_FOR_RX.sub(r"\1timer\2", digits(text)))
-    if not ms:
-        return None
-    if ms.group(3):
-        dur_raw = ms.group(3)
-        name = "Timer"
-    else:
-        first, second = (ms.group(1) or "").strip(), (ms.group(2) or "").strip()
-        if _parse_duration(first):
-            dur_raw = first
-            rem = re.sub(r"\b\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b|\bhalf\s+an?\s+hour\b|\band\b",
-                         "", first, flags=re.I).strip(" ,.-")
-            name = second or rem or "Timer"
-        elif _parse_duration(second):
-            dur_raw = second
-            name = first or "Timer"
-        else:
-            dur_raw = first
-            name = "Timer"
-    secs = _parse_duration(dur_raw)
-    if not secs:
-        return None
-    hms = _fmt_hms(secs)
-    words = _fmt_dur_words(secs)
-
-    # Prefer a real Home Assistant timer.* entity if one exists
-    if ha_ok:
-        try:
-            ha_timers = [s for s in (await ha.states() or [])
-                         if str(s.get("entity_id", "")).startswith("timer.")]
-        except Exception:  # noqa: BLE001
-            ha_timers = []
-        if ha_timers:
-            pick = next((s for s in ha_timers if name != "Timer" and name.lower() in
-                         ((s.get("attributes") or {}).get("friendly_name") or s["entity_id"]).lower()), None) \
-                or next((s for s in ha_timers if s.get("state") == "idle"), ha_timers[0])
-            await ha.call("timer", "start", {"entity_id": pick["entity_id"], "duration": hms})
-            tname = (pick.get("attributes") or {}).get("friendly_name") or pick["entity_id"]
-            return {"answer": f"Started {tname} for {words}.", "hits": [], "model": None,
-                    "timer": {"entity_id": pick["entity_id"], "duration": hms, "seconds": secs}, "via": "action"}
-
-    # Fallback: lightweight in-process timer that sends an HA notification when done
-    label = name.strip() or "Timer"
+    timers, info = app.__dict__.setdefault("_ask_timers", {}), app.__dict__.setdefault("_ask_timer_info", {})
     old = timers.pop(label, None)
     if old and not old.done():
         old.cancel()
@@ -886,8 +1051,94 @@ async def _handle_timer(app, text, who):
         finally:
             if timers.get(label) is asyncio.current_task():     # not the new timer that replaced this one
                 timers.pop(label, None)
+                info.pop(label, None)
 
+    info[label] = {"ends": time.time() + secs, "left": None, "words": words, "who": who}
     timers[label] = asyncio.ensure_future(_ring())
+
+
+async def _change_timer(app, op, label):
+    """Cancel, pause or resume the timer that's meant, never another one."""
+    ha = getattr(app, "ha", None)
+    timers, info = app.__dict__.setdefault("_ask_timers", {}), app.__dict__.setdefault("_ask_timer_info", {})
+    want = {"pause": ("active",), "resume": ("paused",)}.get(op, ("active", "paused"))
+    going = [(_timer_name(s), s["entity_id"]) for s in await _ha_timers(ha) if s.get("state") in want]
+    for k in set(timers) | set(info):
+        state = "paused" if (info.get(k) or {}).get("left") is not None else "active"
+        if state in want:
+            going.append((k, None))
+    if label:
+        going = [g for g in going if label in g[0].lower()]
+    if not going:
+        return {"answer": f"There isn't {'a ' + label + ' timer' if label else 'an active timer'} to change right now.", "hits": [], "model": None}
+    if len(going) > 1:
+        names = [n for n, _ in going]
+        return {"answer": f"Which timer: {', '.join(names[:5])}?", "which": names, "hits": [], "model": None}
+    name, eid = going[0]
+    past = {"pause": "Paused", "resume": "Resumed"}.get(op, "Cancelled")
+    if eid:
+        svc = {"pause": "pause", "resume": "start"}.get(op, "cancel")
+        if not await _did(ha, "timer", svc, {"entity_id": eid}):
+            return _not_done(f"{name} is as it was")
+        return {"answer": f"{past} {name}.", "hits": [], "model": None, "timer": {"entity_id": eid, "op": svc}, "via": "action"}
+    if op == "resume":
+        i = info[name]
+        _start_local(app, name, max(1, round(i["left"])), i["words"], i["who"])
+    else:
+        task = timers.pop(name, None)
+        if task and not task.done():
+            task.cancel()
+        if op == "pause":
+            info[name]["left"] = max(1, info[name]["ends"] - time.time())
+        else:
+            info.pop(name, None)
+    return {"answer": f"{past} {_said_timer(name)}.", "hits": [], "model": None,
+            "timer": {"name": name, "op": "cancel" if past == "Cancelled" else op}, "via": "action"}
+
+
+async def _handle_timer(app, text, who):
+    ha = getattr(app, "ha", None)
+    mc = TIMER_CTRL_RX.match(text)
+    if mc:
+        return await _change_timer(app, mc.group(1).lower(), (mc.group(2) or "").strip().lower())
+
+    from .langs import digits
+    ms = TIMER_START_RX.match(TIME_FOR_RX.sub(r"\1timer\2", digits(text)))
+    if not ms:
+        return None
+    if ms.group(3):
+        dur_raw = ms.group(3)
+        name = "Timer"
+    else:
+        first, second = (ms.group(1) or "").strip(), (ms.group(2) or "").strip()
+        if _parse_duration(first):
+            dur_raw = first
+            rem = re.sub(r"\b\d+(?:\.\d+)?\s*-?\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b|\bhalf\s+an?\s+hour\b|\band\b",
+                         "", first, flags=re.I).strip(" ,.-")
+            name = second or rem or "Timer"
+        elif _parse_duration(second):
+            dur_raw = second
+            name = first or "Timer"
+        else:
+            dur_raw = first
+            name = "Timer"
+    secs = _parse_duration(dur_raw)
+    if not secs:
+        return None
+    hms = _fmt_hms(secs)
+    words = _fmt_dur_words(secs)
+    label = name.strip() or "Timer"
+
+    # a Home Assistant timer when one is free: the one called that, or any for a timer without a name. One that's
+    # already running is never started over
+    free = [s for s in await _ha_timers(ha) if s.get("state") == "idle"]
+    pick = next((s for s in free if label != "Timer" and label.lower() in _timer_name(s).lower()), None) or \
+        (free[0] if free and label == "Timer" else None)
+    if pick and await _did(ha, "timer", "start", {"entity_id": pick["entity_id"], "duration": hms}):
+        return {"answer": f"Started {_timer_name(pick)} for {words}.", "hits": [], "model": None,
+                "timer": {"entity_id": pick["entity_id"], "duration": hms, "seconds": secs}, "via": "action"}
+
+    _start_local(app, label, secs, words, who)
     title_lbl = f"{label} timer" if label.lower() != "timer" else "a timer"
     return {"answer": f"Started {title_lbl} for {words}.", "hits": [], "model": None,
             "timer": {"name": label, "duration": hms, "seconds": secs, "local": True}, "via": "action"}
@@ -911,8 +1162,7 @@ async def _handle_weigh_in(app, text, who, voice):
     vals = {"weight": round(lb, 1)}
     note = note_text(when, vals)
     meta = {"weigh_in": ts, "series": "weigh-in", "weight": round(lb, 1)}
-    if who:
-        meta.update(said_by=who, scope="personal", owner=who)
+    meta.update({"said_by": who} if who else {}, scope="personal", owner=who or "*")     # never a guest's to hear
     out = st.remember(text=note, title=note.split(": my ")[0] + f": {lb:.1f} lb",
                       kind="fact", shelf="body/weight", tags=["weight", "scale", "body"],
                       source="voice" if voice else "ask", meta=meta, at=when.timestamp())
@@ -956,7 +1206,8 @@ async def _handle_fitness_goal(app, text):
     if fit is None:
         return None
     metric = re.sub(r"\s+", " ", m.group(1).lower().strip())
-    raw_val = m.group(2).strip()
+    raw_val = re.sub(r"(?<=\d),(?=\d{3})", "", m.group(2).strip())           # "2,000"
+    metric = {"workout per week": "workouts per week", "sleep hour": "sleep hours"}.get(metric, metric)
     key, unit = _GOAL_MAP.get(metric, (None, None))
     if not key:
         return None
@@ -964,6 +1215,8 @@ async def _handle_fitness_goal(app, text):
         hm = _parse_clock(raw_val)
         if hm is None:
             return None
+        if not re.search(r"[ap]m", raw_val, re.I) and 6 <= hm[0] <= 12:
+            hm = ((hm[0] + 12) % 24, hm[1])         # in bed by 11 is 11 PM, by 12 midnight
         val = f"{hm[0]:02d}:{hm[1]:02d}"
     else:
         nm = re.match(r"^(\d+(?:\.\d+)?)\s*([a-z%]*)$", raw_val, re.I)
@@ -984,7 +1237,7 @@ async def _handle_fitness_goal(app, text):
             "goals": goals, "via": "action"}
 
 
-async def _handle_nudge(app, text, who):
+async def _handle_nudge(app, text, who, now_dt=None):
     tk = getattr(app, "tracking", None)
     if tk is None:
         return None
@@ -993,6 +1246,8 @@ async def _handle_nudge(app, text, who):
         msg = mt.group(1).strip()
         hm = _parse_clock(mt.group(2))
         if msg and hm is not None:
+            if not re.search(r"[ap]\.?\s?m", mt.group(2), re.I) and not mt.group(2).startswith("0"):
+                hm = _near(hm[0], hm[1], now_dt or datetime.now())[:2]
             at = f"{hm[0]:02d}:{hm[1]:02d}"
             nid = tk.add_nudge(goal=msg, trigger={"type": "time", "at": at}, message=msg, owner=who or None)
             pretty = datetime(2000, 1, 1, hm[0], hm[1]).strftime("%I:%M %p").lstrip("0")
@@ -1246,7 +1501,7 @@ async def _handle_files(app, b, raw, who, voice, scope="admin"):
         _remember_file(app, who, best, False, conv)
         r = await send_file(app, best, who)
         if rest:
-            r["answer"] = f"I sent {nm}. " + r["answer"].split(". ", 1)[-1]
+            r["answer"] = (f"I sent {nm}. " if r.get("sent") else f"I meant {nm}. ") + (r["answer"].split(". ", 1)[-1] if r.get("sent") else r["answer"])
         return r
     added = _when(best.get("added"))
     if rest:
@@ -1294,6 +1549,9 @@ async def dispatch(app, b, who, other=None, scope="admin", now_dt=None):
         if fr is not None:
             return fr
     text = _strip_polite_q(b.get("question") or "")
+    placed = PLACE_REMIND_RX.match(text or "")
+    if placed and allows(scope, "write") and getattr(app, "tracking", None) is not None:
+        return _place_reminder(app, placed, who)
     if not text or len(text) > 400 or _QUESTION_START.match(text):
         return None
     voice = bool(b.get("voice"))
@@ -1315,12 +1573,12 @@ async def dispatch(app, b, who, other=None, scope="admin", now_dt=None):
         lambda: _handle_todo(app, text, who, voice, now_dt=now_dt),
         lambda: _handle_capture(app, text, who, voice),
         lambda: _handle_remember(app, text, who, voice),
-        lambda: _handle_pantry(app, text, who, voice),
+        lambda: _handle_pantry(app, text, who, voice, now_dt),
         lambda: _handle_calendar(app, text, now_dt=now_dt),
         lambda: _handle_timer(app, text, who),
         lambda: _handle_weigh_in(app, text, who, voice),
         lambda: _handle_fitness_goal(app, text),
-        lambda: _handle_nudge(app, text, who),
+        lambda: _handle_nudge(app, text, who, now_dt),
     ):
         r = await fn()
         if r is not None:

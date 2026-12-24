@@ -45,12 +45,21 @@ def asked_days(question, today):
     out = []
     if re.search(r"\btoday\b|\btonight\b|\bthis (morning|afternoon|evening)\b", q):
         out.append(today)
-    if re.search(r"\btomorrow\b", q):
+    if re.search(r"\bday after tomorrow\b", q):
+        out.append(today + timedelta(days=2))
+    if re.search(r"(?<!day after )\btomorrow\b", q):
         out.append(today + timedelta(days=1))
     if re.search(r"\byesterday\b", q):
         out.append(today - timedelta(days=1))
     if re.search(r"\bthis week\b", q):
         out += [today + timedelta(days=i) for i in range(7)]
+    if re.search(r"\blast week\b", q):
+        mon = today - timedelta(days=7 + today.weekday())
+        out += [mon + timedelta(days=i) for i in range(7)]
+    m = re.search(r"\b(this|next|last|the|on)\s+(?:coming\s+)?weekend\b", q)
+    if m:                                       # on a Sunday, this weekend is the one it's in
+        sat = today + timedelta(days=5 - today.weekday()) + timedelta(days={"next": 7, "last": -7}.get(m.group(1), 0))
+        out += [d for d in (sat, sat + timedelta(days=1)) if d >= today or m.group(1) == "last"]
     if re.search(r"\bnext week\b", q):
         mon = today + timedelta(days=7 - today.weekday())
         out += [mon + timedelta(days=i) for i in range(7)]
@@ -66,9 +75,11 @@ def asked_days(question, today):
                 out.append(today - timedelta(days=(today.weekday() - i) % 7 or 7))
             else:
                 out.append(today + timedelta(days=ahead + (7 if m.group(1) == "next" and ahead == 0 else 0)))
-    for m in re.finditer(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? (\d{1,2})\b", q):
-        try:
-            d = date(today.year, MONTHS.index(m.group(1)) + 1, int(m.group(2)))
+    for m in re.finditer(r"\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|"
+                         r"nov(?:ember)?|dec(?:ember)?)\.? (\d{1,2})(?:st|nd|rd|th)?\b|(?<![\d/])(\d{1,2})/(\d{1,2})(?![\d/]| ?(?:cups?|of|lbs?|pounds?|tsp|tbsp|inch))", q):
+        try:                                    # (the whole month's name: "mark 3 tasks" isn't March 3)
+            mo, dom = (MONTHS.index(m.group(1)[:3]) + 1, m.group(2)) if m.group(1) else (int(m.group(3)), m.group(4))
+            d = date(today.year, mo, int(dom))
             if d < today - timedelta(days=180):
                 d = d.replace(year=d.year + 1)
             elif d > today + timedelta(days=185):
@@ -76,6 +87,19 @@ def asked_days(question, today):
             out.append(d)
         except ValueError:
             pass
+    if not out:
+        m = re.search(r"\b(?:on |for )?the (\d{1,2})(?:st|nd|rd|th)\b(?! (?:time|one|floor|street|grade|edition|century|of (?!the month)))", q)
+        if m and 1 <= int(m.group(1)) <= 31:
+            y, mo = today.year, today.month
+            for _ in range(4):
+                try:
+                    d = date(y, mo, int(m.group(1)))
+                except ValueError:
+                    d = None
+                if d and d >= today:
+                    out.append(d)
+                    break
+                y, mo = (y + 1, 1) if mo == 12 else (y, mo + 1)
     m = re.search(r"\bin (\d+|a|one|two|three|four|five|six) (days?|weeks?)\b", q)
     if m:                                                  # "in 3 weeks", "in two days" (0.75.2)
         n = {"a": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}.get(m.group(1)) or int(m.group(1))
@@ -230,6 +254,13 @@ class Calendars:
                     out.append((s, d))
             elif lo <= s < hi:
                 out.append((s, d))
+            elif s < lo and d["meta"].get("end"):       # a trip, on its later days (a late night isn't one)
+                try:
+                    e = datetime.fromisoformat(d["meta"]["end"])
+                except ValueError:
+                    continue
+                if e > lo and e - s >= timedelta(days=1):
+                    out.append((lo, dict(d, meta=dict(d["meta"], all_day=True))))
         out.sort(key=lambda x: x[0])
         return [d for _, d in out]
 

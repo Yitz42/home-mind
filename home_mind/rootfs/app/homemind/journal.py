@@ -2,6 +2,7 @@
 "Remember in Home Mind" script). Every night at 23:30 the day's entries are summarized by a model (Haiku if
 connected) with the same instructions the old calendar automation used, and the summary is saved on
 journal/summaries. Days with no entries get nothing."""
+import json
 import logging
 from datetime import datetime, timedelta
 
@@ -19,7 +20,7 @@ class Journal:
     def __init__(self, store, models, at="23:30", mind=None):
         self.store, self.models, self.mind = store, models, mind
         self.at = tuple(int(x) for x in at.split(":"))
-        self.done_for = None
+        self.done_for = self.tried = None
 
     def entries(self, day):
         start = datetime.combine(day, datetime.min.time()).timestamp()
@@ -34,9 +35,20 @@ class Journal:
             "SELECT 1 FROM items WHERE shelf='journal/summaries' AND status IN ('active','faded') AND "
             "json_extract(meta, '$.day') = ? LIMIT 1", (str(day),)).fetchone() is not None
 
+    def late(self, day):
+        """Entries said the evening before, after that day's summary was written: they belong to this one."""
+        rows = self.store.db.execute("SELECT meta FROM items WHERE shelf='journal/summaries' AND json_extract(meta, '$.day') = ?",
+                                     (str(day - timedelta(days=1)),)).fetchall()
+        if not rows:
+            return []
+        had = {i for r in rows for i in (json.loads(r["meta"] or "{}").get("entries") or [])}
+        return [e for e in self.entries(day - timedelta(days=1)) if e["id"] not in had]
+
     async def summarize(self, day=None, model=None):
         day = day or datetime.now().date()
         ents = self.entries(day)
+        if ents or day < datetime.now().date():
+            ents = self.late(day) + ents
         if not ents:
             return {"day": str(day), "entries": 0, "summary": None}
         names = [n for n in self.models.models if n != "mock"]
@@ -66,8 +78,8 @@ class Journal:
 
     async def _summarize(self, day, model, ents, owner):
         from .privacy import is_cloud, mask_all
-        lines = "\n".join(f"[{datetime.fromtimestamp(e['created']).strftime('%I:%M %p').lstrip('0')}] {e['body']}"
-                          for e in ents)
+        lines = "\n".join(f"[{'the night before, ' if datetime.fromtimestamp(e['created']).date() < day else ''}"
+                          f"{datetime.fromtimestamp(e['created']).strftime('%I:%M %p').lstrip('0')}] {e['body']}" for e in ents)
         if is_cloud(self.models.get(model)):
             lines = mask_all(lines)        # a summary never needs a code or password, and this one leaves the house
         r = await self.models.get(model).chat("You write short daily journal summaries.",
@@ -86,6 +98,14 @@ class Journal:
 
     async def tick(self):
         now = datetime.now()
+        before = now.date() - timedelta(days=1)
+        if self.tried != (now.date(), now.hour):        # last night's was missed (switched off, no model): in the morning, hourly
+            self.tried = (now.date(), now.hour)
+            if (now.hour, now.minute) < self.at and self.entries(before) and not self.summarized(before):
+                try:
+                    await self.summarize(before)
+                except Exception:  # noqa: BLE001
+                    log.exception("journal summary, the night before")
         if (now.hour, now.minute) >= self.at and self.done_for != now.date():
             self.done_for = now.date()
             if self.summarized(now.date()):

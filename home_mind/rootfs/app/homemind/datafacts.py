@@ -117,7 +117,9 @@ def aggregate(question):
     t = (question or "").lower()
     if re.search(r"\b(?:trend|chang\w*|lost|gained|gone (?:up|down)|going (?:up|down))\b", t):
         return "change"
-    if re.search(r"\b(?:most|max|highest|best|longest|latest bedtime|latest)\b", t):
+    if re.search(r"\b(?:latest|newest|most recent)\b", t) and not re.search(r"\bbed ?time|\bto bed\b|\basleep\b|\bnight\b", t):
+        return "latest"             # "my latest weight" is the newest one, not the highest
+    if re.search(r"\b(?:most|max|highest|best|longest|latest)\b", t):
         return "max"
     if re.search(r"\b(?:least|min|lowest|shortest|worst|earliest)\b", t):
         return "min"
@@ -159,7 +161,12 @@ def parse(question, today=None):
         if not re.search(r"\b(?:this|last|past|in|since|during)\b.*\b(?:week|month|year|days?|"
                          + "|".join(MONTHS) + r")\b", q, re.I):
             out["start"], out["label"] = date(2000, 1, 1), "ever"
+    if metric == "workouts" and re.search(r"\b(?:when|what|which)\b.*\b(?:last|latest|most recent)\s+(?:work ?out|(?:gym|training|lifting) session)\b|"
+                                          r"\bwhen (?:did|was).*\blast (?:work(?:ed)? ?out|train(?:ed)?|exercised?|(?:at|to) the gym)\b|\bi last (?:work(?:ed)? ?out|train(?:ed)?|exercised?)\b", q, re.I):
+        out.update(agg="last", start=date(2000, 1, 1), label="ever")
     if metric == "distance":
+        if not re.search(r"\b(?:i|we|i'?ve|we'?ve)\b", q, re.I) or re.search(r"\bhow far (?:is|away|to)\b", q, re.I):
+            return None             # "how far is it from my house to work?": a map's, not the workout log's
         out["activity"] = next((k for k, rx in CARDIO_WORDS.items() if re.search(rx, q, re.I)), None)
     return out
 
@@ -313,22 +320,22 @@ class DataFacts:
                     .replace("  ", " "), "value": v, "n": len(s), "day": d.isoformat()}
         if agg == "total" and m in ("steps", "protein", "calories"):
             v = sum(vals)
-            return {"answer": f"{self._fmt(m, v)} {unit} in all over {when} ({len(s)} days logged).", "value": v,
+            return {"answer": f"{self._fmt(m, v)} {unit} in all over {when} ({len(s)} day{'s' if len(s) != 1 else ''} logged).", "value": v,
                     "n": len(s)}
         if agg == "latest":
             d, v = s[-1]
-            return {"answer": f"{self._fmt(m, v)} {unit} on {_day(d)}, the latest of {len(s)} over {when}.", "value": v,
+            return {"answer": f"{self._fmt(m, v)} {unit} on {_day(d)}, the latest of {len(s)} over {when}.".replace("  ", " "), "value": v,
                     "n": len(s)}
         v = statistics.mean(vals)
         if m == "bedtime":
-            return {"answer": f"In bed at {_hm(v)} on average over {when} ({len(s)} nights).", "value": v,
+            return {"answer": f"In bed at {_hm(v)} on average over {when} ({len(s)} night{'s' if len(s) != 1 else ''}).", "value": v,
                     "n": len(s)}
         goal = ""
         if m == "sleep" and self.fitness and self.fitness.goals().get("sleep_hours"):
             g = self.fitness.goals()["sleep_hours"]
             goal = f"; {sum(1 for x in vals if x >= g - 0.25)} of them reached your {g:g}-hour goal"
         return {"answer": f"{self._fmt(m, v)} {unit} {per} on average over {when} ({len(s)} "
-                          f"{'nights' if m == 'sleep' else 'days'} logged{goal}).".replace("  ", " "),
+                          f"{'night' if m == 'sleep' else 'day'}{'s' if len(s) != 1 else ''} logged{goal}).".replace("  ", " "),
                 "value": round(v, 2), "n": len(s)}
 
     def _workouts(self, q):
@@ -336,6 +343,12 @@ class DataFacts:
         days = sorted({datetime.fromtimestamp(w["t"]).date() for w in ws})
         if not ws:
             return self._none(q, "workouts")
+        if q["agg"] == "last":
+            d = days[-1]
+            did = "; ".join(describe(w["entry"]) for w in ws if datetime.fromtimestamp(w["t"]).date() == d)
+            ago = (date.today() - d).days
+            return {"answer": f"{_day(d)}{' (today)' if ago == 0 else ' (yesterday)' if ago == 1 else f' ({ago} days ago)'}: {did}.",
+                    "value": ago, "n": 1, "day": d.isoformat()}
         kinds = {}
         for w in ws:
             kinds[w["entry"]["exercise"]] = kinds.get(w["entry"]["exercise"], 0) + 1
@@ -360,7 +373,7 @@ class DataFacts:
             span = "" if q["label"] == "ever" else f" {q['label']}"
             lead += (f". Best{span}: {describe(best['entry'])} on {_day(bd)} (estimated 1-rep max "
                      f"{e1rm(best['entry']):g} lb)")
-        return {"answer": lead + f" ({len(hist)} sessions).", "value": e1rm(best["entry"]) if best else None,
+        return {"answer": lead + f" ({len(hist)} session{'s' if len(hist) != 1 else ''}).", "value": e1rm(best["entry"]) if best else None,
                 "n": len(hist)}
 
     def _distance(self, q):

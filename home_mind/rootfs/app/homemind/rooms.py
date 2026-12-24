@@ -95,10 +95,20 @@ class RoomModel:
         if room:
             others = [p for p in self.in_room(room) if p.lower() != str(person).lower()]
             return not others
-        home = self.people_home()
-        if not home:
+        if not self.people_home():
             return False
-        return sum(1 for v in home.values() if v) <= 1
+        return may_be_home(self.home.catalog) <= 1
+
+
+def may_be_home(catalog):
+    """How many people may be in the house: those at home, and those whose trackers don't say (Home Assistant just
+    restarted, a phone is off). Someone with no tracker at all never has a place, so isn't counted."""
+    n = 0
+    for e, c in (catalog or {}).items():
+        if e.startswith("person."):
+            s = c.get("state") or "unknown"
+            n += s == "home" or s in ("unknown", "unavailable") and bool((c.get("attrs") or {}).get("device_trackers"))
+    return n
 
 
 WHERE = re.compile(r"\b(?:where(?:'s| is| are)|where did|is \w+ (?:home|in|at|out)|has \w+ (?:left|gone|come home)|"
