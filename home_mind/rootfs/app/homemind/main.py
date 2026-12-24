@@ -3416,7 +3416,11 @@ def _origin_ok(request):
     if not o:
         return True
     from urllib.parse import urlsplit
-    return urlsplit(o).netloc.lower() == (request.host or "").lower()
+    return urlsplit(o).netloc.lower() == _req_host(request).lower()
+
+
+def _req_host(request):
+    return getattr(request, "host", None) or (getattr(request, "headers", None) or {}).get("Host") or ""
 
 
 def _locked(peer, now=None):
@@ -3456,9 +3460,9 @@ def build(app_state):
                 return web.json_response({"error": "too many wrong keys from this address: try again in 10 minutes"},
                                          status=429)
             open_page = (request.method in ("GET", "HEAD") and request.path == "/db") or request.path == "/api/db/key"
-            cookie = request.cookies.get(DB_COOKIE) if not tok else None
+            cookie = (getattr(request, "cookies", None) or {}).get(DB_COOKIE) if not tok else None
             if open_page or cookie:
-                if not _host_ok(request.host, lan_hosts) or not _origin_ok(request):
+                if not _host_ok(_req_host(request), lan_hosts) or not _origin_ok(request):
                     return web.json_response({"error": "not from this machine's own address or page"}, status=403)
             if _needed(request.method, request.path) == "databases" and _too_many(peer):
                 return web.json_response({"error": "too many requests: slow down"}, status=429)
@@ -6392,8 +6396,11 @@ def build(app_state):
 
     @r.post("/api/db/key")
     async def db_key(q):
-        b = await q.json() if q.can_read_body else {}
-        key = str((b or {}).get("key") or "").strip()
+        try:
+            b = await q.json() if q.can_read_body else {}
+        except ValueError:
+            b = {}
+        key = str((b if isinstance(b, dict) else {}).get("key") or "").strip()
         rec = A.tokens.check(key) if key else None
         if not rec:
             if q.remote not in INGRESS_IPS:

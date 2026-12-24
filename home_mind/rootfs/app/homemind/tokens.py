@@ -51,7 +51,7 @@ def needed(method, path):
         return "admin"
     if method not in ("GET", "HEAD") and any(re.search(p, path) for p in ADMIN_POSTS):
         return "admin"
-    if method in ("GET", "HEAD") and any(re.search(p, path) for p in DB_PATHS):
+    if (method in ("GET", "HEAD") and any(re.search(p, path) for p in DB_PATHS)) or path == "/api/db/key":
         return "databases"
     if method in ("GET", "HEAD") or any(re.search(p, path) for p in READ_POSTS) or path == "/mcp":
         return "read"           # MCP checks each tool itself

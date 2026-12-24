@@ -1772,12 +1772,12 @@ note), 502 (a model failed) or 500.
 | GET | `/api/knowledge/library` | read | travel, nearby places and books state, or the lines a question (`q`) gets |
 | GET | `/api/library/books` | read | books whose text is on this machine, most read first, or those matching `q` (`n`; `have=0` for the whole catalog) |
 | GET | `/api/library/book` | read | a book's text from `offset`, `chars` characters at a time (`id`), for a reader app |
-| GET | `/api/db` | read | the Databases page's databases: name, what's in it, whether it's downloaded |
-| GET | `/api/db/search` | read | results for `q` from one database (`db`) or every downloaded one (`all`), `n` each |
-| GET | `/api/db/open` | read | one result in full (`db`, `id`): a Wikipedia or Wikivoyage page, or a book from `offset` |
-| GET | `/db` | open | the Databases page for other computers on the network (port 8099); asks for a Databases-only key |
-| POST | `/api/db/key` | open | trade a Databases-only key (`key`) for an HttpOnly cookie that reaches only the database routes |
-| DELETE | `/api/db/key` | open | sign out of the Databases page (clears that cookie) |
+| GET | `/api/db` | databases | the Databases page's databases: name, what's in it, whether it's downloaded |
+| GET | `/api/db/search` | databases | results for `q` from one database (`db`) or every downloaded one (`all`), `n` each |
+| GET | `/api/db/open` | databases | one result in full (`db`, `id`): a Wikipedia or Wikivoyage page, or a book from `offset` |
+| GET | `/db` | databases; no key needed to load the page | the Databases page for other computers on the network (port 8099); asks for a Databases-only key |
+| POST | `/api/db/key` | databases; takes the key in the body | trade a Databases-only key (`key`) for an HttpOnly cookie that reaches only the database routes |
+| DELETE | `/api/db/key` | databases; no key needed | sign out of the Databases page (clears that cookie) |
 | POST | `/api/knowledge/{op}` | admin | `food`, `wiki`, `wiki_sense`, `science`, `world`, `guides` or `library`: start that download now; `science_compile`, `world_compile` or `guides_compile`: rebuild those databases from what is downloaded |
 | GET | `/api/home` | read | the house as Home Mind sees it (watched things, control list) |
 | POST | `/api/home/act` | admin | switch one thing (`entity_id`, `action`, `value?`, `confirm?`) |
