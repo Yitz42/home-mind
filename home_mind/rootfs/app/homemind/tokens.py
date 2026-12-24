@@ -1,7 +1,8 @@
 """Scoped tokens (#27): one per client, each revocable, instead of one token that can do everything.
 
   databases  only the reference databases (0.90.0): the Databases page at /db and GET /api/db, /api/db/search,
-             /api/db/open. No notes, memories, files or house. For other computers on the network (port 8099).
+             /api/db/open, and over MCP only mind_databases and mind_databases_read (0.91.0). No notes, memories,
+             files or house. For other computers on the network (port 8099).
   read   ask, search and look (GET requests, /api/ask, /api/recall, MCP tools that only read)
   write  read, and remember, change, forget (not delete for good)
   admin  everything: the main token is admin, and so are tokens made with that scope
@@ -35,7 +36,7 @@ ADMIN_PATHS = [r"^/api/links/tidy$", r"^/api/tokens", r"^/api/item/\d+/purge$", 
 # changing what runs on the computers, or spending on a model: admin (reading the same pages isn't)
 ADMIN_POSTS = [r"^/api/tests$", r"^/api/comfort/cycle$", r"^/api/models/(?:unload|try)$", r"^/api/knowledge/"]
 READ_POSTS = [r"^/api/ask$", r"^/api/think/solve$", r"^/api/recall$", r"^/api/search$", r"^/api/lookup$", r"^/api/models/check$", r"^/api/sql$"]
-MCP_READ = {"mind_wiki", "mind_recall", "mind_get", "mind_review", "mind_house", "mind_browse", "mind_tasks", "mind_ask",
+MCP_READ = {"mind_databases", "mind_databases_read", "mind_wiki", "mind_recall", "mind_get", "mind_review", "mind_house", "mind_browse", "mind_tasks", "mind_ask",
             "mind_models", "mind_test_results", "mind_trend", "mind_home", "mind_automations", "mind_status",
             "mind_updates", "mind_meals", "mind_draft_automation", "mind_sql", "mind_view"}
 MCP_ADMIN = {"mind_purge", "mind_purge_about", "mind_install_automation", "mind_control", "mind_do", "mind_run_test"}
@@ -51,10 +52,10 @@ def needed(method, path):
         return "admin"
     if method not in ("GET", "HEAD") and any(re.search(p, path) for p in ADMIN_POSTS):
         return "admin"
-    if (method in ("GET", "HEAD") and any(re.search(p, path) for p in DB_PATHS)) or path == "/api/db/key":
-        return "databases"
-    if method in ("GET", "HEAD") or any(re.search(p, path) for p in READ_POSTS) or path == "/mcp":
-        return "read"           # MCP checks each tool itself
+    if (method in ("GET", "HEAD") and any(re.search(p, path) for p in DB_PATHS)) or path in ("/api/db/key", "/mcp"):
+        return "databases"      # MCP checks each tool itself: a databases key sees only mind_databases(_read)
+    if method in ("GET", "HEAD") or any(re.search(p, path) for p in READ_POSTS):
+        return "read"
     return "write"
 
 
@@ -62,6 +63,8 @@ def tool_needs(name, args=None):
     """The scope an MCP tool call needs. A read tool whose action changes things needs what the same action needs over
     HTTP: running or taking over automations and installing updates are admin (/api/automations/..., /api/updates/apply)."""
     a = args if isinstance(args, dict) else {}
+    if name in ("mind_databases", "mind_databases_read"):
+        return "databases"
     if name == "mind_automations" and (a.get("action") or "list") != "list":
         return "admin"
     if name == "mind_updates" and a.get("apply"):

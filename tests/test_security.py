@@ -53,7 +53,7 @@ def scoped_tokens():
                                ("POST", "/api/purge_about", "admin"), ("GET", "/api/tokens", "admin"),
                                ("POST", "/api/automations/install", "admin"), ("POST", "/api/automations/draft", "write"),
                                ("GET", "/api/vault/key", "admin"), ("POST", "/api/updates/apply", "admin"),
-                               ("POST", "/mcp", "read")]:
+                               ("POST", "/mcp", "databases")]:
         check(f"{method} {path} needs {need}", T.needed(method, path) == need, T.needed(method, path))
     check("read can't write, write can't delete for good", not T.allows("read", "write") and not T.allows("write", "admin")
           and T.allows("admin", "read"))

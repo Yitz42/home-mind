@@ -137,6 +137,19 @@ TOOLS = [
                   "world, not about the household): the best passages and the snapshot date. Use a few search words, "
                   "like an article title. For science questions it also returns exact data lines (Wikidata, NIST, "
                   "ProofWiki, Materials Project).", S({"query": STR, "n": INT}, ["query"])),
+    ("mind_databases", "Search the offline reference databases on the Home Assistant machine (no personal data): "
+                       "Wikipedia, USDA and Open Food Facts food data, NHTSA vehicle recalls, wger exercises, MedlinePlus "
+                       "health topics, science data, places and words, emergency guides, Wikivoyage, OpenStreetMap, "
+                       "arXiv, and the Kiwix shelf (Stack Exchange Q&A on 3D printing, electronics, engineering, cooking, "
+                       "home improvement, cars, Arduino, Raspberry Pi, robotics and ham radio; iFixit repair guides; "
+                       "LibreTexts engineering textbooks; DevDocs for Python, JavaScript, C, C++, Bash and Git). Returns "
+                       "ranked passages with their source and licence, then the best hits per database. db narrows to "
+                       "one database by key; list=true lists the keys and which are downloaded. Cite the source of what "
+                       "you use: the Q&A and guides are community-written.",
+     S({"query": STR, "db": STR, "n": INT, "list": BOOL})),
+    ("mind_databases_read", "Read one result from mind_databases in full: give its db and id. Books are read a page at "
+                            "a time: offset (characters) for the next page.",
+     S({"db": STR, "id": STR, "offset": INT}, ["db", "id"])),
     ("mind_status", "Counts, version, packs, models.", S({})),
     ("mind_updates", "Check for updates (apply=true installs available packs).", S({"apply": BOOL})),
 ]
@@ -145,7 +158,7 @@ TOOLS = [
 # Tool annotations (MCP 2025-03-26+): clients use these to decide what to ask the user before a call. readOnlyHint for
 # tools that never change anything; destructiveHint for those that delete, archive in bulk, act on the house or
 # install things; openWorldHint for those that reach Home Assistant, models or the internet.
-_READ_ONLY = {"mind_wiki", "mind_recall", "mind_get", "mind_review", "mind_house", "mind_browse", "mind_sql", "mind_tasks",
+_READ_ONLY = {"mind_databases", "mind_databases_read", "mind_wiki", "mind_recall", "mind_get", "mind_review", "mind_house", "mind_browse", "mind_sql", "mind_tasks",
               "mind_models", "mind_test_results", "mind_trend", "mind_home", "mind_status", "mind_draft_automation",
               "mind_meals"}
 _DESTRUCTIVE = {"mind_purge", "mind_purge_about", "mind_forget_about", "mind_install_automation", "mind_control",
@@ -380,6 +393,28 @@ class MCP:
             if act == "cycle":
                 return await app.comfort.cycle(reason="claude")
             return app.comfort.status()
+        if name in ("mind_databases", "mind_databases_read"):
+            from . import dbsearch
+            kn = getattr(app, "knowledge", None)
+            if kn is None:
+                return {"error": "the reference databases are off"}
+            if name == "mind_databases_read":
+                item = await asyncio.to_thread(dbsearch.open_item, kn, str(a.get("db") or ""), str(a.get("id") or ""),
+                                               int(a.get("offset") or 0))
+                return item or {"error": "that isn't on this machine (use a db and id from mind_databases)"}
+            if a.get("list") or not str(a.get("query") or "").strip():
+                return {"databases": dbsearch.listing(kn)}
+            n = max(1, min(int(a.get("n") or 5), 10))
+            db = str(a.get("db") or "all")
+            out = {}
+            pas = getattr(kn, "shelf_passages", None)
+            if pas is not None and pas.ready() and db in ("all", "stackexchange", "ifixit", "libretexts", "devdocs"):
+                from .shelf import BOOKS
+                books = None if db == "all" else [k for k, b in BOOKS.items() if b[0] == db]
+                out["passages"] = await asyncio.to_thread(pas.search, str(a["query"]), n, books)
+            res = await asyncio.to_thread(dbsearch.search, kn, str(a["query"]), db, n if db != "all" else 3)
+            out["databases"] = [g for g in res["groups"] if g["results"] or g.get("error")]
+            return out
         if name == "mind_wiki":
             kn = getattr(app, "knowledge", None)
             if kn is None:

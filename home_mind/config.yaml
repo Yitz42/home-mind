@@ -1,5 +1,5 @@
 name: Home Mind
-version: "0.90.1"
+version: "0.91.0"
 slug: home_mind
 description: A brain for small models — memory, model connections, updates and tests
 url: https://github.com/Yitz42/home-mind
@@ -87,6 +87,7 @@ options:
   knowledge_medlineplus: true
   my_car: ""
   lan_hosts: ""
+  knowledge_shelf_passages: true
   knowledge_shelf:
     - 3dprinting
     - electronics
@@ -307,6 +308,7 @@ schema:
   knowledge_medlineplus: bool?
   my_car: str?
   lan_hosts: str?
+  knowledge_shelf_passages: bool?
   knowledge_shelf:
     - "list(3dprinting|electronics|engineering|cooking|diy|mechanics|arduino|raspberrypi|robotics|ham|ifixit|libretexts_eng|devdocs_python|devdocs_javascript|devdocs_c|devdocs_cpp|devdocs_bash|devdocs_git)"
   materials_project_key: password?

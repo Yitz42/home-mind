@@ -3467,7 +3467,7 @@ def build(app_state):
             if open_page or cookie:
                 if not _host_ok(_req_host(request), lan_hosts) or not _origin_ok(request):
                     return web.json_response({"error": "not from this machine's own address or page"}, status=403)
-            if _needed(request.method, request.path) == "databases" and _too_many(peer):
+            if (open_page or cookie) and _too_many(peer):
                 return web.json_response({"error": "too many requests: slow down"}, status=429)
             if open_page:
                 return await handler(request)
@@ -3507,6 +3507,8 @@ def build(app_state):
                     VIEWER.reset(tv)
             return await handler(request)
         rec = app_state.tokens.check(tok) if tok else None
+        if rec and rec["scope"] == "databases" and peer not in INGRESS_IPS and _too_many(peer):
+            return web.json_response({"error": "too many requests: slow down"}, status=429)
         if rec:                     # a scoped token (#27)
             from .tokens import needed, allows
             need = needed(request.method, request.path)
@@ -6562,7 +6564,7 @@ def build(app_state):
     async def knowledge_op(q):
         op = q.match_info["op"]
         if op in ("food", "wiki", "wiki_sense", "wiki_rerank", "wiki_df", "science", "science_compile", "world", "world_compile",
-                  "guides", "guides_compile", "library", "extras", "shelf"):
+                  "guides", "guides_compile", "library", "extras", "shelf", "passages"):
             return J({"state": A.knowledge.start_now(op)})
         return J({"error": "unknown"}, status=404)
 
