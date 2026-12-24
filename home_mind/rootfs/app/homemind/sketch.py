@@ -44,9 +44,34 @@ def check(svg):
         raise ValueError("the sketch is too big to save (over 12 MB)")
     if 'id="hm-sketch"' not in svg:
         raise ValueError("that isn't a Home Mind sketch")
-    if _BAD.search(svg):
+    if _BAD.search(svg) or not _only_drawing(svg):
         raise ValueError("the sketch has something in it that isn't drawing")
     return svg
+
+
+_TAGS = {"svg", "metadata", "desc", "title", "defs", "pattern", "g", "path", "rect", "circle", "ellipse", "line", "polyline",
+         "polygon", "text", "tspan"}
+
+
+def _only_drawing(svg):
+    """Read as XML the way a browser does: only shapes and text, and no attribute that runs or fetches anything (an
+    event handler, a link, a picture from elsewhere), however it is spelled."""
+    from xml.etree import ElementTree as ET
+    if re.search(r"<!\s*(?:DOCTYPE|ENTITY)|<\?xml-stylesheet", svg, re.I):
+        return False
+    try:
+        root = ET.fromstring(svg)
+    except (ET.ParseError, ValueError):
+        return False
+    for el in root.iter():
+        if not isinstance(el.tag, str) or re.sub(r"^\{http://www\.w3\.org/2000/svg\}", "", el.tag) not in _TAGS:
+            return False
+        for k, v in el.attrib.items():
+            v = re.sub(r"[\s\x00-\x1f]+", "", v).lower()
+            if k.lower().startswith("on") or "href" in k.lower() or "{" in k and not k.endswith("}space") or \
+                    "javascript:" in v or "@import" in v or re.search(r"url\((?![\"']?#)", v):
+                return False
+    return True
 
 
 def words_of(data):

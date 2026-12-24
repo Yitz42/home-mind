@@ -28,6 +28,8 @@ ADMIN_PATHS = [r"^/api/links/tidy$", r"^/api/tokens", r"^/api/item/\d+/purge$", 
                r"^/api/scorecard", r"^/api/labels", r"^/api/shadow", r"^/api/burden", r"^/api/timing", r"^/api/ticktick", r"^/api/print",   # measuring; the 3D printer
                r"^/api/think/skills$", r"^/api/think/projects$",   # retiring or trusting a method changes what every answer of its kind uses
                r"^/api/obsidian"]   # the Obsidian account, its sign-in and which vault syncs into Files
+# changing what runs on the computers, or spending on a model: admin (reading the same pages isn't)
+ADMIN_POSTS = [r"^/api/tests$", r"^/api/comfort/cycle$", r"^/api/models/(?:unload|try)$", r"^/api/knowledge/"]
 READ_POSTS = [r"^/api/ask$", r"^/api/think/solve$", r"^/api/recall$", r"^/api/search$", r"^/api/lookup$", r"^/api/models/check$", r"^/api/sql$"]
 MCP_READ = {"mind_wiki", "mind_recall", "mind_get", "mind_review", "mind_house", "mind_browse", "mind_tasks", "mind_ask",
             "mind_models", "mind_test_results", "mind_trend", "mind_home", "mind_automations", "mind_status",
@@ -43,6 +45,8 @@ def needed(method, path):
     """The scope a request needs."""
     if any(re.search(p, path) for p in ADMIN_PATHS):
         return "admin"
+    if method not in ("GET", "HEAD") and any(re.search(p, path) for p in ADMIN_POSTS):
+        return "admin"
     if method in ("GET", "HEAD") or any(re.search(p, path) for p in READ_POSTS) or path == "/mcp":
         return "read"           # MCP checks each tool itself
     return "write"
@@ -56,6 +60,8 @@ def tool_needs(name, args=None):
         return "admin"
     if name == "mind_updates" and a.get("apply"):
         return "admin"
+    if name == "mind_comfort":      # a vote is what someone felt; running a cycle moves the heating
+        return {"status": "read", "vote": "write"}.get(str(a.get("action") or "status"), "admin")
     if name == "mind_phrasebook":
         return "read" if (a.get("action") or "list") in ("list", "try") else "write"
     if name == "mind_fitness":

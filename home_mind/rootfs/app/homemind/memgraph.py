@@ -1218,11 +1218,9 @@ class MemGraph:
                     distinct = (distinct + [src_ref])[-MAX_DISTINCT_SOURCES:]
                 if not duplicate_source and not day_capped:
                     ev_count += 1
+                    same_day = meta.get("last_reinforce_day") == day
+                    meta["day_reinforce_count"] = int(meta.get("day_reinforce_count") or 0) + 1 if same_day else 1
                     meta["last_reinforce_day"] = day
-                    meta["day_reinforce_count"] = (
-                        int(meta.get("day_reinforce_count") or 0) + 1
-                        if meta.get("last_reinforce_day") == day else 1
-                    )
                     base_mag = abs(s_cur)
                     # Seasonal dormant wake-up: recover smoothly if it had prior history.
                     if was_dormant and ev_count >= 2:
@@ -2011,12 +2009,8 @@ class MemGraph:
         base = self.route_deterministic(question, viewer=viewer)
         if not model or not question:
             return base
-        q_send = question
-        if store is not None:
-            from . import privacy as sec
-            from .store import names_in, words
-            if sec.is_cloud(model):
-                q_send = sec.mask(question, store.fix_typos(question), words, names_in)
+        from . import privacy as sec
+        q_send = sec.mask_all(question) if sec.is_cloud(model) else question     # picking a shelf needs no values
         from .models import chat_json
         lib_schema = {
             "type": "object",
@@ -2788,8 +2782,8 @@ class MemGraph:
         with self.store.lock:
             self.store.db.execute(
                 "UPDATE mg_links SET status=?, stability_score=?, anchor_stability=?, anchor_ts=?, "
-                "dormant=0, valid_to=NULL, superseded_by=NULL, last_stated_on=?, evidence=? WHERE id=?",
-                (STATUS_FACT, new_s, new_s, t, t,
+                "dormant=0, valid_to=NULL, superseded_by=NULL, last_stated_on=?, decay_type=?, evidence=? WHERE id=?",
+                (STATUS_FACT, new_s, new_s, t, t, DECAY_ZERO,       # someone said it's so: it doesn't fade by itself
                  EVIDENCE_DIRECT if row["evidence"] == EVIDENCE_INFERRED else row["evidence"], int(link_id)),
             )
             self.store.db.execute(
@@ -3248,6 +3242,15 @@ ARCHIVIST_SYSTEM = (
 )
 
 
+def _float_or(v, default):
+    """A number a model wrote, or the default for null, words or nan."""
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return default
+    return v if math.isfinite(v) else default
+
+
 class Archivist:
     """Speed 3 asynchronous Read-Before-Write graph writer with per-owner locks and zero reply latency."""
 
@@ -3382,6 +3385,12 @@ class Archivist:
                                 "category": {"type": ["string", "null"]},
                                 "confidence": {"type": ["number", "null"]},
                                 "context_tags": {"type": "array", "items": {"type": "string"}},
+                                "sign": {"type": ["integer", "null"]},
+                                "certainty": {"type": ["number", "null"]},
+                                "evidence": {"type": ["string", "null"]},
+                                "value": {"type": ["number", "string", "null"]},
+                                "unit": {"type": ["string", "null"]},
+                                "hypotheses": {"type": "array", "items": {"type": "object"}},
                             },
                             "required": ["op"],
                         },
@@ -3422,10 +3431,10 @@ class Archivist:
                         self.memgraph.resolve_relation(rel, allow_unknown=False)
                     except ValueError:
                         continue  # reject unknown LLM-invented predicates!
-                certainty = float(p.get("certainty", 1.0))
+                certainty = _float_or(p.get("certainty"), 1.0)
                 if certainty <= 0.0:
                     continue
-                conf = float(p.get("confidence", 0.85))
+                conf = _float_or(p.get("confidence"), 0.85)
                 cat = str(p.get("category") or "GENERAL").upper()
                 if cat not in CATEGORIES:
                     cat = "GENERAL"
@@ -3456,7 +3465,8 @@ class Archivist:
                         )
                         results.append(res["primary"])
                     else:
-                        clean_patch = dict(p, op=op, source=src, category=cat, confidence=conf, quote=safe_text[:200])
+                        clean_patch = dict({k: v for k, v in p.items() if v is not None}, op=op, source=src, category=cat,
+                                           confidence=conf, certainty=certainty, quote=safe_text[:200])
                         res = self.memgraph.apply_patch(clean_patch, ts=now, owner=link_owner, scope=scope)
                         results.append(res)
                 except Exception:  # noqa: BLE001 - one bad patch never aborts valid siblings
@@ -3958,7 +3968,7 @@ class Janitor:
         for r in rows:
             last_id = r["id"]
             meta = json.loads(r["meta"] or "{}")
-            if meta.get("secret"):
+            if meta.get("sensitive") or meta.get("secret") or meta.get("held"):
                 continue
             text = (r["body"] or r["title"] or "").strip()
             owner = meta.get("owner") if meta.get("scope") == "personal" else None

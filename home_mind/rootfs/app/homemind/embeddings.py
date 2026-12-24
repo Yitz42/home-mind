@@ -56,7 +56,11 @@ class Embeddings:
 
     @property
     def name(self):
-        return getattr(self.model, "name", "") or ""
+        """Whose vectors these are: the model's name here and the embedding model behind it, so another model under
+        the same name starts afresh instead of being compared with the old one's numbers."""
+        cfg = getattr(self.model, "cfg", None) or {}
+        real = str(cfg.get("embed_model") or cfg.get("model") or "")
+        return "|".join(x for x in (getattr(self.model, "name", "") or "", real) if x)
 
     @staticmethod
     def text_of(r):
@@ -77,6 +81,11 @@ class Embeddings:
         head = f"{r['title']} ({meta_bits})" if meta_bits else f"{r['title']}"
         return f"{head}\n{(r['body'] or '')[:1200]}"
 
+    def _safe(self, text):
+        """What an embedding model off this network may read: no codes, passwords or addresses."""
+        from . import privacy
+        return privacy.mask_all(text) if privacy.is_cloud(self.model) else text
+
     async def index(self, batch=32):
         """Embed notes with no vector (or an older one, or another model's). Returns how many."""
         rows = self.store.db.execute(
@@ -87,7 +96,7 @@ class Embeddings:
         if not rows or not self.is_up():
             return 0
         doc_pfx, _ = _embed_prefixes(self.model)
-        vecs = await self.model.embed([doc_pfx + self.text_of(r) for r in rows])
+        vecs = await self.model.embed([doc_pfx + self._safe(self.text_of(r)) for r in rows])
         now = time.time()
         with self.store.lock:
             for r, v in zip(rows, vecs):
@@ -124,11 +133,12 @@ class Embeddings:
             return {"checked": 0, "links_added": 0}
 
         # Load active/faded non-sensitive metadata for vectorized notes
-        qmarks = ",".join("?" for _ in self._ids)
-        meta_by = {}
-        for r in self.store.db.execute(
-            f"SELECT id, kind, status, source, meta FROM items WHERE id IN ({qmarks})", self._ids
-        ):
+        meta_by, rows = {}, []
+        for k in range(0, len(self._ids), 500):         # SQLite takes only so many values in one query
+            part = [int(i) for i in self._ids[k:k + 500]]
+            rows += self.store.db.execute(f"SELECT id, kind, status, source, meta FROM items WHERE id IN "
+                                          f"({','.join('?' * len(part))})", part).fetchall()
+        for r in rows:
             if r["source"] in MACHINE_SOURCES:
                 continue        # logs and copies all read alike: linking them to each other is noise
             if r["status"] not in ("active", "faded") or r["kind"] in ("procedure", "thing"):
@@ -220,7 +230,7 @@ class Embeddings:
             return []
         if q is None:
             _, q_pfx = _embed_prefixes(self.model)
-            q = _norm((await self.model.embed([q_pfx + question]))[0])
+            q = _norm((await self.model.embed([q_pfx + self._safe(question)]))[0])
             if np is not None:
                 q = np.asarray(q, dtype=np.float32)
             if len(self._cache) > 200:

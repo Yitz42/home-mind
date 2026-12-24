@@ -205,15 +205,18 @@ class Learned:
         rivals = [(s, x) for s, x in scored[1:] if (x["entity_id"], x["action"]) != (r["entity_id"], r["action"])]
         others = [s for s, _x in rivals]
         margin = sim - (others[0] if others else 0.0)
-        name = ((self.home.catalog.get(r["entity_id"]) or {}).get("name") if self.home is not None else "") or ""
-        # named = every word of the device's name is in the request: "the lamp" could be another lamp
-        tw = set(words(text)) | {w[:-1] for w in words(text) if w.endswith("s")}
-        nw = set(words(name)) - {"s"}
-        named = bool(nw) and nw <= tw
+        named = self._named(text, r)
         plan = {"entity_id": r["entity_id"], "action": r["action"], "value": nums[0] if r["slot"] == "n" else None,
                 "by": "reflex", "records": [{"id": r["id"], "version": r["version"], "status": r["status"]}]}
         return {"record": r, "sim": round(sim, 3), "margin": round(margin, 3), "plan": plan, "named": named,
                 "runner_up": rivals[0][1] if rivals else None, "runner_sim": rivals[0][0] if rivals else 0.0}
+
+    def _named(self, text, r):
+        """Every word of the device's name is in the request: "the lamp" could be another lamp."""
+        name = ((self.home.catalog.get(r["entity_id"]) or {}).get("name") if self.home is not None else "") or ""
+        tw = set(words(text)) | {w[:-1] for w in words(text) if w.endswith("s")}
+        nw = set(words(name)) - {"s"}
+        return bool(nw) and nw <= tw
 
     async def reflex(self, text, tiebreak=None):
         """A plan to act on without a model, or None. Trusted, the device named, a close match with a clear margin;
@@ -225,7 +228,7 @@ class Learned:
         self._tie_count("seen")
         if m["margin"] < REFLEX_MARGIN:
             ru = m.get("runner_up")
-            if tiebreak is None or ru is None or m["runner_sim"] < REFLEX_SIM:
+            if tiebreak is None or ru is None or m["runner_sim"] < REFLEX_SIM or not self._named(text, ru):
                 return None
             self._tie_count("asked")
             try:
@@ -386,6 +389,8 @@ class Learned:
                 predicted = r["entity_id"] == done["entity_id"] and r["action"] == done["action"]
                 if (d.get("records") or []) and any(x.get("id") == r["id"] for x in d["records"]):
                     predicted = True          # it acted itself
+                if not predicted and not stood:
+                    continue                  # something else was wrong: that doesn't make this one right
                 self.evidence(r, predicted == stood, "" if predicted == stood else f"decision {d['id']}")
                 out["evidence"] += 1
             if not (create and stood):
@@ -404,6 +409,8 @@ class Learned:
         self.store.kv_set("learned_cursor", cur)
         return out
 
+    TABLE = "learned_templates"
+
     async def embed_missing(self):
         """Vectors for templates whose wordings changed (only with an embedding model)."""
         if self.embed is None:
@@ -414,7 +421,7 @@ class Learned:
             if vs:
                 c = [sum(col) / len(vs) for col in zip(*vs)]
                 with self.store.lock:
-                    self.store.db.execute("UPDATE learned_templates SET vector=? WHERE record_id=?",
+                    self.store.db.execute(f"UPDATE {self.TABLE} SET vector=? WHERE record_id=?",
                                           (json.dumps([round(x, 5) for x in c]), r["id"]))
                     self.store.db.commit()
         return len(todo)

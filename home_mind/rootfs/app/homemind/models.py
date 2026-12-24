@@ -341,6 +341,7 @@ class Model:
                 j = json.loads(data)
             except ValueError:
                 continue
+            self._said_error(j)
             u = j.get("usage") or {}
             if u:
                 tin, tout = u.get("prompt_tokens") or tin, u.get("completion_tokens") or tout
@@ -369,6 +370,7 @@ class Model:
                     j = json.loads(line)
                 except ValueError:
                     continue
+                self._said_error(j)
                 txt = (j.get("message") or {}).get("content")
                 if isinstance(txt, str) and txt:
                     emit(txt)
@@ -401,6 +403,7 @@ class Model:
                 j = json.loads(data)
             except ValueError:
                 continue
+            self._said_error(j)
             t = j.get("type")
             if t == "content_block_delta":
                 d = j.get("delta") or {}
@@ -432,6 +435,24 @@ class Model:
         """An error text without the API key (some servers echo the key they were given)."""
         k = self.cfg.get("api_key")
         return text.replace(k, "<api_key>") if k and isinstance(k, str) and len(k) >= 4 else text
+
+    def _said_error(self, j):
+        """A server can answer 200 and then say it failed ({"type": "error"}, {"error": ...}): that's no answer."""
+        e = j.get("error") if isinstance(j, dict) else None
+        if e or (isinstance(j, dict) and j.get("type") == "error"):
+            m = e.get("message") or e.get("type") if isinstance(e, dict) else e
+            raise ModelError(self._clean(f"{self.name}: {str(m or 'the server reported an error')[:300]}"))
+
+    async def _post_model(self, url, payload, headers=None):
+        """_post, with a lost connection or a timeout told as ModelError (and never the key)."""
+        try:
+            j = await self._post(url, payload, headers)
+        except asyncio.TimeoutError as e:
+            raise ModelError(f"{self.name}: timed out after {self.timeout.total or 0:g}s") from e
+        except aiohttp.ClientError as e:
+            raise ModelError(self._clean(f"{self.name}: {type(e).__name__}: {e}")) from e
+        self._said_error(j)
+        return j
 
     def _retry_wait(self, r):
         try:
@@ -536,8 +557,13 @@ class Model:
         if schema:
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "reply", "schema": schema}}
         j = await self._post(url, body, headers)
+        self._said_error(j)
         u = j.get("usage") or {}
-        return j["choices"][0]["message"].get("content", ""), (u.get("prompt_tokens") or 0, u.get("completion_tokens") or 0)
+        ch = j.get("choices")
+        msg = ch[0].get("message") if isinstance(ch, list) and ch and isinstance(ch[0], dict) else None
+        if not isinstance(msg, dict):
+            raise ModelError(f"{self.name}: the reply had no answer in it")
+        return msg.get("content") or "", (u.get("prompt_tokens") or 0, u.get("completion_tokens") or 0)
 
     async def call_tool(self, messages, tools, system=None, max_tokens=96):
         """One tool call from a small function-calling model (localctl: FunctionGemma fine-tuned on this house).
@@ -554,14 +580,14 @@ class Model:
             if ka is not None:
                 body["keep_alive"] = ka
             async with self._ready():
-                j = await self._post(url + "/api/chat", body)
+                j = await self._post_model(url + "/api/chat", body)
             m = j.get("message") or {}
         elif self.type == "openai":
             url = (self.cfg.get("url") or "http://localhost:8080/v1").rstrip("/")
             if not url.endswith("/chat/completions"):
                 url = url + ("/chat/completions" if url.endswith("/v1") else "/v1/chat/completions")
             headers = {"Authorization": f"Bearer {self.cfg['api_key']}"} if self.cfg.get("api_key") else {}
-            j = await self._post(url, {"model": self.cfg.get("model", ""), "messages": msgs, "tools": tools,
+            j = await self._post_model(url, {"model": self.cfg.get("model", ""), "messages": msgs, "tools": tools,
                                        "max_tokens": max_tokens, "temperature": 0, "stream": False}, headers)
             m = (j.get("choices") or [{}])[0].get("message") or {}
         else:
@@ -578,13 +604,17 @@ class Model:
             return [[float(len(t) % 7 + 1), float(len(t.split()) % 5 + 1), 1.0] for t in texts]
         if self.type == "ollama":
             url = (self.cfg.get("url") or "http://localhost:11434").rstrip("/")
-            j = await self._post(url + "/api/embed", {"model": name, "input": texts})
+            j = await self._post_model(url + "/api/embed", {"model": name, "input": texts})
+            if not isinstance(j.get("embeddings"), list):
+                raise ModelError(f"{self.name}: the reply had no vectors in it")
             return j["embeddings"]
         if self.type == "openai":
             url = (self.cfg.get("url") or "http://localhost:11434/v1").rstrip("/")
             url = url + ("/embeddings" if url.endswith("/v1") else "/v1/embeddings")
             headers = {"Authorization": f"Bearer {self.cfg['api_key']}"} if self.cfg.get("api_key") else {}
-            j = await self._post(url, {"model": name, "input": texts}, headers)
+            j = await self._post_model(url, {"model": name, "input": texts}, headers)
+            if not isinstance(j.get("data"), list):
+                raise ModelError(f"{self.name}: the reply had no vectors in it")
             return [d["embedding"] for d in sorted(j["data"], key=lambda d: d.get("index", 0))]
         raise ModelError(f"{self.name}: type {self.type} can't make embeddings (use ollama or openai)")
 
@@ -642,7 +672,7 @@ class Model:
         if tool_choice:
             body["tool_choice"] = tool_choice
         try:
-            j = await self._post(url, body, {"x-api-key": self.cfg["api_key"], "anthropic-version": "2023-06-01"})
+            j = await self._post_model(url, body, {"x-api-key": self.cfg["api_key"], "anthropic-version": "2023-06-01"})
         except Exception:
             _use(self.name, False, None, None, int((time.monotonic() - t0) * 1000))
             raise

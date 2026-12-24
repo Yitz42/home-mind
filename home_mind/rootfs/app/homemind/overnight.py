@@ -227,6 +227,9 @@ class ConvLog:
             return False
         if speaker is None and device_id and self.who:
             speaker, how = self.who(device_id)
+        if getattr(self.store, "vault_key", None):          # secrets are kept sealed: none in the clear here
+            from .privacy import mask_all
+            user_text, reply = mask_all(user_text), mask_all(reply) if isinstance(reply, str) else reply
         if run_id and self._same_turn(ts, user_text, run_id, device_id, speaker, how):
             return False
         try:
@@ -389,6 +392,7 @@ class Overnight:
                     self.store.kv_set("extract_tries", dict(list(tries.items())[-500:]))
                     continue
                 mine = [r["user_text"] for r in chunk if who and FIRST_PERSON.search(r["user_text"] or "")]
+                facts = [x for x in facts if "hidden]" not in str(x.get("text") or "")]     # a value that was masked
                 personal = [x for x in facts if mine and max(_overlap(x["text"], u) for u in mine) >= 0.4]
                 rest = [x for x in facts if x not in personal]
                 base = {"conversation_id": cid, **({"said_by": who} if who else {})}

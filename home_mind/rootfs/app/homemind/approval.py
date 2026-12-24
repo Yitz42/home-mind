@@ -163,26 +163,28 @@ class Access:
             d.pop(room.lower(), None)
         self.store.kv_set(self.SPACES, d)
 
-    def set(self, entity_id, level_, by="admin", room=None):
+    def set(self, entity_id, level_, by="admin", room=None, current=None):
         """Change one device's (or a "room:" / "group:" key's) access. Stricter: now, by anyone (any adult's veto).
-        Looser: in 24 hours, and in someone's personal space only by them. Returns the change, for the notice."""
+        Looser: in 24 hours, and in someone's personal space only by them. Returns the change, for the notice.
+        current: the access in force now (Home.access_of). A new lock or garage door starts at none without anyone
+        having set it, so opening that up is a loosening like any other."""
         if level_ not in ACCESS:
             raise ValueError(f"access is one of {', '.join(ACCESS)}")
         room = (entity_id[5:] if entity_id.startswith("room:") else room or "").lower()
         owner = self.spaces().get(room) if room else None
-        before_ = self.setting(entity_id)
+        start = "none" if current == "none" else None
+        before_ = self.setting(entity_id) or start
         looser = before_ is not None and ACCESS.index(level_) > ACCESS.index(before_)   # nothing set = no limit yet
         if owner and looser and str(by or "").lower() != str(owner).lower():
             raise PermissionError(f"that's in {owner}'s space: only {owner} can open it up")
         allx = self._all()
-        cur = allx.get(entity_id) or {}
         now = self.clock()
-        before = self.setting(entity_id)
+        before = self.setting(entity_id) or start
         if before is None or ACCESS.index(level_) <= ACCESS.index(before):
             allx[entity_id] = {"level": level_, "set_at": now, "by": by}
             change = {"entity_id": entity_id, "to": level_, "from": before, "when": "now"}
         else:
-            allx[entity_id] = {"level": cur.get("level", before), "pending": level_, "effective_at": now + LOOSEN_SECONDS,
+            allx[entity_id] = {"level": before, "pending": level_, "effective_at": now + LOOSEN_SECONDS,
                                "set_at": now, "by": by}
             change = {"entity_id": entity_id, "to": level_, "from": before, "when": "in 24 hours",
                       "effective_at": now + LOOSEN_SECONDS}

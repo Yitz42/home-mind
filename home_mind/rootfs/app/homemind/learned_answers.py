@@ -149,9 +149,22 @@ class LearnedAnswers(Learned):
         return {"record": r, "sim": round(sim, 3), "margin": round(margin, 3),
                 "runner_up": others[0][1] if others else None, "runner_sim": others[0][0] if others else 0.0}
 
+    TABLE = "learned_answers"
+
+    def _sayable(self, r, viewer, it=None):
+        """May this learned answer be said to this person: its note is current, theirs to see, and still says it."""
+        from .speakers import visible
+        it = it or self.current(r)
+        if it is None or not visible(it.get("meta"), viewer) or self.check_answer(it, r["answer"]):
+            return False
+        if viewer == "":
+            from .privacy import mask_all
+            if mask_all(r["answer"]) != r["answer"] or mask_all(it.get("body") or "") != (it.get("body") or ""):
+                return False    # a learned answer with a code or a hiding spot in it: never for someone unrecognised
+        return True
+
     async def reflex(self, text, viewer=None, tiebreak=None):
         """{"answer", "item", "record", ...} to say without a model, or None. About 1 in 20 comes back as an audit."""
-        from .speakers import visible
         m = await self.match(text)
         if not m or m["sim"] < ANSWER_SIM:
             return None
@@ -159,8 +172,9 @@ class LearnedAnswers(Learned):
         r = m["record"]
         if m["margin"] < REFLEX_MARGIN:
             ru = m["runner_up"]
-            if tiebreak is None or ru is None or m["runner_sim"] < ANSWER_SIM:
-                return None
+            if tiebreak is None or ru is None or m["runner_sim"] < ANSWER_SIM or \
+                    not (self._sayable(r, viewer) and self._sayable(ru, viewer)):
+                return None         # both are read by a model below: only what this person may hear, and still true
             self._count("asked")
             try:
                 pick = await tiebreak(text, [r["answer"], ru["answer"]])
@@ -175,12 +189,8 @@ class LearnedAnswers(Learned):
             if r["status"] == "trusted":
                 self.set_status(r["id"], "shadow", "its note changed: the next answer is learned afresh")
             return None
-        if not visible(it.get("meta"), viewer) or self.check_answer(it, r["answer"]):
+        if not self._sayable(r, viewer, it):
             return None
-        if viewer == "":
-            from .privacy import mask_all
-            if mask_all(r["answer"]) != r["answer"] or mask_all(it.get("body") or "") != (it.get("body") or ""):
-                return None     # a learned answer with a code or a hiding spot in it: never for someone unrecognised
         out = dict(m, answer=r["answer"], item=it)
         if self.rng.random() < AUDIT_RATE:
             out["audit"] = True
@@ -274,6 +284,8 @@ class LearnedAnswers(Learned):
                 if max((overlap(base, e) for e in r["examples"]), default=0.0) < ANSWER_SIM:
                     continue
                 predicted = same_note(r)
+                if not predicted and not stood:
+                    continue        # another note's answer was wrong: that doesn't make this one right
                 self.evidence(r, predicted == stood, "" if predicted == stood else f"ask {ev['id']}")
                 out["evidence"] += 1
             if not (create and stood):

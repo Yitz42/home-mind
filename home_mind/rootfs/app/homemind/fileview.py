@@ -49,12 +49,10 @@ def _zip(name, data):
 
 def _read(z, n):
     try:
-        info = z.getinfo(n)
+        from .docs import zip_text
+        return zip_text(z, n, MAX_PART)
     except KeyError:
         return ""
-    if info.file_size > MAX_PART:
-        return ""
-    return z.read(n).decode("utf-8", "replace")
 
 
 def _runs(xml):

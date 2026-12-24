@@ -24,6 +24,7 @@ import time
 from datetime import date
 
 LIMITS = {"telegram": (30, 3600), "email": (50, 86400), "mcp": (300, 3600)}
+AUTH_PROP = {"dkim": r"header\.d|header\.i", "spf": r"smtp\.mailfrom", "dmarc": r"header\.from"}
 AUTH_OK = re.compile(r"\b(dkim|spf|dmarc)=pass\b[^;]*", re.I)
 
 
@@ -73,12 +74,11 @@ def email_verified(msg, sender, authserv=None):
     heads = [str(h) for h in (msg.get_all("Authentication-Results") or [])]
     if authserv:
         heads = [h for h in heads if h.split(";", 1)[0].strip().lower() == authserv.strip().lower()]
-    else:
-        heads = heads[:1]
-    for h in heads:
+    # the topmost only: a sender can write a header with the server's own name lower down
+    for h in heads[:1]:
         for m in AUTH_OK.finditer(h):
-            for prop in re.findall(r"\b(?:header\.from|header\.d|header\.i|smtp\.mailfrom)=([^\s;]+)", m.group(0),
-                                   re.I):
+            # each check vouches for its own domain only: "spf=pass smtp.mailfrom=them header.from=you" is not you
+            for prop in re.findall(rf"\b(?:{AUTH_PROP[m.group(1).lower()]})=([^\s;]+)", m.group(0), re.I):
                 d = prop.rpartition("@")[2].strip("<>\"'").lower()
                 if d == dom or d.endswith("." + dom) and m.group(1).lower() != "spf":
                     return True

@@ -1075,8 +1075,8 @@ def budget_context(ctx, max_chars=14000):
             lines = blocks[idx].split("\n")
             if len(lines) > 2:
                 # Trim trailing lines from this block while keeping header + first entry
-                while len(lines) > 2 and sum(len(b) + 2 for b in blocks) > max_chars:
-                    lines.pop()
+                while len(lines) > 2 and excess > 0:
+                    excess -= len(lines.pop()) + 1
                 blocks[idx] = "\n".join(lines)
             if sum(len(b) + 2 for b in blocks) > max_chars and len(blocks[idx]) > 420:
                 keep = max(320, len(blocks[idx]) - (sum(len(b) + 2 for b in blocks) - max_chars))
@@ -2464,7 +2464,7 @@ def weak_match(store, question, hits):
     n = max(1, store.cached("items_count", lambda: store.db.execute("SELECT COUNT(*) FROM items").fetchone()[0]))
     most = math.log(1 + (n + 0.5) / 0.5)
     top_text = " ".join([top.get("title", ""), top.get("body", ""), top.get("shelf", ""),
-                         " ".join(top.get("tags") or []), " ".join(top.get("keys") or [])])
+                         *(x if isinstance(x, str) else " ".join(x or []) for x in (top.get("tags"), top.get("keys")))])
     have = set(words(top_text))
     try:
         from .keys import lexicon_keys
@@ -3902,7 +3902,8 @@ class Mind:
         """A model that runs on a computer on your network (Ollama, OpenAI-compatible at a local address)."""
         m = self.models.get(name) if getattr(self, "models", None) is not None else None
         ep = m.endpoint() if m is not None and hasattr(m, "endpoint") else None
-        return bool(ep) and not ep[0].endswith((".com", ".ai", ".io", ".net", ".org"))
+        from . import privacy
+        return bool(ep) and privacy._local(ep[0])
 
     def private_locals(self):
         """Local models for private questions, best first: router_local, then local_model, then every local model
@@ -3945,8 +3946,7 @@ class Mind:
             for m in self.FALLBACK:
                 if m not in names or m == "mock":
                     continue
-                ep = self.models.get(m).endpoint() if hasattr(self.models.get(m), "endpoint") else None
-                (local if ep and not ep[0].endswith((".com", ".ai", ".io", ".net", ".org")) else cloud).append(m)
+                (local if self._is_local(m) else cloud).append(m)
         return local, cloud
 
     def routed(self, question, hits=None, voice=False):
@@ -4088,6 +4088,9 @@ class Mind:
             return
         try:
             keep = dict(sorted(self._convs.items(), key=lambda kv: kv[1].get("t", 0))[-50:])
+            if getattr(store, "vault_key", None):       # secrets stay sealed on disk; this run still knows them
+                from .privacy import mask_deep
+                keep = mask_deep(keep)
             store.kv_set("conversations", {"convs": keep, "people": self.__dict__.get("_person_conv", {})})
         except Exception:  # noqa: BLE001 - a conversation that can't be saved still works until a restart
             pass
@@ -4401,12 +4404,15 @@ class Mind:
                 head = re.sub(r"\s+(?:is|are)\s.*$", "", old["title"].strip()).rstrip(".")
                 head = re.sub(r"\s*[:=\-–—]\s*\S.*$", "", head) or head
                 text = f"{head} is {text.rstrip('.')}."
+            keep = {k: v for k, v in (old.get("meta") or {}).items() if k in ("scope", "owner") and v}
             filed = store.remember(text=text, kind=old.get("kind") or "fact", shelf=old.get("shelf") or "inbox",
-                                   key=old.get("key"), source="correction")
+                                   key=old.get("key"), source="correction", meta=keep or None)
             cid = None
             if aw.get("q"):
                 from .cases import Cases
-                cid = Cases(store).add(aw["q"], text, aw.get("wrong", ""), aw["src"]["id"], filed["id"])
+                from .privacy import mask_all
+                safe = mask_all if getattr(store, "vault_key", None) else str
+                cid = Cases(store).add(safe(aw["q"]), safe(text), safe(aw.get("wrong") or ""), aw["src"]["id"], filed["id"])
             return {"answer": f"Thanks, filed: {text} The old note stays in its history.", "hits": [], "model": None,
                     "filed": filed, "case": cid, **({"marked_wrong": aw["src"]["id"]} if right else {})}
         if last and last.get("awaiting") and not self.ASKING.search(question.strip()):
@@ -4456,8 +4462,12 @@ class Mind:
                 audit = m if m and m.get("audit") else None
             th = getattr(self, "things", None)
             if th is not None:
+                from . import privacy
                 from .speakers import VIEWER
                 w = th.answer_where(said, VIEWER.get())     # "where's the drill?": its 'in' links, followed
+                if w and VIEWER.get() == "" and (re.search(r"\bkeys?\b", said, re.I) or
+                                                 privacy.SECRET.search(said) or privacy.KEY_SPOT.search(said)):
+                    w = None            # a key's place, asked by a voice nobody knows: masked further on
                 if w:
                     return {"answer": w, "hits": [], "model": None, "things": True}
             hl = getattr(self, "health", None)
@@ -4954,7 +4964,7 @@ class Mind:
                 m_obj = self.models.get(used)
                 lb_block = (
                     "MEMORY GRAPH (RECALLED FROM DORMANT / DEEP MEMORY):\n"
-                    + flag_instructions(lb["context"])
+                    + flag_instructions(privacy.mask_all(lb["context"]) if VIEWER.get() == "" else lb["context"])
                 )
                 lb_ctx = lb_block + "\n\n" + (ctx or "").replace(LOW_MATCH + "\n\n", "").replace(LOW_MATCH, "")
                 lb_plain = answer_content(store, question, lb_ctx, self.ORDER)
@@ -5046,14 +5056,6 @@ class Mind:
                 self.learned_answers.evidence(audit["record"], ok, "" if ok else "an audit answered from another note")
             except Exception:  # noqa: BLE001
                 pass
-        if conversation_id and conversation_id in convs:
-            self._record_turn(conversation_id, question, text, sources, store=store, raw_q=original)
-        cl = getattr(self, "convlog", None)
-        if cl and store is self.store:
-            from .speakers import VIEWER as _V
-            who = _V.get()       # the person asking, when known (a voice, a person token, Telegram): learned as theirs
-            cl.add(time.time(), original, text, conversation_id, None, "home_mind",
-                   **({"speaker": who, "how": "ask"} if who else {}))
         arch = getattr(self, "archivist", None)
         if arch is not None and store is self.store and not privacy.bulk(question):
             try:
@@ -5131,6 +5133,15 @@ class Mind:
         from .privacy import mask_all
         if prior and not streamed:
             text = drop_repeats(text, prior, question)     # an earlier answer said again (watch, 0.75.12)
+        # remembered only now, as it will be said: the checks above may have changed it
+        if conversation_id and conversation_id in convs:
+            self._record_turn(conversation_id, question, text, sources, store=store, raw_q=original)
+        cl = getattr(self, "convlog", None)
+        if cl and store is self.store:
+            from .speakers import VIEWER as _V
+            who = _V.get()       # the person asking, when known (a voice, a person token, Telegram): learned as theirs
+            cl.add(time.time(), original, text, conversation_id, None, "home_mind",
+                   **({"speaker": who, "how": "ask"} if who else {}))
         logged = mask_all(text[:500]) if store.vault_key else text[:500]      # #66: no secret values in the log
         store.log("ask", None, question=question, model=used, ids=[h["id"] for h in hits], answer=logged,
                   ms=r["ms"], errors=errors or None, sources=[x["id"] for x in sources] or None, weak=weak or None)
@@ -5220,17 +5231,23 @@ class Mind:
             },
             "required": ["title", "shelf", "tags", "kind"],
         }
+        from . import privacy
+        m_obj = self.models.get(model)
+        shown = privacy.mask_all(text) if privacy.is_cloud(m_obj) else text      # codes and passwords stay in the house
         r = await chat_json(
-            self.models.get(model),
+            m_obj,
             ORGANIZE_SYSTEM, [{"role": "user", "content": f"Existing shelves: {', '.join(shelves + deeper) or '(none)'}"
-                                                         f"\n\nNote: {text}"}],
+                                                         f"\n\nNote: {shown}"}],
             schema=org_schema, max_tokens=200, temperature=0)
         plan = parse_json(r["text"]) or {}
         # the model's reply is only a suggestion: a field of the wrong type is dropped, not passed on to fail the save
         s_ = lambda v: v if isinstance(v, str) else None
         tags = plan.get("tags")
         tags = [t for t in tags if isinstance(t, str)][:8] if isinstance(tags, list) else s_(tags) or []
-        out = store.remember(text=text, title=str(plan.get("title") or "")[:120], shelf=(s_(plan.get("shelf")) or "inbox")[:120],
+        title = str(plan.get("title") or "")[:120]
+        if "hidden]" in title:
+            title = ""                      # the model never saw the value: the note's own words are the title
+        out = store.remember(text=text, title=title, shelf=(s_(plan.get("shelf")) or "inbox")[:120],
                              tags=tags, key=(s_(plan.get("key")) or "")[:200] or None, source=source,
                              kind="fact" if plan.get("kind") == "fact" else "note")
         out["plan"] = plan

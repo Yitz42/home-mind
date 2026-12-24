@@ -3856,8 +3856,12 @@ def build(app_state):
     async def daysheet_get(q):
         """The page a question about your day is answered from (daysheet.py): ?q=, &who="""
         from . import daysheet
+        from .speakers import VIEWER
         text = (q.query.get("q") or "").strip()[:400]
-        page, body = await daysheet.DaySheet(A, A.own).text(text, q.query.get("who") or "")
+        who = as_who(dict(q.query), "who") or ""        # a token's own person, whoever the address names
+        if not who and VIEWER.get() is not None:
+            return J({"error": "that page is someone's day: a guest can't see it"}, 403)
+        page, body = await daysheet.DaySheet(A, A.own).text(text, who)
         return J({"page": page, "personal": body, "used": daysheet.wants(text, A.own), "chars": len(page)})
 
     @r.get("/api/ask/inspect")
@@ -4164,7 +4168,7 @@ def build(app_state):
                 await tt.sync()
             elif op == "done":
                 try:
-                    d = A.mind.store.get(int(b.get("uid") or 0))
+                    d = A.mind.store.get(A.mind.store.check_seen(int(b.get("uid") or 0)))
                 except (KeyError, ValueError, TypeError):
                     d = None
                 if not d or d.get("source") != "ticktick" or d.get("status") != "active":
@@ -4441,6 +4445,7 @@ def build(app_state):
             from .speakers import VIEWER
             try:
                 ch = A.home.access.set(eid, b["access"], by=VIEWER.get() or "admin",
+                                       current=None if ":" in eid else A.home.access_of(eid),
                                        room=(getattr(A.home, "areas", None) or {}).get(eid))
             except PermissionError as e:
                 return J({"error": str(e)}, 403)
@@ -4967,7 +4972,8 @@ def build(app_state):
                   "recent_turns": [{k: t[k] for k in ("ts", "user_text", "reply", "pipeline", "processed")}
                                    for t in A.mind.store.db.execute(
                                        "SELECT * FROM conversations ORDER BY ts DESC LIMIT 10").fetchall()
-                                   if VIEWER.get() is None or str(t["speaker"] or "").lower() == VIEWER.get().lower()]})
+                                   if VIEWER.get() is None or
+                                   (VIEWER.get() and str(t["speaker"] or "").lower() == VIEWER.get().lower())]})
 
     @r.post("/api/overnight/run")
     async def overnight_run(_):
@@ -5271,6 +5277,9 @@ def build(app_state):
 
     @r.delete("/api/views/{name}")
     async def views_delete(q):
+        from .speakers import VIEWER
+        if VIEWER.get() == "":
+            return J({"error": "a guest can't delete views"}, 403)
         return J({"removed": A.views.remove(q.match_info["name"])})
 
     @r.get("/api/compare")
@@ -6412,6 +6421,9 @@ def build(app_state):
 
     @r.get("/api/patterns")
     async def patterns_get(q):
+        from .speakers import visible
+        if not visible({"scope": "personal", "owner": "*"}):        # sleep, heart, fog: whose body it is, like /api/trends
+            return J({"error": "health readings are private"}, 403)
         days = num(q.query.get("days"), "days", 30, 1, 3650)
         rep = A.patterns.report()
         return J({"report": rep["text"], "findings": rep["findings"], "fog_days": rep["fog_days"],

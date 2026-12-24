@@ -3788,8 +3788,9 @@ async function mgCloseEra() {
 }
 async function search() {
   const ok = fresh('search'), hits = await api('api/recall?raw=1&q=' + encodeURIComponent($('#q').value) + ($('#old').checked ? '&old=1' : '') + '&touch=0'); if (!ok()) return;
+  if (!Array.isArray(hits)) { $('#hits').textContent = (hits && hits.error) || 'the search failed'; return; }
   $('#hits').innerHTML = hits.map(h => `<div class="li"><div class="main"><a class="t" onclick="item(${h.id})">${esc(h.title)}</a><div class="mute" style="font-size:13px">${esc(h.body).slice(0, 200)}</div>
-    <div class="sub">${esc(h.shelf)} · ${h.kind}${h.status !== 'active' ? ' · ' + h.status : ''} · score ${esc(h.score)}</div></div></div>`).join('') || '<span class="mute">nothing found</span>';
+    <div class="sub">${esc(h.shelf)} · ${esc(h.kind)}${h.status !== 'active' ? ' · ' + esc(h.status) : ''} · score ${esc(h.score)}</div></div></div>`).join('') || '<span class="mute">nothing found</span>';
 }
 $('#q').addEventListener('keydown', e => e.key === 'Enter' && search());
 async function browse(shelf) {
@@ -5202,13 +5203,15 @@ function homeRender() {
   const wall = dev('wall'); $('#hc_rope').setAttribute('stroke', wall && wall.on ? (wall.color || '#ff5f8a') : 'var(--line)');
   $('#hc_status').innerHTML = `<b>${nf(r.temp)}°</b><span>${nf(r.humidity)}% · air ${r.aqi == null ? '–' : r.aqi <= 50 ? 'good' : 'fair'}</span>`;
   $('#hc_devs').innerHTML = H.devices.filter(d => d.x != null).map(d => {
-    const col = d.kind === 'light' ? (d.color || '#ffb35c') : DEVCOL[d.kind], glow = d.kind === 'light' && d.on ? Math.round(36 + (d.level || 0) * 0.45) : 0;
+    const col = d.kind === 'light' ? safeCol(d.color, '#ffb35c') : DEVCOL[d.kind], glow = d.kind === 'light' && d.on ? Math.round(36 + (d.level || 0) * 0.45) : 0;
     return `<button class="hc-dev ${d.on ? 'on' : ''} ${HSEL === d.id ? 'sel' : ''} ${d.available ? '' : 'na'}" style="left:${d.x}%;top:${d.y}%" onclick="homeSel(${jsq(d.id)})" aria-label="${esc(d.name)}">
       ${glow ? `<span class="halo" style="width:${glow * 2}px;height:${glow * 2}px;background:radial-gradient(circle, ${col}66, transparent 70%)"></span>` : ''}
       <span class="disc" style="${d.on ? 'background:' + col : ''}">${svg(d.kind === 'light' ? HI.bulb : HI[d.kind])}${printPreview(d) ? `<img class="pv" src="${printPreview(d)}" alt="" onerror="this.remove()">` : ''}</span></button>`; }).join('');
   homePanel(); homeComfort(); homeTonight(); homePlugs();
 }
 let homeTip = null;
+const capFirst = s => { const t = String(s == null ? '' : s); return t.charAt(0).toUpperCase() + t.slice(1); };
+const safeCol = (c, or) => /^(#[0-9a-f]{3,8}|[a-z]+|(rgb|hsl)a?\([\d\s.,%/]+\)|(linear|radial|conic)-gradient\([\w\s#.,%()/-]+\))$/i.test(String(c || '')) ? c : or;      // a colour, nothing else, goes into a style
 function homeSel(id) { HSEL = id; homeRender(); if (innerWidth <= 860) $('#hc_panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
 function homePanel() {
   const d = dev(HSEL) || dev('all'); if (!d) return;
@@ -5222,12 +5225,12 @@ function homePanel() {
     lev = slider('Brightness', d.level, 1, 100, '%');
     extra = `<div class="hc-sw">${[['#ff890e', [255, 137, 14]], ['#ffd9a8', 2700], ['#f4f7ff', 5000], ['#ff3b3b', [255, 59, 59]], ['#7c5cff', [124, 92, 255]], ['#2dd4bf', [45, 212, 191]]]
       .map(([c, v]) => `<button style="background:${c}" class="${(d.color || '').toLowerCase() === c ? 'on' : ''}" aria-label="color" onclick="homeColor(${esc(JSON.stringify(v))})"></button>`).join('')}</div>`
-      + (d.id === 'all' ? `<div class="hc-pills">${H.presets.map(pr => `<button onclick="homePreset(${jsq(pr.id)})"><i style="background:${pr.color}"></i>${esc(pr.name)}</button>`).join('')}</div>` : '')
+      + (d.id === 'all' ? `<div class="hc-pills">${H.presets.map(pr => `<button onclick="homePreset(${jsq(pr.id)})"><i style="background:${safeCol(pr.color, 'transparent')}"></i>${esc(pr.name)}</button>`).join('')}</div>` : '')
       + sceneSel(d.entity, d.scenes);
   } else if (d.kind === 'climate') {
     sub = d.on ? `${d.action || d.mode} · room ${nf(d.current)}°` : 'off';
     lev = slider('Target', d.level, d.min || 60, d.max || 80, '°');
-    extra = `<div class="hc-pills">${(d.presets || []).map(m => `<button class="${d.preset === m ? 'on' : ''}" onclick="homeAct('climate.bedroom_temp','set_preset_mode',{preset_mode:${jsq(m)}})">${m === 'none' ? 'Manual' : m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div>`;
+    extra = `<div class="hc-pills">${(d.presets || []).map(m => `<button class="${d.preset === m ? 'on' : ''}" onclick="homeAct('climate.bedroom_temp','set_preset_mode',{preset_mode:${jsq(m)}})">${m === 'none' ? 'Manual' : esc(capFirst(m))}</button>`).join('')}</div>`;
   } else if (d.kind === 'humidifier') {
     sub = `${d.on ? 'on' : 'off'} · room ${nf(d.current)}%`;
     lev = slider('Target humidity', d.level, d.min || 30, d.max || 70, '%');
@@ -5235,7 +5238,7 @@ function homePanel() {
   } else if (d.kind === 'fan') {
     sub = `${d.on ? 'on' : 'off'} · filter ${nf(H.room.filter)}%`;
     lev = slider('Speed', d.level, 0, 100, '%', 10);
-    extra = `<div class="hc-pills">${(d.presets || []).map(m => `<button class="${d.preset === m ? 'on' : ''}" onclick="homeAct(${jsq(d.entity)},'set_preset_mode',{preset_mode:${jsq(m)}})">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}<button class="${d.night ? 'on' : ''}" onclick="homeAct('switch.dyson_c2a_us_mdb9996a_night_mode','${d.night ? 'turn_off' : 'turn_on'}')">Night mode</button></div>`;
+    extra = `<div class="hc-pills">${(d.presets || []).map(m => `<button class="${d.preset === m ? 'on' : ''}" onclick="homeAct(${jsq(d.entity)},'set_preset_mode',{preset_mode:${jsq(m)}})">${esc(capFirst(m))}</button>`).join('')}<button class="${d.night ? 'on' : ''}" onclick="homeAct('switch.dyson_c2a_us_mdb9996a_night_mode','${d.night ? 'turn_off' : 'turn_on'}')">Night mode</button></div>`;
   } else if (d.kind === 'cover') {
     sub = d.level == null ? 'tilt –' : `tilt ${d.level}`;
     lev = slider('Tilt', d.level, 0, 100, '');
@@ -6304,7 +6307,8 @@ async function fvGcode(f) {
   const mat = pick(/;\s*filament_type\s*=\s*([^\n]+)/i);
   let pic = '';
   const th = [...t.matchAll(/; thumbnail(?:_png)? begin (\d+)x(\d+) \d+\n([\s\S]*?); thumbnail(?:_png)? end/g)].sort((a, b) => b[1] * b[2] - a[1] * a[2])[0];
-  if (th) pic = `<img class="fv-gc-pic" alt="" src="data:image/png;base64,${th[3].replace(/[;\s]/g, '')}">`;
+  const b64 = th ? th[3].replace(/[;\s]/g, '') : '';
+  if (/^[A-Za-z0-9+/]+=*$/.test(b64)) pic = `<img class="fv-gc-pic" alt="" src="data:image/png;base64,${b64}">`;
   const rows = [['Print time', time], ['Filament', fil && fil + ' g'], ['Material', mat], ['Layers', layers]].filter(x => x[1]);
   $('#fv_body').innerHTML = `<div class="fv-gc">${pic}<b>${esc(f.name)}</b>`
     + (rows.length ? `<dl>${rows.map(x => `<dt>${esc(x[0])}</dt><dd>${esc(x[1])}</dd>`).join('')}</dl>` : '<small class="mute">The slicer left no notes on time or filament in this file.</small>')

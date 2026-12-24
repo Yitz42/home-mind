@@ -383,8 +383,8 @@ async def _handle_capture(app, text, who, voice):
         return None
     shelf, body, place = parsed
     meta = {"said_by": who} if who else {}
-    if shelf == "journal" and who:
-        meta.update(scope="personal", owner=who)     # a journal is its writer's own (personal_rule first_person)
+    if shelf == "journal":
+        meta.update(scope="personal", owner=who or "*")     # a journal is its writer's own (personal_rule first_person)
     out = st.remember(text=body, kind="note", shelf=shelf, tags=["voice"] if voice else None,
                       source="voice" if voice else "ask", meta=meta or None)
     return {"answer": f"Saved to {place}.", "hits": [], "model": None, "remembered": out, "via": "action",
@@ -404,8 +404,8 @@ async def _handle_remember(app, text, who, voice):
     if st is None:
         return None
     meta = {"said_by": who} if who else {}
-    if private and who:
-        meta.update(scope="personal", owner=who)
+    if private:
+        meta.update(scope="personal", owner=who or "*")     # "*": the household's own people, never a guest
     out = st.remember(text=note, kind="note", shelf="inbox",
                       source="voice" if voice else "ask", meta=meta or None)
     label = "private note" if private else "note"
@@ -876,7 +876,8 @@ async def _handle_timer(app, text, who):
         except asyncio.CancelledError:
             pass
         finally:
-            timers.pop(label, None)
+            if timers.get(label) is asyncio.current_task():     # not the new timer that replaced this one
+                timers.pop(label, None)
 
     timers[label] = asyncio.ensure_future(_ring())
     title_lbl = f"{label} timer" if label.lower() != "timer" else "a timer"

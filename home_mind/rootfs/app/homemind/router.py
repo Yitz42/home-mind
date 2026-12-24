@@ -37,7 +37,7 @@ def classify(question, hits=None, voice=False):
         why.append("several parts")
     if voice and hard < 3:
         hard -= 1                                   # spoken: short answers; speed matters more
-    private = bool(PRIVATE.search(q)) or any((h.get("scope") == "personal") or "body/" in (h.get("shelf") or "")
+    private = bool(PRIVATE.search(q)) or any("personal" in (h.get("scope"), (h.get("meta") or {}).get("scope")) or "body/" in (h.get("shelf") or "")
                                               for h in (hits or [])[:3])
     if private:
         why.append("private")

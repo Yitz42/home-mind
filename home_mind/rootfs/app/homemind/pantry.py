@@ -677,9 +677,7 @@ class Pantry:
 
     async def estimate(self, iid, text=None, model=None, force=False):
         """Rough protein and calories for a logged meal, saved on it so Today can add up the day."""
-        row = self.store.db.execute("SELECT title, meta FROM items WHERE id=?", (int(iid),)).fetchone()
-        if not row:
-            raise ValueError("no such meal")
+        row, _ = self._own_meal(iid)            # a meal, and one this person may see: never another note by its number
         text = text or re.sub(r"^Ate:\s*", "", row["title"] or "")
         names = [x for x in self.models.models if x != "mock"]
         model = model or default_model(self.models, names)

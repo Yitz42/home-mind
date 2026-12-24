@@ -189,13 +189,18 @@ class Home:
         hidden = {e for e in cat if self.access_of(e) == "none"}
         self.catalog = {e: c for e, c in cat.items() if e not in hidden}
         self.hidden = hidden
+        self.hidden_info = {e: cat[e] for e in hidden}      # what they are, for the checks only: never shown or moved
         return len(self.catalog)
+
+    def _known(self, eid):
+        """The catalog row, also for a device set to none (its kind and name still count in the checks below)."""
+        return self.catalog.get(eid) or (getattr(self, "hidden_info", None) or {}).get(eid) or {}
 
     def risky(self, eid):
         """A device that starts at access none when it shows up: locks, alarms, valves, garage doors, heating,
         cameras, microphones, heaters and ovens."""
         from .approval import RISKY_DOMAINS, heater
-        c = self.catalog.get(eid) or {}
+        c = self._known(eid)
         return eid.split(".")[0] in RISKY_DOMAINS or self.sensitive(eid) or heater(eid, c.get("name") or "")
 
     def access_groups(self, eid):
@@ -597,12 +602,12 @@ class Home:
         if dom in SENSITIVE_DOMAINS:
             return True
         if dom == "cover":
-            c = self.catalog.get(eid) or {}
+            c = self._known(eid)
             dc = str((c.get("attrs") or {}).get("device_class") or "")
             return bool(SENSITIVE_COVERS.search(dc) or SENSITIVE_COVERS.search(eid)
                         or SENSITIVE_COVERS.search(c.get("name") or ""))
         if dom in ("script", "scene", "switch", "button", "input_button"):
-            c = self.catalog.get(eid) or {}
+            c = self._known(eid)
             rx = OPENS_RUN if dom in ("script", "scene") else OPENS_SWITCH
             if rx.search(eid) or rx.search(str(c.get("name") or "")):
                 return True

@@ -230,8 +230,9 @@ def scrub(store, ids, values):
         for table, col in (("outbox", "data"), ("surprises", "what"), ("tracker_entries", "details"),
                            ("meds_log", "name")):
             if table in have and vals:
-                for v in vals:
-                    n += db.execute(f"DELETE FROM {table} WHERE {col} LIKE ?", (f"%{v}%",)).rowcount
+                for v in vals:          # % and _ in the value are themselves, not "anything"
+                    lit = re.sub(r"([\\%_])", r"\\\1", str(v))
+                    n += db.execute(f"DELETE FROM {table} WHERE {col} LIKE ? ESCAPE '\\'", (f"%{lit}%",)).rowcount
         db.commit()
     return n
 
