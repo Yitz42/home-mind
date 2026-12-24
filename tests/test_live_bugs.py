@@ -1,5 +1,5 @@
-"""Bugs found in the running house (0.89.1): false alarms, "on" that meant 5%, a comfort crash, a heater command that did
-nothing. Most of these checks failed on 0.89.0. Exits 1 if any fails."""
+"""Bugs found in the running house (0.90.1): false alarms, "on" that meant 5%, a comfort crash, a heater command that did
+nothing. Most of these checks failed on 0.90.0. Exits 1 if any fails."""
 import asyncio
 import logging
 import os

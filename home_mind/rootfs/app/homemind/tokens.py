@@ -1,5 +1,7 @@
 """Scoped tokens (#27): one per client, each revocable, instead of one token that can do everything.
 
+  databases  only the reference databases (0.90.0): the Databases page at /db and GET /api/db, /api/db/search,
+             /api/db/open. No notes, memories, files or house. For other computers on the network (port 8099).
   read   ask, search and look (GET requests, /api/ask, /api/recall, MCP tools that only read)
   write  read, and remember, change, forget (not delete for good)
   admin  everything: the main token is admin, and so are tokens made with that scope
@@ -14,7 +16,9 @@ import re
 import secrets
 import time
 
-SCOPES = ("read", "write", "admin")
+SCOPES = ("databases", "read", "write", "admin")
+# what a databases key reaches (0.90.0); everything else needs read or more
+DB_PATHS = (r"^/db$", r"^/api/db$", r"^/api/db/search$", r"^/api/db/open$")
 ADMIN_PATHS = [r"^/api/links/tidy$", r"^/api/tokens", r"^/api/item/\d+/purge$", r"^/api/purge_about$", r"^/api/automations/(?!draft$)",
                r"^/api/house/suggestion/[^/]+/create$", r"^/api/updates/apply$", r"^/api/backup", r"^/api/restore",
                r"^/api/import", r"^/api/control/", r"^/api/export", r"^/api/vault/key$", r"^/api/compare/run$",
@@ -47,6 +51,8 @@ def needed(method, path):
         return "admin"
     if method not in ("GET", "HEAD") and any(re.search(p, path) for p in ADMIN_POSTS):
         return "admin"
+    if (method in ("GET", "HEAD") and any(re.search(p, path) for p in DB_PATHS)) or path == "/api/db/key":
+        return "databases"
     if method in ("GET", "HEAD") or any(re.search(p, path) for p in READ_POSTS) or path == "/mcp":
         return "read"           # MCP checks each tool itself
     return "write"

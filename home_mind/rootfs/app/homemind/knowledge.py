@@ -1276,6 +1276,8 @@ class Knowledge:
         from .extras import Extras
         self.extras = Extras(self.dir, o, self.status, self._save, self.in_window, self._download)
         self.my_car = str(o.get("my_car") or "").strip()[:80]
+        from .shelf import Shelf
+        self.shelf = Shelf(self.dir, o, self.status, self._save, self.in_window, self._download)
 
     # ---- status --------------------------------------------------------------------------------------------------
     def _load(self):
@@ -1310,6 +1312,8 @@ class Knowledge:
         s["library_on"] = dict(self.library.want)
         s["extras_ready"] = self.extras.parts_ready()
         s["extras_on"] = dict(self.extras.want)
+        s["shelf_ready"] = self.shelf.ready_books()
+        s["shelf_on"] = list(self.shelf.want)
         return s
 
     def in_window(self, now=None):
@@ -3217,6 +3221,9 @@ class Knowledge:
         ex = self.status.get("extras", {})
         if self.extras.due() and self.in_window() and time.time() - (ex.get("tried") or 0) > 6 * 3600:
             self._task = asyncio.create_task(self._run(self.extras.build(), "extras"))
+            return
+        if self.shelf.due() and self.in_window():
+            self._task = asyncio.create_task(self._run(self.shelf.build(), "shelf"))
 
     # ---- keeping Wikipedia fresh ----------------------------------------------------------------------------------
     def wiki_age_days(self, now=None):
@@ -3266,7 +3273,8 @@ class Knowledge:
             else self.guides.build(force_window=True) if what == "guides" \
             else self.guides.compile() if what == "guides_compile" \
             else self.library.build(force_window=True) if what == "library" \
-            else self.extras.build(force_window=True) if what == "extras" else self.get_wiki(force_window=True)
+            else self.extras.build(force_window=True) if what == "extras" \
+            else self.shelf.build(force_window=True) if what == "shelf" else self.get_wiki(force_window=True)
         self._task = asyncio.create_task(self._run(coro, what))
         return "started"
 

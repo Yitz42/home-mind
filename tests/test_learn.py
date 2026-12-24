@@ -46,7 +46,7 @@ def at(day, hour):
 
 def lamp(b, state="on", ctx=None):
     return {"light.desk": {"domain": "light", "state": state, "attrs": {"brightness": b},
-                           "ctx": ctx or {"user_id": "u1"}}}         # a person's setting (0.89.1: nobody's doesn't count)
+                           "ctx": ctx or {"user_id": "u1"}}}         # a person's setting (0.90.1: nobody's doesn't count)
 
 
 async def preferences():

@@ -92,6 +92,8 @@ jobs:
         run: python tests/test_dbsearch.py
       - name: More databases (Open Food Facts, wger, NHTSA recalls, MedlinePlus)
         run: python tests/test_extras.py
+      - name: Kiwix shelf and the Databases page for other computers
+        run: python tests/test_shelf.py
       - name: Sketches (saving, handwriting words, search)
         run: python tests/test_sketch.py
       - name: Files, your own drive (keep, find by name or the words inside, send to the phone)
@@ -254,7 +256,7 @@ jobs:
         run: python tests/suites_check.py
       - name: Turnkey small-LLM training (control, persona, memgraph)
         run: python tests/test_trainer.py
-      - name: Bugs found in the running house (0.89.1)
+      - name: Bugs found in the running house (0.90.1)
         run: python tests/test_live_bugs.py
       - name: House tiles and dashboards
         run: python tests/test_tiles.py

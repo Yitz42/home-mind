@@ -4,7 +4,7 @@ choose yourself.
 
 Each time a person sets one of these (in Home Assistant or on a Home Mind page; not an automation, not Home Mind itself),
 the setting is kept with its situation. It counts only when Home Assistant says a user did it: Adaptive Lighting, a scene
-running on and a lamp's own report carry no user, and once taught a lamp that "on" means 5% (0.89.1). A situation with enough settings that agree (at least MIN_N, spread at most MAX_SPREAD points) becomes a
+running on and a lamp's own report carry no user, and once taught a lamp that "on" means 5% (0.90.1). A situation with enough settings that agree (at least MIN_N, spread at most MAX_SPREAD points) becomes a
 learned preference:
 - filed as a note ("Desk lamp: usually 40% on weekday evenings"), so questions and the model see it;
 - used when you ask to turn something on without saying how much (option `use_preferences`).
@@ -60,7 +60,7 @@ class Prefs:
         with store.lock:
             store.db.execute("CREATE TABLE IF NOT EXISTS pref_obs (eid TEXT, ts REAL, value REAL, band TEXT)")
             if "user" not in {r[1] for r in store.db.execute("PRAGMA table_info(pref_obs)")}:
-                store.db.execute("ALTER TABLE pref_obs ADD COLUMN user TEXT")   # NULL: from before 0.89.1, not used
+                store.db.execute("ALTER TABLE pref_obs ADD COLUMN user TEXT")   # NULL: from before 0.90.1, not used
             store.db.execute("CREATE INDEX IF NOT EXISTS pref_obs_eid ON pref_obs(eid, band, ts)")
             store.db.commit()
 

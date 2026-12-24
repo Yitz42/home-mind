@@ -654,7 +654,7 @@
   .db-read h2 { font:800 22px/1.2 var(--head); margin:10px 0 2px } .db-read h3 { font:700 15px var(--head); margin:16px 0 4px }
   .db-read p, .db-read pre { font-size:15px; line-height:1.55; margin:0 0 10px; white-space:pre-wrap; font-family:inherit }
   .db-nav { display:flex; gap:10px; align-items:center; margin:12px 0 }
-  .db-nav button:disabled { opacity:.4; cursor:default } .db-read pre, .db-read p { overflow-wrap:anywhere }
+  .db-nav button:disabled { opacity:.4; cursor:default } .db-read pre.db-code { font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; overflow-x:auto; white-space:pre } .db-read pre, .db-read p { overflow-wrap:anywhere }
   .fl-search { display:flex; align-items:center; gap:10px; min-height:52px; padding:0 16px; border-radius:var(--pg-r); background:var(--card); border:2px solid var(--mem-line); color:var(--mute) }
   .fl-search input { flex:1; min-width:0; border:0; background:transparent; padding:0; font-size:16px; outline:none; color:var(--ink) }
   .fl-store { display:flex; align-items:center; gap:16px; margin-top:14px; padding:16px 18px; border-radius:var(--pg-r); background:var(--mem-bg); border:1px solid var(--mem-line) }
@@ -1397,7 +1397,7 @@
   <div id="sy_p_access" class="hide">
     <div class="ck-grid">
       <div class="ck-card"><h2>Access tokens <span class="mute" style="font-size:12px;font-weight:400">one per client, revocable</span></h2><table id="toks"></table>
-        <div class="row" style="margin-top:8px"><input id="tk_name" placeholder="client name (e.g. Jeeves, phone)" style="flex:1;min-width:140px"> <select id="tk_scope" aria-label="scope"><option>read</option><option>write</option><option>admin</option></select> <input id="tk_person" placeholder="person (optional)" style="width:10em"> <button class="go" onclick="makeToken()">Make token</button></div>
+        <div class="row" style="margin-top:8px"><input id="tk_name" placeholder="client name (e.g. Jeeves, phone)" style="flex:1;min-width:140px"> <select id="tk_scope" aria-label="scope"><option value="databases">databases (only the Databases page, for other computers)</option><option selected>read</option><option>write</option><option>admin</option></select> <input id="tk_person" placeholder="person (optional)" style="width:10em"> <button class="go" onclick="makeToken()">Make token</button></div>
         <pre id="tk_new" class="mute" style="white-space:pre-wrap"></pre>
         <p class="mute" style="font-size:12px;margin:4px 0 0">read: ask/search · write: also remember/change/forget · admin: everything. Token is shown once.</p></div>
       <div class="ck-card"><h2>App &amp; knowledge updates</h2>
@@ -2825,6 +2825,14 @@ function refParts(k) {
     if (!p && !xr[key] && xo[key] !== false) continue;
     out.push(row(xr[key], title, xo[key] === false ? 'off' : xr[key] ? `${n((p || {}).count)} ${unit}${p && p.state && p.state !== 'ready' ? ' · ' + st(p, '') : ' · ready'}` : st(p, 'not built')));
   }
+  // 0.90.0: the Kiwix shelf (shelf.py), one row per book
+  const sb = (k.shelf || {}).books || {}, sr = k.shelf_ready || {};
+  for (const key of (k.shelf_on || [])) {
+    const p = sb[key] || {};
+    const size = p.size ? ` · ${(p.size / 1e9).toFixed(p.size > 1e9 ? 1 : 2)} GB` : '';
+    out.push(row(sr[key], 'Kiwix: ' + key.replace('devdocs_', 'DevDocs ').replace('_eng', ' engineering'),
+                 sr[key] ? `${p.date || ''}${size}${p.state && p.state !== 'ready' ? ' · ' + st(p, '') : ' · ready'}` : st(p, 'not downloaded yet')));
+  }
   return out.join('');
 }
 
@@ -3503,7 +3511,8 @@ async function tokens() {
 }
 async function makeToken() {
   const r = await api('api/tokens', {name: $('#tk_name').value, scope: $('#tk_scope').value, person: $('#tk_person').value || null});
-  $('#tk_new').textContent = r.error ? r.error : `Token for ${r.name} (${r.scope}), shown once:\n${r.token}`;
+  $('#tk_new').textContent = r.error ? r.error : `Token for ${r.name} (${r.scope}), shown once:\n${r.token}` +
+    (r.scope === 'databases' ? `\n\nOn another computer, open http://${location.hostname.endsWith('.ui.nabu.casa') ? 'homeassistant.local' : location.hostname}:8099/db and enter it there (port 8099 has to be on: Settings › Apps › Home Mind › Network).` : '');
   tokens();
 }
 async function revokeToken(id) { const r = await jfetch('api/tokens/' + encodeURIComponent(id), {method: 'DELETE'}); if (r.error) alert(r.error); tokens(); }
@@ -7890,7 +7899,8 @@ async function dbOpen(k, offset) {
   const r = await api(`api/db/open?db=${encodeURIComponent(x.db)}&id=${encodeURIComponent(x.id)}&offset=${offset || 0}`);
   if (!r || r.error) { hmBar(esc((r && r.error) || "Couldn't open it.")); setTimeout(() => hmBar(''), 3000); return; }
   let body = '';
-  if (r.paras) body = r.paras.map(p => `<p>${esc(p)}</p>`).join('');
+  if (r.paras) body = r.paras.map(p => p.startsWith('## ') ? `<h3>${esc(p.slice(3))}</h3>`
+    : p.startsWith('```') ? `<pre class="db-code">${esc(p.replace(/^```\n?|\n?```$/g, ''))}</pre>` : `<p>${esc(p)}</p>`).join('');
   else if (r.sections) body = r.sections.map(s => `<h3>${esc(s.name)}</h3><pre>${esc(s.text)}</pre>`).join('');
   else if (r.text != null) {
     const pg = Math.floor(r.offset / 6000) + 1, of = Math.max(1, Math.ceil(r.total / 6000));

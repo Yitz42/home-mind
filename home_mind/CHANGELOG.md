@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.89.1
+## 0.90.1
 
 Bugs found by reading a week of a running house's logs, then the code the audit hadn't covered.
 
@@ -22,6 +22,31 @@ Bugs found by reading a week of a running house's logs, then the code the audit 
   minute late is filed. Your weight trend isn't used to answer a guest.
 - The update check compares with the current version (the published list still said 0.36.1). Home Assistant restarting is one line
   in the log, not a crash report every 10 seconds, and the printer's connection is closed at shutdown.
+
+## 0.90.0
+**Kiwix shelf and the Databases page on other computers.**
+
+- **Kiwix shelf** (new `shelf.py`, option `knowledge_shelf`): offline libraries in Kiwix's format, on the Databases
+  page with search and a reader that keeps code blocks, headings and steps:
+  - **Q&A:** Stack Exchange's 3D Printing, Electrical Engineering, Engineering, Cooking, Home Improvement, Motor
+    Vehicle Maintenance, Arduino, Raspberry Pi, Robotics and Amateur Radio sites (CC BY-SA), linked to each
+    question online.
+  - **Repair guides:** iFixit (about 4 GB; CC BY-NC-SA, personal use).
+  - **Textbooks:** LibreTexts Engineering.
+  - **Programming docs:** DevDocs' Python, JavaScript, C, C++, Bash and Git sets.
+  - About 12 GB together. Each book is the newest file in its Kiwix folder, downloaded inside the download window,
+    checked monthly, and swapped in only once the new copy is whole. A book Kiwix doesn't list is an error for that
+    book alone. Every result names its source and licence. One System card row per book.
+- **The Databases page from other computers** (port 8099): a new token scope, **databases**, reaches only the
+  Databases page and its searches (`/db`, `/api/db`, `/api/db/search`, `/api/db/open`): no notes, memories, files,
+  controls or MCP tools. Open `http://<Home Assistant's address>:8099/db` and enter the key once; it's kept in an
+  HttpOnly, SameSite=Strict cookie, not in the page or the address. Requests that rely on the page or its cookie must
+  name this machine (an IP address, a one-word name, a home-network name, or one in the new option `lan_hosts`) and
+  come from its own page, so a web page elsewhere can't use a browser on your network to reach it. Database requests
+  are limited to 120 a minute per address; 10 wrong keys in 10 minutes lock an address out for 10. The token form
+  has the new scope and says where to use it.
+- **Tests:** `tests/test_shelf.py` (page text, Kiwix listings, a full build against a stand-in Kiwix server with real
+  ZIM files, search and reading, and every access rule above).
 
 ## 0.89.0
 
