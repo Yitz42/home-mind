@@ -381,9 +381,12 @@ class Morning:
                 pushed = await briefs.push(self.ha, target, data, why and self._brief is not None and self._brief.pressing)
             except Exception as e:  # noqa: BLE001
                 log.warning("morning notify %s: %s", target, e)
+                pushed = "error"
         if pushed in briefs.NOT_SEEN:         # a rough day, travel, the daily limit: it hasn't been said yet
             for k, v in before.items():
                 self.store.kv_set(k, v or {})
+            if held:
+                batch.put_back(held)
         elif held:                            # the evening brief leaves these out
             self.store.kv_set("morning_notices", {"at": self.store.clock(), "said": [h["message"] for h in held]})
         if text:

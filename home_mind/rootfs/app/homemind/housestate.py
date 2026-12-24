@@ -166,21 +166,33 @@ def _which(home, noun, pred, rest=(), yes=False):
                (home.catalog[e].get("attrs") or {}).get("device_class") in ("garage", "door", "gate")]
     if not ids:
         return None
+    if want in ("open", "closed"):          # a lock says nothing of whether its door stands open, nor a door of its lock
+        ids = [e for e in ids if not e.startswith("lock.")]
+    elif want in ("locked", "unlocked"):
+        ids = [e for e in ids if not e.startswith("cover.")]
+    if not ids:
+        return None
     ids = [e for e in ids if not (isinstance((home.catalog[e].get("attrs") or {}).get("entity_id"), list) and
                                   set(home.catalog[e]["attrs"]["entity_id"]) & set(ids))]
     ok = getattr(home, "allowed", lambda e: True)
     hit = sorted((e for e in ids if _live(home, e)[0] == want), key=lambda e: (not ok(e), _name(home, e)))
     what = noun.lower() if noun.lower().endswith("s") else noun.lower() + "s"
+    # a lock or door that isn't reporting is never counted as shut
+    quiet = [_name(home, e) for e in ids if e.split(".")[0] in ("lock", "cover") and _live(home, e)[0] in GONE]
+    if not hit and quiet and len(quiet) == len(ids):
+        return {"answer": f"I can't tell: {_list(quiet[:SAY_MAX])} {'are' if len(quiet) > 1 else _be(quiet[0])}n't reporting right now.",
+                "entities": ids}
+    but = f", but I can't tell about {_list(quiet[:SAY_MAX])} (not reporting)" if quiet else ""
     if not hit:
         room = (" ".join(sorted(rest)) + " ") if rest else ""
-        return {"answer": f"No, none of the {room}{what} are {want}." if yes or not rest else f"No {room}{what} are {want}.",
+        return {"answer": f"No, none of the {room}{what} are {want}{but}." if yes or not rest else f"No {room}{what} are {want}{but}.",
                 "entities": ids}
     names = [_name(home, e) for e in hit]
     if len(names) > SAY_MAX:
         s = f"{len(names)} {what} are {want}: " + ", ".join(names[:SAY_MAX]) + f" and {len(names) - SAY_MAX} more"
     else:
         s = f"{_list(names)} {'are' if len(names) > 1 else _be(names[0])} {want}"
-    return {"answer": ("Yes, " if yes else "") + s + ".", "entities": hit}
+    return {"answer": ("Yes, " if yes else "") + s + but + ".", "entities": hit}
 
 
 def _reading(home, q, area=None, who=None):

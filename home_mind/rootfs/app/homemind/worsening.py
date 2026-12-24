@@ -85,7 +85,8 @@ def check_series(values, lam=LAMBDA, L=L_SIGMA):
     carry = (1 + (1 - lam) * r1) / (1 - (1 - lam) * r1) if r1 > 0 else 1.0
     limit = m + L * sd * math.sqrt(lam / (2 - lam) * carry)
     z = ewma(values[max(0, n - RECENT_DAYS - BASELINE_DAYS):], lam, start=m)[-RECENT_DAYS:]
-    above = sum(1 for x in z if x is not None and x > limit)
+    # only days somebody answered: two bad days and twelve empty ones aren't two bad weeks
+    above = sum(1 for x, v in zip(z, recent) if v is not None and x is not None and x > limit)
     rm, _ = _mean_sd(recent)
     worse = above >= 7 and rm is not None and rm > m
     if binary and worse:
@@ -149,8 +150,8 @@ class Worsening:
             st = ((day._all().get(y.isoformat()) or {}).get("_") or {}).get("state")
             people = {k: v for k, v in (day._all().get(y.isoformat()) or {}).items() if not k.startswith("?")}
             states = [v.get("state") for v in people.values() if v.get("state") in ("good", "low", "rough")]
-            st = st if st in ("good", "low", "rough") else (max(states, key=("good", "low", "rough").index)
-                                                            if states else None)
+            states += [st] if st in ("good", "low", "rough") else []
+            st = max(states, key=("good", "low", "rough").index) if states else None     # the worst anyone said
             rough = None if st is None else int(st == "rough")
         pat = getattr(app, "patterns", None)
         if pat is not None:

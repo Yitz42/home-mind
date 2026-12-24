@@ -46,8 +46,10 @@ class Outbox:
     def duplicate(self, target, data):
         k = key_of(target, data)
         return self.store.db.execute(
-            "SELECT 1 FROM outbox WHERE key=? AND status='sent' AND sent_at>=? LIMIT 1",
-            (k, self.clock() - DEDUP_SECONDS)).fetchone() is not None
+            # sent lately, or still on its way (held for quiet hours, or being tried again): one row brings it, once
+            "SELECT 1 FROM outbox WHERE key=? AND ((status='sent' AND sent_at>=?) OR (status='sending' AND created>=?) "
+            "OR (status IN ('held','failed') AND expires>=? AND tries<?)) LIMIT 1",
+            (k, self.clock() - DEDUP_SECONDS, self.clock() - DEDUP_SECONDS, self.clock(), MAX_TRIES)).fetchone() is not None
 
     def add(self, target, data, tier, status):
         now = self.clock()

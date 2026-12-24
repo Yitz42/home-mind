@@ -1029,9 +1029,17 @@ class Pantry:
             else:
                 new_amt = rem_s[:60]
         else:
-            frac = self._parse_frac(fraction) if fraction is not None and str(fraction).strip() != "" else None
+            frac = None
+            if fraction is not None and str(fraction).strip() != "":
+                fr = str(fraction).strip()
+                frac = self._parse_frac(float(fr) if re.fullmatch(r"\d*\.\d+|1", fr) and float(fr) <= 1 else fraction)
             if frac is None and used is not None and str(used).strip() != "":
-                frac = self._parse_frac(used)
+                plain = re.fullmatch(r"\d+(?:\.\d+)?|\.\d+", str(used).strip())
+                if not plain:
+                    frac = self._parse_frac(used)
+                elif 0 < float(used) < 1:
+                    frac = float(used)
+                # else "used 1": one of them, counted off the amount below, never "all of it"
 
             if frac is not None:
                 if frac >= 0.99:
@@ -1222,8 +1230,10 @@ class Pantry:
             if sig[k] == 0:
                 sig[k] = None           # 0 means the watch was off or hasn't synced, not a real reading
         # a sleep note from today beats the watch (it was off one night, or "slept from 12 to 7am" was said)
-        note = self.store.db.execute("SELECT body, meta FROM items WHERE shelf='body/sleep' AND status='active' AND created > ? "
-                                     "ORDER BY created DESC LIMIT 1", (time.time() - 20 * 3600,)).fetchone()
+        from .speakers import visible
+        note = next((r for r in self.store.db.execute(
+            "SELECT body, meta FROM items WHERE shelf='body/sleep' AND status='active' AND created > ? "
+            "ORDER BY created DESC LIMIT 10", (time.time() - 20 * 3600,)).fetchall() if visible(json.loads(r["meta"] or "{}"))), None)
         if note:
             nm = json.loads(note["meta"] or "{}")
             m = re.search(r"\((\d+(?:\.\d+)?) hours?\)", note["body"])
@@ -1602,8 +1612,10 @@ class Pantry:
         if not out.get("protein_g"):
             pt = (day_info or {}).get("protein_target_g")
             if not pt:
-                w = self.store.db.execute("SELECT meta FROM items WHERE shelf='body/weight' AND status='active' "
-                                          "ORDER BY created DESC LIMIT 1").fetchone()
+                from .speakers import visible
+                w = next((r for r in self.store.db.execute(
+                    "SELECT meta FROM items WHERE shelf='body/weight' AND status='active' ORDER BY created DESC LIMIT 20"
+                ).fetchall() if visible(json.loads(r["meta"] or "{}"))), None)
                 if w:
                     wt = (json.loads(w["meta"] or "{}")).get("weight")
                     if isinstance(wt, (int, float)) and wt > 0:
@@ -1703,7 +1715,8 @@ class Pantry:
             if nut:
                 row["food"] = nut.get("name")
                 row["per_100g"] = {
-                    k: nut.get(k) for k in ("kcal", "protein", "carbs", "fat", "fiber") if nut.get(k) is not None
+                    k: v for k in ("kcal", "protein", "carbs", "fat", "fiber")
+                    if (v := (nut.get("per_100g") or {}).get(k)) is not None
                 }
             return row
 
@@ -2032,7 +2045,7 @@ class Pantry:
                 "type": "object",
                 "properties": {
                     "summary": {"type": "string"},
-                    "prep_plan": {"type": "array", "items": {"type": "string"}},
+                    "prep_plan": {"type": ["object", "null"]},
                     "days": {"type": "array", "items": {"type": "object"}},
                 },
                 "required": ["days"],
@@ -2331,8 +2344,10 @@ class Pantry:
             "properties": {
                 "slot": {"type": "string"}, "name": {"type": "string"}, "minutes": {"type": "number"},
                 "effort": {"type": "string"}, "uses": {"type": "array", "items": {"type": "string"}},
-                "missing": {"type": "array", "items": {"type": "string"}},
-                "steps": {"type": "array", "items": {"type": "string"}},
+                "need": {"type": "array", "items": {"type": "object"}},
+                "protein_g": {"type": "number"}, "calories": {"type": "number"}, "carbs_g": {"type": "number"},
+                "fat_g": {"type": "number"}, "fiber_g": {"type": "number"},
+                "why": {"type": "string"}, "steps": {"type": "string"},
             },
             "required": ["name"],
         }

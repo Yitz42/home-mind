@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.89.0
+
+An outside audit listed 100 problems. Each was checked against the code; the real ones are fixed here, most with a test that
+fails on 0.88.1.
+
+- **What can open the house.** A garage door, gate, lock or valve can't be reached around the approval check any more: not by
+  running a script directly, through `homeassistant.turn_on`, by naming a room or "all", or from an automation without the PIN.
+  A scene that moves a garage door you've set to "none" still asks. A newly found lock takes 24 hours to open up, like any other.
+- **Who hears what.** Two people talking in a room count as two, so a private answer isn't read out to both. A guest's token no
+  longer gets the day sheet, health patterns, or old conversations, and can't file a note in someone's name. Sleep said aloud,
+  "remember privately" and journal notes are personal. A corrected personal note stays personal.
+- **What leaves the house.** Private mode for the whole house now works (it was saved and never read). A personal note makes its
+  question private. Hosted models are recognised whatever their address ends in. Codes and passwords are masked before filing,
+  search by meaning and memory look-ups by a hosted model, and also when written in quotes or after "=". With secrets kept
+  sealed, conversations and logs on disk have none either.
+- **Safety replies.** "End my workout" no longer gets the crisis reply. "I didn't mean to overdose" and "no I have chest pain" now
+  get theirs.
+- **Automations.** A number that moves but stays past its limit still fires after its "for". An offset before a time is before
+  it. Earlier times fire first. Parallel ones run in parallel, and stopping one stops every run. Templated actions and floors work.
+- **Devices.** The panel says when Home Assistant didn't do something. A lock that isn't reporting is never called locked. Rooms
+  with someone moving in them are known (kept in memory only). An undone scene puts the fan back to its speed.
+- **Memory.** Notes sharing a tag are linked (never worked with two or more tags). A long page loses only what it must. Learned
+  answers get their vectors. Confirmed facts don't fade. "Forget" finds sealed notes. The day the clocks go forward no longer
+  loses the next day's readings.
+- **Models.** An error in the middle of a streamed answer moves on to the next model instead of giving an empty answer.
+- **Files.** Links that lead out of the files folder, files that unpack to far more than they claim, and drawings with anything
+  but drawing in them are refused. The Markdown folder leaves `.trash` and `.obsidian` alone and writes before it removes.
+- **Health, food and fitness.** "1 hour 20 minutes" is 80. A leg press works the legs. Steps sit on their own day. "Used 1 egg"
+  uses one. Two bad days and twelve unanswered ones aren't a two-week decline.
+- Needs an admin token now: running tests, trying or unloading models, updating the offline library, running a comfort cycle.
+
 ## 0.88.1
 
 - Conversation state: non-memory answers (calendar, weather, day sheet, device state, heater) now clear stale note sources and update the last raw question so follow-ups and "that's wrong" never target an earlier unrelated note.

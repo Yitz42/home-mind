@@ -198,5 +198,10 @@ class AskBatch:
         self.store.kv_set(self.KV, [])
         return list(reversed(items))[:max(0, int(limit))]
 
+    def put_back(self, items):
+        """Asks taken for a message that never arrived: they wait for the next one, each still for its own day."""
+        now = self.store.kv_get(self.KV) or []
+        self.store.kv_set(self.KV, sorted(now + [i for i in items if i not in now], key=lambda i: i["at"])[-20:])
+
     def pending(self):
         return len([i for i in (self.store.kv_get(self.KV) or []) if self.clock() - i["at"] <= self.KEEP])

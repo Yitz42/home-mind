@@ -148,7 +148,7 @@ NEAR_RX = re.compile(r"next door|across the (?:street|road)|around the corner|do
                      r"nearby|close by|just (?:up|down) the", re.I)
 _NUMS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
          "ten": 10, "a few": 3, "a couple": 2, "a couple of": 2, "a": 1}
-DIST_RX = re.compile(r"(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|a few|a couple(?: of)?|a) ?-?"
+DIST_RX = re.compile(r"\b(\d+(?:\.\d+)?|(?:one|two|three|four|five|six|seven|eight|nine|ten|a few|a couple(?: of)?|a)(?=[ -])) ?-?"
                      r"(m|meters?|metres?|km|kilomet\w+|ft|feet|yards?|miles?|blocks?|min(?:ute)?s?)\b(?: (walk|drive))?",
                      re.I)
 SICK_RX = re.compile(r"\b(?:sick|ill|injured|hurt|limping|old|elderly|can'?t walk|bleeding)\b", re.I)
@@ -1058,14 +1058,14 @@ class Words:
         parts = []
         for pos, glosses, forms, ipa, syn, ant in rows[:3]:
             fs = json.loads(forms or "[]")
+            if kind == "def":                   # what it means comes first; its forms never stand in for that
+                gl = json.loads(glosses or "[]")
+                if gl:
+                    parts.append(f"{pos}: {gl[0]}")
             if kind == "forms" or kind == "def":
                 fx = [f"{t or 'form'} {f}" for f, t in fs[:5]]
                 if fx:
                     parts.append(f"{pos} forms: " + ", ".join(fx))
-            if kind in ("def",) and not parts:
-                gl = json.loads(glosses or "[]")
-                if gl:
-                    parts.append(f"{pos}: {gl[0]}")
             if kind == "ipa" and ipa:
                 parts.append(f"pronounced {ipa}")
                 break

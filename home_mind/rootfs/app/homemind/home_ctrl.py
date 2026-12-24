@@ -4,6 +4,7 @@ forecast, the routines Home Mind runs, and a suggestion from the learned habits.
 listed here, with only the services each kind of device needs (an allowlist, so the panel can't be used to call
 anything else in Home Assistant).
 """
+import math
 import logging
 import re
 import time
@@ -112,8 +113,20 @@ def check(entity, service, data, extra=()):
     for k, lo, hi in (("brightness_pct", 1, 100), ("temperature", 50, 86), ("humidity", 30, 80), ("percentage", 0, 100),
                       ("tilt_position", 0, 100), ("position", 0, 100), ("color_temp_kelvin", 2000, 6500)):
         if k in clean:
+            try:
+                ok = math.isfinite(float(clean[k]))
+            except (TypeError, ValueError, OverflowError):
+                ok = False
+            if not ok:
+                raise ValueError(f"{k} should be a number")
             clean[k] = max(lo, min(hi, float(clean[k]) if k == "temperature" else int(float(clean[k]))))
     if "volume_level" in clean:
+        try:
+            ok = math.isfinite(float(clean["volume_level"]))
+        except (TypeError, ValueError, OverflowError):
+            ok = False
+        if not ok:
+            raise ValueError("volume_level should be a number")
         clean["volume_level"] = round(max(0.0, min(1.0, float(clean["volume_level"]))), 2)
     if "time" in clean:
         m = re.match(r"^(\d{1,2}):(\d{2})(?::\d{2})?$", str(clean["time"]).strip())
@@ -330,12 +343,14 @@ async def act(A, entity, service, data=None):
         status, ctx, states = await A.ha.call(domain, service, dict(clean, entity_id=entity)), None, None
     if dlog is not None:
         try:
-            ok = not (isinstance(status, int) and status >= 400)
+            ok = isinstance(status, int) and status < 400
             dlog.record(entity_id=entity, action=service, service=f"{domain}.{service}", data=clean,
                         status="done" if ok else "refused", reason=None if ok else f"Home Assistant said {status}",
                         context_id=ctx, states=states, prior=prior, channel="panel", source="panel")
         except Exception:  # noqa: BLE001 - the log must never stop the panel's buttons
             log.exception("decision log")
+    if not isinstance(status, int) or status >= 400:
+        raise ValueError(f"Home Assistant didn't do it ({'no answer' if status is None else f'error {status}'})")
     return {"done": f"{domain}.{service}", "entity": entity, "data": clean}
 
 

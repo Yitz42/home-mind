@@ -1332,9 +1332,13 @@ class Knowledge:
         timeout = aiohttp.ClientTimeout(total=None, sock_read=120)
         async with aiohttp.ClientSession(timeout=timeout) as s:
             async with s.get(url, headers=headers, allow_redirects=True) as r:
-                if r.status == 416:                    # already complete
-                    os.replace(part, dest)
-                    return True
+                if r.status == 416:                    # nothing left to send: complete, if it is the size it should be
+                    size = (r.headers.get("Content-Range") or "").rpartition("/")[2].strip()
+                    if not size.isdigit() or int(size) == have:
+                        os.replace(part, dest)
+                        return True
+                    os.remove(part)                    # it isn't that file (a newer one, or a damaged part): start over
+                    raise RuntimeError(f"{url}: the part here ({have} bytes) isn't part of the {size}-byte file there")
                 if r.status not in (200, 206):
                     raise RuntimeError(f"{url}: HTTP {r.status}")
                 if r.status == 200 and have:           # server ignored the range: start over
@@ -1523,7 +1527,7 @@ class Knowledge:
         n = 0
         rows = []
         for fid, f in foods.items():
-            kcal = f.get("kcal") or f.get("kcal_atwater") or f.get("kcal_atwater2")
+            kcal = next((f[k] for k in ("kcal", "kcal_atwater", "kcal_atwater2") if f.get(k) is not None), None)   # 0 counts
             if kcal is None and f.get("protein") is None:
                 continue
             rows.append((int(fid), kind, f["name"].strip(), f.get("brand"), f.get("upc"), f.get("serving_g"),

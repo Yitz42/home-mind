@@ -733,12 +733,12 @@ def synthesize_overnight_digest(store, *, filed_ids=(), mg_rep=None, cases_rep=N
             for p in projects.all():
                 if str(p.get("status") or "active").lower() in ("done", "completed", "archived", "closed"):
                     continue
-                if p.get("waiting"):
+                if p.get("waiting") or p.get("open"):        # something in it is still undecided
                     pname = privacy.mask_all(str(p.get("name") or "")).strip()
                     if pname and not privacy.is_sensitive(pname):
                         stalled.append(pname[:40])
             if stalled:
-                highlights.append("project waiting on items: " + ", ".join(stalled[:2]))
+                highlights.append("project waiting on a decision: " + ", ".join(stalled[:2]))
         except Exception:  # noqa: BLE001
             pass
 

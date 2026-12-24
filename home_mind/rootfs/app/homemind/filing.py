@@ -80,7 +80,7 @@ class Filer:
             lp = math.log(n / total)
             wc = m["words"][shelf]
             for w in ws:
-                lp += math.log((wc[w] - (1 if own else 0) + 0.5) / (n + 1.0))   # in how many of this shelf's notes
+                lp += math.log((max(0, wc[w] - (1 if own else 0)) + 0.5) / (n + 1.0))   # in how many of this shelf's notes
             logp[shelf] = lp
         if not logp:
             return None, 0.0

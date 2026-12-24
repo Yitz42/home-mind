@@ -54,7 +54,7 @@ class Journal:
         groups = {}
         for e in ents:
             m = e.get("meta") or {}
-            owner = m.get("owner") if m.get("scope") == "personal" and m.get("owner") else None
+            owner = (m.get("owner") or "*") if m.get("scope") == "personal" else None
             groups.setdefault(owner, []).append(e)
         out = None
         for owner, group in sorted(groups.items(), key=lambda kv: kv[0] is not None):

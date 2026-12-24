@@ -15,6 +15,7 @@ What goes on it now:
 Some days, at random per person (about 1 in 7), the board is left out of the brief, so its worth can be measured
 against days without it (counted as board_off_days).
 """
+import functools
 import hashlib
 import json
 import time
@@ -82,6 +83,7 @@ class NowBoard:
         now = self.clock()
         with self.store.lock:
             self.store.db.execute("DELETE FROM now_board WHERE expires_at < ?", (now - 3600,))
+            self.store.db.commit()          # or every other writer waits on this one
             rows = [dict(r) for r in self.store.db.execute(
                 "SELECT * FROM now_board WHERE expires_at >= ? ORDER BY set_at DESC", (now,))]
         out = []
@@ -184,6 +186,22 @@ def _wrap(text, width=30, most=2):
     return [x[:width] for x in out[:most]]
 
 
+def _as_viewer(fn):
+    """The calendar and tasks are read as the person asking (None sees all, like the panel)."""
+    @functools.wraps(fn)
+    def run(app, viewer=None, *a, **k):
+        from .speakers import VIEWER
+        if viewer is None:
+            return fn(app, viewer, *a, **k)
+        tok = VIEWER.set(viewer)
+        try:
+            return fn(app, viewer, *a, **k)
+        finally:
+            VIEWER.reset(tok)
+    return run
+
+
+@_as_viewer
 def situation(app, viewer=None, now=None, events=2, tasks=3):
     """The SITUATION block every answer gets (0.41), board-off days too: the time, where the person asking is, the next
     calendar events, whether the house is in sleep mode, and the top open tasks. Built fresh at question time from
@@ -241,6 +259,7 @@ def situation(app, viewer=None, now=None, events=2, tasks=3):
     return "SITUATION (right now):\n" + "\n".join(f"- {x}" for x in out)
 
 
+@_as_viewer
 def glance(app, viewer=None, now=None):
     """A watch-sized look at right now (0.41, the Pebble card and sensor.home_mind_now): a few lines of at most about
     30 characters, most pressing first. Same privacy as situation()."""

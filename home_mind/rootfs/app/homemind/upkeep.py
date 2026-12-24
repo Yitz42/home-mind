@@ -153,7 +153,7 @@ class ForgetList:
             if "secret" in cols and r["secret"]:
                 if hit(self.h(r["secret"]), "note", created):
                     ids.append(r["id"])     # a sealed note: its stored sealed text is what was fingerprinted
-                continue
+                    continue                # else its names, still readable, are looked at like any other's
             vals = set(re.findall(r"(?<![\w-])(?=[\w!@#$%^&*-]*\d)[\w!@#$%^&*-]{4,}", text)) if "value" in kinds else ()
             if any(hit(fp(v), "value", created) for v in vals) or \
                     ("name" in kinds and any(hit(fp(g), "name", created) for g in _grams(text))):
@@ -303,7 +303,7 @@ def check(app):
     except Exception:  # noqa: BLE001
         pass
     try:
-        sealed = st.db.execute("SELECT COUNT(*) FROM items WHERE meta LIKE '%\"sealed\": true%'").fetchone()[0]
+        sealed = st.db.execute("SELECT COUNT(*) FROM items WHERE secret IS NOT NULL").fetchone()[0]
     except Exception:  # noqa: BLE001
         sealed = 0
     if sealed and not getattr(st, "vault_key", None):

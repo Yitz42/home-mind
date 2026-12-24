@@ -335,9 +335,13 @@ class Scenes:
     async def preview(self, scene, source="scene"):
         """Run a drafted scene for 10 minutes: it undoes itself unless kept."""
         home = self.app.home
-        before = {s["entity_id"]: {"state": (home.catalog.get(s["entity_id"]) or {}).get("state"),
-                                   "attrs": dict((home.catalog.get(s["entity_id"]) or {}).get("attrs") or {})}
-                  for s in scene["steps"]}
+        self._load_previews()
+        state, attrs = getattr(home, "state_now", None), getattr(home, "attrs_now", None)       # now, not minutes ago
+
+        def was(e):
+            c = home.catalog.get(e) or {}
+            return {"state": state(e) if state else c.get("state"), "attrs": dict((attrs(e) if attrs else c.get("attrs")) or {})}
+        before = {s["entity_id"]: was(s["entity_id"]) for s in scene["steps"]}
         done = []
         for s in scene["steps"]:
             r = await self.app._run_plan(dict(s, by="scene"), f"scene: {scene['name']}", source, None)
@@ -345,6 +349,11 @@ class Scenes:
         self.previews[scene["name"]] = {"scene": scene, "before": before, "until": self.clock() + PREVIEW_SECONDS}
         self._save_previews()
         return {"name": scene["name"], "preview_until": self.clock() + PREVIEW_SECONDS, "steps": done}
+
+    def _load_previews(self):
+        """The ones started before a restart too."""
+        if not self.previews:
+            self.previews.update(self._store().kv_get("scene_previews") or {})
 
     def _save_previews(self):
         try:
@@ -354,8 +363,7 @@ class Scenes:
 
     async def undo_due(self):
         """Previews nobody kept: put back as they were (including ones started before a restart)."""
-        if not self.previews:
-            self.previews.update(self._store().kv_get("scene_previews") or {})
+        self._load_previews()
         out = []
         for name, p in list(self.previews.items()):
             if p["until"] > self.clock():
@@ -367,9 +375,11 @@ class Scenes:
                     if st == "off":
                         await self.app.home.act(eid, "off", None, "scene undo")
                     elif st == "on":
-                        bri = (b.get("attrs") or {}).get("brightness")
+                        bri, pct = (b.get("attrs") or {}).get("brightness"), (b.get("attrs") or {}).get("percentage")
                         if bri is not None and eid.startswith("light."):
                             await self.app.home.act(eid, "brightness", max(1, round(bri / 2.55)), "scene undo")
+                        elif pct and eid.startswith("fan."):
+                            await self.app.home.act(eid, "speed", pct, "scene undo")
                         else:
                             await self.app.home.act(eid, "on", None, "scene undo")
                 except Exception:  # noqa: BLE001
@@ -381,8 +391,10 @@ class Scenes:
         return out
 
     def keep(self, name, steps=None):
+        self._load_previews()
         p = self.previews.pop(name, None)
-        self._save_previews()
+        if p is not None:
+            self._save_previews()
         if p is None and steps is None:
             raise ValueError("no preview by that name running (previews last 10 minutes)")
         scene = dict((p or {}).get("scene") or {"name": name, "steps": []})

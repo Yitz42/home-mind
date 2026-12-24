@@ -22,10 +22,18 @@ the tie-break in learned.py decides, and with no tie-break nothing acts.
 import re
 import statistics
 import time
+from datetime import datetime
 
 MOTION_SECONDS = 300
 HEARD_SECONDS = 600
 BACKOFF_SECONDS = 3 * 3600
+
+
+def _ts(iso):
+    try:
+        return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp() if iso else None
+    except ValueError:
+        return None
 
 
 class RoomModel:
@@ -47,13 +55,17 @@ class RoomModel:
         areas = getattr(self.home, "areas", {}) or {}
         out = set()
         now = self.clock()
-        for eid, c in (self.home.catalog or {}).items():
-            if not eid.startswith("binary_sensor.") or c.get("state") != "on":
+        live = getattr(self.home, "live", None)
+        for eid, c in {**(getattr(self.home, "motion", None) or {}), **(self.home.catalog or {})}.items():
+            if not eid.startswith("binary_sensor."):
+                continue
+            c = (live(eid) if live else None) or c
+            if c.get("state") != "on":
                 continue
             dc = ((c.get("attrs") or {}).get("device_class") or "")
             if dc not in ("motion", "occupancy", "presence") and not re.search(r"motion|occupan|presence", eid):
                 continue
-            changed = c.get("last_changed_ts") or now
+            changed = c.get("last_changed_ts") or _ts(c.get("last_changed")) or now
             if now - changed <= MOTION_SECONDS and areas.get(eid):
                 out.add(areas[eid])
         return out

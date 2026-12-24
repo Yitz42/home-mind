@@ -135,7 +135,7 @@ def habits(series, now, days=DAYS, acted=()):
                 if not best or score > best[0]:
                     by_hand = sum(1 for t in ts if _circ(_mins(t), mean) <= WINDOW / 2 and _by_hand(t, acted))
                     best = (score, {"entity_id": eid, "name": evs[-1][2], "state": st, "daytype": dt,
-                                    "minute": round(mean), "hits": hits, "days": len(days_of),
+                                    "minute": round(mean) % 1440, "hits": hits, "days": len(days_of),
                                     "by_hand": by_hand, "in_window": len(inside)})
             if best:
                 found.append(best[1])
@@ -174,7 +174,7 @@ def suggestions(found, automation_configs=(), dismissed=()):
         if sid in dismissed:
             continue
         svc = {"on": "turn_on", "off": "turn_off", "open": "open_cover", "closed": "close_cover"}[h["state"]]
-        hh, mm = divmod(h["minute"], 60)
+        hh, mm = divmod(h["minute"] % 1440, 60)
         cond = [] if h["daytype"] == "every day" else [{"condition": "time", "weekday": [WEEKDAYS[d] for d in DAYTYPES[h["daytype"]]]}]
         cfg = {"alias": f"{h['name']} {h['state']} at {_clock(h['minute'])}" + ("" if h["daytype"] == "every day" else f" ({h['daytype']})"),
                "description": f"Suggested by Home Mind: done by hand {h['by_hand']} times around {_clock(h['minute'])} "

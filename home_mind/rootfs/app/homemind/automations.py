@@ -124,6 +124,19 @@ def _on(items):
     return [c for c in _list(items) if not (isinstance(c, dict) and c.get("enabled") is False)]
 
 
+def _max_runs(v):
+    try:
+        return max(1, int(v))
+    except (TypeError, ValueError):
+        return 10
+
+
+def _offset(d):
+    """Seconds of a trigger's offset, "-01:30:00" and -300 before the time and "00:15:00" after it."""
+    s = str(d or 0).strip() if isinstance(d, str) else None
+    return _secs(d) if s is None else (-1 if s.startswith("-") else 1) * _secs(s.lstrip("-+"))
+
+
 def _secs(d):
     if d is None:
         return 0
@@ -260,7 +273,8 @@ class Engine:
         self.owned = set()
         self.autos = {}         # entity_id -> {"id", "config", "name", "ha_state", "why_not"}
         self.states = {}        # entity_id -> state dict (kept current from events)
-        self.running = {}       # entity_id -> task
+        self.running = {}       # entity_id -> task (the newest run)
+        self.runs = {}          # entity_id -> every run of it still going
         self.locks = {}
         self.pending_for = {}   # (auto, trigger index) -> task
         self.waiters = []       # (predicate, future)
@@ -375,9 +389,7 @@ class Engine:
         for eid in ids:
             if eid in self.owned:
                 self.owned.discard(eid)
-                t = self.running.pop(eid, None)
-                if t:
-                    t.cancel()
+                self._stop_runs(eid)
                 await self._post("services/automation/turn_on", {"entity_id": eid})
                 await self._label(eid, False)
                 out.append(eid)
@@ -390,9 +402,7 @@ class Engine:
         out = []
         for eid in ids:
             self.owned.discard(eid)
-            t = self.running.pop(eid, None)
-            if t:
-                t.cancel()
+            self._stop_runs(eid)
             await self._post("services/automation/turn_off", {"entity_id": eid, "stop_actions": True})
             await self._label(eid, False)
             out.append(eid)
@@ -431,8 +441,11 @@ class Engine:
         mid = self._msg_id
         fut = asyncio.get_running_loop().create_future()
         self._calls[mid] = fut
-        await self._ws.send_json(dict(msg, id=mid))
-        r = await asyncio.wait_for(fut, 20)
+        try:
+            await self._ws.send_json(dict(msg, id=mid))
+            r = await asyncio.wait_for(fut, 20)
+        finally:
+            self._calls.pop(mid, None)          # a late answer finds nobody waiting, and is dropped
         if not r.get("success") and not quiet:
             raise RuntimeError(str(r.get("error")))
         return r.get("result")
@@ -479,7 +492,9 @@ class Engine:
                         break
                     d = json.loads(m.data)
                     if d.get("type") == "result" and d.get("id") in self._calls:
-                        self._calls.pop(d["id"]).set_result(d)
+                        fut = self._calls.pop(d["id"])
+                        if not fut.done():
+                            fut.set_result(d)
                     elif d.get("type") == "event":
                         ev = d["event"]
                         if ev.get("event_type") == "state_changed":
@@ -490,6 +505,10 @@ class Engine:
                             self.on_event(ev.get("event_type"), ev.get("data") or {})
             finally:
                 ticker.cancel()
+                calls, self._calls = self._calls, {}
+                for fut in calls.values():
+                    if not fut.done():
+                        fut.set_exception(RuntimeError("the connection to Home Assistant closed"))
 
     async def reclaim(self):
         """After a restart: owned automations that Home Assistant is running now (the watchdog handed them over, or a
@@ -647,15 +666,13 @@ class Engine:
             if new["state"] == "on":
                 # Home Assistant has it again (the watchdog, or a person): a run of ours still going stops, so the
                 # two never both act (red-team)
-                t = self.running.pop(eid, None)
-                if t and not t.done():
-                    t.cancel()
+                self._stop_runs(eid)
         for pred, fut in list(self.waiters):
             if not fut.done() and pred(eid, old, new):
                 fut.set_result({"entity_id": eid, "to_state": new, "from_state": old})
         # a change cancels a pending "for" that no longer holds
-        for key, (ent, task, want) in list(self.pending_for.items()):
-            if ent == eid and new and new.get("state") != want:
+        for key, (ent, task, holds) in list(self.pending_for.items()):
+            if ent == eid and new and not holds(new):
                 task.cancel()
                 self.pending_for.pop(key, None)
         for auto in list(self.owned):
@@ -669,7 +686,7 @@ class Engine:
                     trig = {"platform": t.get("trigger", t.get("platform")), "id": t.get("id", str(i)), "idx": i,
                             "entity_id": eid, "from_state": old, "to_state": new}
                     if t.get("for"):
-                        self._fire_later(auto, i, t, trig, eid, (new or {}).get("state"))
+                        self._fire_later(auto, i, t, trig, eid, self._holds(t, new))
                     else:
                         self.fire(auto, trig)
 
@@ -680,30 +697,13 @@ class Engine:
         if kind == "zone":
             if eid not in _list(t.get("entity_id")):
                 return False
-            zone = self.states.get(t.get("zone"), {})
-            zname = (zone.get("attributes") or {}).get("friendly_name")
-            was = (old or {}).get("state") == zname or self._in_zone(old, zone)
-            now_in = new.get("state") == zname or self._in_zone(new, zone)
+            was, now_in = self._at_zone(t, old), self._at_zone(t, new)
             return (t.get("event", "enter") == "enter" and now_in and not was) or \
                    (t.get("event") == "leave" and was and not now_in)
         if eid not in _list(t.get("entity_id")):
             return False
         if kind == "numeric_state":
-            def val(s):
-                if s is None:
-                    return None
-                v = (s.get("attributes") or {}).get(t["attribute"]) if t.get("attribute") else s.get("state")
-                try:
-                    return float(v)
-                except (TypeError, ValueError):
-                    return None
-            above, below = self._limit(t.get("above")), self._limit(t.get("below"))
-            if (t.get("above") is not None and above is None) or (t.get("below") is not None and below is None):
-                return False        # a limit helper that is unavailable: nothing crosses it
-
-            def ok(v):
-                return v is not None and (above is None or v > above) and (below is None or v < below)
-            return ok(val(new)) and not ok(val(old))
+            return self._past_limit(t, new) and not self._past_limit(t, old)
         attr = t.get("attribute")
         if attr:
             ov = ((old or {}).get("attributes") or {}).get(attr)
@@ -736,7 +736,38 @@ class Engine:
         except (KeyError, TypeError, ValueError):
             return False
 
-    def _fire_later(self, auto, i, t, trig, eid, want):
+    def _holds(self, t, new):
+        """What must stay true for a trigger's "for": a number still past its limit (75.1 -> 75.2 still is), the
+        attribute it watches still the same, the person still in (or out of) the zone, else the state itself."""
+        kind = t.get("trigger", t.get("platform"))
+        if kind == "numeric_state":
+            return lambda s: self._past_limit(t, s)
+        if kind == "zone":
+            inside = t.get("event", "enter") == "enter"
+            return lambda s: self._at_zone(t, s) == inside
+        if t.get("attribute"):
+            want = (new.get("attributes") or {}).get(t["attribute"])
+            return lambda s: (s.get("attributes") or {}).get(t["attribute"]) == want
+        want = new.get("state")
+        return lambda s: s.get("state") == want
+
+    def _at_zone(self, t, s):
+        zone = self.states.get(t.get("zone"), {})
+        zname = (zone.get("attributes") or {}).get("friendly_name")
+        return (s or {}).get("state") == zname or self._in_zone(s, zone)
+
+    def _past_limit(self, t, s):
+        """Is this state's number inside a numeric_state trigger's above/below? (False when either can't be read)"""
+        try:
+            v = float((s.get("attributes") or {}).get(t["attribute"]) if t.get("attribute") else s.get("state"))
+        except (AttributeError, TypeError, ValueError):
+            return False
+        above, below = self._limit(t.get("above")), self._limit(t.get("below"))
+        if (t.get("above") is not None and above is None) or (t.get("below") is not None and below is None):
+            return False            # a limit helper that is unavailable: nothing crosses it
+        return (above is None or v > above) and (below is None or v < below)
+
+    def _fire_later(self, auto, i, t, trig, eid, holds):
         key = (auto, i)
         old = self.pending_for.pop(key, None)
         if old:
@@ -745,9 +776,9 @@ class Engine:
         async def later():
             await asyncio.sleep(_secs(t["for"]))
             self.pending_for.pop(key, None)
-            if (self.states.get(eid) or {}).get("state") == want:
+            if holds(self.states.get(eid) or {}):
                 self.fire(auto, trig)
-        self.pending_for[key] = (eid, asyncio.create_task(later()), want)
+        self.pending_for[key] = (eid, asyncio.create_task(later()), holds)
 
     def _time_points(self, t, day):
         """The moments a time trigger fires on a given day."""
@@ -755,7 +786,7 @@ class Engine:
         for at in _list(t.get("at")):
             off = 0
             if isinstance(at, dict):
-                off = _secs(at.get("offset", 0)) * (-1 if str(at.get("offset", "")).startswith("-") else 1)
+                off = _offset(at.get("offset", 0))
                 at = at.get("entity_id")
             if re.fullmatch(r"\d{1,2}:\d{2}(:\d{2})?", str(at)):
                 h, m, *s = [int(x) for x in str(at).split(":")]
@@ -817,9 +848,7 @@ class Engine:
                 p = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
             except ValueError:
                 continue
-            off = t.get("offset", 0)
-            sign = -1 if str(off).startswith("-") else 1
-            out.append(p + timedelta(seconds=sign * _secs(str(off).lstrip("-+") if isinstance(off, str) else off)))
+            out.append(p + timedelta(seconds=_offset(t.get("offset", 0))))
         return out
 
     def _tick(self, last, now, catchup=None):
@@ -830,26 +859,25 @@ class Engine:
         for k in ("next_rising", "next_setting"):
             if sa.get(k) and sa.get(k) != prev.get(k + "_cur"):
                 prev[k], prev[k + "_cur"] = prev.get(k + "_cur"), sa.get(k)
+        due, near = [], {datetime.fromtimestamp(x, self.tz).date() + timedelta(days=d) for x in (last, now) for d in (-1, 0, 1)}
         for auto in list(self.owned):
             for i, t in enumerate(self._triggers(auto)):
-                kind = t.get("trigger", t.get("platform"))
-                if kind == "time":
-                    for day in {datetime.fromtimestamp(last, self.tz).date(), self.now().date()}:
-                        for p in self._time_points(t, day):
-                            if last < p.timestamp() <= now:
-                                self.fire(auto, {"platform": "time", "id": t.get("id", str(i)), "idx": i,
-                                                 "now": p.isoformat()}, catchup)
+                kind, more = t.get("trigger", t.get("platform")), {}
+                if kind == "time":              # the days around too: "00:30" with an offset of -1 h is yesterday
+                    points = [p for day in near for p in self._time_points(t, day)]
                 elif kind == "time_pattern":
-                    for p in self._pattern_hits(t, last, now)[:1]:
-                        self.fire(auto, {"platform": "time_pattern", "id": t.get("id", str(i)), "idx": i,
-                                         "now": p.isoformat()}, catchup)
+                    points = self._pattern_hits(t, last, now)[:1]
                 elif kind == "sun":
-                    for p in self._sun_points(t):
-                        if last < p.timestamp() <= now:
-                            self.fire(auto, {"platform": "sun", "id": t.get("id", str(i)), "idx": i,
-                                             "event": t.get("event"), "offset": t.get("offset", 0),
-                                             "now": p.isoformat()}, catchup)
-
+                    points, more = self._sun_points(t), {"event": t.get("event"), "offset": t.get("offset", 0)}
+                else:
+                    continue
+                for p in {p.timestamp(): p for p in points}.values():
+                    if last < p.timestamp() <= now:
+                        due.append((p.timestamp(), len(due), auto, {"platform": kind, "id": t.get("id", str(i)), "idx": i,
+                                                                    **more, "now": p.isoformat()}))
+        # in the order of their times, whatever order they're written in: a later one fired first hid an earlier one
+        for _, _, auto, trig in sorted(due, key=lambda x: x[:2]):
+            self.fire(auto, trig, catchup)
 
     # ---- creating (suggested and requested automations) -------------------------------------------------------------
     async def create(self, cfg, enable=False):
@@ -904,13 +932,28 @@ class Engine:
         elif catchup is not None:
             return          # only clock times are caught up
         mode = (a["config"] or {}).get("mode", "single")
-        cur = self.running.get(auto)
-        if mode == "single" and cur and not cur.done():
+        going = [t for t in self.runs.get(auto, ()) if not t.done()]
+        if mode == "single" and going:
             return
-        if mode == "restart" and cur and not cur.done():
-            cur.cancel()
-        lock = self.locks.setdefault(auto, asyncio.Lock()) if mode in ("queued", "parallel") else None
-        self.running[auto] = asyncio.create_task(self._run(auto, trig, lock))
+        if mode == "restart":
+            self._stop_runs(auto)
+        if mode in ("queued", "parallel") and len(going) >= _max_runs((a["config"] or {}).get("max")):
+            return          # as in Home Assistant: ten at once (or its own max), the rest are dropped
+        lock = self.locks.setdefault(auto, asyncio.Lock()) if mode == "queued" else None
+        self._start_run(auto, self._run(auto, trig, lock))
+
+    def _start_run(self, auto, coro):
+        t = self.running[auto] = asyncio.create_task(coro)
+        mine = self.runs.setdefault(auto, set())
+        mine.add(t)
+        t.add_done_callback(mine.discard)
+
+    def _stop_runs(self, auto):
+        """Cancel every run of this automation still going, not only the newest."""
+        last = self.running.pop(auto, None)
+        for t in {*self.runs.pop(auto, ()), last} - {None}:
+            if not t.done():
+                t.cancel()
 
     async def _run(self, auto, trig, lock):
         if lock:
@@ -1080,10 +1123,14 @@ class Engine:
             steps.append(f"fired event {a['event']}")
             return None
         svc = a.get("action") or a.get("service")
+        if "{{" in str(svc) or "{%" in str(svc):
+            svc = str(await self.render(svc, v)).strip().lower()
+            if not re.fullmatch(r"[a-z0-9_]+\.[a-z0-9_]+", svc):
+                raise RuntimeError(f"the action's template gave {svc[:60]!r}, which isn't an action")
         dom, name = svc.split(".", 1)
         data = dict(await self.render(a.get("data") or {}, v))
         target = await self.render(a.get("target") or {}, v)
-        for k in ("entity_id", "device_id", "area_id", "label_id"):
+        for k in ("entity_id", "device_id", "area_id", "floor_id", "label_id"):
             if k in target:
                 data[k] = target[k]
         rv = a.get("response_variable")
@@ -1195,8 +1242,7 @@ class Engine:
         if eid not in self.owned:
             raise ValueError(f"{eid} is not run by Home Mind")
         a = self.autos[eid]
-        self.running[eid] = asyncio.create_task(self._run(eid, {"platform": "manual", "id": trigger_id or "manual"},
-                                                         None))
+        self._start_run(eid, self._run(eid, {"platform": "manual", "id": trigger_id or "manual"}, None))
         await asyncio.sleep(0)
         return {"started": eid, "name": a["name"]}
 

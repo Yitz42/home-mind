@@ -8,6 +8,7 @@ events are rewritten, events that disappear from the window ahead are archived, 
 
 Questions that name a day ("today", "tomorrow", "Tuesday", "Nov 20", "this week") also get that day's events from
 here, in order, in the model's context."""
+import json
 import hashlib
 import logging
 import re
@@ -135,7 +136,7 @@ class Calendars:
         for r in self.store.db.execute("SELECT id, body, meta FROM items WHERE source='calendar' AND status='active'"):
             m = re.search(r'"event": "([0-9a-f]+)"', r["meta"] or "")
             if m:
-                existing[m.group(1)] = (r["id"], r["body"])
+                existing[m.group(1)] = (r["id"], r["body"], json.loads(r["meta"]))
         seen, ok_cals, added, changed = set(), set(), 0, 0
         for eid, name in cals:
             evs = await self.ha.get_json(f"calendars/{eid}", {"start": start, "end": end})
@@ -153,22 +154,29 @@ class Calendars:
                     seen.add(k)
                     title, text = self._text(calname, ev)
                     st, allday = _when(ev.get("start"))
+                    en, _ = _when(ev.get("end"))
+                    ends = {"end": en.isoformat()} if en else {}
                     if k in existing:
-                        if existing[k][1] != text:
-                            self.store.revise(existing[k][0], body=text)
+                        iid, body, meta = existing[k]
+                        if body != text:
+                            self.store.revise(iid, body=text, meta=ends or None)
                             changed += 1
+                        elif ends and meta.get("end") != ends["end"]:      # filed before ends were kept
+                            with self.store.lock:
+                                self.store.db.execute("UPDATE items SET meta=? WHERE id=?", (json.dumps(dict(meta, **ends)), iid))
+                                self.store.db.commit()
                         continue
                     self.store.remember(text=text, title=f"{title} ({_fmt_day(st)})", kind="note",
                                         shelf="calendar/" + re.sub(r"[^a-z0-9]+", "-", calname.lower()).strip("-"),
                                         tags=["calendar"], source="calendar",
                                         meta={"event": k, "calendar": eid, "start": st.isoformat(), "all_day": allday,
-                                              "summary": title})
+                                              "summary": title, **ends})
                     added += 1
                 except Exception:  # noqa: BLE001
                     log.exception("event %s", ev.get("summary"))
         # events in the window ahead that are gone from a calendar that actually answered were cancelled
         gone = 0
-        for k, (iid, _) in existing.items():
+        for k, (iid, *_) in existing.items():
             if k in seen:
                 continue
             row = self.store.get(iid)
@@ -198,7 +206,10 @@ class Calendars:
                 last = None
                 if d["meta"].get("all_day"):
                     m = re.search(r" to (\w+ \w+ \d+ \d{4}) \(all day\)", d["body"])
-                    last = datetime.strptime(m.group(1), "%A %b %d %Y").date() if m else s.date()
+                    try:
+                        last = datetime.strptime(m.group(1), "%A %b %d %Y").date() if m else s.date()
+                    except ValueError:          # the words "... to ... (all day)" in a description, or another language
+                        last = s.date()
                 out.append((s, last, d))
             return out
         return self.store.cached("calendar_active", _load, notes=True)

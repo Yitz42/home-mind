@@ -69,6 +69,12 @@ def heater(entity_id, name=""):
     return bool(HEATER.search(entity_id) or HEATER.search(name or ""))
 
 
+def _state(home, entity_id, c):
+    """The state as last heard (a heater switched off a minute ago is off), else the five-minute list's."""
+    now = getattr(home, "state_now", None)
+    return (now(entity_id) if now else None) or c.get("state")
+
+
 def level(home, entity_id, action=None, value=None):
     """The code's approval level for this action (never lowered by anything a model or a record says)."""
     dom = entity_id.split(".")[0]
@@ -79,7 +85,8 @@ def level(home, entity_id, action=None, value=None):
         unit = (c.get("attrs") or {}).get("temperature_unit") or c.get("unit")
         if (action or "").lower() in ("temperature", "set_temperature") and extreme(value, unit):
             return PHONE
-        if (action or "").lower() in ("temperature", "set_temperature") and heater(entity_id, c.get("name")) and c.get("state") == "off":
+        if (action or "").lower() in ("temperature", "set_temperature") and heater(entity_id, c.get("name")) and \
+                _state(home, entity_id, c) == "off":
             return PHONE        # setting a heater that is off starts it
         return PHONE if (action or "").lower() in ("on", "turn_on", "heat") and heater(entity_id, c.get("name")) \
             else CONFIRM

@@ -1745,12 +1745,12 @@ note), 502 (a model failed) or 500.
 | GET | `/api/models` | read | configured models |
 | POST | `/api/models/check` | read | try every model, with each one's error |
 | GET | `/api/models/loaded` | read | what each Ollama computer has in memory, and how much of each model is on its GPU |
-| POST | `/api/models/try` | write | prompts straight to one of your own (Ollama) models, for grading it: `{model, items: [{system?, messages or prompt, schema?, max_tokens?, temperature?}]}`, up to 60, or `set: "<commit>/bench/<name>.json"` (with `from`, `count`) to read them from this app's repository; `job: true` runs it in the background and gives an id, `stop: id` ends it; nothing is kept |
+| POST | `/api/models/try` | admin | prompts straight to one of your own (Ollama) models, for grading it: `{model, items: [{system?, messages or prompt, schema?, max_tokens?, temperature?}]}`, up to 60, or `set: "<commit>/bench/<name>.json"` (with `from`, `count`) to read them from this app's repository; `job: true` runs it in the background and gives an id, `stop: id` ends it; nothing is kept |
 | GET | `/api/models/try` | read | a background run's answers so far (`id`, `from`) |
-| POST | `/api/models/unload` | write | unload from memory: `{name}` (a Home Mind model name or Ollama model id), or no name for everything; nothing is deleted |
+| POST | `/api/models/unload` | admin | unload from memory: `{name}` (a Home Mind model name or Ollama model id), or no name for everything; nothing is deleted |
 | GET | `/api/usage` | read | model calls, tokens and cost per day (`days`) |
 | GET | `/api/suites` | read | test suites |
-| POST | `/api/tests` | write | start a test run (`suite`, `arm`, `model`, `seed`, `n`, ...) |
+| POST | `/api/tests` | admin | start a test run (`suite`, `arm`, `model`, `seed`, `n`, ...) |
 | GET | `/api/runs` | read | test runs (`limit`, `suite`) |
 | GET | `/api/runs/{id}` | read | one run with its answers |
 | GET | `/api/trend` | read | a suite's score over time (`suite`, `name`, `arm`) |
@@ -1771,7 +1771,7 @@ note), 502 (a model failed) or 500.
 | GET | `/api/db` | read | the Databases page's databases: name, what's in it, whether it's downloaded |
 | GET | `/api/db/search` | read | results for `q` from one database (`db`) or every downloaded one (`all`), `n` each |
 | GET | `/api/db/open` | read | one result in full (`db`, `id`): a Wikipedia or Wikivoyage page, or a book from `offset` |
-| POST | `/api/knowledge/{op}` | write | `food`, `wiki`, `wiki_sense`, `science`, `world`, `guides` or `library`: start that download now; `science_compile`, `world_compile` or `guides_compile`: rebuild those databases from what is downloaded |
+| POST | `/api/knowledge/{op}` | admin | `food`, `wiki`, `wiki_sense`, `science`, `world`, `guides` or `library`: start that download now; `science_compile`, `world_compile` or `guides_compile`: rebuild those databases from what is downloaded |
 | GET | `/api/home` | read | the house as Home Mind sees it (watched things, control list) |
 | POST | `/api/home/act` | admin | switch one thing (`entity_id`, `action`, `value?`, `confirm?`) |
 | POST | `/api/do` | admin | do what a sentence asks (`text`); never confirms locks |
@@ -1894,7 +1894,7 @@ note), 502 (a model failed) or 500.
 | POST | `/api/trainer/cancel` | admin | cancel an active training job on the GPU worker (`job_id`) |
 | GET | `/api/comfort` | read | comfort state for each room |
 | POST | `/api/comfort/vote` | write | a cold / hot / ok vote (`feeling`, `room?`) |
-| POST | `/api/comfort/cycle` | write | run a comfort cycle now |
+| POST | `/api/comfort/cycle` | admin | run a comfort cycle now |
 | GET | `/api/comfort/check` | read | which of a room's entities Home Assistant doesn't have (`room`) |
 | POST | `/api/body/backfill` | write | fill in past body-signal readings |
 | GET | `/api/calendar` | read | calendar events for a day (`day`, `q`) |
@@ -2010,7 +2010,7 @@ note), 502 (a model failed) or 500.
 | `mind_draft_automation` | read | draft an automation, checked against Home Assistant; installs nothing |
 | `mind_install_automation` | admin | install a checked draft |
 | `mind_automations` | read; other actions: admin | automations Home Mind runs; takeover, release, run |
-| `mind_comfort` | write | comfort status and votes |
+| `mind_comfort` | read | comfort status (a vote needs write, running a cycle admin) |
 | `mind_pantry` | write | the pantry |
 | `mind_meals` | read | meal ideas from the pantry |
 | `mind_phrasebook` | read | the phrasebook of odd wordings (`add`, `approve`, `reject`, `remove` need write) |

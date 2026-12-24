@@ -111,7 +111,7 @@ def valid_from(text, now_ts):
             return None
         d = datetime.combine(pd, datetime.min.time())
         if d > today:
-            d = d.replace(year=d.year - 1)
+            d = d.replace(year=d.year - 1, day=min(d.day, calendar.monthrange(d.year - 1, d.month)[1]))     # Feb 29
     ts = (d + timedelta(hours=12)).timestamp()
     return ts if ts < now_ts else None
 
@@ -136,7 +136,8 @@ def recurrence(text, now_ts):
     t = text or ""
     m = MONTHLY.search(t)
     if m:
-        return {"kind": "monthly", "dom": int(next(g for g in m.groups() if g))}
+        dom = int(next(g for g in m.groups() if g))
+        return {"kind": "monthly", "dom": dom} if 1 <= dom <= 31 else None
     start = None
     s = STARTING.search(t)
     if s:
@@ -166,6 +167,8 @@ def recurrence(text, now_ts):
             k = 1
         else:
             unit, k = m.group(2).lower(), _n(m.group(1) or "1")
+        if not k or k < 0:
+            return None                 # "every 0 days"
         days = UNIT_DAYS[unit] * k
         # months and years are counted on the calendar (rent "every month" stays on the 1st; 30-day steps drift)
         months = k if unit == "month" else 12 * k if unit == "year" else 0
@@ -190,11 +193,13 @@ def next_time(rec, now_ts):
         y, mo = today.year, today.month
         for _ in range(3):
             last = calendar.monthrange(y, mo)[1]
-            d = date(y, mo, min(rec["dom"], last))
+            d = date(y, mo, max(1, min(rec["dom"], last)))
             if d >= today.date():
                 return d
             y, mo = (y + 1, 1) if mo == 12 else (y, mo + 1)
     if rec["kind"] == "interval":
+        if (rec.get("days") or 0) <= 0:
+            return None
         anchor = _day(rec["anchor"])
         months = rec.get("months")
         if months is None and rec["days"] in (30, 365):      # filed before months were kept: "every month/year"

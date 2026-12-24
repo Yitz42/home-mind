@@ -887,7 +887,10 @@ class Thinker:
                         for pname in matched_projs[:2]:
                             pd = proj_mgr.get(pname)
                             if pd:
-                                plines.append(f"- Project {pd['name']}: {str(pd.get('body') or '')[:180]}")
+                                todo = [s["text"] for s in pd.get("steps") or [] if s.get("status") == "todo"]
+                                bits = [pd.get("goal"), todo and f"next: {todo[0]}",
+                                        pd.get("open") and "undecided: " + "; ".join(pd["open"][:2])]
+                                plines.append(f"- Project {pd['name']}: " + "; ".join(str(x) for x in bits if x)[:180])
                         if plines:
                             run["personal"] = True
                             sections.append("RELATED PROJECTS:\n" + "\n".join(plines))

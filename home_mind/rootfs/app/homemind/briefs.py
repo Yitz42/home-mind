@@ -18,7 +18,7 @@ log = logging.getLogger("homemind.briefs")
 
 MAX_LINES = 7
 DAY = 86400
-NOT_SEEN = ("quiet", "travel", "capped")      # ha.push(): the phone didn't get it, so it isn't said yet
+NOT_SEEN = ("quiet", "travel", "capped", "error")      # ha.push(): the phone didn't get it, so it isn't said yet
 
 
 class Said:
@@ -106,7 +106,8 @@ async def push(ha, target, data, pressing):
 def said_in(notice, text):
     """Does this text already have what a held notice says? A reading's notice holds the first unusual value and the
     brief the last, so up to the number they are the same."""
-    return re.split(r"(?<= is )-?\d", str(notice or ""), maxsplit=1)[0].rstrip(".") in text
+    said = re.split(r"(?<= is )-?\d", str(notice or ""), maxsplit=1)[0].strip().rstrip(".")
+    return bool(said) and said in text          # an empty notice is in every text
 
 
 def names(items, n=4):

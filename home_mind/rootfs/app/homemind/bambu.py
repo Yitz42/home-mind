@@ -218,11 +218,17 @@ class Bambu:
             raise BambuError("the A1 connected but sent no status; check the serial number")
         except asyncio.IncompleteReadError:
             raise BambuError("the A1 closed the connection; check the serial number and access code")
+        except (OSError, ssl.SSLError) as e:
+            raise BambuError(f"the connection to the A1 broke off ({type(e).__name__})")
         finally:
             try:
                 writer.write(b"\xe0\x00")       # DISCONNECT
-                writer.close()
             except Exception:  # noqa: BLE001
+                pass
+            writer.close()
+            try:
+                await asyncio.wait_for(writer.wait_closed(), 2)
+            except Exception:  # noqa: BLE001 - it's gone either way
                 pass
 
     async def status(self, fresh=False, timeout=8):

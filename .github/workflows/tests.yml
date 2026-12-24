@@ -38,6 +38,12 @@ jobs:
         run: python tests/test_do_shape.py
       - name: Audit bug fixes (conversation state, heater limits, JSON parsing, day sheet, own facts)
         run: python tests/test_update_bugfixes.py
+      - name: Audit 0.89, what may open the house, who reads what, what leaves it
+        run: python tests/test_audit_guards.py
+      - name: Audit 0.89, files, memory, learning and models
+        run: python tests/test_audit_memory.py
+      - name: Audit 0.89, automations, devices, briefs, health and look-ups
+        run: python tests/test_audit_house.py
       - name: TickTick on the Reminders tile, one Home Mind in the sidebar
         run: python tests/test_tasks_sidebar.py
       - name: Faster answers

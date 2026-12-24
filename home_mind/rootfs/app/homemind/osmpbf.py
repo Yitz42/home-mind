@@ -121,6 +121,9 @@ def packed(buf):
         return np.zeros(0, np.uint64)
     b = np.frombuffer(buf, np.uint8)
     ends = np.flatnonzero(b < 0x80)
+    if not len(ends):
+        return np.zeros(0, np.uint64)
+    b = b[:ends[-1] + 1]                # a number cut off at the end isn't one
     starts = np.empty_like(ends)
     starts[0] = 0
     starts[1:] = ends[:-1] + 1

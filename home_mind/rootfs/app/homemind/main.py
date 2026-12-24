@@ -601,9 +601,9 @@ class App:
         self.control.load()
         # build the word list for typo/sound repair now, so the first question doesn't wait for it
         await asyncio.get_running_loop().run_in_executor(None, self.mind.store.vocab)
-        self.tasks = [asyncio.create_task(self.upkeep()), asyncio.create_task(self.one_sidebar_item()),
-                      asyncio.create_task(self.keep_warm()), asyncio.create_task(self.read_in()),
-                      asyncio.create_task(freeze.watch())]
+        self.tasks += [asyncio.create_task(self.upkeep()), asyncio.create_task(self.one_sidebar_item()),
+                       asyncio.create_task(self.keep_warm()), asyncio.create_task(self.read_in()),
+                       asyncio.create_task(freeze.watch())]
         if self.telegram.on:
             self.tasks.append(asyncio.create_task(self.telegram.run_forever()))      # #52
         if self.ha.available:
@@ -2132,7 +2132,12 @@ class App:
     def _thing(self, plan):
         """What a question about an action names: the device, and for a heater the temperature ("set the Heater to 70 degrees")."""
         name = (self.home.catalog.get(plan["entity_id"]) or {}).get("name") or plan["entity_id"]
-        return f"{name} to {plan.get('value'):g} degrees" if (plan.get("action") or "") == "temperature" else name
+        if (plan.get("action") or "") != "temperature":
+            return name
+        try:
+            return f"{name} to {float(plan.get('value')):g} degrees"
+        except (TypeError, ValueError):
+            return name
 
     def _verb(self, plan):
         a = (plan.get("action") or "").lower()
@@ -2881,7 +2886,9 @@ class App:
             last["patterns"] = now
             try:
                 if self.mind.store.kv_get("patterns_backfilled") != 3:      # 3: + naps, air, time away, button times
-                    self.mind.store.db.execute("DELETE FROM days")
+                    with self.mind.store.lock:
+                        self.mind.store.db.execute("DELETE FROM days")
+                        self.mind.store.db.commit()
                     n = await self.patterns.refresh(10)
                     for i in range(1, 11):
                         self.patterns.file_weather(date.today() - timedelta(days=i))
@@ -3642,8 +3649,9 @@ def build(app_state):
             b = await read_body(q)
             d = st.get(i)
             meta = dict(d["meta"] or {}, sensitive=bool(b.get("value")))
-            st.db.execute("UPDATE items SET meta=? WHERE id=?", (json.dumps(meta), i))
-            st.db.commit()
+            with st.lock:
+                st.db.execute("UPDATE items SET meta=? WHERE id=?", (json.dumps(meta), i))
+                st.db.commit()
             st.seal_item(i) if meta["sensitive"] else st.unseal_item(i)
             return J({"id": i, "sensitive": meta["sensitive"]})
         if op == "feedback":
@@ -4251,7 +4259,7 @@ def build(app_state):
         b = await read_body(q, status=str)
         if b.get("status") not in ("dropped", "shadow"):
             raise ValueError("status is dropped or shadow")
-        rid = num(q.match_info["id"], "id", 0, 1, 1e12)
+        rid = whole(q.match_info["id"])
         rec = next((x for x in (A.learned, getattr(A, "learned_answers", None)) if x is not None and x.get(rid)), None)
         if rec is None:
             raise ValueError("no such template")
@@ -4588,7 +4596,7 @@ def build(app_state):
     @r.post("/api/controls/{op}")
     async def controls_op(q):
         from . import home_ctrl
-        b = await q.json() if q.can_read_body else {}
+        b = await read_body(q, optional=True, entity=str, service=str, data=dict, name=str)
         op = q.match_info["op"]
         if not (A.ha and A.ha.available):
             return J({"error": "Home Assistant is not reachable"}, status=503)
@@ -4837,6 +4845,8 @@ def build(app_state):
                 return J({"error": "send the photo as multipart/form-data, or JSON with image_b64"}, status=400)
             reader = await q.multipart()
             part = await reader.next()
+            if part is None:
+                raise ValueError("there was no photo in that")
             data = await part.read(decode=False)
             return J(await A.pantry.from_photo(data, part.filename or "photo.jpg"))
         b = model_ok(await read_body(q, optional=True, text=str, name=str, location=str, source=str, meal=str,
@@ -5530,9 +5540,14 @@ def build(app_state):
             raise web.HTTPNotFound(text=json.dumps({"error": "no such file"}), content_type="application/json")
         if not row["name"].lower().endswith(".pdf") or os.path.getsize(path) > SK.MAX_PDF:
             raise ValueError("only notes saved from Files › Write on it can be replaced")
-        with open(path, "rb") as fh:
-            if not SK.is_notes_pdf(fh.read()):
-                raise ValueError("only notes saved from Files › Write on it can be replaced")
+        if not q.content_type.startswith("multipart/"):
+            raise ValueError("send the notes as multipart/form-data, with a file")
+
+        def ours():
+            with open(path, "rb") as fh:
+                return SK.is_notes_pdf(fh.read())
+        if not await asyncio.to_thread(ours):
+            raise ValueError("only notes saved from Files › Write on it can be replaced")
         data = None
         async for part in (await q.multipart()):
             if part.name == "file":
@@ -5561,7 +5576,9 @@ def build(app_state):
             if b.get("id"):
                 fid = int(b["id"])
                 row = dv.get(fid)
-                if not row["name"].lower().endswith(".svg") or not SK.is_sketch(open(dv.path_of(fid), "rb").read(65536)):
+                with open(dv.path_of(fid), "rb") as fh:
+                    head = fh.read(65536)
+                if not row["name"].lower().endswith(".svg") or not SK.is_sketch(head):
                     raise ValueError("that file isn't a sketch")
                 return dv.replace(fid, svg.encode())
             name = re.sub(r"\.svg$", "", (b.get("name") or "").strip(), flags=re.I) or f"{datetime.now():%b} {datetime.now().day}, {datetime.now().year}"
@@ -5855,7 +5872,7 @@ def build(app_state):
         """{"answer": "yes" | "no" | "changed my mind"} for one change."""
         from .speakers import VIEWER
         b = await read_body(q, answer=str)
-        cid = num(q.match_info["id"], "id", 0, 1, 1e12)
+        cid = whole(q.match_info["id"])
         a = (b.get("answer") or "").strip().lower()
         if a == "yes":
             return J(A.consent.yes(cid, VIEWER.get() or None))
@@ -5874,7 +5891,7 @@ def build(app_state):
 
     @r.post("/api/surprises/{id}/seen")
     async def surprises_seen(q):
-        A.surprises.seen(num(q.match_info["id"], "id", 0, 1, 1e12))
+        A.surprises.seen(whole(q.match_info["id"]))
         return J({"ok": True})
 
     @r.get("/api/backoff")
@@ -5913,7 +5930,7 @@ def build(app_state):
     async def thing_get(q):
         """One thing with its links (only to notes you may see) and where it is."""
         from .speakers import VIEWER
-        tid = num(q.match_info["id"], "id", 0, 1, 1e12)
+        tid = whole(q.match_info["id"])
         t = A.things.get(tid)
         if not t:
             return J({"error": "no such thing"}, 404)

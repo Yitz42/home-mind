@@ -171,6 +171,11 @@ lid = l1["id"] if "id" in l1 else l1["link"]["id"]
 st.db.execute("UPDATE mg_links SET decay_type='LINEAR', status='IDEA', stability_score=0.4 WHERE id=?", (lid,))
 g.confirm_link(lid)
 check("a confirmed fact doesn't fade", st.db.execute("SELECT decay_type FROM mg_links WHERE id=?", (lid,)).fetchone()[0] == "ZERO")
+for d in (0, 0, 0, 1):           # three times one day, once the next
+    clock[0] = 1.8e9 + d * 86400
+    g.observe("kiln", "AFFECTS", "den heat", source_ref=f"s{clock[0]}{len(st.db.execute('SELECT 1 FROM mg_links').fetchall())}{os.urandom(2).hex()}", ts=clock[0])
+m = json.loads(st.db.execute("SELECT * FROM mg_links WHERE relation='AFFECTS'").fetchone()["meta"])
+check("the count for a day starts again the next day", m.get("day_reinforce_count") == 1, m)
 said = []
 
 
