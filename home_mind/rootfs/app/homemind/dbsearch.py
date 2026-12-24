@@ -325,8 +325,8 @@ def open_item(kn, db, id, offset=0, chars=OPEN_CHARS):
         return {"db": db, "id": bid, "title": row[0] if row else "", "sub": row[1] if row else "", **t}
     ex = getattr(kn, "extras", None)
     if db == "foodfacts":
-        p = (ex.food(str(id), 1) or [None])[0]
-        if not p or p["code"] != str(id):
+        p = ex.product(str(id))
+        if not p:
             return None
         per = [f"{lab}: {_g(p[c])} {u}" for c, lab, u in (
             ("kcal", "Energy", "kcal"), ("protein", "Protein", "g"), ("carbs", "Carbohydrates", "g"),

@@ -16,6 +16,8 @@ import re
 import logging
 import time
 
+from .models import ModelError  # noqa: E402
+
 log = logging.getLogger("homemind.toolloop")
 
 MAX_STEPS = 3
@@ -228,6 +230,9 @@ class ToolLoop:
                 j = await (asyncio.wait_for(coro, left) if left is not None else coro)
             except asyncio.TimeoutError:
                 log.warning("toolloop timed out on step %s", step)
+                return None
+            except ModelError as e:
+                log.warning("toolloop: %s", e)
                 return None
             blocks = j.get("content") or []
             calls = [b for b in blocks if b.get("type") == "tool_use"]

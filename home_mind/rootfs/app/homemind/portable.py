@@ -47,6 +47,19 @@ def export(store, secrets=False, include_home=False, app_version=""):
 
 def import_(store, data, dry_run=False):
     """Merge an export into this memory. Returns what was (or would be) added and skipped."""
+    done = []
+    try:
+        return _import(store, data, dry_run, done)
+    finally:
+        if done:
+            store._scrub_index()        # once, not per note, and even if the rest failed: the clear text held before sealing
+
+
+def _known(i, ids):
+    return isinstance(i, (int, str, float)) and i in ids
+
+
+def _import(store, data, dry_run, sealed):
     if not isinstance(data, dict) or data.get("format") != FORMAT:
         raise ValueError("not a Home Mind export (format should be home-mind-export)")
     try:
@@ -70,18 +83,24 @@ def import_(store, data, dry_run=False):
         b = math.floor(t * 1000)
         return sorted((r for k in range(b - 2, b + 3) for r in before.get(k, ()) if abs(r["created"] - t) < 0.001),
                       key=lambda r: r["id"])
-    new_id, added, skipped, bad, sealed = {}, 0, 0, 0, 0
+    new_id, added, skipped, bad = {}, 0, 0, 0
     existing = {}
     # notes are matched against what was here before the import, not against notes it just added: two notes of the
     # file filed in the same millisecond (two secret notes masked alike, a value and the one that replaced it) are
     # two notes (filed_at only holds those)
-    for it in sorted(items, key=lambda x: (x.get("id") or 0) if isinstance(x, dict) else 0):
-        if not isinstance(it, dict) or not isinstance(it.get("body", ""), str) or "created" not in it:
+    def order(x):           # numbers first, in order; any other kind of id after them, as text
+        i = x.get("id") if isinstance(x, dict) else None
+        return (0, i, "") if isinstance(i, (int, float)) and i == i else (1, 0, str(i))
+    for it in sorted(items, key=order):
+        if not isinstance(it, dict) or not isinstance(it.get("body", ""), str) or "created" not in it or \
+                not isinstance(it.get("id"), (int, str, float, type(None))):
             bad += 1
             continue
         try:
             created = float(it["created"])
-        except (TypeError, ValueError):
+            if not math.isfinite(created) or abs(created) > 1e12:
+                raise ValueError("not a time")
+        except (TypeError, ValueError, OverflowError):
             bad += 1
             continue
         k = (it.get("title") or "", it.get("body") or "", round(created, 3))
@@ -117,7 +136,7 @@ def import_(store, data, dry_run=False):
                    created, float(it.get("updated") or created),
                    float(it["last_used"]) if it.get("last_used") else None, int(it.get("use_count") or 0),
                    float(it.get("strength") or 1.0), str(it.get("source") or "import"), json.dumps(meta, default=str))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             bad += 1            # one broken item doesn't stop the rest
             continue
         with store.lock:
@@ -134,26 +153,25 @@ def import_(store, data, dry_run=False):
             except Exception:  # noqa: BLE001
                 pass
         if store.vault_key and meta.get("sensitive") and not it.get("masked"):
-            sealed += bool(store.seal_item(nid, _scrub=False))
+            if store.seal_item(nid, _scrub=False):
+                sealed.append(nid)
         added += 1
     if not dry_run:
         ids = {**existing, **new_id}
         with store.lock:
             for it in items:
-                if isinstance(it, dict) and it.get("id") in new_id and it.get("supersedes") in ids:
+                if isinstance(it, dict) and _known(it.get("id"), new_id) and _known(it.get("supersedes"), ids):
                     store.db.execute("UPDATE items SET supersedes=? WHERE id=?", (ids[it["supersedes"]], new_id[it["id"]]))
             nl = 0
             for ln in data.get("links") or []:
                 try:
                     a, b = ids.get(ln["a"]), ids.get(ln["b"])
-                except (TypeError, KeyError):
+                except (TypeError, KeyError, AttributeError):
                     continue
                 if a and b and (ln["a"] in new_id or ln["b"] in new_id):
                     store.db.execute("INSERT OR IGNORE INTO links(a,b,kind) VALUES(?,?,?)", (a, b, str(ln.get("kind") or "same_thing")))
                     nl += 1
             store.db.commit()
-        if sealed:
-            store._scrub_index()        # once, not per note: the clear text the index held before sealing
         store._vocab_n = None
         store.log("import", None, added=added, skipped=skipped, bad=bad)
     else:

@@ -381,6 +381,17 @@ ADVICE_Q = re.compile(r"\b(?:stud(?:y|ies)|research|evidence|science|scientific|
                       re.I)
 
 
+def _per_thread(name, empty):
+    def box(self):
+        return self.__dict__.setdefault("_search_state", threading.local()).__dict__
+    return property(lambda self: box(self).get(name, empty()), lambda self, v: box(self).__setitem__(name, v))
+
+
+def like(v):
+    """A value for LIKE ... ESCAPE '\\': its own % and _ are themselves, not "anything"."""
+    return re.sub(r"([\\%_])", r"\\\1", str(v))
+
+
 def visible_row(r):
     """May the current viewer see this items row (speakers.visible on its meta)?"""
     from .speakers import visible
@@ -516,6 +527,15 @@ def _subject(title):
 
 
 class Store:
+
+    # what one search works out as it goes; kept apart per thread, as two questions can be looked up at the same moment
+    _query = _per_thread("_query", str)
+    _disagree = _per_thread("_disagree", dict)
+    _guess = _per_thread("_guess", set)
+    _unconfirmed = _per_thread("_unconfirmed", dict)
+    _inner = _per_thread("_inner", bool)
+    _rare = _per_thread("_rare", set)
+    _common = _per_thread("_common", set)
     def _shelf(self, shelf):
         """clean_shelf, but a shelf that already exists under its pre-0.32 name ("k-che" for "Küche") keeps that
         name, so one shelf doesn't split in two after the upgrade."""
@@ -776,6 +796,10 @@ class Store:
         return sum(1 for i in ids if self.unseal_item(i))
 
     def log(self, type_, item_id=None, **data):
+        if getattr(self, "vault_key", None):        # #66: with secrets sealed, none in the clear in the log either
+            from .privacy import mask_all
+            data = {k: mask_all(v) if k in ("question", "answer", "text", "title", "body", "said") and
+                    isinstance(v, str) else v for k, v in data.items()}
         with self.lock:
             self.db.execute("INSERT INTO events(ts,type,item_id,data) VALUES(?,?,?,?)",
                             (self.clock(), type_, item_id, json.dumps(data, default=str)[:20000]))
@@ -845,6 +869,7 @@ class Store:
         key = (key or "").strip().lower()
         rows = self.db.execute("SELECT * FROM items WHERE key=? AND status IN ('active','faded','superseded') "
                                "ORDER BY id", (key,)).fetchall()
+        rows = [r for r in rows if visible_row(r)]      # nobody learns of (or by the dates of) another's personal note
         if not rows:
             return None
         when = float(when)
@@ -901,10 +926,19 @@ class Store:
                 and not names_in(text) and kind != "procedure":
             # "Changed its code to 8812" names nothing: it is about whatever was just mentioned. Link it to the note
             # right before it (if recent), so it can be found under that thing's name.
-            recent = [r for r in self.db.execute("SELECT id, title, body, created FROM items WHERE kind != 'procedure' "
+            def may_link(r):        # never name another person's note, or one waiting for review, in this one's title
+                try:
+                    m = json.loads(r["meta"] or "{}")
+                except ValueError:
+                    return False
+                theirs = m.get("scope") == "personal" and \
+                    (m0.get("scope") != "personal" or not self._scopes_compatible(m0, m))
+                return visible_row(r) and not theirs
+            recent = [r for r in self.db.execute("SELECT id, title, body, created, meta FROM items WHERE "
+                                                 "kind != 'procedure' AND status IN ('active','faded') "
                                                  "AND source NOT IN ('home','automations','calendar','ticktick') "
                                                  "ORDER BY id DESC LIMIT 5").fetchall()
-                      if now - r["created"] <= self.LINK_SECONDS]
+                      if now - r["created"] <= self.LINK_SECONDS and may_link(r)]
             # #13: "its code changed" is about the recent thing that has a code, not just the last thing said
             attr = re.search(r"\b(?:its|their)\s+([a-z]+)", both, re.I)
             want = singular(attr.group(1).lower()) if attr and self.LINK_BY_ATTR else None
@@ -918,7 +952,7 @@ class Store:
                 same = [r for r in with_attr if last_names & names_in(r["title"] + " " + r["body"])]
                 # ... or in an older note: "Went to check on the Ranwyn locker", and the locker's code was noted
                 # last week: still the locker
-                older = any(self.db.execute("SELECT 1 FROM items WHERE (title || ' ' || body) LIKE ? AND "
+                older = any(self.db.execute("SELECT 1 FROM items WHERE status != 'review' AND (title || ' ' || body) LIKE ? AND "
                                             "(title || ' ' || body) LIKE ? LIMIT 1", (f"%{n}%", f"%{a}%")).fetchone()
                             for n in list(last_names)[:3] for a in list(same_as)[:6])
                 # ... or the last note is about a kind of thing that has one ("check on the Quillon safe": safes
@@ -970,6 +1004,8 @@ class Store:
                 new_id = cur.lastrowid
                 self.db.commit()
                 self._vocab_add(title, text, tags, new_id)
+                if self.vault_key and m.get("sensitive"):
+                    self.seal_item(new_id)
                 self.log("remember", new_id, kind=kind, key=key, shelf=shelf, action="history", source=source)
                 return {"id": new_id, "action": "history", "shelf": shelf, "current": old["id"]}
             m = dict(meta or {})
@@ -1091,8 +1127,8 @@ class Store:
         pat = re.compile(rf"\b{re.escape(name.strip())}\b", re.I)
         from .speakers import sql as _vis
         vs, va = _vis()
-        rows = self.db.execute(f"SELECT id, title, body FROM items WHERE status IN ('active','faded') AND {vs}",
-                               va).fetchall()
+        rows = [self._row(r) for r in self.db.execute(      # opened: a sealed note's own words count too
+            f"SELECT * FROM items WHERE status IN ('active','faded') AND {vs}", va).fetchall()]
         ids = [r["id"] for r in rows if pat.search(r["title"] + " " + r["body"])]
         with self.lock:
             self.db.executemany("UPDATE items SET status='archived', updated=? WHERE id=?", [(self.clock(), i) for i in ids])
@@ -1180,13 +1216,13 @@ class Store:
                 n_conv = 0
                 if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='conversations'").fetchone():
                     for v in vals:
-                        n_conv += self.db.execute("DELETE FROM conversations WHERE user_text LIKE ? OR reply LIKE ?",
-                                                  (f"%{v}%", f"%{v}%")).rowcount
+                        n_conv += self.db.execute("DELETE FROM conversations WHERE user_text LIKE ? ESCAPE '\\' "
+                                                  "OR reply LIKE ? ESCAPE '\\'", (f"%{like(v)}%",) * 2).rowcount
                 if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='cases'").fetchone():
                     self.db.execute(f"DELETE FROM cases WHERE item_id IN ({q}) OR fixed_id IN ({q})", list(ids) * 2)
                     for v in vals:
-                        self.db.execute("DELETE FROM cases WHERE question LIKE ? OR wrong LIKE ? OR right LIKE ?",
-                                        (f"%{v}%",) * 3)
+                        self.db.execute("DELETE FROM cases WHERE question LIKE ? ESCAPE '\\' OR wrong LIKE ? ESCAPE "
+                                        "'\\' OR right LIKE ? ESCAPE '\\'", (f"%{like(v)}%",) * 3)
                 pairs = self.kv_get("tidy_pairs") or []
                 self.db.commit()
             except BaseException:
@@ -1365,8 +1401,8 @@ class Store:
                 rows = self.db.execute(
                     "SELECT id, meta FROM items WHERE id != ? AND status IN ('active','faded') AND "
                     f"kind NOT IN ('procedure','thing') AND source NOT IN ({_MACHINE_SQL}) "
-                    "AND (',' || LOWER(REPLACE(tags, ' ', '')) || ',') LIKE ? ORDER BY id DESC LIMIT 20",
-                    (item_id, f"%,{tg},%"),
+                    "AND (',' || LOWER(REPLACE(tags, ' ', ',')) || ',') LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 20",
+                    (item_id, f"%,{like(tg)},%"),
                 ).fetchall()
                 for r in rows:
                     _add_candidate(r["id"], 2.0, r["meta"])
@@ -1698,7 +1734,8 @@ class Store:
         if not str(name or "").strip():
             raise ValueError("give a name (a blank one would match every note)")
         pat = re.compile(rf"\b{re.escape(name.strip())}\b", re.I)
-        rows = self.db.execute("SELECT id, title, body FROM items").fetchall()
+        rows = [self._row(r) if r["secret"] else r for r in
+                self.db.execute("SELECT * FROM items").fetchall()]      # a sealed note's own words count too
         ids = [r["id"] for r in rows if pat.search((r["title"] or "") + " " + (r["body"] or ""))]
         if self.on_forget_name:
             try:
@@ -1757,7 +1794,7 @@ class Store:
             pub, priv = set(), {}
             for r in self.db.execute("SELECT title, body, tags, meta FROM items WHERE status IN ('active','faded')"):
                 ws = set(words(" ".join(x or "" for x in r[:3])))
-                if '"scope": "personal"' not in (r[3] or ""):
+                if '"scope":"personal"' not in (r[3] or "").replace('": "', '":"'):
                     pub.update(ws)
                     continue
                 try:
@@ -2865,7 +2902,7 @@ class Store:
         become one daily note on home/daily (a reading: average, low, high, as the history backfill files them; a
         device: its changes with their times) and the raw notes are deleted. Unusual ones and notes someone marked
         important stay. 0 = keep everything. Returns how many raw notes were removed."""
-        from datetime import datetime
+        from datetime import datetime, timedelta
         if not keep_days:
             return 0
         keep_days = max(int(keep_days), 30)        # the house learner (habits, baselines) reads the last 28 days
@@ -2907,9 +2944,10 @@ class Store:
             return 0
         fmt = lambda x: f"{x:.1f}".rstrip("0").rstrip(".")
         for (eid, day), d in days.items():
-            start = datetime(day.year, day.month, day.day).timestamp()
+            start = datetime(day.year, day.month, day.day).timestamp()      # a day is 23 or 25 hours twice a year
+            end = (datetime(day.year, day.month, day.day) + timedelta(days=1)).timestamp()
             if self.db.execute("SELECT 1 FROM items WHERE shelf='home/daily' AND created >= ? AND created < ? AND "
-                               "json_extract(meta, '$.entity_id') = ?", (start, start + 86400, eid)).fetchone():
+                               "json_extract(meta, '$.entity_id') = ?", (start, end, eid)).fetchone():
                 continue        # the backfill already filed this day
             u = f" {d['unit']}" if d["unit"] else ""
             head = f"{day:%A %b %d %Y}".replace(" 0", " ") + f": {d['name']}"
@@ -2925,7 +2963,7 @@ class Store:
                 text = f"{head} was {', '.join(d['states'][:10])}."
                 title = f"{d['name']} on {day:%a %b %d}: {', '.join(d['states'][:3])}"
             self.remember(text=text, title=title, kind="fact", shelf="home/daily", tags=["home", "daily"],
-                          source="home", at=start + 86399,
+                          source="home", at=end - 1,
                           meta={"series": "home:" + eid, "entity_id": eid, "daily": True,
                                 "rolled_up": len(d["vals"]) or len(d["states"])})
         with self.lock:

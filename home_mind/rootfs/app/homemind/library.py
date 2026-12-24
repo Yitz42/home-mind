@@ -283,6 +283,11 @@ def initials(name):
     return "".join(w[0] for w in re.findall(r"[a-z0-9]+", norm(name)) if w not in ("of", "the", "and", "at", "for"))
 
 
+def _forms(w):
+    """pharmacy, pharmacies; bus stop, bus stops; church, churches."""
+    return (w, w + "s", w + "es") + ((w[:-1] + "ies",) if w.endswith("y") else ())
+
+
 class Local:
     def __init__(self, path):
         self.db, self.meta = _open(path)
@@ -293,12 +298,12 @@ class Local:
         t = " " + norm(q) + " "
         best = None
         for words, fcs in KIND_WORDS.items():
-            for form in (words, words + "s", words + "es"):
+            for form in _forms(words):
                 if f" {form} " in t and (best is None or len(form) > len(best[1])):
                     best = ([f for f in fcs if f in self.kinds] or fcs, words)
         for fc in self.kinds:
             w = fc.replace("_", " ")
-            for form in (w, w + "s"):
+            for form in _forms(w):
                 if len(w) > 3 and f" {form} " in t and (best is None or len(form) > len(best[1])):
                     best = ([fc], w)
         return best

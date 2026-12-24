@@ -269,7 +269,7 @@ class Persona:
 
     def settings(self, who=None):
         s = dict(DEFAULT)
-        s.update({k: v for k, v in (self.store.kv_get(KV) or {}).items() if k in DEFAULT})
+        s.update({k: v for k, v in (self.store.kv_get(KV) or {}).items() if k in DEFAULT and v is not None})
         if who:
             own = (self.store.kv_get(KV + "_people") or {}).get(str(who).lower()) or {}
             s.update({k: v for k, v in own.items() if k in self.PER_PERSON})
@@ -288,7 +288,7 @@ class Persona:
             extra = set(new) - set(self.PER_PERSON)
             if extra:
                 raise ValueError(f"per person only {', '.join(self.PER_PERSON)} can be set (not {', '.join(sorted(extra))})")
-            self._check(new)
+            self._check(new, person=True)
             allp = self.people()
             own = {k: v for k, v in dict(allp.get(p) or {}, **new).items() if v is not None}
             if own:
@@ -303,9 +303,9 @@ class Persona:
         self.store.kv_set(KV, {k: v for k, v in cur.items() if k in DEFAULT})
         return cur
 
-    def _check(self, new):
+    def _check(self, new, person=False):
         for k, v in new.items():
-            if v is None and k in self.PER_PERSON:
+            if v is None and person and k in self.PER_PERSON:
                 continue                     # per person: back to the house's setting
             if k not in DEFAULT:
                 raise ValueError(f"unknown setting {k} (known: {', '.join(DEFAULT)})")
@@ -674,7 +674,7 @@ class Persona:
         rnd = random.Random(seed)
         out, seen = [], set()
         for emo, plain, styled in self.STYLE_SHOTS:
-            if check(plain, styled):
+            if check(plain, styled)[0]:
                 seen.add((plain, emo))
                 out.append({"emotion": emo, "plain": plain, "styled": styled})
         bps = list(self.STARTER_BLUEPRINTS)
@@ -701,7 +701,7 @@ class Persona:
             styled = stpl.format(**vals)
             plain = plain[0].upper() + plain[1:]
             styled = styled[0].upper() + styled[1:]
-            if (plain, emo) in seen or not check(plain, styled):
+            if (plain, emo) in seen or not check(plain, styled)[0]:
                 continue
             seen.add((plain, emo))
             out.append({"emotion": emo, "plain": plain, "styled": styled})

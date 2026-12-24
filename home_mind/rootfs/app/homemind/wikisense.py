@@ -399,10 +399,8 @@ class IvfSq8:
 
     def search(self, q, k=10, nprobe=48):
         q = np.asarray(q, dtype=np.float32)
-        if self.l2_quantizer:
-            cs = np.float32(2.0) * (self.centroids @ q) - self._c_norm2 - float(q @ q)
-        else:
-            cs = self.centroids @ q
+        dots = self.centroids @ q           # what a list's centre adds to its members' scores, however lists are picked
+        cs = np.float32(2.0) * dots - self._c_norm2 - float(q @ q) if self.l2_quantizer else dots
         np_k = min(nprobe, self.nlist)
         if np_k < self.nlist:
             part = np.argpartition(-cs, np_k)[:np_k]
@@ -422,7 +420,7 @@ class IvfSq8:
             ids = mm[ioff:ioff + n * 8].view("<i8")
             s = codes.astype(np.float32) @ qs + base_q
             if self.by_residual:
-                s += cs[c]
+                s += dots[c]
             if n > k:
                 top = np.argpartition(-s, k)[:k]
                 s, ids = s[top], ids[top]

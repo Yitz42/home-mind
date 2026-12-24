@@ -68,7 +68,7 @@ FUNCS = {
     "tand": lambda d: math.tan(math.radians(d)), "radians": math.radians, "degrees": math.degrees,
     "min": lambda *a: min(_flat(a)), "max": lambda *a: max(_flat(a)), "sum": lambda *a: sum(_flat(a)),
     "mean": _mean, "avg": _mean, "average": _mean, "median": _median, "factorial": _fact,
-    "comb": lambda n, k: math.comb(int(n), int(k)), "perm": lambda n, k: math.perm(int(n), int(k)),
+    "comb": lambda n, k: _choose(math.comb, n, k), "perm": lambda n, k: _choose(math.perm, n, k),
     "gcd": lambda *a: math.gcd(*(int(x) for x in _flat(a))), "lcm": lambda *a: math.lcm(*(int(x) for x in _flat(a))),
     "hypot": math.hypot, "sort": lambda *a: sorted(_flat(a)), "sorted": lambda *a: sorted(_flat(a)),
 }
@@ -100,6 +100,20 @@ def _prep(expr):
     return s.strip()
 
 
+def _num1(v):
+    """One real number. "[0] * 1000000000" would build the list, and the square root of a minus number isn't one."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise ValueError("the result isn't a real number" if isinstance(v, complex) else "a list can't be added or multiplied")
+    return v
+
+
+def _choose(fn, n, k):
+    n, k = int(n), int(k)
+    if n > 1000:
+        raise ValueError("number too large")
+    return fn(n, k)
+
+
 def _ev(node, count):
     count[0] += 1
     if count[0] > MAX_NODES:
@@ -113,13 +127,13 @@ def _ev(node, count):
             return CONSTS[node.id.lower()]
         raise ValueError(f"unknown name {node.id}")
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
-        v = _ev(node.operand, count)
+        v = _num1(_ev(node.operand, count))
         return v if isinstance(node.op, ast.UAdd) else -v
     if isinstance(node, ast.BinOp) and type(node.op) in BINOPS:
-        a, b = _ev(node.left, count), _ev(node.right, count)
+        a, b = _num1(_ev(node.left, count)), _num1(_ev(node.right, count))
         if isinstance(node.op, ast.Pow) and (abs(b) > MAX_POW or (abs(a) > 1e6 and abs(b) > 50)):
             raise ValueError("power too large")
-        return BINOPS[type(node.op)](a, b)
+        return _num1(BINOPS[type(node.op)](a, b))
     if isinstance(node, (ast.Tuple, ast.List)):
         return [_ev(e, count) for e in node.elts]
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:

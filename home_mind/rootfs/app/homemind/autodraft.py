@@ -63,6 +63,7 @@ READS_STATE = re.compile(r"\bstates\s*(?:\||\[|\.\w+\s*\|)|\bstates\.(?:lock|ala
                          r"input_text|camera)\.\w+['\"]")
 MAX_REPEAT = 100
 OPENER = re.compile(r"garage|gate|door|unlock|disarm|opener", re.I)
+RUN_DOMAINS = ("script", "automation", "scene", "switch", "button", "input_button")
 HIDDEN_TARGETS = ("area_id", "device_id", "floor_id", "label_id")
 ENTITY_RX = re.compile(r"\b([a-z_]+\.[a-z0-9_]+)\b")
 
@@ -261,14 +262,14 @@ def _check(cfg, entities, services, pin="", given_pin="", names=None):
                                                                       for t in targets))
                     for rx, needs in OPENING)
         if not opens and ANY_DOMAIN.match(svc):
-            opens = hidden or any(t.split(".")[0] in ("lock", "alarm_control_panel") or
+            opens = hidden or any(t.split(".")[0] in ("lock", "alarm_control_panel", "valve") or
+                                  (t.split(".")[0] in RUN_DOMAINS and OPENER.search(t + " " + names.get(t, ""))) or
                                   (t.startswith("cover.") and DOOR.search(t + " " + names.get(t, ""))) for t in targets)
         if not opens and RUNS.match(svc):
             if dom == "script" and name not in ("turn_on", "toggle", "reload", "turn_off"):
                 targets = targets | {svc}           # script.open_garage: the service is the script
                 hidden = _hidden_targets(a)
-            opens = (hidden and dom in ("script", "automation")) or \
-                any(OPENER.search(t + " " + names.get(t, "")) for t in targets)
+            opens = hidden or any(OPENER.search(t + " " + names.get(t, "")) for t in targets)
         if opens:
             if not pin:
                 p.append(f"{svc} opens the house: set option automation_pin to allow it")

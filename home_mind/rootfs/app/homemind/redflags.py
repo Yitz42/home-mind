@@ -44,7 +44,7 @@ _ASKING = re.compile(r"^\s*(?:what|how|why|when|which|who|is|are|does|do|can|cou
                      r"list|signs? of|symptoms? of)\b(?!.*\b(?:i|i'm|im|my|me)\b)", re.I)
 
 PATTERNS = [
-    ("crisis", re.compile(r"\b(?:kill(?:ing)? (?:my ?self|me)|end (?:my|it all)|(?:want|going|plan(?:ning)?) to die|suicid\w*|"
+    ("crisis", re.compile(r"\b(?:kill(?:ing)? (?:my ?self|me)|end(?:ing)? (?:my (?:own )?(?:life|pain|suffering|misery|existence)|it all)|(?:want|going|plan(?:ning)?) to die|suicid\w*|"
                           r"don't want to (?:live|be alive|be here)|hurt(?:ing)? my ?self|self[- ]harm\w*|"
                           r"better off (?:dead|without me)|"
                           r"wish (?:i|i'd) (?:wasn't|was not|weren't|were not|hadn't been|had never been|never been) "
@@ -114,9 +114,20 @@ class Flag:
         return self.kind in NOTIFY
 
 
+# "I didn't mean to overdose", "I didn't realize I took it twice", "I'm not sure if I took it twice": it (may have)
+# happened; and "no I have chest pain", said without a comma, answers a question and then says it
+_MEANT = re.compile(r"\b(?:didn't|didnt|did not|don't|dont|do not|not|never) +(?:mean(?:t)? to|intend(?:ed)? to|reali[sz]e|"
+                    r"notice|know (?:if|whether|that)|remember (?:if|whether)|sure (?:if|whether|that))\b[^.?!]*$", re.I)
+_NO_BUT = re.compile(r"(?:^|[.?!,;] *)(?:no|nope|nah) +(?:i|i'm|im|i've|ive|he|he's|she|she's|they|we|my|his|her|mom|dad|mum)\b"
+                     r"(?![^.?!]*\b(?:no|not|never|without|\w+n't|dont|didnt|isnt|wasnt|havent|hasnt|nor)\b)[^.?!]*$", re.I)
+
+
 def _denied(text, start):
     """'no chest pain', 'I haven't fainted', 'not short of breath': a denial just before the phrase."""
-    return bool(_NOT.search(text[max(0, start - 30):start]))
+    before = text[:start]
+    if _MEANT.search(before) or _NO_BUT.search(before):
+        return False
+    return bool(_NOT.search(before[-30:]))
 
 
 def check(text):

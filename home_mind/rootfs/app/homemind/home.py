@@ -55,6 +55,7 @@ SKIP = re.compile(r"segment|music mode|music sensitivity|dreamview|\bled\b|conne
                   r"current song|estimated distance|serial|mqtt|backup|^sun |home mind|location permission|app version|"
                   r"kiosk|assist microphone|calibration|fault|filter type|scheduled events|^a1 |a1_|makerworld|"
                   r"gcode|nozzle|spool|printable|skipped", re.I)
+MOTION = re.compile(r"\b(?:motion|occupancy|presence)\b|motion|occupan|presence", re.I)
 DEVICE_DOMAINS = ("light", "fan", "humidifier", "climate", "switch", "cover", "media_player", "lock", "vacuum")
 RUN_DOMAINS = ("script", "scene")
 DEFAULT_CONTROLS = ["light.bedroom_lights", "light.rgbic_tv_light_bars", "light.rgbic_tv_light_bars_2",
@@ -173,8 +174,11 @@ class Home:
         states = await self.ha.states()
         if not states:
             return 0
-        cat = {}
+        cat, motion = {}, {}
         for s in states:
+            if s["entity_id"].startswith("binary_sensor.") and MOTION.search(
+                    f"{(s.get('attributes') or {}).get('device_class') or ''} {s['entity_id']}"):
+                motion[s["entity_id"]] = {"state": s.get("state"), "last_changed": s.get("last_changed")}
             k = self._keep(s)
             if not k:
                 continue
@@ -184,18 +188,24 @@ class Home:
             cat[s["entity_id"]] = dict(k, name=name, domain=s["entity_id"].split(".")[0], state=s["state"],
                                        unit=a.get("unit_of_measurement") or "", attrs=a,
                                        ctx=s.get("context") or {})
+        self.motion = motion                 # movement, for "who is in the room" now: never listed, filed or shown
         self.access.baseline(cat)            # the first time: what's here keeps what it had
         self.catalog = cat
         hidden = {e for e in cat if self.access_of(e) == "none"}
         self.catalog = {e: c for e, c in cat.items() if e not in hidden}
         self.hidden = hidden
+        self.hidden_info = {e: cat[e] for e in hidden}      # what they are, for the checks only: never shown or moved
         return len(self.catalog)
+
+    def _known(self, eid):
+        """The catalog row, also for a device set to none (its kind and name still count in the checks below)."""
+        return self.catalog.get(eid) or (getattr(self, "hidden_info", None) or {}).get(eid) or {}
 
     def risky(self, eid):
         """A device that starts at access none when it shows up: locks, alarms, valves, garage doors, heating,
         cameras, microphones, heaters and ovens."""
         from .approval import RISKY_DOMAINS, heater
-        c = self.catalog.get(eid) or {}
+        c = self._known(eid)
         return eid.split(".")[0] in RISKY_DOMAINS or self.sensitive(eid) or heater(eid, c.get("name") or "")
 
     def access_groups(self, eid):
@@ -417,7 +427,9 @@ class Home:
         filed = 0
         for i in range(0, len(todo), 15):
             chunk = todo[i:i + 15]
-            hist = await self.ha.history(chunk, start) or []
+            hist = await self.ha.history(chunk, start)
+            if hist is None:
+                continue            # Home Assistant didn't answer: asked again next time, not marked done
             for series in hist:
                 if not series:
                     continue
@@ -474,7 +486,7 @@ class Home:
                                          "types": ["mean", "min", "max"]}) or {}
                 except Exception as e:  # noqa: BLE001
                     log.warning("statistics: %s", e)
-                    res = {}
+                    continue        # tried again next time
                 for eid, rows in res.items():
                     c = self.catalog.get(eid)
                     if not c:
@@ -597,12 +609,12 @@ class Home:
         if dom in SENSITIVE_DOMAINS:
             return True
         if dom == "cover":
-            c = self.catalog.get(eid) or {}
+            c = self._known(eid)
             dc = str((c.get("attrs") or {}).get("device_class") or "")
             return bool(SENSITIVE_COVERS.search(dc) or SENSITIVE_COVERS.search(eid)
                         or SENSITIVE_COVERS.search(c.get("name") or ""))
         if dom in ("script", "scene", "switch", "button", "input_button"):
-            c = self.catalog.get(eid) or {}
+            c = self._known(eid)
             rx = OPENS_RUN if dom in ("script", "scene") else OPENS_SWITCH
             if rx.search(eid) or rx.search(str(c.get("name") or "")):
                 return True
@@ -735,8 +747,8 @@ class Home:
             raise ApprovalNeeded(CONFIRM, f"{entity_id} needs the person's yes first (confirm: true)")
         # a scene's state is when it was last used: "unknown" only means never, not that it can't be started
         gone = ("unavailable",) if entity_id.startswith(("scene.", "button.", "input_button.")) else ("unavailable", "unknown")
-        if (self.catalog[entity_id].get("state") or "") in gone:
-            raise ValueError(f"{entity_id} is {self.catalog[entity_id]['state']} in Home Assistant")
+        if (self.state_now(entity_id) or "") in gone:
+            raise ValueError(f"{entity_id} is {self.state_now(entity_id)} in Home Assistant")
         gate = await self.ha.state(GATE)
         if not gate or gate.get("state") != "on":
             raise PermissionError(f"controls are off: turn on {GATE} in Home Assistant (if it doesn't exist, add a "
@@ -793,7 +805,7 @@ class Home:
             if no:
                 raise ValueError(no)
             svc, data["temperature"] = ("climate", "set_temperature"), float(value)
-            if (self.catalog[entity_id].get("state") or "") == "off":
+            if (self.state_now(entity_id) or "") == "off":
                 data["hvac_mode"] = "heat"          # only reached with the phone's approval (approval.level)
         elif a == "humidity" and dom == "humidifier":
             lo = _f((await self.ha.state("input_number.mind_humidity_min") or {}).get("state")) or 30

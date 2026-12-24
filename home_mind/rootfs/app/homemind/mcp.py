@@ -245,9 +245,11 @@ class MCP:
             st.check_seen(int(a["id"]))
             if not st.get(int(a["id"])):        # not a silent "archived" for an item that isn't there
                 raise KeyError(f"no item {a['id']}")
-        if name in ("mind_remember", "mind_update") and bound and isinstance(a.get("meta"), dict):
+        if name in ("mind_remember", "mind_update") and bound is not None and isinstance(a.get("meta"), dict):
             from .speakers import own_meta
             a = dict(a, meta=own_meta(a["meta"]))
+        if name == "mind_remember" and bound == "" and a.get("scope") == "personal":
+            raise ValueError("a personal note needs an owner (a guest can't file one)")
         if name == "mind_remember" and bound and a.get("scope") == "personal":
             a = dict(a, owner=bound)    # files personal notes as its own person, never someone else's
         if name == "mind_remember":
@@ -334,6 +336,8 @@ class MCP:
                 return v.save(a["name"], a.get("query"), a.get("shelf"), a.get("kind"), a.get("tags"), a.get("days"),
                               a.get("sort"), a.get("limit") or 20, a.get("sql"))
             if act == "remove":
+                if VIEWER.get() == "":
+                    raise PermissionError("a guest can't delete views")
                 return {"removed": v.remove(a["name"])}
             raise ValueError(f"unknown action {act}")
         if name == "mind_tasks":

@@ -17,19 +17,46 @@ BRIDGE_SRC = os.path.join(os.path.dirname(os.path.dirname(__file__)), "bridge", 
 GUARDED_DOMAINS = ("lock", "alarm_control_panel", "valve")
 
 
+# services that can switch, press or run something that opens the house, and the ways to name what they act on
+STARTS = ("turn_on", "toggle", "press", "apply")
+HIDDEN_KEYS = ("area_id", "device_id", "floor_id", "label_id")
+
+
+def _opener(eid):
+    """Would moving this entity open the house, going by its kind and its id?"""
+    from .home import OPENS_RUN, OPENS_SWITCH, SENSITIVE_COVERS
+    dom = eid.split(".", 1)[0]
+    return dom in GUARDED_DOMAINS or (dom == "cover" and bool(SENSITIVE_COVERS.search(eid))) or \
+        (dom in ("script", "scene") and bool(OPENS_RUN.search(eid))) or \
+        (dom in ("switch", "button", "input_button") and bool(OPENS_SWITCH.search(eid)))
+
+
 def guard(domain, service, data, approved):
     """The last check before a service call leaves Home Mind: a lock, alarm or valve service, a garage door, gate or
-    door cover, or a script/scene named like an opener, needs approved=True (Home.act sets it once its own checks,
-    phone approval included, have passed). Raises PermissionError."""
+    door cover, a script, scene, relay or button named like an opener (however it is started), or one of those
+    services with no named target ("all", a room, a device), needs approved=True (Home.act sets it once its own
+    checks, phone approval included, have passed). Raises PermissionError."""
     if approved:
         return
-    from .home import OPENS_RUN, SENSITIVE_COVERS
-    ents = (data or {}).get("entity_id")
-    ents = " ".join(ents) if isinstance(ents, (list, tuple)) else str(ents or "")
-    if domain in GUARDED_DOMAINS or (domain == "cover" and SENSITIVE_COVERS.search(ents)) or \
-            (domain in ("script", "scene") and OPENS_RUN.search(ents)) or \
-            (domain == "homeassistant" and service in ("turn_on", "toggle") and
-             re.search(r"\b(?:lock|alarm_control_panel|valve)\.", ents)):
+    from .home import OPENS_RUN
+    d = data if isinstance(data, dict) else {}
+    where = d.get("target") if isinstance(d.get("target"), dict) else {}
+    ents = []
+    for x in (d.get("entity_id"), where.get("entity_id")):
+        ents += [str(e) for e in x] if isinstance(x, (list, tuple, set)) else re.split(r"[\s,]+", str(x)) if x else []
+    if domain == "scene" and service == "apply" and isinstance(d.get("entities"), dict):
+        ents += [str(e) for e in d["entities"]]
+    ents = [e for e in ents if e]
+    unnamed = not ents or "all" in ents or any(d.get(k) or where.get(k) for k in HIDDEN_KEYS)
+    direct = domain == "script" and service not in ("turn_on", "turn_off", "toggle", "reload")
+    starts = service in STARTS
+    if domain in GUARDED_DOMAINS or \
+            (domain == "cover" and (unnamed or any(_opener(e) for e in ents))) or \
+            (direct and OPENS_RUN.search(service)) or \
+            (domain in ("script", "scene") and any(_opener(e) for e in ents)) or \
+            (domain in ("switch", "button", "input_button", "homeassistant") and starts and
+             any(_opener(e) for e in ents)) or \
+            (domain in ("switch", "button", "input_button", "homeassistant", "script", "scene") and starts and unnamed):
         raise PermissionError(f"{domain}.{service} needs the person's approval (refused by the service guard)")
 
 

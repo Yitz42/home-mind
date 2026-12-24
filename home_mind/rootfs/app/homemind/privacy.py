@@ -17,12 +17,13 @@ SECRET_WORDS = r"(?:codes?|passwords?|passcodes?|pins?|combinations?|combos?|pas
                r"lock codes?|access codes?|security answers?|secret|ssn|social security(?: numbers?)?|" \
                r"(?:account|routing|policy|member|card|license|licence|passport|claim) (?:numbers?|ids?))"
 SECRET = re.compile(rf"\b{SECRET_WORDS}\b", re.I)
-VALUE = re.compile(r"\b\d{3,}\b|\b(?:is|to|=|:)\s+([A-Za-z0-9!@#$%^&*_\-]{4,})", re.I)
+# what leads to a value: "is x", "password = x", "password: x", with or without quotes around it
+VALUE = re.compile(r"\b\d{3,}\b|(?:\b(?:is|to)\s+|=\s*|:\s+)[\"'“‘]?([A-Za-z0-9!@#$%^&*_\-]{4,})", re.I)
 # a value right after the secret word, with no "is" ("Guest wifi password sunflower88"): it must have a digit or a
 # symbol, so "password reset" or "code word" stay plain words
 RIGHT_AFTER = re.compile(rf"(\b{SECRET_WORDS}\b:?\s+)((?=[A-Za-z0-9!@#$%^&*_\-]*[\d!@#$%^&*_])[A-Za-z0-9!@#$%^&*_\-]{{4,}})", re.I)
 DIGITS = re.compile(r"(?<![\d\-:#/.])\b\d{3,}\b(?![\-:/]\d)")   # not dates, times, ids
-WORD_AFTER = re.compile(rf"(\b{SECRET_WORDS}\b[^.;\n]*?\b(?:is|to|was|=|:)\s+)([A-Za-z0-9!@#$%^&*_\-]{{4,}})", re.I)
+WORD_AFTER = re.compile(rf"(\b{SECRET_WORDS}\b[^.;\n]*?(?:\b(?:is|to|was)\s+|=\s*|:\s+)[\"'“‘]?)([A-Za-z0-9!@#$%^&*_\-]{{4,}})", re.I)
 IP = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 MAC = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")
 ASKS_SECRET = re.compile(rf"\b{SECRET_WORDS}\b", re.I)
@@ -45,20 +46,31 @@ def is_cloud(model):
     if t in ("anthropic", "ha_ai_task", "ha_conversation"):
         return True
     if t in ("ollama", "mock"):
-        host = urlparse((getattr(model, "cfg", None) or {}).get("url") or "").hostname or "localhost"
+        host = _host((getattr(model, "cfg", None) or {}).get("url")) or "localhost"
         return not _local(host)
     if t == "openai":
-        host = urlparse((getattr(model, "cfg", None) or {}).get("url") or "").hostname or ""
+        host = _host((getattr(model, "cfg", None) or {}).get("url"))
         return not _local(host)
     return True
 
 
+def _host(url):
+    """The computer a model's address names; "api.example.com/v1" without http:// counts too."""
+    url = str(url or "").strip()
+    return urlparse(url if "//" in url else "http://" + url).hostname or "" if url else ""
+
+
+CGNAT = ipaddress.ip_network("100.64.0.0/10")       # a private network between your own devices (Tailscale)
+
+
 def _local(host):
+    if not host:
+        return False
     if host in ("localhost",) or host.endswith(".local") or host.endswith(".lan") or "." not in host:
         return True
     try:
         ip = ipaddress.ip_address(host)
-        return ip.is_private or ip.is_loopback
+        return ip.is_private or ip.is_loopback or ip in CGNAT
     except ValueError:
         return False
 

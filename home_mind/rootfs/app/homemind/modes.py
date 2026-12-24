@@ -163,7 +163,7 @@ class Modes:
     def mode(self, person=None):
         per = self.store.kv_get(self.KV) or {}
         m = per.get((person or "").lower()) if person else None
-        m = m or self.opts.get("model_mode") or "balanced"
+        m = m or per.get("_") or self.opts.get("model_mode") or "balanced"
         return m if m in MODES else "balanced"
 
     def set_mode(self, mode, person=None):

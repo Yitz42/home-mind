@@ -54,7 +54,7 @@ def assistants_off(store, person=None):
     if guest_on(store):
         return True
     offs = store.kv_get("assistants_off") or {}
-    return bool(offs.get((person or "").lower())) if person else any(offs.values())
+    return bool(offs.get(person.lower()) or offs.get("_")) if person else any(offs.values())
 
 
 def set_assistants(store, person, off):
@@ -114,6 +114,8 @@ def view_asks(app, person=None):
             out.append({"kind": "tracker", "id": e["id"], "ask": f"Anything to add to '{e['word']}'?"})
     ap = getattr(app, "approvals", None)
     if ap is not None:
+        if hasattr(ap, "prune"):
+            ap.prune()                      # one that ran out can't be answered any more
         for aid, p in list(getattr(ap, "pending", {}).items()):
             out.append({"kind": "approval", "id": aid, "ask": f"{p['verb'].capitalize()} the {p['name']}?"})
     th = getattr(app, "things", None)
@@ -166,6 +168,8 @@ async def firefly_totals(session, url, token, on=None):
     async with session.get(url.rstrip("/") + "/api/v1/summary/basic", params={"start": start, "end": on.isoformat()},
                            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
                            timeout=aiohttp.ClientTimeout(total=10)) as r:
+        if r.status >= 400:                 # keep the last totals rather than empty ones
+            raise RuntimeError(f"Firefly answered {r.status}")
         j = await r.json(content_type=None)
     return summarise_firefly(j)
 

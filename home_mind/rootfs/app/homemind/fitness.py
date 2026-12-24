@@ -110,9 +110,15 @@ def exercise_name(s):
 
 
 def _minutes(t):
+    both = re.search(r"\b(an|one|\d{1,2})\s*(?:hours?|hrs?|h)\s*(?:and\s+|,\s*)?(\d{1,2})\s*-?\s*(?:min|mins|minutes?|m)\b", t, re.I)
+    if both:                    # "1 hour 20 minutes", "1h20m"
+        n = both.group(1).lower()
+        return (1 if n in ("an", "one") else int(n)) * 60 + int(both.group(2))
     m = MINS.search(t)
     if m:
         return int(m.group(1))
+    if re.search(r"\b(?:an|one|1) hour and a half\b", t, re.I):
+        return 90
     h = HRS.search(t)
     if not h:
         return None
@@ -933,7 +939,7 @@ class Fitness:
         pins = self.pinned_goals()
         body = self.latest_body(now)
         tr = self.trend(now)
-        cur_w = tr.get("trend") or body.get("weight")
+        cur_w = tr.get("average_7d") or body.get("weight")
         w14 = self.watch(14)
         sl14 = self.sleep_summary(14)
         sess4w = self.sessions(28, now) / 4.0
@@ -1123,19 +1129,19 @@ class Fitness:
         buckets = {"Push": 0, "Pull": 0, "Legs": 0, "Core": 0}
         push_k = ("bench", "press", "dip", "push-up", "pushup", "fly", "tricep", "lateral raise")
         pull_k = ("row", "pull-up", "pullup", "chin", "pulldown", "curl", "face pull", "shrug")
-        leg_k = ("squat", "deadlift", "lunge", "leg", "rdl", "calf", "hip thrust", "step-up", "glute")
+        leg_k = ("squat", "deadlift", "lunge", "leg", "rdl", "calf", "hip thrust", "step-up", "glute", "hamstring", "quad")
         for w in self.workouts(days, now):
             e = w["entry"]
             if not e.get("sets") and (e.get("miles") or e.get("minutes")):
                 continue
             ex = (e.get("exercise") or "").lower()
             sets = int(e.get("sets") or 1)
-            if any(k in ex for k in push_k):
+            if any(k in ex for k in leg_k):         # first: a leg press isn't a push, nor a leg curl a pull
+                buckets["Legs"] += sets
+            elif any(k in ex for k in push_k):
                 buckets["Push"] += sets
             elif any(k in ex for k in pull_k):
                 buckets["Pull"] += sets
-            elif any(k in ex for k in leg_k):
-                buckets["Legs"] += sets
             else:
                 buckets["Core"] += sets
         return [
@@ -1218,7 +1224,7 @@ class Fitness:
                 "done": iso in ws,
                 "today": i == 0,
                 "sleep": pr.get("sleep_h"),
-                "steps": pr.get("steps_prev"),
+                "steps": (prows.get((d + timedelta(days=1)).isoformat()) or {}).get("steps_prev"),   # filed the day after
                 "ready": pr.get("readiness"),
             })
         return out

@@ -19,7 +19,7 @@ SKIP = (*MACHINE_SOURCES, "journal", "nutrition", "pantry")
 
 
 def _norm(s):
-    return " ".join(w for w in re.findall(r"[a-z0-9]+", (s or "").lower()) if w not in ("the", "a", "an", "my", "our"))
+    return " ".join(w for w in re.findall(r"[^\W_]+", (s or "").lower()) if w not in ("the", "a", "an", "my", "our"))
 
 
 def duplicates(store, limit=20):
@@ -33,6 +33,8 @@ def duplicates(store, limit=20):
     for r in rows:
         text = r["body"] or r["title"]
         n = _norm(text)
+        if not n:
+            continue            # no words in it at all ("???"): nothing to compare
         if n in seen:
             pairs.append((seen[n], r["id"]))
             continue
@@ -88,6 +90,15 @@ def _nums(text):
     return set(re.findall(r"\d[\d:.-]*\d|\d", text or ""))
 
 
+def _same_claim(a, b):
+    """The same numbers; or, with none in either, the same words once who said it is left out."""
+    na, nb = _nums(a), _nums(b)
+    if na or nb:
+        return na == nb
+    wa, wb = (set(words(SPEAKER.sub(" ", t or ""))) for t in (a, b))
+    return wa == wb
+
+
 def contradictions(store, limit=20):
     """Pairs (a, b, why) of current notes that disagree: what two people said differently ("Dana says ... 4417" /
     "Sam said ... 9002"), a guess differing from what was stated, and two plain active notes about the same named
@@ -108,7 +119,7 @@ def contradictions(store, limit=20):
                 if me.get("disagrees"):
                     other = store.get(me["disagrees"])
                     pair = frozenset((r["id"], me["disagrees"]))
-                    if other and _nums(other["body"]) == _nums(r["body"]):
+                    if other and _same_claim(other["body"], r["body"]):
                         continue            # two people saying the same thing agree
                     if pair not in seen:
                         seen.add(pair)

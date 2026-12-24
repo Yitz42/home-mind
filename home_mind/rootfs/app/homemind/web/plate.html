@@ -489,6 +489,7 @@ function changed(fromHistory) {
     objects.forEach(o => o.updateMatrix());
     localStorage.setItem('hm_plate', JSON.stringify(objects.map(o => ({ src: o.userData.src, part: o.userData.part, name: o.userData.name, fil: o.userData.fil, m: o.matrix.toArray() }))));
     const used = new Set(objects.map(o => o.userData.src));
+    [...HIST, ...REDO].forEach(s => s.forEach(x => used.add(x.d.src)));       // undo can bring these back
     for (const k of await dbKeys()) if (!used.has(k)) dbDel(k);
   }, 400);
 }
@@ -986,11 +987,16 @@ async function slice() {
   if (j.error) { JOB = null; ui(); toast(j.error, 5000); return; }
   JOB = j; poll();
 }
+let POLL_MISS = 0;
 async function poll() {
   if (!JOB || !JOB.id) return;
-  const j = await api('api/print/job/' + JOB.id);
-  if (!JOB || JOB.id !== j.id) return;
-  JOB = j;
+  const id = JOB.id, j = await api('api/print/job/' + id);
+  if (!JOB || JOB.id !== id) return;
+  if (!j || j.id !== id) {          // no answer, or the job is gone (Home Mind restarted): a few tries, then say so
+    if (++POLL_MISS < 5) { setTimeout(poll, 3000); return; }
+    POLL_MISS = 0; JOB = null; ui(); toast((j && j.error) || 'Home Mind lost track of that slice: try again.', 6000); return;
+  }
+  POLL_MISS = 0; JOB = j;
   if (j.state === 'slicing') { ui(); setTimeout(poll, 2000); return; }
   if (j.state !== 'done') { const e = j.error || 'The slice failed.'; JOB = null; ui(); toast(e, 6000); return; }
   ui(); loadGcode();
@@ -1081,8 +1087,10 @@ const WORKER = `onmessage = e => {
     i = j + 1;
   }
   if (!ends.length || ends[ends.length - 1] !== segs) { ends.push(segs); zs.push(layerZ); }
-  const out = pos.slice(0, segs * 6), tools = tl.slice(0, segs), e2 = Uint32Array.from(ends.filter((v, k) => k === 0 || v !== ends[k - 1]));
-  postMessage({ pos: out, tools, ends: e2, zs, segs, capped: segs >= MAX }, [out.buffer, tools.buffer, e2.buffer]);
+  // a height with nothing drawn at it goes with its layer, or every layer above showed the height of the one below
+  const real = ends.map((v, k) => k).filter(k => k === 0 || ends[k] !== ends[k - 1]);
+  const out = pos.slice(0, segs * 6), tools = tl.slice(0, segs), e2 = Uint32Array.from(real.map(k => ends[k]));
+  postMessage({ pos: out, tools, ends: e2, zs: real.map(k => zs[k]), segs, capped: segs >= MAX }, [out.buffer, tools.buffer, e2.buffer]);
 };`;
 let LINES = null, TUBES = null;
 // The layer view draws each extrusion as a solid bead (a flat-topped bar the width of the line and the height of a
@@ -1160,6 +1168,7 @@ async function loadGcode() {
   w.postMessage(text);
 }
 function showPreview(on) {
+  cancelAnimationFrame(LAYER_RAF);
   if (LINES) { scene.remove(LINES); LINES.geometry.dispose(); LINES = null; }
   dropTubes();
   PREVIEW = on && GC ? true : null;

@@ -117,9 +117,12 @@ class MdSync:
         state = {int(k): v for k, v in self._state().items()}
         notes = self._notes()
         files = {}
-        for root, _dirs, names in os.walk(self.folder):
+        top = os.path.realpath(self.folder)
+        for root, dirs, names in os.walk(self.folder):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]        # .trash and .obsidian aren't notes
             for n in names:
-                if n.endswith(".md") and not n.endswith(".conflict.md"):
+                if n.endswith(".md") and not n.endswith(".conflict.md") and not n.startswith(".") and \
+                        os.path.realpath(os.path.join(root, n)).startswith(os.path.join(top, "")):
                     files[os.path.join(root, n)] = None
         by_id, new_files = {}, []
         by_path = {v.get("path"): k for k, v in state.items()}
@@ -173,7 +176,7 @@ class MdSync:
                 if (title or d["title"]) != d["title"] or body != (d["body"] or "").strip() or \
                         head.get("tags", "") != " ".join(d["tags"]):
                     r = st.revise(cur, body=body, title=title or d["title"],
-                                  tags=head.get("tags", "").split() if "tags" in head else None)
+                                  tags=head.get("tags", "").split() if "tags" in head or "id" in head else None)
                     r_id = r["id"] if isinstance(r, dict) else r
                     st.log("mdsync_edit", r_id, previous=cur)
                     d = st.get(r_id)
@@ -191,11 +194,11 @@ class MdSync:
                 stats["conflicts"] += 1
             want = self._path(d)
             out = render(d)
-            if p != want:
-                os.remove(p)
             if p != want or _h(text) != _h(out):
                 self._write(want, out)
                 stats["written"] += 1
+            if p != want and os.path.exists(p) and not os.path.samefile(p, want):
+                os.remove(p)            # only once the new one is written
             new_state[cur] = {"file": _h(out), "note": _h(render(d)), "path": os.path.relpath(want, self.folder)}
         # files without an id: new notes
         for p, title, body, head in new_files:
@@ -207,12 +210,14 @@ class MdSync:
                             tags=head.get("tags", "").split(), source="markdown", meta={"from_file": os.path.basename(p)})
             d = st.get(r["id"])
             stats["new_notes"] += 1
-            os.remove(p)
             if d["meta"].get("sensitive") or d.get("secret"):
+                os.remove(p)
                 continue        # a secret written in a file: kept, not written back out
             want = self._path(d)
             out = render(d)
             self._write(want, out)
+            if not os.path.samefile(p, want):
+                os.remove(p)
             notes[d["id"]] = d
             new_state[d["id"]] = {"file": _h(out), "note": _h(out), "path": os.path.relpath(want, self.folder)}
         # notes whose file is gone, or never written
@@ -231,7 +236,8 @@ class MdSync:
             new_state[iid] = {"file": _h(out), "note": _h(out), "path": os.path.relpath(want, self.folder)}
         # empty shelf folders left behind
         for root, dirs, names in os.walk(self.folder, topdown=False):
-            if root != self.folder and not os.listdir(root):
+            if root != self.folder and not os.listdir(root) and \
+                    not any(x.startswith(".") for x in os.path.relpath(root, self.folder).split(os.sep)):
                 os.rmdir(root)
         st.kv_set(STATE, {str(k): v for k, v in new_state.items()})
         self.last = stats

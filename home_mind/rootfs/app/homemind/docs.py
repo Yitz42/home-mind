@@ -120,6 +120,23 @@ def _xml_text(xml, para_tags):
     return html.unescape(re.sub(r"<[^>]+>", "", xml))
 
 
+PART_MAX, ZIP_MAX = 50 * 1024 * 1024, 200 * 1024 * 1024      # one part, and all of a file's parts, unpacked
+FILE_MAX = 300 * 1024 * 1024                                 # a bigger file isn't text worth reading
+
+
+def zip_text(z, n, most, left=None):
+    """A zip part as text, never unpacking more than `most` bytes whatever size the file claims it is ('' when it's
+    bigger: a zip bomb, or too big to be text worth reading). left: [bytes still allowed for the whole file]."""
+    if z.getinfo(n).file_size > most:
+        return ""
+    most = most if left is None else min(most, left[0])
+    with z.open(n) as fh:
+        raw = fh.read(most + 1)
+    if left is not None:
+        left[0] = max(0, left[0] - len(raw))
+    return "" if len(raw) > most else raw.decode("utf-8", "replace")
+
+
 def office_text(name, data):
     """Plain text of a Word, Excel or PowerPoint file (or the OpenDocument kinds), read from its zip: no extra
     library. Word: paragraphs, headings marked '# ' so they become sections. Excel: each sheet's rows, cells joined by
@@ -131,12 +148,10 @@ def office_text(name, data):
     except zipfile.BadZipFile:
         raise ValueError(f"{name}: not a valid {low.rsplit('.', 1)[-1]} file") from None
     names = z.namelist()
+    left = [ZIP_MAX]
 
     def rd(n):
-        info = z.getinfo(n)
-        if info.file_size > 50 * 1024 * 1024:       # a zip bomb, or a part too big to be text worth reading
-            return ""
-        return z.read(n).decode("utf-8", "replace")
+        return zip_text(z, n, PART_MAX, left)
     if low.endswith(".docx"):
         xml = rd("word/document.xml") if "word/document.xml" in names else ""
         xml = re.sub(r'(?s)<w:p\b(?:(?!</w:p>).)*?<w:pStyle w:val="(?:Heading|Title)[^"]*"/>', lambda m: m.group(0) + "# ",
@@ -484,6 +499,8 @@ class Docs:
                 old = self.store.db.execute("SELECT id, sha, added FROM docs WHERE path=?", (p,)).fetchone()
                 try:
                     if old and os.path.getmtime(p) <= old[2]:
+                        continue
+                    if os.path.getsize(p) > FILE_MAX:
                         continue
                     with open(p, "rb") as fh:
                         data = fh.read()

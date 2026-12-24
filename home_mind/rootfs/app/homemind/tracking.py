@@ -215,7 +215,7 @@ CREATE TABLE IF NOT EXISTS nudges (id INTEGER PRIMARY KEY, owner TEXT, goal TEXT
                 or amount and re.search(r"\b(?:mg|mcg|iu|units?)\b", amount)):
             return None           # "I took the dog out", "had a muffin 2" aren't medicines
         windows = self.store.kv_get("med_windows") or {}
-        win = float(windows.get(name, MED_WINDOW_H)) * 3600
+        win = float(windows.get(name, windows.get(said, MED_WINDOW_H))) * 3600
         prev = self.store.db.execute("SELECT ts FROM meds_log WHERE name=? AND (owner IS ? OR owner=?) AND ts>=? "
                                      "ORDER BY ts DESC LIMIT 1", (name, owner, owner, self.clock() - win)).fetchone()
         with self.store.lock:
@@ -238,7 +238,8 @@ CREATE TABLE IF NOT EXISTS nudges (id INTEGER PRIMARY KEY, owner TEXT, goal TEXT
 
     def set_window(self, name, hours):
         w = dict(self.store.kv_get("med_windows") or {})
-        w[name.lower()] = float(hours)
+        n = name.strip().lower()
+        w[SAME_MED.get(n, n)] = float(hours)         # under the name the log uses, whichever was said
         self.store.kv_set("med_windows", w)
 
     def meds(self, owner=None, days=30, everyone=False):
@@ -308,8 +309,10 @@ CREATE TABLE IF NOT EXISTS nudges (id INTEGER PRIMARY KEY, owner TEXT, goal TEXT
             if (now.hour, now.minute) < (h, m):
                 return False
             start = datetime.combine(now.date(), datetime.min.time()).timestamp()
-            return not self.store.db.execute("SELECT 1 FROM tracker_entries WHERE ts>=? AND word=? LIMIT 1",
-                                             (start, (t.get("tracker") or "").lower())).fetchone()
+            # someone else's entry doesn't count as theirs
+            return not self.store.db.execute("SELECT 1 FROM tracker_entries WHERE ts>=? AND word=? AND "
+                                             "(? IS NULL OR owner IS NULL OR owner=?) LIMIT 1",
+                                             (start, (t.get("tracker") or "").lower(), n["owner"], n["owner"])).fetchone()
         if typ == "sensor_on":
             return (ctx.get("states") or {}).get(t.get("entity_id")) == "on"
         return False

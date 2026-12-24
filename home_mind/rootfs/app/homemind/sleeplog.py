@@ -115,6 +115,9 @@ def log_sleep(store, text, now=None, meta=None, read_as=None):
     span = f"slept from {_hm(s['start'])} to {_hm(s['end'])} " if s.get("start") else "slept "
     body = f"Sleep {eve:%a} night to {night:%a %b %d %Y}: {span}({s['hours']:g} hours). Said: {text.strip()}"
     m = dict(meta or {}, sleep=s["hours"], night=night.isoformat())
+    if m.get("scope") != "household":           # someone's sleep is theirs, like a weigh-in: never a guest's to hear
+        from .speakers import VIEWER
+        m.update(scope="personal", owner=m.get("owner") or m.get("said_by") or VIEWER.get() or "*")
     if s.get("start"):
         m.update(bedtime=s["start"].timestamp(), wake=s["end"].timestamp())
     r = store.remember(text=body, title=f"Sleep about {s['hours']:g} h ({eve:%a} night)", kind="fact",

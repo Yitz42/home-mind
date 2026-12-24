@@ -322,8 +322,8 @@ def _fmt(k, v):
         m = round(v * 60)
         return f"{m // 60} h {m % 60:02d} min"
     if k == "late_meal_prev":
-        h = int(v) % 24
-        return f"{(h % 12) or 12}:{round((v % 1) * 60):02d} {'pm' if h >= 12 else 'am'}"
+        h, m = divmod(round(v * 60) % 1440, 60)
+        return f"{(h % 12) or 12}:{m:02d} {'pm' if h >= 12 else 'am'}"
     if k == "caffeine_late_prev":
         return "yes" if v else "no"
     unit = READING.get(k, ("", ""))[1]
@@ -398,7 +398,7 @@ class Brief:
             else:
                 S.append(f"MENTIONS of {name}: none logged before this question (it counts from now on).")
             facts[f"mentions_{k}"] = len(inw)
-            pl = personal_links(k, dd, rows, self._meal_days(today - timedelta(days=120), today))
+            pl = personal_links(k, dd, rows, self._meal_days(today - timedelta(days=120), today, person))
             if pl:
                 S.append("THEIR OWN PATTERN (links worth testing, not causes): " + "; ".join(pl))
             elif len(dd) < 5:
@@ -479,7 +479,7 @@ class Brief:
         for k in issues:
             want_food |= set((ISSUES.get(k) or {}).get("food") or [])
         if want_food:
-            md = self._meal_days(today - timedelta(days=days + 28), today)
+            md = self._meal_days(today - timedelta(days=days + 28), today, person)
             in_w = {d: f for d, f in md.items() if d >= start.isoformat()}
             prior = {d: f for d, f in md.items() if d < start.isoformat()}
             lines = []
@@ -595,8 +595,9 @@ class Brief:
         facts["text"] = "\n".join(S)
         return facts
 
-    def _meal_days(self, lo, hi):
-        """{iso day: {"flags": set, "meals": [text]}} from meals logged (body/meals)."""
+    def _meal_days(self, lo, hi, person=None):
+        """{iso day: {"flags": set, "meals": [text]}} from meals logged (body/meals): with a person, not the ones
+        logged by someone else."""
         st = self.app.mind.store
         out = {}
         from .speakers import visible
@@ -605,6 +606,9 @@ class Brief:
                                (time.mktime(lo.timetuple()), time.mktime((hi + timedelta(days=1)).timetuple()))):
             m = json.loads(r["meta"] or "{}")
             if not visible(m):
+                continue
+            whose = str(m.get("owner") or m.get("said_by") or "").lower()
+            if person and whose not in ("", "*", person.lower()):
                 continue
             d = date.fromtimestamp(m.get("at") or r["created"]).isoformat()
             text = re.sub(r"^Ate:?\s*", "", r["title"] or "").strip() or r["body"]
@@ -623,6 +627,8 @@ def _hours(events):
     tot = 0.0
     for e in events:
         m = e.get("meta") or {}
+        if m.get("all_day"):
+            continue                # a birthday isn't twelve hours of appointments
         try:
             s, en = datetime.fromisoformat(m["start"]), datetime.fromisoformat(m["end"])
             tot += max(0.0, min(12.0, (en - s).total_seconds() / 3600))

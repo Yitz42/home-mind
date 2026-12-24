@@ -83,9 +83,15 @@ def own_meta(meta):
     someone else (planting a "personal" note in another person's notes, or a value "said" by them) becomes the token's
     person."""
     v = VIEWER.get()
-    if not v or not isinstance(meta, dict):
+    if v is None or not isinstance(meta, dict):
         return meta
     m = dict(meta)
+    if not v:           # a guest: nobody's name can go on what they file, and nothing of theirs is personal
+        if m.get("scope") == "personal":
+            raise ValueError("a personal note needs an owner (a guest can't file one)")
+        for k in ("owner", "said_by", "speaker"):
+            m.pop(k, None)
+        return m
     for k in ("owner", "said_by", "speaker"):
         if k in m and str(m[k] or "").lower() != v.lower():
             m[k] = v
@@ -123,6 +129,12 @@ def visible(meta, viewer=None):
     return bool(viewer) and owner == viewer.lower()
 
 
+def _not_personal(col):
+    """Meta without scope personal, written with or without a space after the colon."""
+    return (f"COALESCE({col},'') NOT LIKE '%\"scope\": \"personal\"%' AND "
+            f"COALESCE({col},'') NOT LIKE '%\"scope\":\"personal\"%'")
+
+
 def sql(alias=""):
     """A WHERE clause (and args) for the current viewer, for queries on items."""
     v = VIEWER.get()
@@ -130,11 +142,11 @@ def sql(alias=""):
         return "1=1", []
     col = f"{alias}meta" if alias else "meta"
     if not v:
-        return f"COALESCE({col},'') NOT LIKE '%\"scope\": \"personal\"%'", []
+        return f"({_not_personal(col)})", []
     # the owner is compared the way visible() compares it (hm_seen, registered by Store): a LIKE on the stored JSON
     # missed owners with accents ("Zoë" is stored as "Zo\\u00eb", and SQLite's LOWER folds ASCII only), so their
     # own personal notes vanished from search while get() still showed them
-    return (f"(COALESCE({col},'') NOT LIKE '%\"scope\": \"personal\"%' OR hm_seen({col}, ?))", [v])
+    return (f"(({_not_personal(col)}) OR hm_seen({col}, ?))", [v])
 
 
 def seen_sql(meta, viewer):

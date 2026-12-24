@@ -108,8 +108,10 @@ class Drive:
 
     def _abs(self, rel):
         p = os.path.abspath(os.path.join(self.root, rel))
-        if not (p == self.root or p.startswith(os.path.join(self.root, ""))):
-            raise ValueError("outside the files folder")
+        top = os.path.realpath(self.root)       # where a link really leads counts, not the name it has in here
+        for q, r in ((p, self.root), (os.path.realpath(p), top)):
+            if not (q == r or q.startswith(os.path.join(r, ""))):
+                raise ValueError("outside the files folder")
         return p
 
     def _rel(self, folder, name):

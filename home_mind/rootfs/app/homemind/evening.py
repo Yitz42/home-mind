@@ -203,6 +203,7 @@ class Evening:
                 pushed = await briefs.push(self.ha, target, {"title": title, "message": text}, self._pressing)
             except Exception as e:  # noqa: BLE001
                 log.warning("evening notify %s: %s", target, e)
+                pushed = "error"
         if pushed in briefs.NOT_SEEN:         # a rough day, travel, the daily limit: it hasn't been said yet
             for k, v in before.items():
                 self.store.kv_set(k, v or {})

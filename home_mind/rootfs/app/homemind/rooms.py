@@ -22,34 +22,50 @@ the tie-break in learned.py decides, and with no tie-break nothing acts.
 import re
 import statistics
 import time
+from datetime import datetime
 
 MOTION_SECONDS = 300
 HEARD_SECONDS = 600
 BACKOFF_SECONDS = 3 * 3600
 
 
+def _ts(iso):
+    try:
+        return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp() if iso else None
+    except ValueError:
+        return None
+
+
 class RoomModel:
     def __init__(self, home, clock=None):
         self.home = home
         self.clock = clock or time.time
-        self.heard = {}           # room -> (person, at): the last voice a satellite there knew
+        self.heard = {}           # room -> {person, lower case: (person, at)}: the voices a satellite there knew
 
     def heard_in(self, room, person):
         if room and person:
-            self.heard[str(room).lower()] = (person, self.clock())
+            now = self.clock()
+            here = self.heard.setdefault(str(room).lower(), {})
+            for k in [k for k, (_, at) in here.items() if now - at > HEARD_SECONDS]:
+                here.pop(k)                         # kept only as long as it's used: no history of who was where
+            here[str(person).lower()] = (person, now)
 
     def occupied(self):
         """Rooms with movement in the last 5 minutes."""
         areas = getattr(self.home, "areas", {}) or {}
         out = set()
         now = self.clock()
-        for eid, c in (self.home.catalog or {}).items():
-            if not eid.startswith("binary_sensor.") or c.get("state") != "on":
+        live = getattr(self.home, "live", None)
+        for eid, c in {**(getattr(self.home, "motion", None) or {}), **(self.home.catalog or {})}.items():
+            if not eid.startswith("binary_sensor."):
+                continue
+            c = (live(eid) if live else None) or c
+            if c.get("state") != "on":
                 continue
             dc = ((c.get("attrs") or {}).get("device_class") or "")
             if dc not in ("motion", "occupancy", "presence") and not re.search(r"motion|occupan|presence", eid):
                 continue
-            changed = c.get("last_changed_ts") or now
+            changed = c.get("last_changed_ts") or _ts(c.get("last_changed")) or now
             if now - changed <= MOTION_SECONDS and areas.get(eid):
                 out.add(areas[eid])
         return out
@@ -61,15 +77,16 @@ class RoomModel:
         """Only for that person themselves: the room they were last heard in, if recent."""
         now = self.clock()
         best = None
-        for room, (p, at) in self.heard.items():
-            if p.lower() == str(person or "").lower() and now - at <= HEARD_SECONDS and (best is None or at > best[1]):
+        for room, here in self.heard.items():
+            _, at = here.get(str(person or "").lower(), (None, None))
+            if at is not None and now - at <= HEARD_SECONDS and (best is None or at > best[1]):
                 best = (room, at)
         return best[0] if best else None
 
     def in_room(self, room):
         now = self.clock()
         r = (room or "").lower()
-        return sorted({p for rm, (p, at) in self.heard.items() if rm == r and now - at <= HEARD_SECONDS})
+        return sorted({p for p, at in self.heard.get(r, {}).values() if now - at <= HEARD_SECONDS})
 
     def alone(self, person):
         """Is the person on their own? In their room if Home Mind knows it (nobody else heard there lately), else in

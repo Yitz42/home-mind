@@ -11,10 +11,12 @@ Home Assistant's own backups still include the whole data folder; these snapshot
 import glob
 import logging
 import os
+import re
 import shutil
 import sqlite3
 import time
 from datetime import datetime
+from urllib.parse import quote
 
 log = logging.getLogger("homemind.dbguard")
 KEEP = 7
@@ -24,18 +26,22 @@ def snapdir(path):
     return os.path.join(os.path.dirname(path) or ".", "snapshots")
 
 
-def check(path):
+def check(path, ro=True):
     """None when the file is fine (or doesn't exist yet), else what's wrong."""
     if not os.path.exists(path) or os.path.getsize(path) == 0:
         return None
     try:
-        c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        c = sqlite3.connect(f"file:{quote(os.path.abspath(path))}?mode=ro", uri=True) if ro else sqlite3.connect(path)
         try:
             r = c.execute("PRAGMA quick_check").fetchone()
             c.execute("SELECT count(*) FROM sqlite_master").fetchone()
         finally:
             c.close()
         return None if r and r[0] == "ok" else f"quick_check: {r[0] if r else 'no answer'}"
+    except sqlite3.OperationalError as e:
+        if ro and not re.search(r"malformed|not a database|corrupt", str(e), re.I):
+            return check(path, ro=False)        # couldn't be opened read-only (its log needs replaying): not damage
+        return str(e)
     except sqlite3.DatabaseError as e:
         return str(e)
 
@@ -57,8 +63,11 @@ def snapshot(conn, path, keep=KEEP, now=None):
     out = sqlite3.connect(tmp)
     try:
         conn.backup(out)
-    finally:
+    except Exception:
         out.close()
+        os.remove(tmp)
+        raise
+    out.close()
     os.replace(tmp, dest)
     for old in snapshots(path)[keep:]:
         try:

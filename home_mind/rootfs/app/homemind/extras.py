@@ -545,10 +545,17 @@ class Extras:
         return n
 
     # ---- look-ups -------------------------------------------------------------------------------------------------
+    FOOD_COLS = "code, name, brands, quantity, serving, ingredients, allergens, traces, kcal, protein, carbs, fat, " \
+                "fiber, sugar, sodium_mg, grade"
+
+    def product(self, code):
+        """The product with exactly this code (one barcode can be filed under more than one form of it), or None."""
+        r = self.db["foodfacts"].q(f"SELECT {self.FOOD_COLS} FROM products WHERE code = ? LIMIT 1", (str(code),))
+        return dict(zip([c.strip() for c in self.FOOD_COLS.split(",")], r[0])) if r else None
+
     def food(self, q, n=5):
         d = self.db["foodfacts"]
-        cols = "code, name, brands, quantity, serving, ingredients, allergens, traces, kcal, protein, carbs, fat, " \
-               "fiber, sugar, sodium_mg, grade"
+        cols = self.FOOD_COLS
         codes = barcode_forms(q)
         rows = []
         if codes and re.fullmatch(r"[\d\s-]+", q.strip()):
