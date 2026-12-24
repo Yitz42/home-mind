@@ -178,7 +178,7 @@ def _clause(text, catalog, allowed):
                     cur = round((a.get("brightness") or 0) / 2.55) if c.get("state") == "on" else 0
                 else:
                     cur = int(a.get("percentage") or 0) if c.get("state") == "on" else 0
-                new = min(100, (cur or 25) + REL_STEP) if up else max(1, (cur or 100) - REL_STEP)
+                new = min(100, (cur or 25) + REL_STEP) if up else max(1, cur - REL_STEP) if cur else REL_STEP    # off: dim, not 75%
                 return [{"entity_id": eid, "action": "brightness" if dom == "light" else "speed", "value": new}]
             if cands:
                 return [{"which": cands, "device": d}]
@@ -315,13 +315,22 @@ def explicit(text, steps):
     return bool(steps) and all(s.get("entity_id") for s in steps) and len(_words(_clean(text))) > 1
 
 
+def _levels(t):
+    """A level said in words as the number: "fifty percent", "to half", "to full brightness"."""
+    from .langs import digits
+    t = re.sub(r"\b(?:[a-z]+[ -])?[a-z]+(?=\s*(?:%|percent\b))", lambda m: digits(m.group()), t, flags=re.I)
+    for words, n in ((r"half", 50), (r"full|max(?:imum)?", 100), (r"min(?:imum)?", 1)):
+        t = re.sub(rf"\b(to|at)\s+(?:{words})(?:\s+(?:brightness|power|speed))?$", rf"\1 {n}%", t, flags=re.I)
+    return t
+
+
 def plan(text, catalog, allowed):
     """The whole request -> steps, or None. Every clause must be readable, or none is used (a half-understood
     request goes to a model whole)."""
     t = _clean(text)
     if not t or len(t) > 200 or QUESTION.match(t) or LATER.search(t):
         return None
-    t = _joined(t, catalog)
+    t = _joined(_levels(t), catalog)
     keep = []
     m = EXCEPT.search(t)
     if m:

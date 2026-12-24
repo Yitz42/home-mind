@@ -77,6 +77,7 @@ SAME_MED = {"tylenol": "acetaminophen", "paracetamol": "acetaminophen", "panadol
 NUDGE_IGNORED_MAX = 3
 NUDGE_IGNORE_SECONDS = 2 * 3600
 DEBOUNCE = 600
+ARRIVED = 2 * 3600        # how long an arrival is news
 ZONE_HOLD = 2
 
 
@@ -195,10 +196,42 @@ CREATE TABLE IF NOT EXISTS nudges (id INTEGER PRIMARY KEY, owner TEXT, goal TEXT
             (tid, self.clock() - days * 86400))]
 
     # ---- the medicines log ------------------------------------------------------------------------------------------
+    def _taken(self, t):
+        """(the words without their time, when it was taken): "an hour ago", "at 1pm", "yesterday", "last night", else now.
+        A dose told late and logged as now would hide the next one."""
+        now = self.clock()
+        n = datetime.fromtimestamp(now)
+        t = re.sub(r"\b(took|had|taken)\s+(\d+(?:\.\d+)?)\s*(mg|mcg|ml|g|units?|iu)\s+(?:of\s+)?(?:my\s+|the\s+)?([a-z][a-z-]{2,30})", r"\1 \4 \2 \3", t, flags=re.I)
+        m = re.search(r"\s*\b(?:about\s+)?(half an?|an?|\d+(?:\.\d+)?|two|three|four|five|six)\s+(hours?|hrs?|minutes?|mins?)\s+ago\b", t, re.I)
+        if m:
+            from .langs import digits
+            k = m.group(1).lower()
+            q = 0.5 if k.startswith("half") else 1 if k in ("a", "an") else float(digits(k))
+            return t[:m.start()] + t[m.end():], now - min(q, 1000) * (3600 if m.group(2)[0].lower() == "h" else 60)
+        day, at = n, None
+        m = re.search(r"\s*\b(yesterday|last night|this morning)\b", t, re.I)
+        if m:
+            w = m.group(1).lower()
+            t = t[:m.start()] + t[m.end():]
+            day = n - timedelta(days=0 if w == "this morning" else 1)
+            at = {"yesterday": (12, 0), "last night": (21, 0), "this morning": (8, 0)}[w]
+        c = re.search(r"\s*\bat\s+(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?\s?m?\b\.?", t, re.I)
+        if c and int(c.group(1)) < 24 and int(c.group(2) or 0) < 60:
+            t = t[:c.start()] + t[c.end():]
+            h, mi, ap = int(c.group(1)), int(c.group(2) or 0), (c.group(3) or "").lower()
+            hs = [h % 12 + (12 if ap == "p" else 0)] if ap and h <= 12 else [h] if h > 12 or h == 0 else [h % 12, h % 12 + 12]
+            past = [x for x in (day.replace(hour=y, minute=mi, second=0, microsecond=0) for y in hs) if x.timestamp() <= now]
+            when = max(past) if past else day.replace(hour=hs[-1], minute=mi, second=0, microsecond=0) - timedelta(days=1)
+            return t, when.timestamp()
+        if at:
+            return t, min(now, day.replace(hour=at[0], minute=at[1], second=0, microsecond=0).timestamp())
+        return t, now
+
     def med_said(self, text, owner=None):
         t = (text or "").replace("’", "'")
         if "?" in t:
             return None           # "had my meds?" is a question, never a dose
+        t, taken = self._taken(t)
         m = MED_RX.match(t)
         if not m:
             return None
@@ -217,10 +250,10 @@ CREATE TABLE IF NOT EXISTS nudges (id INTEGER PRIMARY KEY, owner TEXT, goal TEXT
         windows = self.store.kv_get("med_windows") or {}
         win = float(windows.get(name, windows.get(said, MED_WINDOW_H))) * 3600
         prev = self.store.db.execute("SELECT ts FROM meds_log WHERE name=? AND (owner IS ? OR owner=?) AND ts>=? "
-                                     "ORDER BY ts DESC LIMIT 1", (name, owner, owner, self.clock() - win)).fetchone()
+                                     "ORDER BY ts DESC LIMIT 1", (name, owner, owner, taken - win)).fetchone()
         with self.store.lock:
             self.store.db.execute("INSERT INTO meds_log (owner, ts, name, amount) VALUES (?,?,?,?)",
-                                  (owner, self.clock(), name, amount or None))
+                                  (owner, taken, name, amount or None))
             self.store.db.commit()
         if name not in known:
             cb = getattr(self, "on_new_medicine", None)     # experiments.py: a new medicine ends the current pair
@@ -234,7 +267,9 @@ CREATE TABLE IF NOT EXISTS nudges (id INTEGER PRIMARY KEY, owner TEXT, goal TEXT
         if prev:
             at = datetime.fromtimestamp(prev["ts"]).strftime("%-I:%M %p").lower()
             return {"answer": f"You logged {name} at {at}. I've logged this one too.", "med": name, "repeat": True}
-        return {"answer": f"Logged {name}{' ' + amount if amount else ''}. {MEDS_NOTE}", "med": name}
+        late = self.clock() - taken > 300
+        at = datetime.fromtimestamp(taken).strftime(" at %-I:%M %p" if self.clock() - taken < 43200 else " for %a %-I:%M %p") if late else ""
+        return {"answer": f"Logged {name}{' ' + amount if amount else ''}{at}. {MEDS_NOTE}", "med": name}
 
     def set_window(self, name, hours):
         w = dict(self.store.kv_get("med_windows") or {})
@@ -300,9 +335,13 @@ CREATE TABLE IF NOT EXISTS nudges (id INTEGER PRIMARY KEY, owner TEXT, goal TEXT
             h, m = map(int, str(t.get("at", "09:00")).split(":"))
             return (now.hour, now.minute) >= (h, m) and now.hour < h + 2
         if typ in ("arrive", "leave"):
-            ch = (ctx.get("place_changes") or {}).get(n["owner"] or "_")
+            pc = ctx.get("place_changes") or {}
+            # nobody's in particular: whoever moved last
+            ch = pc.get(n["owner"]) if n["owner"] else max(pc.values(), key=lambda c: c.get("at", 0), default=None)
             if not ch or ch.get("to" if typ == "arrive" else "from") != t.get("place"):
                 return False
+            if ch.get("at", 0) < max(n["last_sent"] or 0, n["created"] or 0) or self.clock() - ch.get("at", 0) > ARRIVED:
+                return False        # an arrival already told, from before it was asked for, or hours old (each midnight at home)
             return self.clock() - ch.get("at", 0) >= DEBOUNCE      # 10 minutes there (or gone) before it counts
         if typ == "nothing_logged_by":
             h, m = map(int, str(t.get("at", "20:00")).split(":"))
@@ -328,17 +367,25 @@ CREATE TABLE IF NOT EXISTS nudges (id INTEGER PRIMARY KEY, owner TEXT, goal TEXT
                 n = dict(n, ignored=n["ignored"] + 1, awaiting=None)
                 if n["ignored"] >= NUDGE_IGNORED_MAX:
                     continue
-            if self.paused(n["owner"]):
-                continue
+            if self.paused(n["owner"]) and not n["trigger"].get("once"):
+                continue            # (a reminder asked for once still comes on a low day)
             if n["last_sent"] and datetime.fromtimestamp(n["last_sent"]).date() == today:
                 continue
             if self._fires(n, ctx):
                 out.append(n)
         return out
 
-    def sent(self, nid):
+    def sent(self, nid, result="sent"):
+        """After a push (ha.push's answer). One the phone didn't get isn't counted as ignored, and is tried again; one that
+        waits for the morning can't be ignored yet. A reminder for once is done."""
+        if result not in ("sent", "held", "duplicate"):
+            return
         with self.store.lock:
-            self.store.db.execute("UPDATE nudges SET last_sent=?, awaiting=? WHERE id=?", (self.clock(), self.clock(), nid))
+            self.store.db.execute("UPDATE nudges SET last_sent=?, awaiting=? WHERE id=?",
+                                  (self.clock(), self.clock() if result == "sent" else None, nid))
+            r = self.store.db.execute("SELECT trigger FROM nudges WHERE id=?", (nid,)).fetchone()
+            if r and json.loads(r["trigger"]).get("once"):
+                self.store.db.execute("UPDATE nudges SET active=0, awaiting=NULL WHERE id=?", (nid,))
             self.store.db.commit()
 
     def _ignored(self, n):
@@ -354,6 +401,8 @@ CREATE TABLE IF NOT EXISTS nudges (id INTEGER PRIMARY KEY, owner TEXT, goal TEXT
             self.store.db.commit()
 
     def nudge_message(self, n):
+        if (n["goal"] or "").strip().lower() == (n["message"] or "").strip().lower():
+            return n["message"][:1].upper() + n["message"][1:]         # said in one breath: the message is the goal
         return f"{n['message']} (Your goal: {n['goal']}.)"
 
 

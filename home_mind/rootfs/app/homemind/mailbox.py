@@ -40,9 +40,10 @@ def text_of(msg):
             plain = body
         elif ct == "text/html" and htm is None:
             htm = body
-    if plain is None and htm:
+    if htm and not (plain or "").strip():
         t = re.sub(r"(?is)<(script|style).*?</\1>", "", htm)
-        t = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</tr>|</h\d>", "\n", t)
+        t = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</tr>|</li>|</h\d>", "\n", t)
+        t = re.sub(r"(?i)</t[dh]>", " ", t)
         plain = html.unescape(re.sub(r"<[^>]+>", "", t))
     t = plain or ""
     t = re.split(r"\n-- \n|\n--\s*\n|\nOn .{5,80} wrote:\n|\n-----Original Message-----", t)[0]
@@ -143,7 +144,12 @@ class Mailbox:
         box = self.imap_factory(self.host)
         try:
             box.login(self.user, self.password)
-            box.select(self.folder)
+            # a name with a space has to be quoted, and imaplib doesn't
+            name = self.folder if self.folder.startswith('"') or re.fullmatch(r"[^\s\\\"()]+", self.folder) else \
+                '"' + self.folder.replace("\\", "\\\\").replace('"', '\\"') + '"'
+            got = box.select(name)
+            if isinstance(got, tuple) and got[0] != "OK":
+                raise RuntimeError(f"no mail folder called {self.folder}")
             typ, data = box.search(None, "UNSEEN")
             for num in (data[0].split() if data and data[0] else [])[:50]:
                 # PEEK: fetching RFC822 marks the mail as seen on the server before it is filed, so a mail whose

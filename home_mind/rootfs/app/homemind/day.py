@@ -64,6 +64,12 @@ _LOOSE_MAP = dict(_MAP, **{"not bad": "good", "not too bad": "good", "not that b
                            "not great": "low"})
 
 
+_FINE = ("good", "great", "fine", "okay", "ok", "alright", "decent")
+_NOT = re.compile(r"\b(?:not|never|no|hardly|(?:is|was|are|am|do|did|have|has)n'?t)(?:\s+(?:an?|the|been|had|having|feeling|feel|doing|really|so|"
+                  r"very|that|too|all|as|exactly|my|particularly|super)){0,4}\s+(good|great|fine|okay|ok|alright|decent|bad|awful|terrible|horrible|"
+                  r"tired|low|rough|exhausted|foggy|drained|wiped)\b", re.I)
+
+
 def _loose(t):
     """Right after the question: a short reply with an answer word in it ("I would say it's about goodish",
     "pretty much fine I guess", "not too bad"). Every answer word counts and the most careful wins ("fine, just
@@ -72,6 +78,9 @@ def _loose(t):
         return None       # a question, a long reply, or a house request ("set the fan to low"): not an answer
     if _OTHER_REPLY.search(t) or _GREETING.match(t):
         return None       # "ok do it", "yes please", "good morning": a reply to something else
+    # "not a good day" isn't a good one, "not a bad day" isn't a bad one, "not tired" says nothing
+    t = _NOT.sub(lambda m: "not good" if m.group(1).lower() in _FINE else "not bad" if m.group(1).lower() in ("bad", "awful", "terrible", "horrible")
+                 else "", t)
     found = []
     for m in _LOOSE.finditer(t):
         w = re.sub(r"-?ish$", "", m.group(1).lower())

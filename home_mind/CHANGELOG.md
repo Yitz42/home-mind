@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.91.1
+
+A bug hunt: 123 found, each shown failing on 0.91.0 first (`tests/test_hunt_words.py`, `test_hunt_house.py`, `test_hunt_more.py`).
+
+- **Reminders keep their time.** "In 20 minutes", "at 3 p.m.", "at noon", "tonight", "tomorrow morning", "at 5", "on the 1st", "12/20" and
+  "5 March" were dropped or left in the text; "the day after tomorrow" was a day early; "8am" said in the afternoon was filed as this
+  morning. "Set a reminder" works. "When I get home" waits until you do. "Remind me where I parked" is a question, not a to-do.
+- **"Done" only when it was.** Reminders, shopping, calendar, timers, automations, comfort control, away mode and the microphones said it
+  had worked when Home Assistant had refused.
+- **Timers:** a second timer no longer restarts the first, "cancel the pasta timer" leaves the laundry one, timers can be paused.
+- **Calendar:** "2-3pm" sets the length; events go to a calendar that takes them; "this weekend", "the 15th", "12/25", "last week" are
+  understood; a trip shows on every day it lasts.
+- **Pantry:** out of apple juice no longer removes the orange juice, 2 eggs no longer empties the dozen, butter doesn't stand for peanut
+  butter, halves and dozens add up, "I finished my homework" isn't food, late-told breakfasts are filed at breakfast.
+- **Medicines and body:** the time a dose was taken ("an hour ago", "yesterday") and its amount; goals with commas; "bench 135 3x5";
+  "my latest weight" is the newest one, not the highest.
+- **The symptom log** no longer counts "the app crashed", "need gas", fog outside, "I woke up at 7", "no headache today" or someone else's
+  headache as yours. It does count "I can't sleep". "Not a good day" is no longer a good day.
+- **Repeats:** "Monday and Thursday", "every weekday", "the first Monday of every month", "every two weeks on Tuesday"; a chore is due on
+  its day; "I haven't changed the filter" isn't "changed".
+- **Lights and scenes:** "to fifty percent", "to half", "full brightness"; dimming a light that's off doesn't turn it up to 75%; trying a
+  scene several times still ends as it began.
+- **Private notes** aren't read aloud when two tracked people's whereabouts are unknown (it took unknown as alone).
+- **Journal:** what's said after 11:30 PM goes in the next summary, and a missed night is summed up in the morning.
+- Device names, mail folders with spaces and blank mails, chores and medicines in answers: smaller fixes, listed in the pull request.
+
 ## 0.91.0
 **Jeeves and other computers' AI tools can use the Kiwix shelf.**
 

@@ -159,17 +159,20 @@ class Things:
             dev = (device_of(eid) if device_of else None) or f"entity:{eid}"
             name = c.get("name") or eid
             t = have.get(dev)
+            if t is not None and eid not in t["entity_ids"]:
+                self._meta(t["id"], entity_ids=t["entity_ids"] + [eid])          # another part of the same device
+                t = have[dev] = self.get(t["id"])
+            first = t["entity_ids"][0] if t is not None and t["entity_ids"] else eid
             if t is None:
                 tid = self.create(name, "device", device_id=dev, entity_ids=[eid], source="home_assistant")
                 have[dev] = self.get(tid)
                 created += 1
-            elif t["name"].lower() != name.lower() and name.lower() not in [a.lower() for a in t["aliases"]]:
+            elif eid == first and t["name"].lower() != name.lower():      # renamed; its other parts' names aren't its name
                 old = t["name"]
                 with self.store.lock:
                     self.store.db.execute("UPDATE items SET title=? WHERE id=?", (name, t["id"]))
                     self.store.db.commit()
-                self._meta(t["id"], aliases=sorted(set(t["aliases"]) | {old}),
-                           entity_ids=sorted(set(t["entity_ids"]) | {eid}))
+                self._meta(t["id"], aliases=sorted((set(t["aliases"]) | {old}) - {name}))
                 have[dev] = self.get(t["id"])
                 renamed += 1
         return created, renamed
@@ -342,6 +345,11 @@ class Scenes:
             c = home.catalog.get(e) or {}
             return {"state": state(e) if state else c.get("state"), "attrs": dict((attrs(e) if attrs else c.get("attrs")) or {})}
         before = {s["entity_id"]: was(s["entity_id"]) for s in scene["steps"]}
+        old = self.previews.get(scene["name"])
+        for p in sorted(self.previews.values(), key=lambda p: -p["until"]):       # tried on top of another try: as it was before
+            before.update({e: b for e, b in p["before"].items() if e in before})  # the first of them, not in between
+        if old:                                                                   # what only the last draft moved goes back too
+            before.update({e: b for e, b in old["before"].items() if e not in before})
         done = []
         for s in scene["steps"]:
             r = await self.app._run_plan(dict(s, by="scene"), f"scene: {scene['name']}", source, None)

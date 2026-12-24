@@ -111,7 +111,7 @@ READING = {   # daily-row fields (patterns.py): how to say them, and their unit
 }
 ISSUES = {
     "gas": {"name": "gas and bloating",
-            "words": r"\b(?:gass?y|gas|bloat\w*|wind|flatulen\w*|fart\w*|burp\w*|belch\w*)\b",
+            "words": r"\b(?:gass?y|gas|bloat\w*|(?:trapped|pass(?:ing|ed)?) wind|flatulen\w*|fart\w*|burp\w*|belch\w*)\b",
             "reference": "Flatulence",
             "general": "Gas and bloating are most often from food: high-FODMAP foods (beans and lentils, onion and "
                        "garlic, wheat, some fruit), dairy if lactose is a problem, more fibre than usual, fizzy drinks "
@@ -162,8 +162,10 @@ ISSUES = {
                          ("caffeine_late_prev", 0), ("hrv", 0)],
             "doctor": "sudden confusion, trouble speaking, or a big change over days"},
     "sleep": {"name": "sleep trouble",
-              "words": r"\b(?:insomnia|can'?t sleep|couldn'?t sleep|sleep(?:ing)? (?:badly|poorly)|woke up|waking up|"
-                       r"restless)\b",
+              "words": r"\b(?:insomnia|can'?t sleep|couldn'?t sleep|sleep(?:ing)? (?:badly|poorly)|"
+                       r"(?:keep|keeps|kept|always|not) waking(?: \w+)? up|(?:woke|wake|waking) up (?:\w+ ){0,3}(?:times|a lot|all night|"
+                       r"at night|(?:in|during) the (?:middle|night)|every (?:hour|night|few|\d+)|too early|so early|tired|exhausted|unrested)|"
+                       r"(?:woke|wake|waking) up at [1-4](?::\d\d)?(?: ?a\.?m\b| in the)|restless)\b",
               "reference": "Insomnia",
               "general": "Common causes are caffeine after early afternoon, late meals, alcohol, a warm or bright "
                          "bedroom, long or late naps, stress and an irregular bedtime.",
@@ -202,7 +204,39 @@ def food_flags(text):
 
 # ---- the symptom log ---------------------------------------------------------------------------------------------
 MENTION = re.compile(r"\b(?:i'?m|i am|i'?ve been|feeling|feel|felt|so|really|very|bit|been|got|getting|have|having|"
-                     r"had|keep|my)\b", re.I)
+                     r"had|keep|my|i can'?t|i couldn'?t|i crash\w*|i (?:woke|wake)|i threw|hurts?)\b", re.I)
+# words that sound like a symptom and aren't one: fuel, a program that crashed, the weather
+THING = (r"(?:apps?|computer|laptop|phone|tablet|pc|mac|server|browser|program|software|website|site|game|system|printer|drone|robot|router|"
+         r"watch|tv|car|truck|bus|plane|train|bike|market|stocks?|windows|firmware|script|code|update)")
+NOT_ONE = re.compile(
+    rf"\b{THING}\b(?: \w+){{0,3}} crash\w*|\bcrash\w* (?:my|the|a|his|her|their|our)\b(?: \w+){{0,2}}|\b(?:car|plane|train|bus) crash\w*|"
+    r"\bgas (?:station|pump|tank|prices?|bill|stove|leak|money|mileage|can|range|heater|light|company|line|card|grill|oven|meter|cap)\w*|"
+    r"\b(?:out of|low on|need|needs|needed|buy|buying|bought|pump\w*|fill\w*(?: \w+){0,3} with|stop\w* for|natural|tear|price of|smell\w*) "
+    r"(?:some |more |any )?gas\b|\b(?:get|getting|got) (?:some )?gas (?:on|at|before|for (?:the|my) (?:car|truck)|in (?:the|my) (?:car|truck))\b|"
+    r"\b(?:dense|thick|morning|heavy|freezing|patchy) fog\b|\bfog (?:outside|advisory|lights?|machine|on the|over|in the (?:valley|morning|air))|"
+    r"\bfoggy (?:outside|out|road|morning|weather|window|windshield|mirror|glasses|lens\w*|drive)\b|"
+    r"\bacid (?:rain|test|bath|base)\b|\b(?:battery|citric|amino|fatty|folic) acid\w*", re.I)
+OTHERS = re.compile(r"\b(?:my|our|the|his|her) (?:mom|mum|mother|dad|father|parents|wife|husband|partner|son|daughter|kids?|brother|sister|friend|"
+                    r"roommate|boss|coworker|grandma|grandpa|grandmother|grandfather|cat|dog|baby|boyfriend|girlfriend|aunt|uncle|cousin|teacher|"
+                    r"neighbou?r)(?:'?s)?\b", re.I)
+_LITTLE = r"(?:\s+(?:feel(?:ing)?|really|so|that|very|as|any|an?|had|have|got|getting|having|been|more|even|longer|much|at all))*\s+"
+NOT_HAD = re.compile(r"\b(?:no|not|never|without|(?:do|did|have|has|had|am|is|was|are)n'?t)" + _LITTLE +
+                     "(?:" + "|".join(v["words"] for v in ISSUES.values()) + ")", re.I)
+
+
+def _about_me(t):
+    """What was said, without the parts that aren't the speaker's own symptom: "the app crashed", "no headache", "my
+    mom has a headache"."""
+    t = NOT_ONE.sub(" ", t)
+    t = NOT_HAD.sub(" ", t)
+    if OTHERS.search(t):
+        t = " ".join(p for p in re.split(r"(?:[,;.]|\band\b|\bbut\b)", t)
+                     if not OTHERS.search(p) or re.search(r"\b(?:i|i'm|i've|me)\b", p, re.I))
+    if re.search(r"\b(?:outside|weather|forecast|driv\w+|road|highway)\b", t, re.I) and not re.search(r"\bbrain|\bfoggy|\bi'?m\b|\bmy\b", t, re.I):
+        t = re.sub(r"\bfog\b", " ", t, flags=re.I)
+    return t
+
+
 HEARD_AGAIN = 3 * 3600      # the same symptom said again within 3 hours is the same episode
 
 
@@ -226,7 +260,7 @@ class Symptoms:
         if not MENTION.search(t) or re.search(r"\b(?:what (?:is|are|causes)|signs of|symptoms of)\b(?!.*\bi\b)", t,
                                                re.I):
             return []
-        out = []
+        out, t = [], _about_me(t)
         for k in issues_in(t, extra):
             if k in ("crash",) and not re.search(r"\b(?:i'?m|i am|i've been|i feel|feeling|crash\w*)\b", t, re.I):
                 continue

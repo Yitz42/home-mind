@@ -260,6 +260,12 @@ jobs:
         run: python tests/test_trainer.py
       - name: Bugs found in the running house (0.90.1)
         run: python tests/test_live_bugs.py
+      - name: Bug hunt - what is said
+        run: python tests/test_hunt_words.py
+      - name: Bug hunt - the house, repeats and mail
+        run: python tests/test_hunt_house.py
+      - name: Bug hunt - the panel, journal and symptoms
+        run: python tests/test_hunt_more.py
       - name: House tiles and dashboards
         run: python tests/test_tiles.py
       - name: 3D printer and slicer client (fake Flashforge and fake slicer)

@@ -65,7 +65,7 @@ class FakeHA:
             {"entity_id": "automation.bedtime_lights", "state": "on", "attributes": {"friendly_name": "Bedtime lights"}},
         ]
         if self.with_timer:
-            out.append({"entity_id": "timer.kitchen", "state": "idle", "attributes": {"friendly_name": "Kitchen timer"}})
+            out.append({"entity_id": "timer.kitchen", "state": getattr(self, "timer_state", "idle"), "attributes": {"friendly_name": "Kitchen timer"}})
         return out
 
     async def post_json(self, path, payload, timeout=10):
@@ -238,6 +238,7 @@ async def main():
     check("timer start (HA timer entity): calls timer.start with 00:10:00",
           r and ("timer", "start", {"entity_id": "timer.kitchen", "duration": "00:10:00"}) in ha.calls, (r, ha.calls))
     ha.calls.clear()
+    ha.timer_state = "active"
     r = await ask("Cancel the timer")
     check("timer cancel (HA): calls timer.cancel",
           r and ("timer", "cancel", {"entity_id": "timer.kitchen"}) in ha.calls, (r, ha.calls))

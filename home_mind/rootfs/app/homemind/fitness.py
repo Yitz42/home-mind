@@ -156,7 +156,9 @@ def _clause(part):
     x = XS.search(p)
     if x:
         a, b, c = float(x.group(1)), int(x.group(2)), x.group(3)
-        if a > 20:                         # "275 x 5": weight x reps (x sets)
+        if a > 20 and lift and lift[1] in BODYWEIGHT and not c and b <= 10:      # "pushups 30x3": 30 of them, 3 times
+            sets, reps = b, int(a)
+        elif a > 20:                         # "275 x 5": weight x reps (x sets)
             w, reps, sets = a, b, int(float(c)) if c else 1
         else:                              # "3x8" (x 185)
             sets, reps = int(a), b
@@ -178,6 +180,11 @@ def _clause(part):
             m = re.search(r"(?<![\d.x×])(\d{2,4}(?:\.\d)?)\s*$", p[:lift[0].start()].strip())
             if m and float(m.group(1)) > 20:
                 w = float(m.group(1))
+        if w is None and x and lift[1] not in BODYWEIGHT:      # "bench 135 3x5", "bench 3x5 135": the lone number beside the sets
+            m = re.search(r"(?<![\d.x×])(\d{2,4}(?:\.\d)?)\s*$", p[lift[0].end():x.start()]) or \
+                re.match(r"\s*(\d{2,4}(?:\.\d)?)\s*$", p[x.end():])
+            if m and float(m.group(1)) > 20:
+                w = float(m.group(1))
         if not (1 <= sets <= 20 and 1 <= reps <= 200):
             return None
         e = {"exercise": lift[1], "sets": sets, "reps": reps}
@@ -187,6 +194,9 @@ def _clause(part):
     if cardio and not sets:
         d = DIST.search(p)
         mins = _minutes(p)
+        clock = re.search(r"\bin\s+(?:(\d{1,2}):)?(\d{1,3}):(\d{2})\b", p) if not mins else None
+        if clock:                          # "a 5k in 25:30"
+            mins = round(int(clock.group(1) or 0) * 60 + int(clock.group(2)) + int(clock.group(3)) / 60 + 1e-9)
         if not d and not mins:
             return None
         e = {"exercise": cardio[1]}
@@ -313,7 +323,7 @@ class Fitness:
                 continue
             try:
                 n = typ(float(v))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 raise ValueError(f"{k} must be a number") from None
             if not lo <= n <= hi:
                 raise ValueError(f"{k} must be between {lo} and {hi}")
@@ -416,6 +426,8 @@ class Fitness:
             meta = json.loads(r["meta"] or "{}")
             if not visible(meta) or _day(meta.get("at") or start) != d and meta.get("at"):
                 continue
+            if meta.get("drink"):
+                continue                # a coffee tapped on the Home page isn't a meal
             n += 1
             m = re.search(r"(\d{1,3}(?:\.\d)?)\s*g(?:rams)?\s*(?:of\s*)?protein", f"{r['title']} {r['body']}", re.I)
             pg = float(m.group(1)) if m else meta.get("protein_g")

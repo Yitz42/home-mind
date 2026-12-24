@@ -30,7 +30,7 @@ ENERGY_LABEL = [None, "Low", "OK", "High"]
 SHOPPING = "todo.shopping_list"
 
 
-def _judge(key, v, base=None, live=False):
+def _judge(key, v, base=None, live=False, hour=12):
     """(tag, kind, note) for one factor value: kind good / ok / low (low = worth acting on)."""
     if key == "sleep_h":
         return ("short", "low", "Lights off earlier tonight to catch up." if live else "A short night.") if v < 6.5 \
@@ -48,9 +48,11 @@ def _judge(key, v, base=None, live=False):
     if key == "caffeine_late_prev":
         return ("late", "low", "Stop coffee by 2 PM.") if v else ("none late", "good", "No late coffee.")
     if key == "protein":
-        return ("behind", "low", "A snack with protein before 2:30.") if v < 40 else ("on track", "good", "On pace.")
+        return ("behind", "low", "A snack with protein before 2:30." if hour < 14 else "Protein with your next meal." if hour < 20 else
+                "Short on protein today.") if v < 40 else ("on track", "good", "On pace.")
     if key == "water":
-        return ("low", "low", "Two more glasses before 5 PM.") if v < 4 else ("ok", "ok", "Enough water so far.")
+        return ("low", "low", "Two more glasses before 5 PM." if hour < 16 else "A glass now." if hour < 20 else
+                "Short on water today.") if v < 4 else ("ok", "ok", "Enough water so far.")
     if key == "coffee":
         return ("high", "low", "That's plenty for today.") if v > 2 else ("normal", "ok", "Fine.")
     return ("", "ok", "")
@@ -78,11 +80,11 @@ def _fmt(key, v):
     return (f"{v:.{nd}f}" if nd else f"{round(v)}") + unit
 
 
-def factors_for(rows, live, today):
+def factors_for(rows, live, today, now=None):
     """{stat: [[{key, label, value, tag, kind, note}, ...] per day, oldest first]} for the seven days in rows."""
     hrvs = [r["hrv"] for r in rows if isinstance(r.get("hrv"), (int, float))]
     base = stats.mean(hrvs) if len(hrvs) >= 3 else None
-    out = {}
+    out, hour = {}, datetime.fromtimestamp(now or time.time()).hour
     for s, keys in STAT_FACTORS.items():
         days = []
         for r in rows:
@@ -98,7 +100,7 @@ def factors_for(rows, live, today):
                     continue
                 if not isinstance(v, (int, float)):
                     continue
-                tag, kind, note = _judge(k, v, base, live=is_today)
+                tag, kind, note = _judge(k, v, base, live=is_today, hour=hour)
                 fs.append({"key": k, "label": LABELS[k][0], "value": _fmt(k, v), "tag": tag, "kind": kind,
                            "note": note, "raw": v, "edit": k in EDITABLE,
                            "edited": k in (r.get("edited") or [])})
@@ -211,8 +213,8 @@ def calendar(A, now):
 def place(A):
     """home / away from the person entities, or None."""
     cat = getattr(getattr(A, "home", None), "catalog", None) or {}
-    ppl = {e: (c.get("state") or "") for e, c in cat.items() if e.startswith("person.")}
-    if not ppl:
+    ppl = {e: c["state"] for e, c in cat.items() if e.startswith("person.") and c.get("state") not in (None, "", "unknown", "unavailable")}
+    if not ppl:                         # no person, or Home Assistant doesn't know (just restarted): not "away"
         return None
     return "home" if any(v == "home" for v in ppl.values()) else "away"
 
@@ -317,7 +319,7 @@ async def build(A, now=None):
         "at": now, "day": td, "version": t.get("version"), "place": where,
         "logs": {"water": counts["water"], "coffee": counts["coffee"], "meals": len(t.get("meals") or [])},
         "checkin": latest, "checkins_today": len(ck.entries(day=td)) if ck else 0,
-        "status": status, "days": days, "factors": factors_for(seven, live, td),
+        "status": status, "days": days, "factors": factors_for(seven, live, td, now),
         "needs": needs(A, t, latest, now, where, hs),
         "food": {"protein_g": round(t.get("protein_g") or 0), "protein_target_g": t.get("protein_target_g"),
                  "calories": round(sum(m.get("calories") or 0 for m in t.get("meals") or [])),

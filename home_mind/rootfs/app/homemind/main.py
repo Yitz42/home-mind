@@ -2294,10 +2294,10 @@ class App:
         rm = getattr(self, "rooms", None)
         if rm is not None and rm.where(person) and not rm.alone(person):
             return False
-        persons = {e: (c.get("state") or "") for e, c in (self.home.catalog or {}).items() if e.startswith("person.")}
-        if not persons:
+        if not any(e.startswith("person.") for e in self.home.catalog or {}):
             return False
-        return sum(1 for s in persons.values() if s == "home") <= 1
+        from .rooms import may_be_home
+        return may_be_home(self.home.catalog) <= 1
 
     async def private_by_voice(self, res, person):
         """Who may hear it (design step 18): an answer drawn from someone's personal notes is spoken only when they
@@ -2419,8 +2419,8 @@ class App:
         eid = payload.get("entity_id")
         if not eid:
             return {"error": "no automation"}
-        await self.ha.call("automation", "turn_on", {"entity_id": eid}, approved=True)
-        return {"on": eid}
+        got = await self.ha.call("automation", "turn_on", {"entity_id": eid}, approved=True)
+        return {"error": f"Home Assistant answered {got}"} if isinstance(got, int) and got >= 400 else {"on": eid}
 
     async def _upkeep12(self, now, last):
         """Phase 12: things from Home Assistant's devices (hourly), notes linked to things (10 min), scene previews
@@ -2493,9 +2493,10 @@ class App:
                                         "place_changes": pc}):
                     phone = self.phone_of(n["owner"]) if n["owner"] else await self.morning._phone()
                     if phone:
-                        await self.ha.push(phone, {"title": "Home Mind", "message": tk.nudge_message(n), "data": {
-                            "actions": [{"action": f"HM_NUDGE_DONE_{n['id']}", "title": "Done"}]}}, tier="routine")
-                        tk.sent(n["id"])
+                        got = await self.ha.push(phone, {"title": "Home Mind", "message": tk.nudge_message(n), "data": {
+                            "actions": [{"action": f"HM_NUDGE_DONE_{n['id']}", "title": "Done"}]}},
+                            tier="important" if n["trigger"].get("once") else "routine")
+                        tk.sent(n["id"], got)
             except Exception:  # noqa: BLE001
                 log.exception("trackers and nudges")
         z = getattr(self, "zones", None)
@@ -3619,7 +3620,7 @@ def build(app_state):
             # a question about a day ("what do I have Monday?") gets that day's calendar events first
             from .calendars import asked_days
             days = asked_days(p.get("q", ""), datetime.now().date())
-            evs = [e for d in days for e in A.calendars.events_on(d, p.get("q", ""))]
+            evs = list({e["id"]: e for d in reversed(days) for e in reversed(A.calendars.events_on(d, p.get("q", "")))}.values())[::-1]
             if evs:
                 ids = {e["id"] for e in evs}
                 res = [dict(e, score=99.0) for e in evs] + [h for h in res if h["id"] not in ids]
@@ -4287,19 +4288,22 @@ def build(app_state):
             raise ValueError("entity is a todo.… list")
         if not (A.ha and A.ha.available):
             return J({"error": "Home Assistant is not reachable"}, status=503)
+        from .ask_actions import _did
         op = b.get("op")
         if op == "add":
             item = (b.get("item") or "").strip()[:200]
             if not item:
                 raise ValueError("say what to add")
-            await A.ha.call("todo", "add_item", {"entity_id": ent, "item": item})
+            took = await _did(A.ha, "todo", "add_item", {"entity_id": ent, "item": item})
         elif op in ("done", "undo"):
             if not b.get("uid"):
                 raise ValueError("uid is the item to mark")
-            await A.ha.call("todo", "update_item", {"entity_id": ent, "item": b["uid"],
-                                                    "status": "completed" if op == "done" else "needs_action"})
+            took = await _did(A.ha, "todo", "update_item", {"entity_id": ent, "item": b["uid"],
+                                                            "status": "completed" if op == "done" else "needs_action"})
         else:
             raise ValueError("op is add, done or undo")
+        if not took:
+            return J({"error": "Home Assistant didn't take that"}, status=502)
         return J({"ok": True, "op": op, "entity": ent})
 
     @r.post("/api/day_edit")
@@ -5728,7 +5732,7 @@ def build(app_state):
         ev = evs[i]
         if not getattr(A, "ha", None) or not getattr(A.ha, "available", False):
             raise ValueError("adding to the calendar needs Home Assistant")
-        from .ask_actions import _pick_calendar
+        from .ask_actions import _did, _pick_calendar
         eid, cname = await _pick_calendar(A)
         if not eid:
             raise ValueError("there's no Home Assistant calendar to add it to")
@@ -5747,7 +5751,8 @@ def build(app_state):
                 start, end = start.astimezone().replace(tzinfo=None), end.astimezone().replace(tzinfo=None)
             payload["start_date_time"] = start.strftime("%Y-%m-%d %H:%M:%S")
             payload["end_date_time"] = end.strftime("%Y-%m-%d %H:%M:%S")
-        await A.ha.call("calendar", "create_event", payload)
+        if not await _did(A.ha, "calendar", "create_event", payload):
+            return J({"error": f"{cname} didn't take the event"}, status=502)
         cal = getattr(A, "calendars", None)
         if cal is not None and hasattr(A, "_spawn"):
             A._spawn("cal_sync", cal.sync)
@@ -6238,7 +6243,9 @@ def build(app_state):
             ent = None
         if ent:
             try:
-                await A.ha.call(ent.split(".")[0], "turn_on" if on else "turn_off", {"entity_id": ent}, approved=True)
+                got = await A.ha.call(ent.split(".")[0], "turn_on" if on else "turn_off", {"entity_id": ent}, approved=True)
+                if isinstance(got, int) and got >= 400:
+                    raise RuntimeError(f"Home Assistant answered {got}")
                 out["away"] = ent
             except Exception as e:  # noqa: BLE001
                 out["away_error"] = str(e)
