@@ -144,6 +144,7 @@ class BackOff:
 
 class Surprises:
     KINDS = ("missed", "failed", "corrected", "cant_do", "dont_know")
+    PENDING = 900       # an outcome is checked within a couple of minutes; one still open after this isn't waited for
 
     def __init__(self, store, clock=None):
         self.store = store
@@ -171,6 +172,8 @@ class Surprises:
                 rows = dlog.db.execute("SELECT id, ts, entity_id, action, status, seen, reason, request FROM decisions "
                                        "WHERE id>? ORDER BY id LIMIT 1000", (cur.get("d", 0),)).fetchall()
             for r in rows:
+                if r["status"] == "done" and r["seen"] is None and self.clock() - r["ts"] < self.PENDING:
+                    break               # not checked yet: this one and the later ones next time, not never
                 cur["d"] = r["id"]
                 what = r["request"] or f"{r['action']} {r['entity_id']}"
                 if r["status"] == "done" and r["seen"] == "mismatch":

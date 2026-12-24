@@ -152,6 +152,10 @@ class Printing:
             self._session = aiohttp.ClientSession()
         return self._session
 
+    async def stop(self):
+        if self._session is not None and not self._session.closed:
+            await self._session.close()
+
     def _auth(self):
         d = self.load()
         if not (d.get("ip") and d.get("serial") and d.get("check_code")):

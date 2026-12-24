@@ -84,6 +84,12 @@ def fit_preference(votes, prior, shift=None):
     return 82.0
 
 
+def _sig(v, name, mean):
+    """A vote's reading of a signal; the mean when it had none (the watch was off: kept as null)."""
+    x = (v.get("signals") or {}).get(name)
+    return mean if x is None else x
+
+
 def vote_loss(v, p):
     t = v["room"]
     if v["feeling"] == "cold":
@@ -110,11 +116,11 @@ class ComfortModel:
 
     def _fit(self, votes, name, b, mx):
         """Preferences per situation when the signal moves the preference by b * (x - mx)."""
-        shift = (lambda v: b * ((v.get("signals") or {}).get(name, mx) - mx)) if name else None
+        shift = (lambda v: b * (_sig(v, name, mx) - mx)) if name else None
         return {s: fit_preference([v for v in votes if v["situation"] == s], self.priors[s], shift) for s in self.priors}
 
     def _loss(self, votes, prefs, name, b, mx):
-        return sum(vote_loss(v, prefs[v["situation"]] + (b * ((v.get("signals") or {}).get(name, mx) - mx) if name else 0))
+        return sum(vote_loss(v, prefs[v["situation"]] + (b * (_sig(v, name, mx) - mx) if name else 0))
                    for v in votes)
 
     def _best_b(self, votes, name, mx, scale):
@@ -277,7 +283,8 @@ class Comfort:
 
     async def poll_buttons(self):
         """Votes from input_buttons (pressed by Jeeves, the watch or a dashboard): a new press time is a new vote."""
-        seen = self.store.kv_get("comfort_buttons" + ("" if self.primary else ":" + self.name), {})
+        key = "comfort_buttons" + ("" if self.primary else ":" + self.name)
+        seen = self.store.kv_get(key, {})
         out = []
         for feeling, ent in VOTE_BUTTONS.items():
             s = await self.ha.state(ent)
@@ -288,8 +295,9 @@ class Comfort:
                 continue
             if s["state"] != seen[ent]:
                 seen[ent] = s["state"]
+                self.store.kv_set(key, seen)    # before the vote: if it fails halfway, one press isn't counted every minute
                 out.append(await self.vote(feeling, source="button"))
-        self.store.kv_set("comfort_buttons" + ("" if self.primary else ":" + self.name), seen)
+        self.store.kv_set(key, seen)
         return out
 
     # ---- control ----------------------------------------------------------------------------------------------
@@ -312,9 +320,9 @@ class Comfort:
             self.out_since = self.out_since or self.clock()
             if self.clock() - self.out_since >= BREAK_MINUTES * 60:
                 await self.ha.call("input_boolean", "turn_off", {"entity_id": self.vars["enabled"]})
-                msg = (f"Home Mind turned comfort control off: the bedroom has been at {room}°F, outside your limits "
+                msg = (f"Home Mind turned comfort control off: the {self.name} has been at {room}°F, outside your limits "
                        f"{lo:g}-{hi:g}°F by more than {BREAK_DEGREES:g}° for {BREAK_MINUTES} minutes (window open? "
-                       "heater fault?). Turn input_boolean.mind_comfort_enabled back on when it's fixed.")
+                       f"heater fault?). Turn {self.vars['enabled']} back on when it's fixed.")
                 await self.ha.notify("Home Mind comfort paused", msg, "home_mind_comfort")
                 self._log("pause", msg)
                 state["action"] = "paused (breaking point)"

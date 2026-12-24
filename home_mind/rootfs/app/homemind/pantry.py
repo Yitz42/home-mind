@@ -1251,8 +1251,9 @@ class Pantry:
         if sig["fog_today"] is not None and sig["fog_today"] >= 4:
             tired_why.append("brain fog")
         w = self.store.db.execute("SELECT meta, created FROM items WHERE shelf='body/weight' AND status='active' "
-                                  "ORDER BY created DESC LIMIT 6").fetchall()
-        weights = [(r["created"], json.loads(r["meta"] or "{}").get("weight")) for r in w]
+                                  "ORDER BY created DESC LIMIT 40").fetchall()
+        w = [(r["created"], json.loads(r["meta"] or "{}")) for r in w]
+        weights = [(t, m.get("weight")) for t, m in w if visible(m)][:6]        # each person's own
         weights = [(t, v) for t, v in weights if isinstance(v, (int, float))]
         trend = None
         if len(weights) >= 2:

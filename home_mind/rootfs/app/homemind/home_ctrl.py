@@ -323,7 +323,7 @@ async def forecasts(ha):
     return res
 
 
-async def act(A, entity, service, data=None):
+async def act(A, entity, service, data=None, source="panel"):
     from . import modules
     extra = set()
     if entity not in controllable():
@@ -346,7 +346,7 @@ async def act(A, entity, service, data=None):
             ok = isinstance(status, int) and status < 400
             dlog.record(entity_id=entity, action=service, service=f"{domain}.{service}", data=clean,
                         status="done" if ok else "refused", reason=None if ok else f"Home Assistant said {status}",
-                        context_id=ctx, states=states, prior=prior, channel="panel", source="panel")
+                        context_id=ctx, states=states, prior=prior, channel="panel", source=source)
         except Exception:  # noqa: BLE001 - the log must never stop the panel's buttons
             log.exception("decision log")
     if not isinstance(status, int) or status >= 400:
@@ -360,7 +360,7 @@ async def scene(A, name):
 
     async def do(entity, service, data=None):
         try:
-            done.append(await act(A, entity, service, data))
+            done.append(await act(A, entity, service, data, source="scene"))
         except Exception as e:  # noqa: BLE001
             done.append({"error": str(e), "entity": entity})
 

@@ -176,7 +176,8 @@ def packs():
             ok = False
         check(f"{p['url']} passes the pack check (installed at first start)", ok)
     v = re.search(r'VERSION = "([^"]+)"', read(APP, "homemind", "version.py")).group(1)
-    check("manifest app_latest isn't behind the app", updater._vt(man.get("app_latest")) <= updater._vt(v))
+    # it stood at 0.36.1 for fifty versions, so nobody was ever told of an update (0.89.1)
+    check("the published manifest names this version", man.get("app_latest") == v, (man.get("app_latest"), v))
 
 
 def fake(files):

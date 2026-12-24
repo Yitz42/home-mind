@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.89.1
+
+Bugs found by reading a week of a running house's logs, then the code the audit hadn't covered.
+
+- **"Turn on the lights" no longer means 5%.** Home Mind learns how bright you like each light, but it also learned from Adaptive
+  Lighting and its own quick actions. It now learns only from a level a person set, and leaves out everything learned before,
+  so the learned levels start over.
+- **"Set heater to 75" works.** "Set the heater" and "set bedroom heater" did; without "the" it looked for a heater called "set
+  heater" and did nothing.
+- **Timers in words.** "Set a timer for ten minutes" was understood only with digits, and "an hour and 10 minutes" started a
+  10-minute timer. "Set time for ten minutes", as a microphone hears it, is a timer too.
+- **Fewer false "didn't do what was expected".** A light set to 5% and switched off ten seconds later was reported as a failure.
+  Real misses that were found late are now reported; they were skipped.
+- **Comfort control** stopped with an error once sleep, HRV or another reading was confirmed to matter and any one vote had been
+  given without it. A vote that failed halfway is no longer repeated every minute.
+- **Phone messages** are tried until they expire (they were dropped after half an hour without Home Assistant), and one that
+  failed in the evening isn't sent in the middle of the night.
+- **"How far is it to work?"** gets the minutes the wake alarm allows, said as that, unless a note says more.
+- Yesterday's "rough day" no longer carries into the next morning. A streak goes past 90 days. A weigh-in whose weight arrives a
+  minute late is filed. Your weight trend isn't used to answer a guest.
+- The update check compares with the current version (the published list still said 0.36.1). Home Assistant restarting is one line
+  in the log, not a crash report every 10 seconds, and the printer's connection is closed at shutdown.
+
 ## 0.89.0
 
 An outside audit listed 100 problems. Each was checked against the code; the real ones are fixed here, most with a test that

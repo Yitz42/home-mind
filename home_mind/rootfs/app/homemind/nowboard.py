@@ -124,6 +124,8 @@ class NowBoard:
                 s = day.get(p["name"])
                 if s != "unknown":
                     self.set("checkin", f"{p['name']}'s day: {s}", "checkin", 6 * 3600, owner=p["name"])
+                else:
+                    self.clear("checkin", owner=p["name"])      # a new day: yesterday's "rough" isn't today's
             for e in p.get("persons") or []:
                 c = (app.home.catalog or {}).get(e) or {}
                 if c.get("state"):

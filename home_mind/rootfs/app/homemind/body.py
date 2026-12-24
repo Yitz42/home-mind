@@ -87,14 +87,16 @@ class Body:
         ts = s and s.get("state")
         if not ts or ts in ("unknown", "unavailable") or ts == self.last:
             return None
-        self.last = ts
         if self.logged(ts):
+            self.last = ts
             return None
         vals = {}
         for k, _, _ in FIELDS:
             st = await self.ha.state(self.ent(k))
             if st:
                 vals[k] = _num(st.get("state"), (st.get("attributes") or {}).get("unit_of_measurement"))
+        if vals.get("weight") is not None:
+            self.last = ts              # without a weight (the scale's sensors not back yet) it's read again next minute
         return self.file(ts, vals)
 
     async def backfill(self, days=10):

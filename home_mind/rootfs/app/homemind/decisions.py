@@ -214,6 +214,19 @@ def satisfied(expected, state):
     return True
 
 
+def replaces(newer, older):
+    """Does a newer action ask for something else than an older one did (off after on, 80% after 30%)? Then the older one
+    can't be checked any more. The same thing asked again doesn't replace it: a lamp that ignored it twice failed twice.
+    None (a toggle, a scene) could be about anything."""
+    def want(e):
+        w = {"state": [e.get(k) for k in ("state_in", "state_not", "number")]} if {"state_in", "state_not", "number"} & set(e) else {}
+        return dict(w, **({e["attr"]: e["value"]} if "attr" in e else {}))
+    if newer is None:
+        return True
+    n, o = want(newer), want(older or {})
+    return any(k in o and o[k] != v for k, v in n.items())
+
+
 def who(ctx, ours, known=None):
     """Who caused a state change, from its Home Assistant context: "home_mind" (this decision's call, or another
     Home Mind decision), "user:<id>" (a person, through Home Assistant), "automation" (something Home Assistant ran)
@@ -368,6 +381,23 @@ class DecisionLog:
                         (seen, now, _summary(state), by, None if delay is None else round(delay, 2), d["id"]))
         self._profile(d["entity_id"], seen=seen, delay=delay if seen == "match" and by != "checked" else None)
 
+    def _replaced(self, d):
+        """Has the same thing been told something else since?"""
+        with self.lock:
+            later = self.db.execute("SELECT expected FROM decisions WHERE entity_id=? AND id>? AND status='done' "
+                                    "AND service IS NOT NULL", (d["entity_id"], d["id"])).fetchall()
+        exp = json.loads(d["expected"])
+        return any(replaces(json.loads(r["expected"]) if r["expected"] else None, exp) for r in later)
+
+    def channel_of(self, context_id):
+        """Which of Home Mind's own calls has this Home Assistant context: its channel ("panel", "automation", ...; the
+        quick actions are "scene"), or None when it isn't one of them."""
+        if not context_id:
+            return None
+        with self.lock:
+            r = self.db.execute("SELECT channel, source FROM decisions WHERE context_id=? LIMIT 1", (context_id,)).fetchone()
+        return None if r is None else "scene" if r["source"] == "scene" else r["channel"] or "home_mind"
+
     async def sweep(self, get_state, now=None):
         """Judge every outcome that is due: read the entity now (get_state: async entity_id -> state or None).
         Returns how many were judged."""
@@ -381,6 +411,8 @@ class DecisionLog:
             except Exception:  # noqa: BLE001 - can't read it: unknown, not failure
                 st = None
             ok = satisfied(json.loads(d["expected"]), st)
+            if ok is False and self._replaced(d):
+                ok = None               # it was told something else before anyone looked: not a failure
             seen = {True: "match", False: "mismatch", None: "unknown"}[ok]
             with self.lock:
                 if self.db.execute("SELECT seen FROM decisions WHERE id=?", (d["id"],)).fetchone()["seen"] is not None:

@@ -116,7 +116,7 @@ def reshelve_no_flipflop():
 
 # ---- learned settings ----------------------------------------------------------------------------------------------------
 def lamp(b):
-    return {"light.desk": {"domain": "light", "state": "on", "attrs": {"brightness": b}, "ctx": {}}}
+    return {"light.desk": {"domain": "light", "state": "on", "attrs": {"brightness": b}, "ctx": {"user_id": "u1"}}}
 
 
 def prefs_retire():

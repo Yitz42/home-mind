@@ -2,8 +2,9 @@
 fan, how far each blind and how loud each speaker, by time of day and weekday or weekend, from the settings you
 choose yourself.
 
-Each time a person sets one of these (not an automation, not Home Mind itself), the setting is kept with its
-situation. A situation with enough settings that agree (at least MIN_N, spread at most MAX_SPREAD points) becomes a
+Each time a person sets one of these (in Home Assistant or on a Home Mind page; not an automation, not Home Mind itself),
+the setting is kept with its situation. It counts only when Home Assistant says a user did it: Adaptive Lighting, a scene
+running on and a lamp's own report carry no user, and once taught a lamp that "on" means 5% (0.89.1). A situation with enough settings that agree (at least MIN_N, spread at most MAX_SPREAD points) becomes a
 learned preference:
 - filed as a note ("Desk lamp: usually 40% on weekday evenings"), so questions and the model see it;
 - used when you ask to turn something on without saying how much (option `use_preferences`).
@@ -58,11 +59,14 @@ class Prefs:
         self.last = {}
         with store.lock:
             store.db.execute("CREATE TABLE IF NOT EXISTS pref_obs (eid TEXT, ts REAL, value REAL, band TEXT)")
+            if "user" not in {r[1] for r in store.db.execute("PRAGMA table_info(pref_obs)")}:
+                store.db.execute("ALTER TABLE pref_obs ADD COLUMN user TEXT")   # NULL: from before 0.89.1, not used
             store.db.execute("CREATE INDEX IF NOT EXISTS pref_obs_eid ON pref_obs(eid, band, ts)")
             store.db.commit()
 
-    def observe(self, catalog, own=None, now=None):
-        """catalog: entity id -> {domain, state, attrs, ctx}; own: entity id -> when Home Mind last acted on it."""
+    def observe(self, catalog, own=None, now=None, channel_of=None):
+        """catalog: entity id -> {domain, state, attrs, ctx}; own: entity id -> when Home Mind last acted on it;
+        channel_of: context id -> which of Home Mind's own calls it was (decisions.channel_of), or None."""
         now = now or time.time()
         own = own or {}
         added = 0
@@ -78,15 +82,20 @@ class Prefs:
             ctx = c.get("ctx") or {}
             if ctx.get("parent_id") or now - own.get(eid, 0) < OWN_SECONDS:
                 continue        # an automation's or Home Mind's own change
+            if not ctx.get("user_id"):
+                continue        # nobody in particular: Adaptive Lighting, a fade, the device's own report
+            if channel_of is not None and channel_of(ctx.get("id")) not in (None, "panel"):
+                continue        # Home Mind's own call (it has a user too): only a press on its pages is a person's
             with self.store.lock:
-                self.store.db.execute("INSERT INTO pref_obs VALUES(?,?,?,?)", (eid, now, v, band(now)))
+                self.store.db.execute("INSERT INTO pref_obs (eid, ts, value, band, user) VALUES(?,?,?,?,?)",
+                                      (eid, now, v, band(now), str(ctx["user_id"])))
                 self.store.db.commit()
             added += 1
         return added
 
     def learned(self, now=None):
         now = now or time.time()
-        rows = self.store.db.execute("SELECT eid, ts, value FROM pref_obs WHERE ts > ? ORDER BY ts",
+        rows = self.store.db.execute("SELECT eid, ts, value FROM pref_obs WHERE ts > ? AND user IS NOT NULL ORDER BY ts",
                                      (now - DAYS * 86400,)).fetchall()
         groups = {}
         for r in rows:          # the situation from the time, so settings kept before a change to band() still count

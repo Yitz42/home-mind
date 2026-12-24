@@ -22,7 +22,8 @@ OTHER = re.compile(r"\b(?:oven|stove|hob|fridge|freezer|nozzle|hot ?end|bed|plat
                    r"humidity|lights?|lamps?|fans?|volume|brightness|timer|alarm|outside|car)\b", re.I)
 SET = re.compile(rf"^(?:set|put|turn|change|make|bring|crank|bump|raise|lower|drop|move|adjust|get|heat|warm)\s+{_WHERE}(?:\s+(?:up|down))?\s+"
                  rf"(?:to |at |up to |down to )?{_N}(?P<deg>{_DEG})?(?: in here)?$", re.I)
-BARE = re.compile(rf"^(?:the |my )?(?P<where>(?:[a-z']+ )?{_HEAT}|[a-z']+(?: room)?)\s+(?:to |at |up to |down to )?{_N}(?P<deg>{_DEG})?$", re.I)
+BARE = re.compile(rf"^(?!(?:set|put|turn|change|make|bring|crank|bump|raise|lower|drop|move|adjust|get)\s)"   # "set heater" isn't a name
+                  rf"(?:the |my )?(?P<where>(?:[a-z']+ )?{_HEAT}|[a-z']+(?: room)?)\s+(?:to |at |up to |down to )?{_N}(?P<deg>{_DEG})?$", re.I)
 MOVE = re.compile(rf"^(?:(?:turn|crank|bump|bring|put)\s+(?:up|down)\s+{_WHERE}|(?:turn|crank|bump|bring|put)\s+{_WHERE.replace('where', 'w2')}\s+(?:up|down)|"
                   rf"(?:raise|lower)\s+{_WHERE.replace('where', 'w3')})(?:\s+(?:by )?(?:{_N}{_DEG}?|a (?:bit|little|touch|notch)(?: more)?|some|slightly))?$", re.I)
 OFF = re.compile(rf"^(?:turn|switch|shut)\s+(?:off\s+(?:the |my )?((?:[a-z']+ )?{_HEAT})|(?:the |my )?((?:[a-z']+ )?{_HEAT})\s+off)$", re.I)
