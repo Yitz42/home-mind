@@ -43,7 +43,7 @@ TWO = re.compile(r"(?:,|\band\b|;|\?)\s*(?:what|when|where|who|how|is|are|do|doe
 # "Vet school open day" is not a trip to the vet: the first word only says what kind of school, talk or fair it is
 NOT_IT = re.compile(r"\b(\w+) (school|college|open day|conference|convention|workshop|fair|fundraiser|museum|exhibition|show|talk|webinar|course)\b", re.I)
 
-# "the thing with the rationalists", "that dentist thing": the name isn't known, so an entry whose name has more to it is the one
+# "the thing with the plumbers", "that dentist thing": the name isn't known, so an entry whose name has more to it is the one
 VAGUE = re.compile(r"\b(?:thing|thingy|event) (?:with|for|about|at) (?:the |my |our |those |that |all the )?\w|"
                    r"\b(?:the|that|this|my|our) (?:\w+ ){1,3}(?:thing|thingy|event)\b", re.I)
 
