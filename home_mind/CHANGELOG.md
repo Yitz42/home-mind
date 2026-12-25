@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.92.3
+
+- **The voice test's results are kept.** The watch app (7.3) can have you read 15 short sentences, and gives each recording to both speech-to-text
+  engines. What they wrote is kept here for the last five tests (`GET /api/heard/test`); the recordings go to Home Assistant's media folder.
+
 ## 0.92.2
 
 - **"On" heard as "off".** Told by voice to turn off something that's off already, it still sends the off, and then asks: "The Desk is already

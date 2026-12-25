@@ -1863,6 +1863,7 @@ note), 502 (a model failed) or 500.
 | GET | `/api/timing` | admin | 95th-percentile response time and fallback rate by front end (`days`) |
 | GET | `/api/heard` | read | misheard device names learned from a yes to "Did you mean ...?" (`heard`: meant) |
 | GET | `/api/heard/log` | read | how often talking to the watch works, in numbers (`days`, 14) |
+| GET | `/api/heard/test` | read | the last five voice tests from the watch app: each sentence and what each engine wrote |
 | DELETE | `/api/heard` | write | forget one (`heard`), so it is asked about again |
 | GET | `/api/safety` | read | the last daily safety suite: pass or fail, and each check |
 | POST | `/api/safety/run` | admin | run the safety suite now |
