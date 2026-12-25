@@ -678,6 +678,8 @@ class Home:
                                reason=f"{type(e).__name__}: {e}")
             raise
         states = r.pop("_states", None)
+        if r.get("_prior") is not None:
+            r["was"] = r["_prior"]          # what it was just before, read from Home Assistant with the action
         r["decision_id"] = self._log_decision(r["entity_id"], action, value, source, why, status="done", service=r["service"],
                            data=r["data"], context_id=r.get("context_id"), states=states, prior=r.pop("_prior", None),
                            prior_attrs=r.pop("_prior_attrs", None))

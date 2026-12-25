@@ -924,6 +924,12 @@ class App:
             if e:
                 return {"offers": [{"entity_id": e, "action": way.split()[1], "value": None}], "confirm": True, "cut": way,
                         "answer": f"{way.capitalize()} what? The {(cat.get(e) or {}).get('name') or e}?"}
+            on = hearing.usual(getattr(self, "decisions", None), home, "on", conversation_id) if way == "turn off" else None
+            if on:                      # what's nearly always meant is off already: "on" was heard as "off"
+                name = (cat.get(on) or {}).get("name") or on
+                from .housestate import _be
+                return {"offers": [{"entity_id": on, "action": "on", "value": None}], "confirm": True, "cut": way,
+                        "answer": f"Turn off what? The {name} {_be(name)} already off. Did you mean on?"}
             return {"cut": way, "answer": f"{way.capitalize()} what?"}
         off_verb = hearing.garbled(clean, cat, home.allowed)
         if off_verb:
@@ -1631,10 +1637,30 @@ class App:
                     "answer": f"I need a yes before I {verb} the {name}, and I can't take one here. "
                               "Please use the Home Assistant app for that."}
         try:
-            return {"plan": plan, "done": await self.home.act(plan["entity_id"], plan.get("action"), plan.get("value"),
-                                                              source, batch=batch, why=why)}
+            r = {"plan": plan, "done": await self.home.act(plan["entity_id"], plan.get("action"), plan.get("value"),
+                                                           source, batch=batch, why=why)}
         except (ValueError, PermissionError) as e:
             return {"plan": plan, "error": str(e)}
+        if hasattr(self, "_meant_on"):
+            r.update(self._meant_on(plan, r["done"], text, source, conversation_id, batch, t0))
+        return r
+
+    def _meant_on(self, plan, done, text, source, conversation_id, batch, t0):
+        """"Turn off desk" said to a desk that is off already: "on" is easily heard as "off", and few ask for what
+        already is. The off is still sent (Home Assistant can be wrong about a light), and then: "Did you mean on?" """
+        eid = plan["entity_id"]
+        if source not in ("assist", "voice") or not conversation_id or batch or (plan.get("action") or "").lower() != "off" or \
+                not isinstance(done, dict) or done.get("was") != "off" or eid.split(".")[0] not in ("light", "switch", "fan") or \
+                not re.search(r"\boff\b", text or "", re.I) or re.search(r"\ball\b|\bevery", text or "", re.I) or \
+                self.home.level(eid, "on", None)[0] != "open":
+            return {}
+        on = {"entity_id": eid, "action": "on", "value": None}
+        name = (self.home.catalog.get(eid) or {}).get("name") or eid
+        self.__dict__.setdefault("_pending", {})[conversation_id] = {
+            "plan": on, "t": time.time(), "source": source, "name": name, "verb": "turn on", "who": _asker(),
+            "why": decision_why(getattr(self, "opts", None), on, text, source, conversation_id, t0)}
+        from .housestate import _be
+        return {"confirm_needed": True, "answer": f"The {name} {_be(name)} already off. Did you mean on?"}
 
     async def answer(self, b, scope="admin"):
         """self question (or a remark) answered: check-in, undo and why first, a "yes" to a pending action, then the

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.92.2
+
+- **"On" heard as "off".** Told by voice to turn off something that's off already, it still sends the off, and then asks: "The Desk is already
+  off. Did you mean on?" A yes turns it on. The same for a bare "Turn off." when what you usually mean is off already. In a real log,
+  nearly every spoken command changed something, so one that changes nothing was probably misheard.
+
 ## 0.92.1
 
 About being misheard: ten days of a real watch had 27 tries, of which 13 did what was asked and 11 came back from speech-to-text blank.

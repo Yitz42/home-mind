@@ -489,7 +489,8 @@ and suggests a line.
   light, switch or fan is clearly meant; otherwise it asks "Did you mean the Bedroom Lights?", and a yes is remembered
   (`GET /api/heard`; `DELETE /api/heard` takes one back). A lock, garage door or heater is never moved this way.
 - **A lost name or verb (0.92.1):** "Turn off." is asked about at once, with the device you nearly always mean; "then on desk" becomes
-  "Did you mean turn on the Desk?". Nothing is done without a yes or a name.
+  "Did you mean turn on the Desk?". Nothing is done without a yes or a name. "Turn off desk" said to a desk that is off already is asked
+  about too, since "on" is easily heard as "off" (0.92.2).
 - **How often it works (0.92.1):** the watch app fires a `home_mind_heard` event after each try (it needs an administrator's token): heard,
   blank or cut, how long and how loud, which engine. No sound and no words. `GET /api/heard/log` adds it up.
 - **A temperature is never a percentage:** "set the bedroom to 75 degrees" can't end up as 75% humidity, whichever model
