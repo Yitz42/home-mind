@@ -206,6 +206,14 @@ for q in ("when's my alarm?", "what's on Friday?", "what tasks do I have due?", 
 check("... but the forecast is for anyone", own("will it rain tomorrow?", "") is not None)
 check("a failing source leaves it to the brain", asyncio.run(OwnFacts(types.SimpleNamespace()).answer("what's on today?")) is None)
 
+# ---- "the thing with the ...": the name isn't known, so a longer one is the answer ------------------------------------------
+EVENTS += [ev("Bellringer Harvest Supper", 2, 17.5, 3), ev("Bellringer Harvest Supper", 9, 17.5, 3), ev("Doctors and Nurses charity lunch", 3, 12, 2)]
+OWN = OwnFacts(person())
+for q in ("when is the thing with the bellringers", "when's the bellringer thing?", "what time is that thing with the bellringers", "when is my bellringer event"):
+    says(q, "Bellringer Harvest Supper", "Thu", "5:30 PM")
+for q in ("when is the doctor?", "when is the thing with the plumbers", "when is the thing I asked you about", "how does the bellringer thing work?"):
+    check(f"still left to the brain: {q}", ask(q) is None, ask(q))
+
 # ---- the house scorer, by effect ----------------------------------------------------------------------------------------
 G = {"light.all": ["light.a", "light.b"]}
 off = lambda *e: {"actions": [{"entity_id": x, "action": "off"} for x in e]}      # noqa: E731

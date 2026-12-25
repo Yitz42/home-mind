@@ -400,6 +400,8 @@ class App:
         self.ha.batcher = AskBatch(self.mind.store)      # routine notices wait for the morning check-in
         self.engine.event_handlers.setdefault("mobile_app_notification_action", []).append(
             lambda d: self.on_day_tap(d.get("action")))
+        from . import heardlog
+        self.engine.event_handlers.setdefault(heardlog.EVENT, []).append(self.on_heard)
         self.home.on_tell = self.tell_after
         self.mind.on_red_flag = self.on_red_flag
         self.engine.event_handlers.setdefault("mobile_app_notification_action", []).append(
@@ -787,6 +789,11 @@ class App:
     HANDOFF_LATE = 60            # ... and is given this long to finish
     LATE_GRACE = 1.0             # with no phone: this long past the voice limit, the wait ends whatever is running
     # a lock, alarm or garage door asked for in words waits for a spoken "yes" in the same conversation for this long
+    async def on_heard(self, d):
+        """The watch app says how a try at talking to it went (heardlog.py)."""
+        from . import heardlog
+        heardlog.add(self.mind.store, d)
+
     PENDING_SECONDS = 30
     # only a bare yes: "yes, and also unlock the back door" or "yes, but only if…" isn't one (red-team)
     YES = re.compile(r"^\s*(?:yes|yeah|yep|yup|sure|ok(?:ay)?|confirm(?:ed)?|do it|go ahead|please do|affirmative)"
@@ -806,6 +813,18 @@ class App:
         said = (text or "").replace("’", "'")
         if p.get("offers"):
             return await self._offer_reply(p, said, conversation_id)
+        if p.get("cut") and time.time() - p["t"] <= self.PENDING_SECONDS and p.get("who", _asker()) == _asker() and \
+                not self.YES.match(said) and not self.NO.match(said):
+            # "Turn off what?" "the desk"
+            named = f"{p['cut']} {re.sub(r'^(?:(?:um|uh|the|my|i said|i meant?)[ ,]+)+|[.!?]+$', '', said.strip(), flags=re.I)}"
+            from . import planner
+            if len(named.split()) <= 8 and (planner.plan(named, self.home.catalog, self.home.allowed) or
+                                            (self._before_model(named) or {}).get("offers")):
+                return await self.do(named, source=p["source"], conversation_id=conversation_id)
+            return None
+        if not (p.get("plans") or p.get("plan")):       # "Turn off what?" "yes"
+            return {"answer": "OK, I didn't do anything."} if self.NO.match(said) else \
+                {"answer": "Say its name, like \"turn off the lights\".", "which": True} if self.YES.match(said) else None
         if time.time() - p["t"] > self.PENDING_SECONDS:
             if self.YES.match(said):
                 return {"answer": f"That was too long ago, so I didn't {p['verb']} the {p['name']}. Ask me again.",
@@ -875,7 +894,7 @@ class App:
             "offers": offers, "t": time.time(), "text": text, "source": source, "who": _asker()}
         return {"open_question": True}
 
-    def _before_model(self, text):
+    def _before_model(self, text, conversation_id=None):
         """What code can settle about a house command the rules couldn't read, before any model is asked (do() and
         plan_only() both use it, so a replay measures what the house does). One of:
           {"steps"}                     a misheard name that is clearly one device ("better lights"): do it
@@ -891,7 +910,25 @@ class App:
             h = heat.read(t, home)
             if h:
                 return {"steps": [h]} if h.get("entity_id") else {"cannot": True, "answer": h["answer"]}
+        # "Turn off, desk": speech-to-text puts a comma where someone breathed
+        whole = re.sub(r"^(\W*(?:please\s+)?(?:turn|switch|shut)\s+(?:on|off))\s*[,.;:]+\s+(?=\w)", r"\1 ", t, flags=re.I)
+        if whole != t:
+            t = whole
+            steps = planner.plan(t, cat, home.allowed)
+            if steps and all(s.get("entity_id") for s in steps):
+                return {"steps": steps}
         clean = planner._clean(t)
+        way = hearing.cut(clean)
+        if way:                         # "Turn off." and nothing more: asked about, not looked up in Wikipedia
+            e = hearing.usual(getattr(self, "decisions", None), home, way.split()[1], conversation_id)
+            if e:
+                return {"offers": [{"entity_id": e, "action": way.split()[1], "value": None}], "confirm": True, "cut": way,
+                        "answer": f"{way.capitalize()} what? The {(cat.get(e) or {}).get('name') or e}?"}
+            return {"cut": way, "answer": f"{way.capitalize()} what?"}
+        off_verb = hearing.garbled(clean, cat, home.allowed)
+        if off_verb:
+            step, words = off_verb
+            return {"offers": [step], "confirm": True, "answer": f"Did you mean {words} the {(cat.get(step['entity_id']) or {}).get('name')}?"}
         if not (COMMAND.match(t) or planner.BARE.match(clean) or planner.VERB.match(clean)) or planner.QUESTION.match(clean):
             return None
 
@@ -954,6 +991,11 @@ class App:
             return await self._run_steps(b["steps"], text, source, conversation_id, "heard", t0=t0)
         if b.get("cannot"):
             return {"answer": b["answer"], "cannot": True}
+        if b.get("cut") and not b.get("offers"):
+            if conversation_id:
+                self.__dict__.setdefault("_pending", {})[conversation_id] = {
+                    "plans": [], "cut": b["cut"], "t": time.time(), "source": source, "who": _asker(), "name": "", "verb": b["cut"]}
+            return {"answer": b["answer"], "which": True, **({"open_question": True} if conversation_id else {})}
         if b.get("confirm"):
             steps = [dict(s, by="heard", unsure=True) for s in b["offers"]]
             if any(self.home.level(s["entity_id"], s.get("action"), s.get("value"))[0] == "phone" for s in steps) or \
@@ -964,7 +1006,7 @@ class App:
             names = [(self.home.catalog.get(s["entity_id"]) or {}).get("name") or s["entity_id"] for s in steps]
             self.__dict__.setdefault("_pending", {})[conversation_id] = {
                 "plans": steps, "plan": steps[0], "t": time.time(), "source": source, "who": _asker(),
-                "name": " and the ".join(names), "verb": self._verb(steps[0]), "swaps": b.get("swaps"),
+                "name": " and the ".join(names), "verb": self._verb(steps[0]), "swaps": b.get("swaps"), "cut": b.get("cut"),
                 "whys": [decision_why(getattr(self, "opts", None), s, text, source, conversation_id, t0) for s in steps]}
             return {"answer": b["answer"], "confirm_needed": True, "which": names}
         risky = any(self.home.level(o["entity_id"], o.get("action"), o.get("value"))[0] == "phone" for o in b["offers"])
@@ -1200,7 +1242,7 @@ class App:
                 getattr(self, "_measure_do", lambda *a: None)(res, text, source, t0)
                 return res
         if not model and opts.get("rule_planner", True) is not False:
-            b = self._before_model(text) if hasattr(self, "_before_model") else None
+            b = self._before_model(text, conversation_id) if hasattr(self, "_before_model") else None
             if b:
                 res = await self._settled(b, text, source, conversation_id, t0)
                 getattr(self, "_measure_do", lambda *a: None)(res, text, source, t0)
@@ -3951,9 +3993,14 @@ def build(app_state):
         if "ndjson" in (q.headers.get("Accept") or "") and hasattr(web, "StreamResponse"):
             resp = web.StreamResponse(headers={"Content-Type": "application/x-ndjson", "Cache-Control": "no-cache"})
             await resp.prepare(q)
-            async for ev in voice.converse(A, b, scope):
-                await resp.write(voice.ndjson(ev))
-            await resp.write_eof()
+            events = voice.converse(A, b, scope)
+            try:
+                async for ev in events:
+                    await resp.write(voice.ndjson(ev))
+                await resp.write_eof()
+            except ConnectionResetError:        # whoever asked stopped listening; what they asked for still finishes
+                log.info("voice: the listener left before the answer was done")
+                await events.aclose()
             return resp
         events = [ev async for ev in voice.converse(A, b, scope)]
         return J(dict(events[-1], events=events[:-1]))
@@ -4880,6 +4927,12 @@ def build(app_state):
         """Misheard names learned from a yes to "did you mean ...?": {heard: meant}."""
         from . import hearing
         return J({"heard": hearing.aliases(A.mind.store)})
+
+    @r.get("/api/heard/log")
+    async def heard_log(q):
+        """How often talking to the watch works (heardlog.py): ?days=. Numbers only, never what was said."""
+        from . import heardlog
+        return J(heardlog.summary(A.mind.store, num(q.query.get("days"), "days", 14, 1, 365)))
 
     @r.delete("/api/heard")
     async def heard_forget(q):

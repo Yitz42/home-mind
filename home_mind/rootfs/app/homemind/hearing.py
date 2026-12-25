@@ -13,6 +13,7 @@ goes through its usual approval.
 """
 import itertools
 import re
+import time
 from difflib import SequenceMatcher
 
 from .localctl import _sing, _words
@@ -168,6 +169,65 @@ def repair(text, catalog, allowed, plan, known_as=None):
     clear = len(rank) == 1 or best["score"] - rank[1]["score"] >= MARGIN
     return {"best": best, "others": [r for r in rank[1:] if best["score"] - r["score"] < MARGIN][:3],
             "sure": bool(learned or (best["score"] >= ACT and clear and anchored and not plain))}
+
+
+# "Turn off." and nothing more: the device's name was the part speech-to-text lost ("turn off desk" also comes back as
+# "turn off this", "turn off please" and "turn off, the")
+CUT = re.compile(r"^(?P<verb>turn|switch|shut)\s+(?:(?:it|this|that|these|those|the|them)\s+)?(?P<way>on|off)"
+                 r"(?:[\s,]+(?:the|a|an|my|this|that|these|those|it|them|please|now))*$", re.I)
+
+
+def cut(text):
+    """"turn off" when that's all that was said, else None."""
+    m = CUT.match(re.sub(r"[\s.!?,]+$", "", text or ""))
+    return f"turn {m.group('way').lower()}" if m else None
+
+
+def usual(log, home, way, conversation_id=None, days=30, now=None):
+    """The device a cut-off "turn off" most likely meant: the one just switched in this conversation, or the one that makes
+    up most of the spoken "off"s of the last month. Only one that isn't off already and needs no approval. None if unclear."""
+    now = now or time.time()
+    try:
+        rows = [d for d in log.recent(400, since=now - days * 86400, status="done")
+                if d.get("source") in ("assist", "voice") and d.get("entity_id") and (d.get("action") or "").lower() in ("on", "off")]
+    except Exception:  # noqa: BLE001 - no log: ask without a guess
+        return None
+
+    def fits(e):
+        c = home.catalog.get(e)
+        return bool(c) and c.get("state") not in (way, "unavailable") and home.allowed(e) and home.level(e, way, None)[0] == "open"
+    if conversation_id:
+        last = next((d for d in rows if d.get("conversation_id") == conversation_id and now - d["ts"] < 300), None)
+        if last and fits(last["entity_id"]):
+            return last["entity_id"]
+    said = [d["entity_id"] for d in rows if d["action"].lower() == way]
+    if len(said) < 3:
+        return None
+    e = max(set(said), key=said.count)
+    return e if said.count(e) * 2 > len(said) and fits(e) else None
+
+
+GARBLED = re.compile(r"^(?P<w>[a-z']+(?:\s+[a-z']+)?)\s+(?P<way>on|off)\s+(?:the\s+|my\s+)?(?P<d>[a-z0-9' ]{3,40})$", re.I)
+VERB_LIKE = frozenset("cut put come then than and an in tor her earn learn done tone".split())
+
+
+def garbled(text, catalog, allowed):
+    """"then on desk", "curn off the bedroom lights": the verb came back as another word, and the rest is exactly one of the
+    house's names -> (step, "turn on"). It is only ever asked, never done."""
+    m = GARBLED.match(re.sub(r"[.!?,]+", " ", text or "").strip())
+    if not m:
+        return None
+    w = [x for x in m.group("w").lower().split()]
+    # "I turned off the kettle", "turned off the kettle" tell what was done
+    if w[-1] in ("turn", "switch", "shut", "turned", "turning", "turns") or len(w) > 1 and w[0] not in ("to", "and", "a", "please", "hey", "so"):
+        return None
+    if not (w[-1] in VERB_LIKE or alike(w[-1], "turn") >= 0.6):
+        return None
+    want = {_sing(x) for x in _words(m.group("d"))}
+    hits = [e for e, c in catalog.items() if allowed(e) and e.split(".")[0] in ("light", "switch", "fan", "humidifier", "media_player")
+            and want and want == {_sing(x) for x in _words(c.get("name"))}]
+    way = m.group("way").lower()
+    return ({"entity_id": hits[0], "action": way, "value": None}, f"turn {way}") if len(hits) == 1 else None
 
 
 def unknown_room(text, catalog, areas=None):

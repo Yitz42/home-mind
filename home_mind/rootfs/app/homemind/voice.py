@@ -156,6 +156,9 @@ def names_a_command(app, text):
     from . import planner
     if planner.BARE.match(planner._clean(text)):
         return True
+    from . import hearing
+    if hearing.garbled(planner._clean(text), home.catalog, home.allowed):
+        return True                 # "then on desk"
     if planner.VERB.match(planner._clean(text)) and hasattr(app, "_before_model") and app._before_model(text):
         return True                 # "make the lounge 70 degrees", "kill the pouch light": code can settle it
     if getattr(home, "voice_heater", False):
