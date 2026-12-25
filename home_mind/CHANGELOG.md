@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.92.1
+
+About being misheard: ten days of a real watch had 27 tries, of which 13 did what was asked and 11 came back from speech-to-text blank.
+
+- **"Turn off." and nothing more** is asked about at once ("Turn off what?"), and the name alone finishes it. It was looked up in the notes and
+  the encyclopedia for 11 seconds. When one device is what you nearly always mean, or you've just switched one, that one is offered by name.
+  A yes does it; nothing is done without one. The same goes for "turn off this" and "turn it off".
+- **A lost verb:** "then on desk" or "curn on the lamp" is asked about ("Did you mean turn on the Desk?"). "Turn off, desk" is understood.
+- **"When is the thing with the rock climbers?"** finds an entry with a longer name ("Rock Climbers Winter Supper"). It was found, and dropped
+  for having more words than were asked.
+- **How often talking works:** the watch app (7.2) reports each try in numbers: heard or blank, how loud, how long, which engine. Never the
+  sound or the words. `GET /api/heard/log` adds it up.
+- Someone who stops listening before the answer is no longer logged as an error.
+
 ## 0.92.0
 
 Found by comparing a month of a real house with what Home Mind had recorded about it.

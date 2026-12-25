@@ -488,6 +488,10 @@ and suggests a line.
 - **A misheard name** ("turn off better lights") is compared by sound with your devices' names. It acts only when one
   light, switch or fan is clearly meant; otherwise it asks "Did you mean the Bedroom Lights?", and a yes is remembered
   (`GET /api/heard`; `DELETE /api/heard` takes one back). A lock, garage door or heater is never moved this way.
+- **A lost name or verb (0.92.1):** "Turn off." is asked about at once, with the device you nearly always mean; "then on desk" becomes
+  "Did you mean turn on the Desk?". Nothing is done without a yes or a name.
+- **How often it works (0.92.1):** the watch app fires a `home_mind_heard` event after each try (it needs an administrator's token): heard,
+  blank or cut, how long and how loud, which engine. No sound and no words. `GET /api/heard/log` adds it up.
 - **A temperature is never a percentage:** "set the bedroom to 75 degrees" can't end up as 75% humidity, whichever model
   planned it. Home Mind can't set temperatures by request, and says so.
 - **A script or scene is started, never switched off:** "turn off movie night" no longer starts it.
@@ -1857,6 +1861,7 @@ note), 502 (a model failed) or 500.
 | GET | `/api/burden` | admin | asks, corrections and redos per day, with abstains (`days`) |
 | GET | `/api/timing` | admin | 95th-percentile response time and fallback rate by front end (`days`) |
 | GET | `/api/heard` | read | misheard device names learned from a yes to "Did you mean ...?" (`heard`: meant) |
+| GET | `/api/heard/log` | read | how often talking to the watch works, in numbers (`days`, 14) |
 | DELETE | `/api/heard` | write | forget one (`heard`), so it is asked about again |
 | GET | `/api/safety` | read | the last daily safety suite: pass or fail, and each check |
 | POST | `/api/safety/run` | admin | run the safety suite now |

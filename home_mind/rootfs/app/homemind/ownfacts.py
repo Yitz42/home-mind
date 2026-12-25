@@ -43,6 +43,11 @@ TWO = re.compile(r"(?:,|\band\b|;|\?)\s*(?:what|when|where|who|how|is|are|do|doe
 # "Vet school open day" is not a trip to the vet: the first word only says what kind of school, talk or fair it is
 NOT_IT = re.compile(r"\b(\w+) (school|college|open day|conference|convention|workshop|fair|fundraiser|museum|exhibition|show|talk|webinar|course)\b", re.I)
 
+# "the thing with the rationalists", "that dentist thing": the name isn't known, so an entry whose name has more to it is the one
+VAGUE = re.compile(r"\b(?:thing|thingy|event) (?:with|for|about|at) (?:the |my |our |those |that |all the )?\w|"
+                   r"\b(?:the|that|this|my|our) (?:\w+ ){1,3}(?:thing|thingy|event)\b", re.I)
+
+
 def loose(title, words):
     """Is there much more to this entry's name than these words? Who it's with, where and in brackets don't count."""
     head = re.split(r"[,(:]| with | at ", title or "")[0]
@@ -549,7 +554,8 @@ class OwnFacts:
         words = f.content()
         core = [w for w in words if _stem(w) not in AGENDA]
         named = [e for e in evs if self._has(e, core)] if core else []
-        if len(core) == 1 and _stem(core[0]) not in {_stem(c) for c in CLASS_WORDS} | WORK and named and all(loose(e.title, core) for e in named):
+        if len(core) == 1 and _stem(core[0]) not in {_stem(c) for c in CLASS_WORDS} | WORK and named and \
+                all(loose(e.title, core) for e in named) and not VAGUE.search(ask):
             return None                 # "the doctor" against "Doctors and Nurses charity lunch": the model says which entry is meant
         if core and not named and re.search(r"\b(?:hebcal|shabb\w+|candle|parash\w*|havdalah|holiday|holidays)\b", ask):
             return None                                # the quiet calendars have their own wording

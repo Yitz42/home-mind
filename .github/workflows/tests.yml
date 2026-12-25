@@ -270,6 +270,8 @@ jobs:
         run: python tests/test_sleep_record.py
       - name: Comfort from settings by hand
         run: python tests/test_comfort_hand.py
+      - name: Half-heard commands and the record of tries
+        run: python tests/test_heard.py
       - name: House tiles and dashboards
         run: python tests/test_tiles.py
       - name: 3D printer and slicer client (fake Flashforge and fake slicer)
