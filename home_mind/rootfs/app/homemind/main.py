@@ -402,6 +402,7 @@ class App:
             lambda d: self.on_day_tap(d.get("action")))
         from . import heardlog
         self.engine.event_handlers.setdefault(heardlog.EVENT, []).append(self.on_heard)
+        self.engine.event_handlers.setdefault(heardlog.TEST_EVENT, []).append(self.on_voice_test)
         self.home.on_tell = self.tell_after
         self.mind.on_red_flag = self.on_red_flag
         self.engine.event_handlers.setdefault("mobile_app_notification_action", []).append(
@@ -793,6 +794,11 @@ class App:
         """The watch app says how a try at talking to it went (heardlog.py)."""
         from . import heardlog
         heardlog.add(self.mind.store, d)
+
+    async def on_voice_test(self, d):
+        """One sentence of the watch app's voice test: what each speech-to-text engine wrote."""
+        from . import heardlog
+        heardlog.add_test(self.mind.store, d)
 
     PENDING_SECONDS = 30
     # only a bare yes: "yes, and also unlock the back door" or "yes, but only if…" isn't one (red-team)
@@ -4959,6 +4965,12 @@ def build(app_state):
         """How often talking to the watch works (heardlog.py): ?days=. Numbers only, never what was said."""
         from . import heardlog
         return J(heardlog.summary(A.mind.store, num(q.query.get("days"), "days", 14, 1, 365)))
+
+    @r.get("/api/heard/test")
+    async def heard_test(_):
+        """The last few voice tests from the watch app, newest first: each sentence and what each engine wrote."""
+        from . import heardlog
+        return J({"tests": (A.mind.store.kv_get(heardlog.TEST_KV) or [])[::-1]})
 
     @r.delete("/api/heard")
     async def heard_forget(q):

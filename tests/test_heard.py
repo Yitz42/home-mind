@@ -183,5 +183,21 @@ for i in range(heardlog.KEEP + 20):
     heardlog.add(st, {"result": "ok"})
 check("it doesn't grow forever", len(st.kv_get(heardlog.KV)) == heardlog.KEEP)
 
+# ---- the voice test
+W, C = "stt.whisper", "stt.cloud"
+def row(n, **k):
+    return {"n": n, "say": "Turn on desk", "got": {W: {"asis": "Turn on desk.", "louder": "Turn on desk."}, C: {"asis": "", "louder": None}}, "ms": {W: 900}, "loud": -33, **k}
+check("a sentence of a test is kept, blank and failed told apart", heardlog.add_test(st, {"test": "a", "row": row(1)}) and
+      st.kv_get(heardlog.TEST_KV)[0]["rows"][0]["got"][C] == {"asis": "", "louder": None}, st.kv_get(heardlog.TEST_KV))
+heardlog.add_test(st, {"test": "a", "row": row(1, loud=-20)})
+check("the same sentence twice is one", [r["loud"] for r in st.kv_get(heardlog.TEST_KV)[0]["rows"]] == [-20])
+for bad in (None, {}, {"test": "a"}, {"test": "a", "row": "x"}, {"row": row(1)}, {"test": "a", "row": {"n": 1, "say": 3, "got": {}}}, {"test": "a", "row": {"say": "x", "got": []}}):
+    check(f"not a test: {str(bad)[:50]}", not heardlog.add_test(st, bad))
+heardlog.add_test(st, {"test": "b", "row": row(1, say="x" * 9000, got={f"e{i}": {"asis": "y" * 9000} for i in range(50)}, ms="no")})
+check("an oversized one is cut down", len(str(st.kv_get(heardlog.TEST_KV)[1])) < 1500, len(str(st.kv_get(heardlog.TEST_KV)[1])))
+for i in range(9):
+    heardlog.add_test(st, {"test": f"t{i}", "row": row(1)})
+check("the last five are kept", [t["id"] for t in st.kv_get(heardlog.TEST_KV)] == ["t4", "t5", "t6", "t7", "t8"])
+
 print(f"\n{len(FAILS)} failed" if FAILS else "\nall passed")
 sys.exit(1 if FAILS else 0)
