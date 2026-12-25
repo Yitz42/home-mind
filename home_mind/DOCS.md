@@ -1644,7 +1644,7 @@ you turn them on are listed after the tables.
 ## Bedroom comfort
 
 Say "I'm cold", "I'm hot" or "I'm comfortable" to Jeeves (also from the Pebble's Ask Jeeves), or press
-`input_button.comfort_cold` / `_hot` / `_ok`. Each vote is saved with a snapshot of the room, your watch and your
+`input_button.comfort_cold` / `_hot` / `_ok`. The temperatures you set yourself on the heater (panel or voice) count too, and usually say more. Each vote is saved with a snapshot of the room, your watch and your
 scale. Home Mind learns what you like at night, in the morning and during the day, tests which body signals matter
 (only confirmed ones are used), and writes **variables**: `input_number.mind_target_temp`, `mind_fan_speed`,
 `mind_humidity_target`, `sleep_temperature`, `wake_temperature`. The **Home Mind comfort driver** automation is

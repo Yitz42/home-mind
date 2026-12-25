@@ -703,6 +703,9 @@ class App:
         except Exception:  # noqa: BLE001 - without the log the house still works
             log.exception("decision log not started")
             self.decisions = None
+        if self.decisions is not None:
+            for c in getattr(self, "comforts", None) or []:
+                c.by_hand = self.decisions.set_by_hand      # the heater as you set it teaches the comfort target (0.92)
         if self.decisions is not None and getattr(self, "backoff", None) is not None:
             self.decisions.on_override = lambda eid: self.backoff.mark(eid, "a person undid what Home Mind did")
         if getattr(self, "backoff", None) is not None:
@@ -3202,7 +3205,10 @@ class App:
         """The nightly house model (#19, #39, #40, #41): habits filed as notes, suggestions kept for the panel."""
         from . import house
         st = self.mind.store
-        cfgs = [a.get("config") for a in self.engine.autos.values() if a.get("config")]
+        # only the ones that run (in Home Assistant, or here with its copy off): a switched-off automation does nothing for
+        # the habit, and kept its devices from ever being suggested (0.92)
+        cfgs = [a.get("config") for eid, a in self.engine.autos.items() if a.get("config") and
+                (a.get("ha_state") != "off" or eid in self.engine.owned)]
         model = house.learn(st, time.time(), cfgs, st.kv_get("suggestions_done") or [])
         st.kv_set("house_model", model)
         self.home.model = model

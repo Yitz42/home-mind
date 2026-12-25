@@ -14,6 +14,7 @@ How it works
      HA applies them to the heater, fan and humidifier. Limits are HA variables too, and input_boolean
      mind_comfort_enabled is the breaking point: off, and the brain writes nothing. If the room leaves the limits by
      more than BREAK_DEGREES for BREAK_MINUTES while it is in control, it switches itself off and says why.
+     Far too hot, it switches the heater off too (the one thing it does to a device).
 """
 import statistics as st
 import time
@@ -90,6 +91,24 @@ def _sig(v, name, mean):
     return mean if x is None else x
 
 
+HAND_KEEP = 12          # hand settings per situation that count: the latest
+HAND_SAME = 45 * 60     # changed again within this long: tried out, or turned up to warm the room quickly, not where it was left
+HAND_HOLD = 3 * 3600    # after a setting by hand, that is the target for this long
+
+
+def hand_settings(rows, alarm_hm=None):
+    """Temperatures a person set on the heater ([(when, °F)], oldest first) as votes: "about here". One that was
+    changed again soon after doesn't count, and for each part of the day the latest ones do."""
+    rows = sorted((t, v) for t, v in rows if isinstance(v, (int, float)) and 58 <= v <= 82)
+    out = {}
+    for i, (t, v) in enumerate(rows):
+        if i + 1 < len(rows) and rows[i + 1][0] - t < HAND_SAME:
+            continue
+        sit = situation(datetime.fromtimestamp(t), alarm_hm)
+        out.setdefault(sit, []).append({"feeling": "ok", "room": float(v), "situation": sit, "ts": t, "hand": True})
+    return [v for vs in out.values() for v in vs[-HAND_KEEP:]]
+
+
 def vote_loss(v, p):
     t = v["room"]
     if v["feeling"] == "cold":
@@ -105,13 +124,14 @@ B_GRID = [round(-1.5 + 0.1 * i, 2) for i in range(31)]   # °F per unit of a sig
 class ComfortModel:
     """Pure learning, no Home Assistant: fit preferences per situation and test signals."""
 
-    def __init__(self, votes, priors=None):
+    def __init__(self, votes, priors=None, hand=()):
         self.votes = [v for v in votes if v.get("room") is not None and v.get("feeling") in FEELINGS]
+        self.hand = list(hand)          # the heater set by hand: counts for the preference, never for the signals' tests
         self.priors = dict(PRIOR, **(priors or {}))
         self._sigs = None
 
     def pref(self, sit, exclude=None):
-        vs = [v for v in self.votes if v["situation"] == sit and v is not exclude]
+        vs = [v for v in self.votes + self.hand if v["situation"] == sit and v is not exclude]
         return fit_preference(vs, self.priors[sit])
 
     def _fit(self, votes, name, b, mx):
@@ -174,7 +194,7 @@ class ComfortModel:
         if not conf:
             return self.pref(sit), None, sigs
         k, s = min(conf, key=lambda kv: kv[1]["loss_with"] / max(kv[1]["loss_without"], 1e-9))
-        prefs = self._fit(self.votes, k, s["slope"], s["mean"])
+        prefs = self._fit(self.votes + self.hand, k, s["slope"], s["mean"])
         adj = max(-SIGNAL_CAP, min(SIGNAL_CAP, s["slope"] * (now_signals[k] - s["mean"])))
         return prefs[sit] + adj, {"signal": k, "adjust": round(adj, 2)}, sigs
 
@@ -226,6 +246,7 @@ class Comfort:
         self.store = mind.store
         self.last = {}
         self.out_since = None
+        self.by_hand = None         # () -> [(when, °F)] a person set on this room's heater (main.py: the decision log)
 
     # ---- reading ----------------------------------------------------------------------------------------------
     async def snapshot(self):
@@ -245,10 +266,11 @@ class Comfort:
         sig = {k: _num(states.get(e)) for k, e in self.signals.items()}
         sig["humidity"] = _num(states.get(self.room["humidifier"]), "current_humidity")
         return {"room": room, "target": _num(clim, "temperature"),
+                "mode": (clim or {}).get("state"),
                 "heating": (clim or {}).get("attributes", {}).get("hvac_action"),
                 "fan": (states.get(self.room["fan"]) or {}).get("state"),
                 "phone": (states.get(self.room["phone_battery"]) or {}).get("state"),
-                "situation": situation(now, ahm), "hour": now.hour, "signals": sig,
+                "alarm": ahm, "situation": situation(now, ahm), "hour": now.hour, "signals": sig,
                 "vars": {k: _num(states.get(e)) if k != "enabled" else (states.get(e) or {}).get("state")
                          for k, e in self.vars.items()}}
 
@@ -263,6 +285,12 @@ class Comfort:
                 continue        # another room's vote
             out.append({"id": r["id"], "ts": r["created"], **m})
         return out
+
+    def hand(self):
+        try:
+            return sorted(self.by_hand(self.room["climate"])) if self.by_hand else []
+        except Exception:  # noqa: BLE001 - no decision log: the votes alone
+            return []
 
     # ---- votes ------------------------------------------------------------------------------------------------
     async def vote(self, feeling, source="api"):
@@ -304,6 +332,7 @@ class Comfort:
     async def cycle(self, reason="cycle"):
         snap = await self.snapshot()
         v = snap["vars"]
+        self.last["alarm"] = snap["alarm"] or self.last.get("alarm")
         model = self.model()
         sit = snap["situation"]
         pref, used, sigs = model.target(sit, snap["signals"])
@@ -319,6 +348,12 @@ class Comfort:
         if room is not None and (room < lo - BREAK_DEGREES or room > hi + BREAK_DEGREES):
             self.out_since = self.out_since or self.clock()
             if self.clock() - self.out_since >= BREAK_MINUTES * 60:
+                heat = ""
+                if room > hi and snap["mode"] not in (None, "off", "unavailable", "unknown"):
+                    # far too hot with the heater still on: the heater goes off, not only this control (0.92)
+                    got = await self.ha.call("climate", "set_hvac_mode", {"entity_id": self.room["climate"], "hvac_mode": "off"})
+                    ok = not (isinstance(got, int) and got >= 400)
+                    heat = " The heater is off." if ok else " The heater did NOT switch off: turn it off by hand now."
                 got = await self.ha.call("input_boolean", "turn_off", {"entity_id": self.vars["enabled"]})
                 if isinstance(got, int) and got >= 400:
                     state["action"] = f"couldn't pause: Home Assistant answered {got}"
@@ -326,12 +361,12 @@ class Comfort:
                         self.told_stuck = True
                         await self.ha.notify("Home Mind comfort", f"The {self.name} has been at {room}°F, outside your limits {lo:g}-{hi:g}°F, for "
                                              f"{BREAK_MINUTES} minutes, and Home Assistant refused to pause comfort control. "
-                                             f"Turn {self.vars['enabled']} off by hand.", "home_mind_comfort")
+                                             f"Turn {self.vars['enabled']} off by hand.{heat}", "home_mind_comfort")
                         self._log("pause", state["action"])
                     return state
                 msg = (f"Home Mind turned comfort control off: the {self.name} has been at {room}°F, outside your limits "
                        f"{lo:g}-{hi:g}°F by more than {BREAK_DEGREES:g}° for {BREAK_MINUTES} minutes (window open? "
-                       f"heater fault?). Turn {self.vars['enabled']} back on when it's fixed.")
+                       f"heater fault?).{heat} Turn {self.vars['enabled']} back on when it's fixed.")
                 await self.ha.notify("Home Mind comfort paused", msg, "home_mind_comfort")
                 self._log("pause", msg)
                 state["action"] = "paused (breaking point)"
@@ -348,6 +383,11 @@ class Comfort:
         if recent and lv["feeling"] == "hot" and room is not None:
             desired = min(desired, room - NUDGE)
             why.append(f"felt hot {int((self.clock() - lv['ts']) / 60)} min ago")
+        last = self.hand()[-1:]
+        if last and self.clock() - last[0][0] < HAND_HOLD and not (recent and lv["ts"] > last[0][0]) and \
+                situation(datetime.fromtimestamp(last[0][0]), snap["alarm"]) == sit:
+            desired = last[0][1]            # what was just set by hand stands until the next part of the day
+            why = [f"set by hand {int((self.clock() - last[0][0]) / 60)} min ago"]
         desired = round(max(lo, min(hi, desired)) * 2) / 2
         if sit != "morning":   # the wake automation owns the morning; it reads wake_temperature
             if v.get("target") is None or abs(desired - v["target"]) >= 0.5:
@@ -374,8 +414,9 @@ class Comfort:
         if refused and not writes:
             state["action"] = "Home Assistant refused: " + ", ".join(refused)
         elif writes:
+            by_hand = len([x for x in model.hand if x["situation"] == sit])
             base = (f"{sit}: preferred {pref:.1f}°F from {len([x for x in model.votes if x['situation'] == sit])} "
-                    f"votes" + (f", {used['signal']} moved it {used['adjust']:+.1f}" if used else ""))
+                    f"votes" + (f" and {by_hand} settings by hand" if by_hand else "") + (f", {used['signal']} moved it {used['adjust']:+.1f}" if used else ""))
             msg = "; ".join([base] + why) + " -> " + ", ".join(f"{k} {val:g}" for k, val in writes.items())
             self._log(reason, msg)
             state["action"] = msg
@@ -393,10 +434,10 @@ class Comfort:
 
     def model(self):
         """The fitted model, with its signal tests cached until a new vote arrives."""
-        votes = self.votes()
-        key = (len(votes), votes[-1]["id"] if votes else None)
+        votes, rows = self.votes(), self.hand()
+        key = (len(votes), votes[-1]["id"] if votes else None, len(rows), rows[-1] if rows else None)
         if self.last.get("model_key") != key:
-            m = ComfortModel(votes)
+            m = ComfortModel(votes, hand=hand_settings(rows, self.last.get("alarm")))
             m.signals()
             self.last.update(model_key=key, model=m)
         return self.last["model"]
@@ -407,6 +448,7 @@ class Comfort:
         return {"preferred": {s: model.pref(s) for s in PRIOR},
                 "votes": {s: {f: sum(1 for v in model.votes if v["situation"] == s and v["feeling"] == f)
                               for f in FEELINGS} for s in PRIOR},
+                "by_hand": {s: sum(1 for v in model.hand if v["situation"] == s) for s in PRIOR},
                 "signals": sigs, "last": self.last.get("status"),
                 "recent_actions": [dict(r) for r in self.store.db.execute(
                     "SELECT created, title, body FROM items WHERE shelf='comfort/actions' ORDER BY id DESC LIMIT 10")]}
