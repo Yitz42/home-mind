@@ -195,7 +195,8 @@ def usual(log, home, way, conversation_id=None, days=30, now=None):
 
     def fits(e):
         c = home.catalog.get(e)
-        return bool(c) and c.get("state") not in (way, "unavailable") and home.allowed(e) and home.level(e, way, None)[0] == "open"
+        state = home.state_now(e) if hasattr(home, "state_now") else (c or {}).get("state")      # not the five-minute list
+        return bool(c) and state not in (way, "unavailable") and home.allowed(e) and home.level(e, way, None)[0] == "open"
     if conversation_id:
         last = next((d for d in rows if d.get("conversation_id") == conversation_id and now - d["ts"] < 300), None)
         if last and fits(last["entity_id"]):

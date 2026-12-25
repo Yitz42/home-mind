@@ -39,6 +39,8 @@ class Log:
 
 def app(rows=(), kettle="on"):
     A, ha, big = H.app()
+    if hasattr(M.App, "_meant_on"):
+        A._meant_on = M.App._meant_on.__get__(A)
     A.home.catalog["switch.kettle"]["state"] = kettle
     A.decisions = None
     A._log = Log(rows)
@@ -113,6 +115,35 @@ check("a lock is never offered", do(A, "Turn on.")["answer"] == "Turn on what?")
 A, ha, big = app([{"entity_id": "switch.kettle", "action": "on", "conversation_id": "c", "ts": time.time() - 40},
                   {"entity_id": "light.porch", "action": "off"}, {"entity_id": "light.porch", "action": "off"}, {"entity_id": "light.porch", "action": "off"}])
 check('"turn it off" right after turning something on means that', "Kettle" in do(A, "turn it off")["answer"])
+
+# ---- "on" heard as "off" -------------------------------------------------------------------------------------------
+def say(A, text, cid="c"):
+    return asyncio.run(A.do(text, conversation_id=cid, source="assist"))
+
+
+A, ha, big = app(kettle="off")
+r = say(A, "Turn off kettle.")
+check('"off" to something off already: was it "on"?', "already off" in r["answer"] and "mean on" in r["answer"] and r.get("confirm_needed"), r)
+check("... the off is still sent, in case the house is wrong about it", ha.calls == [("switch", "turn_off", {"entity_id": "switch.kettle"})], ha.calls)
+say(A, "yes")
+check("... a yes turns it on", ha.calls[-1] == ("switch", "turn_on", {"entity_id": "switch.kettle"}) and len(ha.calls) == 2, ha.calls)
+A, ha, big = app(kettle="off")
+say(A, "Turn off kettle.")
+say(A, "no")
+check("... a no doesn't", len(ha.calls) == 1, ha.calls)
+A, ha, big = app(kettle="on")
+r = say(A, "Turn off kettle.")
+check("something that was on just goes off", "already" not in str(r.get("answer")) and not r.get("confirm_needed"), r)
+A, ha, big = app(kettle="off")
+check("not asked of a tap or an automation", not asyncio.run(A.do("turn off kettle", conversation_id="c", source="panel_talk")).get("confirm_needed"))
+A, ha, big = app(kettle="off")
+r = asyncio.run(A.do("turn off all the kettles", conversation_id="c", source="assist"))
+check('"all" means just that', not r.get("confirm_needed"), r)
+A, ha, big = app([{"entity_id": "switch.kettle", "action": "off"}] * 4 + [{"entity_id": "switch.kettle", "action": "on"}] * 4, kettle="off")
+r = do(A, "Turn off.")
+check('a bare "Turn off." with the usual one off already: "did you mean on?"', "already off" in r["answer"] and r.get("confirm_needed") and not ha.calls, r)
+do(A, "the porch light")
+check("... and another name still turns that one off", ha.calls == [("light", "turn_off", {"entity_id": "light.porch"})], ha.calls)
 
 # ---- the verb misheard ---------------------------------------------------------------------------------------------
 for t in ("then on kettle", "curn on the kettle.", "and on the kettle", "to torn on kettle"):
