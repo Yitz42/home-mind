@@ -1273,8 +1273,13 @@ class Pantry:
                 except ValueError:
                     pass
             return v
-        sig = {k: await num(f"input_number.steady_{k}") for k in
-               ("readiness", "sleep_hours", "recovery", "hrv", "stress_alerts", "steps")}
+        sig = {k: await num(f"input_number.steady_{k}") for k in ("stress_alerts", "steps")}
+        # last night's numbers count only if they came today: with the watch off, they are some earlier night's
+        # (a restart of Home Assistant makes every number look new, so the watch must have been in touch today too)
+        seen = str((await self.ha.state("input_datetime.steady_last_sync") or {}).get("state") or "")[:10]
+        away = re.fullmatch(r"\d{4}-\d\d-\d\d", seen) and seen != datetime.now().date().isoformat()
+        sig.update({k: None if away else await fresh(f"input_number.steady_{k}")
+                    for k in ("readiness", "sleep_hours", "recovery", "hrv")})
         sig["fog_today"] = await fresh("input_number.steady_fog_today")
         for k in ("readiness", "sleep_hours", "recovery", "hrv"):
             if sig[k] == 0:

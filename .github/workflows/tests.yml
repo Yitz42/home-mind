@@ -266,6 +266,10 @@ jobs:
         run: python tests/test_hunt_house.py
       - name: Bug hunt - the panel, journal and symptoms
         run: python tests/test_hunt_more.py
+      - name: The sleep record and the check-in question
+        run: python tests/test_sleep_record.py
+      - name: Comfort from settings by hand
+        run: python tests/test_comfort_hand.py
       - name: House tiles and dashboards
         run: python tests/test_tiles.py
       - name: 3D printer and slicer client (fake Flashforge and fake slicer)

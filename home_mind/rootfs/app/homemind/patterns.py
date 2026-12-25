@@ -54,6 +54,7 @@ E = {
     "vote_cold": "input_button.comfort_cold", "vote_hot": "input_button.comfort_hot",
 }
 MIN_DAYS = 5
+QUIET_AFTER = 3         # days in a row a check-in question may go unanswered before it is asked once a week
 MIN_DIFF = 0.75
 P_MAX = 0.10
 SHUFFLES = 2000
@@ -319,7 +320,8 @@ class Patterns:
         ans = self._answer(day, "fog")
         row["fog"] = ans if ans is not None else fog
         sleep = self._answer(day, "sleep")
-        row["sleep_h"] = sleep if sleep is not None else S["sleep"].last(h(3), h(14), nonzero=True)
+        # the night only grows as the morning goes on: a smaller number later is an old one sent again (0.92)
+        row["sleep_h"] = sleep if sleep is not None else S["sleep"].max(h(3), h(14)) or None
         for k in ("readiness", "recovery", "hrv", "resting_hr", "night_low_hr"):
             row[k] = S[k].last(h(3), h(14), nonzero=True)
         row["wakeups"] = S["wakeups"].last(h(3), h(14))
@@ -737,6 +739,18 @@ class Patterns:
             await self._notify("How long did you sleep?", "The watch didn't get last night's sleep. Tap one.",
                                "hm_sleep", acts)
 
+    def _rated(self, day, what):
+        """The answer for a day: tapped, typed or from the watch, or None."""
+        d = date.fromisoformat(day)
+        a = self._answer(d, what)
+        return a if a is not None else (self.get(d) or {}).get("fog" if what == "fog" else "sleep_h")
+
+    @staticmethod
+    def _let_be(asked, what, today):
+        q = (asked.get("quiet") or {}).get(what) or {}
+        return q.get("n", 0) >= QUIET_AFTER and (date.fromisoformat(today) - date.fromisoformat(q["last"])).days < 7 and \
+            not asked.get("sent_" + what)
+
     async def checkin_tick(self):
         if not self.checkins_on:
             return
@@ -744,7 +758,14 @@ class Patterns:
         today = now.date().isoformat()
         asked = self.store.kv_get("patterns_asked", {}) or {}
         if asked.get("day") != today:
-            asked = {"day": today, "fog": 0, "sleep": 0}
+            # three days in a row with no answer: once a week from then on, until one is answered (as the morning's question)
+            quiet = dict(asked.get("quiet") or {})
+            for w in ("fog", "sleep"):
+                if asked.get("day") and self._rated(asked["day"], w) is not None:
+                    quiet[w] = {"n": 0}
+                elif asked.get("sent_" + w):
+                    quiet[w] = {"n": (quiet.get(w) or {}).get("n", 0) + 1, "last": asked["day"]}
+            asked = {"day": today, "fog": 0, "sleep": 0, "quiet": quiet}
         due = None
         if (now.hour, now.minute) >= self.checkin_at:
             due = 1
@@ -757,8 +778,9 @@ class Patterns:
             return
         miss = await self._missing_today()
         for w in want:
-            if miss.get(w):
+            if miss.get(w) and not self._let_be(asked, w, today):
                 await self.ask(w)
+                asked["sent_" + w] = True
             asked[w] = due if w == "fog" else 1
         self.store.kv_set("patterns_asked", asked)
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.92.0
+
+Found by comparing a month of a real house with what Home Mind had recorded about it.
+
+- **The heater as you set it teaches the comfort target.** It learned only from cold/hot votes, and ignored every temperature set in the
+  panel or by voice. On 39 real settings, each predicted from the ones before it, the average miss went from 4.0 to 1.8 degrees. One
+  that's changed again within 45 minutes doesn't count, and a setting by hand stands for up to three hours. Nothing new is switched on.
+- **Far too hot, the heater goes off.** With the room more than 3 degrees over its limit for half an hour, comfort control switched itself off
+  and left the heater running.
+- **Sleep:** the night is the largest number the watch sent that morning (it sent an early one again, over the right one), and a
+  night from days ago is no longer shown as last night when the watch was off.
+- **The check-in lets you be.** Unanswered three days in a row, the fog question comes once a week, not twice a day, until you answer.
+- **Automation ideas:** an automation that's switched off no longer keeps its devices from being suggested.
+
 ## 0.91.1
 
 A bug hunt: 123 found, each shown failing on 0.91.0 first (`tests/test_hunt_words.py`, `test_hunt_house.py`, `test_hunt_more.py`).

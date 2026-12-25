@@ -506,6 +506,19 @@ class DecisionLog:
             r = self.db.execute("SELECT * FROM decisions WHERE id=?", (did,)).fetchone()
         return self._row(r) if r else None
 
+    def set_by_hand(self, climate, days=60):
+        """[(when, temperature)] a person set on a heater, in the panel or by voice, that went through."""
+        out = []
+        for r in self.db.execute("SELECT ts, value, data FROM decisions WHERE entity_id=? AND ts>=? AND status='done' AND "
+                                 "source IN ('panel', 'panel_talk', 'assist') AND action IN ('set_temperature', 'temperature') "
+                                 "ORDER BY ts", (climate, time.time() - days * 86400)).fetchall():
+            try:
+                v = (json.loads(r["data"] or "{}") or {}).get("temperature")
+                out.append((r["ts"], float(v if v is not None else r["value"])))
+            except (TypeError, ValueError, AttributeError):
+                continue
+        return out
+
     def recent(self, limit=50, entity_id=None, since=None, status=None):
         q, args = "SELECT * FROM decisions WHERE 1=1", []
         if entity_id:
