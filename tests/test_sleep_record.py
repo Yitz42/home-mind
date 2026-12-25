@@ -38,6 +38,8 @@ def row(points, key="sleep"):
 # two messages from the watch, one up to date and one from its first look at 6:30
 check("slept in: the whole night counts", row([(6.5, 5.7), (7, 6.2), (7.001, 5.7), (8.4, 7.6), (8.401, 5.7), (9.1, 7.5), (9.101, 5.7)])["sleep_h"] == 7.6)
 check("one number: that one", row([(1, 0.0), (6.5, 5.4)])["sleep_h"] == 5.4)
+check("a restart at 5 tells yesterday's 7.5 again: last night's 5.6 counts", row([(-15, 7.5), (5, 7.5), (6.5, 5.6)])["sleep_h"] == 5.6)
+check("and with nothing new from the watch, the night is unknown", row([(-15, 7.5), (5, 7.5)])["sleep_h"] is None)
 check("only a zero: unknown", row([(6.5, 0.0)])["sleep_h"] is None)
 
 

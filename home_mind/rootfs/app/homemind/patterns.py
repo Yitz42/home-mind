@@ -321,7 +321,10 @@ class Patterns:
         row["fog"] = ans if ans is not None else fog
         sleep = self._answer(day, "sleep")
         # the night only grows as the morning goes on: a smaller number later is an old one sent again (0.92)
-        row["sleep_h"] = sleep if sleep is not None else S["sleep"].max(h(3), h(14)) or None
+        # (and one equal to what stood there before the night is that old one, told again by a restart)
+        old = S["sleep"].last(h(-72), h(3))
+        row["sleep_h"] = sleep if sleep is not None else \
+            max((v for _, v in S["sleep"].within(h(3), h(14)) if isinstance(v, float) and v != old), default=None) or None
         for k in ("readiness", "recovery", "hrv", "resting_hr", "night_low_hr"):
             row[k] = S[k].last(h(3), h(14), nonzero=True)
         row["wakeups"] = S["wakeups"].last(h(3), h(14))
